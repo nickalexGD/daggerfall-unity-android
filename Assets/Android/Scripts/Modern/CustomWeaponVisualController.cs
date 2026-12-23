@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 

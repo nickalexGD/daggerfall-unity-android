@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect.Arena2;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Serialization;

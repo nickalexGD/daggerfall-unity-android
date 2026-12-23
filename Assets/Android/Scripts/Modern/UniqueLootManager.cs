@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.MagicAndEffects;
