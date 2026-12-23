@@ -120,10 +120,14 @@ namespace DaggerfallWorkshop.Game
             { (int)Actions.QuickSave, (int)KeyCode.F9 },
             { (int)Actions.QuickLoad, (int)KeyCode.F11 },
             #if UNITY_ANDROID
-            { (int)Actions.SwingWeapon, (int)KeyCode.Y }
+            { (int)Actions.SwingWeapon, (int)KeyCode.Y },
             #else
-            { (int)Actions.SwingWeapon, (int)KeyCode.Mouse1 }
+            { (int)Actions.SwingWeapon, (int)KeyCode.Mouse1 },
 #endif
+            { (int)Actions.InstantCastSpell, (int)KeyCode.F7 },
+            { (int)Actions.PreviousSpell, (int)KeyCode.LeftBracket },
+            { (int)Actions.NextSpell, (int)KeyCode.RightBracket },
+            { (int)Actions.SmartMap, (int)KeyCode.Comma },
         };
 
         /// <summary>
@@ -432,6 +436,20 @@ namespace DaggerfallWorkshop.Game
 
         public bool EnableController { get; set; }
 
+        /// <summary>
+        /// True while movement this frame came from an analog stick (not keyboard).
+        /// Used to skip the keyboard 0.7071 diagonal clamp.
+        /// </summary>
+        public bool AnalogMovementActive { get; private set; }
+
+        /// <summary>
+        /// True when any physical gamepad stick/button/trigger was used recently.
+        /// </summary>
+        public bool UsingPhysicalGamepad
+        {
+            get { return AndroidXboxGamepadAdapter.IsGamepadConnected || AndroidXboxGamepadAdapter.HasRecentGamepadActivity; }
+        }
+
         #endregion
 
         #region Enums
@@ -513,6 +531,12 @@ namespace DaggerfallWorkshop.Game
 
             AutoRun,
             ToggleRun,
+
+            // Phase 1 Android Xbox gamepad actions (append before Unknown to keep Custom* stable by name)
+            InstantCastSpell,
+            PreviousSpell,
+            NextSpell,
+            SmartMap,
 
             Unknown,
 
@@ -606,12 +630,16 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
+            // Refresh modern gamepad state before polling keys / axes
+            AndroidXboxGamepadAdapter.Update();
+
             // Move current actions to previous actions
             previousActions.Clear();
             previousActions.AddRange(currentActions);
 
             // Clear current actions
             currentActions.Clear();
+            AnalogMovementActive = false;
 
             PollInput();
 
@@ -691,15 +719,31 @@ namespace DaggerfallWorkshop.Game
                     touchJoyLookY = v;
                 }
             }
-            if (EnableController && !String.IsNullOrEmpty(cameraAxisBindingCache[0]))
+            if (EnableController)
             {
-                var h = Input.GetAxis(cameraAxisBindingCache[0]);
-                var v = Input.GetAxis(cameraAxisBindingCache[1]);
-                if (Mathf.Sqrt(h * h + v * v) > JoystickDeadzone)
+                // Prefer Input System / adapter right stick with non-linear look curve
+                Vector2 lookStick = AndroidXboxGamepadAdapter.RightStick;
+                if (lookStick.sqrMagnitude > 0.0001f)
                 {
-                    joyLookX = h;
-                    joyLookY = v;
+                    lookStick = AndroidXboxGamepadAdapter.ApplyLookResponseCurve(lookStick);
+                    joyLookX = lookStick.x;
+                    joyLookY = lookStick.y;
                 }
+                else if (!String.IsNullOrEmpty(cameraAxisBindingCache[0]))
+                {
+                    var h = Input.GetAxis(cameraAxisBindingCache[0]);
+                    var v = Input.GetAxis(cameraAxisBindingCache[1]);
+                    Vector2 raw = AndroidXboxGamepadAdapter.ApplyRadialDeadzone(
+                        new Vector2(h, v),
+                        Mathf.Max(AndroidXboxGamepadAdapter.DefaultRadialDeadzone, JoystickDeadzone));
+                    if (raw.sqrMagnitude > 0.0001f)
+                    {
+                        raw = AndroidXboxGamepadAdapter.ApplyLookResponseCurve(raw);
+                        joyLookX = raw.x;
+                        joyLookY = raw.y;
+                    }
+                }
+
                 if (GetAxisActionInversion(AxisActions.CameraHorizontal))
                     joyLookX *= -1;
                 if (GetAxisActionInversion(AxisActions.CameraVertical))
@@ -714,6 +758,8 @@ namespace DaggerfallWorkshop.Game
             // Process actions from input sources
             FindKeyboardActions();
             FindInputAxisActions();
+            AndroidXboxGamepadAdapter.InjectSpecialActions(currentActions);
+            AndroidXboxGamepadAdapter.FilterConflictingActions(currentActions);
 
             // Update look impulse
             UpdateLook();
@@ -1196,6 +1242,10 @@ namespace DaggerfallWorkshop.Game
 
             foreach (var kvp in defaultJoystickUIBindings)
                 setJoystickUIBinding((KeyCode)kvp.Value, (JoystickUIActions)kvp.Key);
+
+            // Ship a ready-to-play Xbox / 8BitDo secondary layout (does not replace keyboard primaries)
+            foreach (var kvp in AndroidXboxGamepadAdapter.DefaultXboxSecondaryBindings)
+                setBinding((KeyCode)kvp.Value, (Actions)kvp.Key, false);
 
             UpdateBindingCache();
 
@@ -1694,17 +1744,27 @@ namespace DaggerfallWorkshop.Game
 
             var horizj = Input.GetAxisRaw(horizBinding);
             var vertj = Input.GetAxisRaw(vertBinding);
-            var cameraHorizJ = Input.GetAxisRaw(cameraAxisBindingCache[0]);
-            var cameraVertJ = Input.GetAxisRaw(cameraAxisBindingCache[1]);
+            var cameraHorizJ = string.IsNullOrEmpty(cameraAxisBindingCache[0]) ? 0f : Input.GetAxisRaw(cameraAxisBindingCache[0]);
+            var cameraVertJ = string.IsNullOrEmpty(cameraAxisBindingCache[1]) ? 0f : Input.GetAxisRaw(cameraAxisBindingCache[1]);
+
+            Vector2 adapterMove = AndroidXboxGamepadAdapter.LeftStick;
+            Vector2 adapterLook = AndroidXboxGamepadAdapter.RightStick;
+            if (adapterMove.sqrMagnitude > 0.0001f)
+            {
+                horizj = adapterMove.x;
+                vertj = adapterMove.y;
+            }
 
             float distMovement = Mathf.Sqrt(horizj * horizj + vertj * vertj);
             float distCamera = Mathf.Sqrt(cameraHorizJ * cameraHorizJ + cameraVertJ * cameraVertJ);
+            if (adapterLook.sqrMagnitude > 0.0001f)
+                distCamera = Mathf.Max(distCamera, adapterLook.magnitude);
 
             bool movingMouse = (CapturedInput.GetAxis("Mouse X") != 0 || CapturedInput.GetAxis("Mouse Y") != 0);
 
             pauseController = movingMouse;
 
-            if (!UsingController && (distMovement > JoystickDeadzone || distCamera > JoystickDeadzone))
+            if (!UsingController && (distMovement > JoystickDeadzone || distCamera > JoystickDeadzone || adapterMove.sqrMagnitude > 0.0001f))
             {
                 usingControllerCursor = true;
                 controllerCursorPosition = CapturedInput.mousePosition;
@@ -1715,20 +1775,36 @@ namespace DaggerfallWorkshop.Game
 
             if (CursorVisible && UsingController)
             {
+                // Pass 2 — suppress virtual-cursor hunting while inventory grid nav owns the stick/D-Pad
+                if (InventoryGamepadNav.SuppressVirtualCursor)
+                {
+                    controllerCursorRect = new Rect(controllerCursorPosition.x, AScreen.height - controllerCursorPosition.y, controllerCursorWidth, controllerCursorHeight);
+                    return;
+                }
+
                 if (GetAxisActionInversion(AxisActions.MovementHorizontal))
                     horizj *= -1;
                 if (GetAxisActionInversion(AxisActions.MovementVertical))
                     vertj *= -1;
 
-                if (distMovement > JoystickDeadzone)
+                // Prefer modern adapter left stick when available
+                Vector2 cursorStick = AndroidXboxGamepadAdapter.LeftStick;
+                if (cursorStick.sqrMagnitude > 0.0001f)
                 {
+                    horizj = cursorStick.x;
+                    vertj = cursorStick.y;
+                    distMovement = cursorStick.magnitude;
+                }
+
+                if (distMovement > JoystickDeadzone || cursorStick.sqrMagnitude > 0.0001f)
+                {
+                    // Comfortable acceleration curve: fine near center, faster at full tilt
+                    float mag = Mathf.Clamp01(Mathf.Max(distMovement, cursorStick.magnitude));
+                    float accel = Mathf.Pow(mag, 1.5f);
+                    float scale = (mag > 0.0001f) ? (accel / mag) : 0f;
                     // Since OnGUI is not fixed, make sure the mouse keeps consistent speed regardless of framerate
-                    // Speed = speed * 60 frames / (1 / unscaledDeltaTime)
-                    // 60 frames -> speed * 60 / 60 = speed * 1.0
-                    // 30 frames -> speed * 60 / 30 = speed * 2.0
-                    // 120 frames -> speed * 60 / 120 = speed * 0.5
-                    controllerCursorPosition.x += JoystickCursorSensitivity * controllerCursorHorizontalSpeed * horizj * Time.unscaledDeltaTime;
-                    controllerCursorPosition.y += JoystickCursorSensitivity * controllerCursorVerticalSpeed * vertj * Time.unscaledDeltaTime;
+                    controllerCursorPosition.x += JoystickCursorSensitivity * controllerCursorHorizontalSpeed * horizj * scale * Time.unscaledDeltaTime;
+                    controllerCursorPosition.y += JoystickCursorSensitivity * controllerCursorVerticalSpeed * vertj * scale * Time.unscaledDeltaTime;
                 }
 
                 controllerCursorPosition.x = Mathf.Clamp(controllerCursorPosition.x, 0, AScreen.width);
@@ -1815,6 +1891,15 @@ namespace DaggerfallWorkshop.Game
         
         bool GetPollKey(KeyCode k)
         {
+            // Drop Android phantom keyboard events (LB→LeftShift, RB→RightShift, Start→Return, Select→Pause)
+            if (AndroidXboxGamepadAdapter.ShouldFilterPhantomKey(k))
+                return false;
+
+            // Prefer Input System-backed joystick button state when a gamepad is connected
+            bool joyHeld;
+            if (AndroidXboxGamepadAdapter.TryGetJoystickButtonState(k, out joyHeld))
+                return joyHeld || TouchscreenInputManager.GetPollKey(k);
+
             bool isDepressed = (int)k < startingAxisKeyCode ? CapturedInput.GetKey(k) : IsAxisKeyCode((int)k) && GetAxisKey((int)k);
             return isDepressed || TouchscreenInputManager.GetPollKey(k);
         }
@@ -2040,57 +2125,72 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        // processes player movement via joystick
+        // processes player movement via joystick — true 360° analog (preserves direction + proportional speed)
         void FindInputAxisActions()
         {
-
-            if (!EnableController || String.IsNullOrEmpty(movementAxisBindingCache[0]) || String.IsNullOrEmpty(movementAxisBindingCache[1]))
+            if (!EnableController)
                 return;
 
-            Vector2 joyMovement = new Vector2(Input.GetAxis(movementAxisBindingCache[0]), Input.GetAxis(movementAxisBindingCache[1]));
-            joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
-            joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
-            float horiz = joyMovement.x + TouchscreenInputManager.GetAxis(AxisActions.MovementHorizontal);
-            float vert = joyMovement.y + TouchscreenInputManager.GetAxis(AxisActions.MovementVertical);
-
-            if (vert != 0 || horiz != 0)
+            Vector2 joyMovement = AndroidXboxGamepadAdapter.LeftStick;
+            if (joyMovement.sqrMagnitude > 0.0001f)
             {
-                float jd = Mathf.Sqrt(horiz * horiz + vert * vert);
-
-                if (jd <= JoystickDeadzone)
-                    return;
-
-                float dist = jd / JoystickMovementThreshold;
-
-                if (MaximizeJoystickMovement || dist > 1.0F)
-                    dist = 1.0F;
-
-                if (horiz > 0)
-                {
-                    currentActions.Add(Actions.MoveRight);
-                    horiz = dist;
-                }
-                else if (horiz < 0)
-                {
-                    currentActions.Add(Actions.MoveLeft);
-                    horiz = -dist;
-                }
-
-                if (vert > 0)
-                {
-                    currentActions.Add(Actions.MoveForwards);
-                    vert = dist;
-                }
-                else if (vert < 0)
-                {
-                    ToggleAutorun = false;
-                    currentActions.Add(Actions.MoveBackwards);
-                    vert = -dist;
-                }
-
-                ApplyHorizontalForce(horiz);
-                ApplyVerticalForce(vert);
+                joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
+                joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
             }
+            // Fallback to legacy axes when adapter has no stick deflection
+            else if (!String.IsNullOrEmpty(movementAxisBindingCache[0])
+                && !String.IsNullOrEmpty(movementAxisBindingCache[1]))
+            {
+                joyMovement = new Vector2(Input.GetAxisRaw(movementAxisBindingCache[0]), Input.GetAxisRaw(movementAxisBindingCache[1]));
+                joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
+                joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
+                float deadzone = Mathf.Max(AndroidXboxGamepadAdapter.DefaultRadialDeadzone, JoystickDeadzone);
+                joyMovement = AndroidXboxGamepadAdapter.ApplyRadialDeadzone(joyMovement, deadzone);
+            }
+
+            Vector2 touchMovement = new Vector2(
+                TouchscreenInputManager.GetAxis(AxisActions.MovementHorizontal),
+                TouchscreenInputManager.GetAxis(AxisActions.MovementVertical));
+
+            // Prefer physical stick; otherwise use touch stick (touch may still snap in VirtualJoystick)
+            Vector2 combined = joyMovement.sqrMagnitude > 0.0001f ? joyMovement : touchMovement;
+
+            if (combined.sqrMagnitude < 0.0001f)
+                return;
+
+            float mag = combined.magnitude;
+            // Ease-in response: light tilt = careful walk; full tilt approaches normal DFU walk
+            float curved = Mathf.Pow(Mathf.Clamp01(mag), 1.35f);
+            // Cap walk below stock DFU full speed unless sprinting (MaximizeJoystickMovement / Run)
+            if (!MaximizeJoystickMovement && DaggerfallUnity.Settings != null)
+                curved *= Mathf.Clamp(DaggerfallUnity.Settings.AnalogWalkSpeedScale, 0.5f, 1.0f);
+
+            float dist = curved / Mathf.Max(0.01f, JoystickMovementThreshold);
+            if (MaximizeJoystickMovement || dist > 1.0f)
+                dist = 1.0f;
+
+            // Preserve true analog direction — do NOT rewrite axes to ±dist (that caused 4/8-way snapping)
+            Vector2 scaled = combined.normalized * dist;
+            float horiz = scaled.x;
+            float vert = scaled.y;
+
+            AnalogMovementActive = joyMovement.sqrMagnitude > 0.0001f;
+
+            if (horiz > 0.01f)
+                currentActions.Add(Actions.MoveRight);
+            else if (horiz < -0.01f)
+                currentActions.Add(Actions.MoveLeft);
+
+            if (vert > 0.01f)
+                currentActions.Add(Actions.MoveForwards);
+            else if (vert < -0.01f)
+            {
+                ToggleAutorun = false;
+                currentActions.Add(Actions.MoveBackwards);
+            }
+
+            ApplyHorizontalForce(horiz);
+            ApplyVerticalForce(vert);
         }
 
         #endregion

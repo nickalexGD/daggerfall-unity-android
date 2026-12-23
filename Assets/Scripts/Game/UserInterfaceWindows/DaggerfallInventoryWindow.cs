@@ -361,7 +361,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     DaggerfallUI.MessageBox(suppressInventoryMessage);
                 return;
             }
+
+            // Pass 2 — cursor-free inventory / shop grid navigation
+            InventoryGamepadNav.Tick(this);
         }
+
+        #region Modern UX hooks
+
+        public ItemListScroller ModernLocalScroller { get { return localItemListScroller; } }
+        public ItemListScroller ModernRemoteScroller { get { return remoteItemListScroller; } }
+        public Panel ModernNativePanel { get { return NativePanel; } }
+        public bool ModernHasRemoteItems { get { return remoteItems != null && remoteItems.Count >= 0 && remoteItemListScroller != null; } }
+
+        public void ModernCycleTab(int delta)
+        {
+            int count = System.Enum.GetValues(typeof(TabPages)).Length;
+            int next = ((int)selectedTabPage + delta) % count;
+            if (next < 0) next += count;
+            SelectTabPage((TabPages)next);
+        }
+
+        public void ModernActivateItem(DaggerfallUnityItem item, bool isLocal)
+        {
+            if (item == null)
+                return;
+            if (isLocal)
+                LocalItemListScroller_OnItemLeftClick(item);
+            else
+                RemoteItemListScroller_OnItemLeftClick(item);
+        }
+
+        public void ModernInspectItem(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return;
+            ShowInfoPopup(item);
+        }
+
+        public void ModernCloseWindow()
+        {
+            CloseWindow();
+        }
+
+        #endregion
 
         protected void SetupItemListScrollers()
         {
@@ -672,6 +714,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public override void OnPop()
         {
+            InventoryGamepadNav.OnWindowClose();
+
             // Reset dungeon wagon access permission
             allowDungeonWagonAccess = false;
 

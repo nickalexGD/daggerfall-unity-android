@@ -14,6 +14,7 @@
 using UnityEngine;
 using System.Collections.Generic;
 using DaggerfallConnect.Arena2;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.Questing;
 using DaggerfallWorkshop.Game.Player;
@@ -435,7 +436,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        // Handle current quest clicks - ask if want to travel to last location for quest.
+        // Handle current quest clicks - pin/track, show on map, or travel to last location.
         protected virtual void HandleQuestClicks(Message questMessage)
         {
             // Get last actual Place resource mentioned in quest message
@@ -445,6 +446,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Place place = GetLastPlaceMentionedInMessage(questMessage);
 
             Debug.Log(questMessage.ParentQuest.QuestName);
+
+            // Pass-1: Pin / Track quest, then optional classic travel / show-on-map
+            if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableQuestTracker
+                && QuestPinStore.Instance != null)
+            {
+                DaggerfallMessageBox pinBox = new DaggerfallMessageBox(uiManager, this);
+                pinBox.SetText(new string[]
+                {
+                    "Pin this quest to the HUD tracker?",
+                    place != null && !string.IsNullOrEmpty(place.SiteDetails.locationName)
+                        ? string.Format("Destination: {0}", place.SiteDetails.locationName)
+                        : "No map destination found for this entry.",
+                    "[Yes] Pin + Map   [No] Pin only   [Cancel] Travel only",
+                });
+                pinBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+                pinBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+                pinBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Cancel);
+                Place capturedPlace = place;
+                Message capturedMessage = questMessage;
+                pinBox.OnButtonClick += (sender, button) =>
+                {
+                    sender.CloseWindow();
+                    if (button == DaggerfallMessageBox.MessageBoxButtons.Yes)
+                    {
+                        QuestPinStore.Instance.PinQuest(capturedMessage.ParentQuest, capturedMessage, capturedPlace);
+                        QuestPinStore.Instance.ShowOnMap();
+                        TryClassicFindPlace(capturedPlace);
+                    }
+                    else if (button == DaggerfallMessageBox.MessageBoxButtons.No)
+                    {
+                        QuestPinStore.Instance.PinQuest(capturedMessage.ParentQuest, capturedMessage, capturedPlace);
+                    }
+                    else
+                    {
+                        TryClassicFindPlace(capturedPlace);
+                    }
+                };
+                DaggerfallUI.UIManager.PushWindow(pinBox);
+                return;
+            }
+
+            TryClassicFindPlace(place);
+        }
+
+        protected virtual void TryClassicFindPlace(Place place)
+        {
             if (place != null &&
                 !string.IsNullOrEmpty(place.SiteDetails.locationName) &&
                 place.SiteDetails.locationName != GameManager.Instance.PlayerGPS.CurrentLocation.Name)

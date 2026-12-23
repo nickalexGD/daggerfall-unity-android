@@ -245,7 +245,26 @@ namespace DaggerfallWorkshop.Game
             get { return PlayerPrefs.GetInt("IsTouchscreenInputEnabled", 1) == 1; }
             set { PlayerPrefs.SetInt("IsTouchscreenInputEnabled", value ? 1 : 0); }
         }
-        public static bool IsTouchscreenActive => IsTouchscreenInputEnabled && isMobilePlatform && !_isInDaggerfallGUI;
+
+        public static bool IsTouchscreenActive
+        {
+            get
+            {
+                if (!(IsTouchscreenInputEnabled && isMobilePlatform && !_isInDaggerfallGUI))
+                    return false;
+
+                // Auto-hide while physical gamepad is driving input; a screen tap restores until next gamepad use
+                if (DaggerfallUnity.Settings != null
+                    && DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad
+                    && AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                    && !AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+                {
+                    return false;
+                }
+
+                return true;
+            }
+        }
         public static bool IsTouchscreenTouched => IsTouchscreenActive && (axes.Any(p => p.Value != 0) || keys.Any(p => p.Value));
 
         private static Dictionary<int, float> axes = new Dictionary<int, float>();

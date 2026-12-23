@@ -59,6 +59,18 @@ bowDrawback,                                        Bows - draw and release
 bowDrawbackInfo,                                    Enables bow drawback while holding RH mouse; release to fire
 toggleSneak,                                        Toggle Sneak
 toggleSneakInfo,                                    Allows the Sneak action to be toggled rather than held
+forceControllerLookSmoothing,                       Force controller look smoothing
+forceControllerLookSmoothingInfo,                   Enforces a minimum look smoothing lag when using a gamepad
+contextualInteract,                                 Contextual Interact
+contextualInteractInfo,                             Auto-select Talk/Loot/Open/Steal/Inspect based on what you look at
+autoHideTouchControlsWithGamepad,                   Auto-hide touch controls with gamepad
+autoHideTouchControlsWithGamepadInfo,               Hides on-screen touch controls when a gamepad is used; tap screen to restore
+gamepadButtonTester,                                Gamepad Button Tester
+gamepadButtonTesterInfo,                            Shows a live overlay of Xbox button/trigger/stick input for testing
+showEnemyHealthBars,                                Enemy Health Bars
+showEnemyHealthBarsInfo,                            Show modern health bars above damaged or targeted enemies
+showFloatingCombatText,                             Floating Combat Text
+showFloatingCombatTextInfo,                         Show floating damage numbers and combat feedback at impact points
 
 toolTips,                                           Tool Tips
 toolTipsInfo,                                       Shows information about GUI items

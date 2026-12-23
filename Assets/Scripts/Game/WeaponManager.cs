@@ -297,7 +297,12 @@ namespace DaggerfallWorkshop.Game
             // Handle beginning a new attack
             if (!isAttacking)
             {
-                if (DaggerfallUnity.Settings.WeaponSwingMode == 0 || bowEquipped)
+                // Pass-1 modern melee: tap/hold RT queues a forced swing direction
+                if (ModernMeleeController.HasPendingSwing)
+                {
+                    isClickAttack = true;
+                }
+                else if (DaggerfallUnity.Settings.WeaponSwingMode == 0 || bowEquipped)
                 {
                     // Reset tracking if user not holding down 'SwingWeapon' button and no attack in progress
                     if (!InputManager.Instance.HasAction(InputManager.Actions.SwingWeapon))
@@ -333,6 +338,10 @@ namespace DaggerfallWorkshop.Game
                     // Ensure attack button was released before starting the next attack
                     if (lastAttackHand == Hand.None)
                         attackDirection = DaggerfallUnity.Settings.BowDrawback ? MouseDirections.Up : MouseDirections.Down; // Force attack without tracking a swing for Bow
+                }
+                else if (ModernMeleeController.TryConsumeForcedSwing(out attackDirection))
+                {
+                    isClickAttack = false;
                 }
                 else if (isClickAttack)
                 {
@@ -538,7 +547,19 @@ namespace DaggerfallWorkshop.Game
                     bool isEnemyFacingAwayFromPlayer = entityMobileUnit.IsBackFacing &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform1 &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform2;
+                    CombatFeedback.BeginAttackResolution();
                     int damage = FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon);
+
+                    // Modern melee heavy strike bonus
+                    if (ModernMeleeController.PendingHeavyAttack && damage > 0)
+                    {
+                        damage = Mathf.RoundToInt(damage * 1.35f);
+                        ModernMeleeController.ClearHeavyFlag();
+                    }
+                    else if (ModernMeleeController.PendingHeavyAttack)
+                    {
+                        ModernMeleeController.ClearHeavyFlag();
+                    }
 
                     // Break any "normal power" concealment effects on player
                     if (playerEntity.IsMagicallyConcealedNormalPower && damage > 0)
@@ -617,7 +638,33 @@ namespace DaggerfallWorkshop.Game
                         strikingWeapon.RaiseOnWeaponStrikeEvent(entityBehaviour, damage);
                     }
 
-                    // Remove health
+                    // Floating combat text + health bar tracking
+                    Vector3 floatPos = impactPosition;
+                    if (floatPos == Vector3.zero)
+                        floatPos = CombatFeedback.GetEntityAnchor(entityBehaviour);
+
+                    if (CombatFeedback.LastHitWasIneffective)
+                    {
+                        CombatFeedback.Spawn(floatPos, 0, CombatTextKind.Ineffective);
+                    }
+                    else if (damage <= 0)
+                    {
+                        bool blocked = enemyEntity.MobileEnemy.ParrySounds && strikingWeapon != null && !arrowHit;
+                        CombatFeedback.Spawn(floatPos, 0, blocked ? CombatTextKind.Blocked : CombatTextKind.Miss);
+                    }
+                    else
+                    {
+                        CombatTextKind kind = (CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike)
+                            ? CombatTextKind.CriticalOrBackstab
+                            : CombatTextKind.PhysicalDamage;
+                        CombatFeedback.Spawn(floatPos, damage, kind);
+                        CombatFeedback.MarkEnemyDamaged(entityBehaviour);
+                        CombatJuiceController.OnPlayerDealtMeleeHit(damage,
+                            CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike);
+                    }
+
+                    // Remove health (suppress duplicate floating text from DecreaseHealth hook)
+                    CombatFeedback.SuppressNextHealthFeedback = true;
                     enemyEntity.DecreaseHealth(damage);
 
                     // Handle attack from player

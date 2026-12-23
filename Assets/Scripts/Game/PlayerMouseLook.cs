@@ -173,9 +173,13 @@ namespace DaggerfallWorkshop.Game
         {
             float smoothing = Smoothing;
 
-            // Enforce some minimum smoothing for controllers (if you like)
-            if (InputManager.Instance.UsingController && smoothing < 0.5f)
+            // Optional minimum smoothing for controllers (off by default — forced lag feels sluggish on modern pads)
+            if (DaggerfallUnity.Settings.ForceControllerLookSmoothing
+                && (InputManager.Instance.UsingController || InputManager.Instance.UsingPhysicalGamepad)
+                && smoothing < 0.5f)
+            {
                 smoothing = 0.5f;
+            }
 
             // Scale for FPS
             smoothing = 1.0f - GetFrameRateScaledFractionOfProgression(1.0f - smoothing);

@@ -161,6 +161,21 @@ namespace DaggerfallWorkshop.Game.Entity
         /// <param name="bloodPosition">Blood splash position.</param>
         public void DamageHealthFromSource(DaggerfallEntityBehaviour sourceEntityBehaviour, int amount, bool showBlood, Vector3 bloodPosition)
         {
+            // Floating combat text for player-dealt spell / effect damage on enemies (before health change)
+            bool reportSpellText = amount > 0
+                && sourceEntityBehaviour != null
+                && GameManager.Instance != null
+                && sourceEntityBehaviour == GameManager.Instance.PlayerEntityBehaviour
+                && (EntityType == EntityTypes.EnemyMonster || EntityType == EntityTypes.EnemyClass);
+
+            if (reportSpellText)
+            {
+                Vector3 floatPos = bloodPosition != Vector3.zero ? bloodPosition : CombatFeedback.GetEntityAnchor(this);
+                CombatFeedback.Spawn(floatPos, amount, CombatTextKind.SpellDamage);
+                CombatFeedback.MarkEnemyDamaged(this);
+                CombatFeedback.SuppressNextHealthFeedback = true;
+            }
+
             // Remove health amount
             Entity.DecreaseHealth(amount);
 

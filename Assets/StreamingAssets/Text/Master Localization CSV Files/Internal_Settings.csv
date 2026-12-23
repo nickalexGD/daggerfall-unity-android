@@ -17,6 +17,12 @@ movementAcceleration,Movement Acceleration
 weaponSwingMode,Weapon Swing Mode
 bowDrawback,Bows - draw and release
 toggleSneak,Toggle Sneak
+forceControllerLookSmoothing,Force controller look smoothing
+contextualInteract,Contextual Interact
+autoHideTouchControlsWithGamepad,Auto-hide touch controls with gamepad
+gamepadButtonTester,Gamepad Button Tester
+showEnemyHealthBars,Enemy Health Bars
+showFloatingCombatText,Floating Combat Text
 mouseWeaponAttackThreshold,Mouse Weapon Attack Threshold
 Escape,Escape
 AutoRun,AutoRun

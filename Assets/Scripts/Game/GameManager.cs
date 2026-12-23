@@ -15,6 +15,8 @@ using System.Collections;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Text;
+using DaggerfallConnect;
+using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Serialization;
@@ -565,6 +567,10 @@ namespace DaggerfallWorkshop.Game
             {
                 DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
             }
+            else if (InputManager.Instance.ActionComplete(InputManager.Actions.SmartMap))
+            {
+                OpenSmartMap();
+            }
 
             // Handle quick save and load
             if (InputManager.Instance.ActionStarted(InputManager.Actions.QuickSave))
@@ -591,6 +597,30 @@ namespace DaggerfallWorkshop.Game
         #region Public Methods
 
         bool hudDisabledByPause = false;
+
+        /// <summary>
+        /// Opens dungeon/local automap when inside or in a town location; otherwise opens the world travel map.
+        /// </summary>
+        public void OpenSmartMap()
+        {
+            if (IsPlayerInside)
+            {
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+                return;
+            }
+
+            // Town / location exterior → local exterior automap; wilderness → world travel map
+            ContentReader.MapSummary mapSummary;
+            DFPosition mapPixel = PlayerGPS.CurrentMapPixel;
+            if (DaggerfallUnity.Instance.ContentReader.HasLocation(mapPixel.X, mapPixel.Y, out mapSummary))
+            {
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+            }
+            else
+            {
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+            }
+        }
 
         /// <summary>
         /// Pauses or unpauses running game. Time scale is set to zero and, optionally, HUD is disabled when game is paused.

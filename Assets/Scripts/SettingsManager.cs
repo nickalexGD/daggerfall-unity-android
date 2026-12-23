@@ -287,6 +287,35 @@ namespace DaggerfallWorkshop
         public float JoystickMovementThreshold { get; set; }
         public float JoystickDeadzone { get; set; }
         public bool EnableController { get; set; }
+        public bool ForceControllerLookSmoothing { get; set; }
+        public bool ContextualInteract { get; set; }
+        public bool AutoHideTouchControlsWithGamepad { get; set; }
+        public bool GamepadButtonTester { get; set; }
+        public bool ShowEnemyHealthBars { get; set; }
+        public bool ShowFloatingCombatText { get; set; }
+        /// <summary>Scales walk-speed analog stick magnitude (not run). 1.0 = stock DFU walk at full tilt.</summary>
+        public float AnalogWalkSpeedScale { get; set; }
+
+        // Pass 1 — Combat Feel + Exploration (all default ON)
+        public bool EnableRadialWheel { get; set; }
+        public bool EnableModernMelee { get; set; }
+        public bool EnableCombatHitStop { get; set; }
+        public bool EnableCombatScreenShake { get; set; }
+        public bool EnableDamageDirectionIndicators { get; set; }
+        public bool EnableSoftLockOn { get; set; }
+        public bool EnableCompassBar { get; set; }
+        public bool EnableQuickLoot { get; set; }
+        public bool EnableQuestTracker { get; set; }
+        public bool EnableSmartAutoSave { get; set; }
+
+        // Pass 2 — Menus, QoL, Visual Presets & Foldable Scaling (all default ON)
+        public bool EnableInventoryGridNav { get; set; }
+        public bool EnableGearStatCompare { get; set; }
+        public bool EnableSellJunkShortcut { get; set; }
+        public bool PassiveMagickaRegen { get; set; }
+        public float PassiveMagickaRegenSpeed { get; set; }
+        public bool EnableVisualPresets { get; set; }
+        public bool EnableFoldableLayoutAdapter { get; set; }
 
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
@@ -561,6 +590,30 @@ namespace DaggerfallWorkshop
             MovementAcceleration = GetBool(sectionControls, "MovementAcceleration");
             JoystickDeadzone = GetFloat(sectionControls, "JoystickDeadzone", 0.001f, 1.0f);
             EnableController = GetBool(sectionControls, "EnableController");
+            ForceControllerLookSmoothing = GetBool(sectionControls, "ForceControllerLookSmoothing");
+            ContextualInteract = GetBool(sectionControls, "ContextualInteract");
+            AutoHideTouchControlsWithGamepad = GetBool(sectionControls, "AutoHideTouchControlsWithGamepad");
+            GamepadButtonTester = GetBool(sectionControls, "GamepadButtonTester");
+            ShowEnemyHealthBars = GetBool(sectionControls, "ShowEnemyHealthBars");
+            ShowFloatingCombatText = GetBool(sectionControls, "ShowFloatingCombatText");
+            AnalogWalkSpeedScale = GetFloat(sectionControls, "AnalogWalkSpeedScale", 0.5f, 1.0f);
+            EnableRadialWheel = GetBool(sectionControls, "EnableRadialWheel");
+            EnableModernMelee = GetBool(sectionControls, "EnableModernMelee");
+            EnableCombatHitStop = GetBool(sectionControls, "EnableCombatHitStop");
+            EnableCombatScreenShake = GetBool(sectionControls, "EnableCombatScreenShake");
+            EnableDamageDirectionIndicators = GetBool(sectionControls, "EnableDamageDirectionIndicators");
+            EnableSoftLockOn = GetBool(sectionControls, "EnableSoftLockOn");
+            EnableCompassBar = GetBool(sectionControls, "EnableCompassBar");
+            EnableQuickLoot = GetBool(sectionControls, "EnableQuickLoot");
+            EnableQuestTracker = GetBool(sectionControls, "EnableQuestTracker");
+            EnableSmartAutoSave = GetBool(sectionControls, "EnableSmartAutoSave");
+            EnableInventoryGridNav = GetBool(sectionControls, "EnableInventoryGridNav");
+            EnableGearStatCompare = GetBool(sectionControls, "EnableGearStatCompare");
+            EnableSellJunkShortcut = GetBool(sectionControls, "EnableSellJunkShortcut");
+            PassiveMagickaRegen = GetBool(sectionControls, "PassiveMagickaRegen");
+            PassiveMagickaRegenSpeed = GetFloat(sectionControls, "PassiveMagickaRegenSpeed", 0.5f, 2.0f);
+            EnableVisualPresets = GetBool(sectionControls, "EnableVisualPresets");
+            EnableFoldableLayoutAdapter = GetBool(sectionControls, "EnableFoldableLayoutAdapter");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -761,6 +814,30 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "MovementAcceleration", MovementAcceleration);
             SetFloat(sectionControls, "JoystickDeadzone", JoystickDeadzone);
             SetBool(sectionControls, "EnableController", EnableController);
+            SetBool(sectionControls, "ForceControllerLookSmoothing", ForceControllerLookSmoothing);
+            SetBool(sectionControls, "ContextualInteract", ContextualInteract);
+            SetBool(sectionControls, "AutoHideTouchControlsWithGamepad", AutoHideTouchControlsWithGamepad);
+            SetBool(sectionControls, "GamepadButtonTester", GamepadButtonTester);
+            SetBool(sectionControls, "ShowEnemyHealthBars", ShowEnemyHealthBars);
+            SetBool(sectionControls, "ShowFloatingCombatText", ShowFloatingCombatText);
+            SetFloat(sectionControls, "AnalogWalkSpeedScale", AnalogWalkSpeedScale);
+            SetBool(sectionControls, "EnableRadialWheel", EnableRadialWheel);
+            SetBool(sectionControls, "EnableModernMelee", EnableModernMelee);
+            SetBool(sectionControls, "EnableCombatHitStop", EnableCombatHitStop);
+            SetBool(sectionControls, "EnableCombatScreenShake", EnableCombatScreenShake);
+            SetBool(sectionControls, "EnableDamageDirectionIndicators", EnableDamageDirectionIndicators);
+            SetBool(sectionControls, "EnableSoftLockOn", EnableSoftLockOn);
+            SetBool(sectionControls, "EnableCompassBar", EnableCompassBar);
+            SetBool(sectionControls, "EnableQuickLoot", EnableQuickLoot);
+            SetBool(sectionControls, "EnableQuestTracker", EnableQuestTracker);
+            SetBool(sectionControls, "EnableSmartAutoSave", EnableSmartAutoSave);
+            SetBool(sectionControls, "EnableInventoryGridNav", EnableInventoryGridNav);
+            SetBool(sectionControls, "EnableGearStatCompare", EnableGearStatCompare);
+            SetBool(sectionControls, "EnableSellJunkShortcut", EnableSellJunkShortcut);
+            SetBool(sectionControls, "PassiveMagickaRegen", PassiveMagickaRegen);
+            SetFloat(sectionControls, "PassiveMagickaRegenSpeed", PassiveMagickaRegenSpeed);
+            SetBool(sectionControls, "EnableVisualPresets", EnableVisualPresets);
+            SetBool(sectionControls, "EnableFoldableLayoutAdapter", EnableFoldableLayoutAdapter);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);

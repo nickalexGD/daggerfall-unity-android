@@ -1,0 +1,271 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using System.Collections.Generic;
+using UnityEngine;
+using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game.Items;
+
+namespace DaggerfallWorkshop.Game.UserInterface
+{
+    /// <summary>
+    /// Fallout-style non-pausing quick loot list beside the crosshair.
+    /// </summary>
+    public class HUDQuickLoot : Panel
+    {
+        public static HUDQuickLoot Instance { get; private set; }
+        public static bool IsVisible { get { return Instance != null && Instance.Enabled && Instance.activeLoot != null; } }
+        public static DaggerfallLoot ActiveLoot { get { return Instance != null ? Instance.activeLoot : null; } }
+
+        readonly Panel listBg = new Panel();
+        readonly TextLabel titleLabel = new TextLabel();
+        readonly List<TextLabel> rowLabels = new List<TextLabel>(12);
+        readonly TextLabel hintLabel = new TextLabel();
+
+        DaggerfallLoot activeLoot;
+        int highlight;
+        readonly List<DaggerfallUnityItem> cachedItems = new List<DaggerfallUnityItem>(16);
+
+        public HUDQuickLoot()
+        {
+            Instance = this;
+            HorizontalAlignment = HorizontalAlignment.None;
+            VerticalAlignment = VerticalAlignment.None;
+            Position = new Vector2(175, 70);
+            Size = new Vector2(130, 90);
+            BackgroundColor = Color.clear;
+
+            listBg.Position = Vector2.zero;
+            listBg.Size = Size;
+            listBg.BackgroundColor = new Color(0.03f, 0.04f, 0.07f, 0.82f);
+            Components.Add(listBg);
+
+            titleLabel.Position = new Vector2(4, 2);
+            titleLabel.Size = new Vector2(122, 10);
+            titleLabel.TextScale = 0.75f;
+            titleLabel.TextColor = new Color(0.95f, 0.9f, 0.7f);
+            titleLabel.ShadowColor = Color.clear;
+            Components.Add(titleLabel);
+
+            for (int i = 0; i < 8; i++)
+            {
+                var row = new TextLabel();
+                row.Position = new Vector2(6, 14 + i * 8);
+                row.Size = new Vector2(118, 8);
+                row.TextScale = 0.7f;
+                row.TextColor = new Color(0.9f, 0.9f, 0.88f);
+                row.ShadowColor = Color.clear;
+                rowLabels.Add(row);
+                Components.Add(row);
+            }
+
+            hintLabel.Position = new Vector2(4, 80);
+            hintLabel.Size = new Vector2(122, 8);
+            hintLabel.TextScale = 0.6f;
+            hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
+            hintLabel.ShadowColor = Color.clear;
+            hintLabel.Text = "[A] Take  [X] All  [Y] Full";
+            Components.Add(hintLabel);
+
+            Enabled = false;
+        }
+
+        public override void Update()
+        {
+            base.Update();
+
+            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuickLoot)
+            {
+                Clear();
+                return;
+            }
+
+            if (GameManager.IsGamePaused || GameManager.Instance == null)
+            {
+                Clear();
+                return;
+            }
+
+            if (DaggerfallUI.UIManager != null)
+            {
+                var top = DaggerfallUI.UIManager.TopWindow;
+                if (top != null && !(top is UserInterfaceWindows.DaggerfallHUD))
+                {
+                    Clear();
+                    return;
+                }
+            }
+
+            DaggerfallLoot loot = FindLookLoot();
+            if (loot == null || loot.Items == null || loot.Items.Count == 0)
+            {
+                Clear();
+                return;
+            }
+
+            if (activeLoot != loot)
+            {
+                activeLoot = loot;
+                highlight = 0;
+            }
+
+            RebuildCache();
+            if (cachedItems.Count == 0)
+            {
+                Clear();
+                return;
+            }
+
+            Enabled = true;
+            titleLabel.Text = string.IsNullOrEmpty(loot.entityName) ? "Loot" : loot.entityName;
+            if (highlight >= cachedItems.Count)
+                highlight = cachedItems.Count - 1;
+            if (highlight < 0) highlight = 0;
+
+            for (int i = 0; i < rowLabels.Count; i++)
+            {
+                if (i >= cachedItems.Count)
+                {
+                    rowLabels[i].Text = string.Empty;
+                    continue;
+                }
+                bool sel = i == highlight;
+                rowLabels[i].TextColor = sel ? new Color(1f, 0.92f, 0.55f) : new Color(0.88f, 0.88f, 0.86f);
+                rowLabels[i].Text = (sel ? "> " : "  ") + Truncate(cachedItems[i].LongName, 18);
+            }
+
+            HandleInput();
+        }
+
+        void HandleInput()
+        {
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp))
+            {
+                highlight = (highlight - 1 + cachedItems.Count) % cachedItems.Count;
+                SuppressMapRest();
+            }
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown))
+            {
+                highlight = (highlight + 1) % cachedItems.Count;
+                SuppressMapRest();
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+                TakeHighlighted();
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+                TakeAll();
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+                OpenFullLoot();
+        }
+
+        void TakeHighlighted()
+        {
+            if (activeLoot == null || highlight < 0 || highlight >= cachedItems.Count)
+                return;
+            var player = GameManager.Instance.PlayerEntity;
+            DaggerfallUnityItem item = cachedItems[highlight];
+            player.Items.Transfer(item, activeLoot.Items);
+            DaggerfallUI.AddHUDText(item.LongName);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            RebuildCache();
+            if (cachedItems.Count == 0)
+            {
+                if (activeLoot.ContainerType == LootContainerTypes.CorpseMarker)
+                    DisableEmptyCorpse(activeLoot);
+                Clear();
+            }
+        }
+
+        void TakeAll()
+        {
+            if (activeLoot == null)
+                return;
+            var player = GameManager.Instance.PlayerEntity;
+            player.Items.TransferAll(activeLoot.Items);
+            DaggerfallUI.AddHUDText("Took all");
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (activeLoot.Items.Count == 0 && activeLoot.ContainerType == LootContainerTypes.CorpseMarker)
+                DisableEmptyCorpse(activeLoot);
+            Clear();
+        }
+
+        void OpenFullLoot()
+        {
+            if (activeLoot == null)
+                return;
+            DaggerfallUI.Instance.InventoryWindow.LootTarget = activeLoot;
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenInventoryWindow);
+            Clear();
+        }
+
+        void RebuildCache()
+        {
+            cachedItems.Clear();
+            if (activeLoot == null || activeLoot.Items == null)
+                return;
+            for (int i = 0; i < activeLoot.Items.Count; i++)
+            {
+                var item = activeLoot.Items.GetItem(i);
+                if (item != null)
+                    cachedItems.Add(item);
+            }
+        }
+
+        void Clear()
+        {
+            activeLoot = null;
+            Enabled = false;
+            highlight = 0;
+            cachedItems.Clear();
+        }
+
+        DaggerfallLoot FindLookLoot()
+        {
+            Camera cam = GameManager.Instance.MainCamera;
+            if (cam == null)
+                return null;
+            Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+            RaycastHit hit;
+            float dist = Mathf.Max(PlayerActivate.TreasureActivationDistance, PlayerActivate.CorpseActivationDistance);
+            if (!Physics.Raycast(ray, out hit, dist + 0.35f, DFULayerMasks.CorporealMaskWithPlayerExcluded | (1 << LayerMask.NameToLayer("Ignore Raycast"))))
+                return null;
+
+            DaggerfallLoot loot = hit.transform.GetComponent<DaggerfallLoot>();
+            if (loot == null)
+                loot = hit.transform.GetComponentInParent<DaggerfallLoot>();
+            if (loot == null)
+                return null;
+
+            // Skip shop shelves / house containers that need special handling
+            if (loot.ContainerType == LootContainerTypes.ShopShelves
+                || loot.ContainerType == LootContainerTypes.HouseContainers)
+                return null;
+
+            float max = loot.ContainerType == LootContainerTypes.CorpseMarker
+                ? PlayerActivate.CorpseActivationDistance
+                : PlayerActivate.TreasureActivationDistance;
+            if (hit.distance > max + 0.1f)
+                return null;
+
+            return loot;
+        }
+
+        static void DisableEmptyCorpse(DaggerfallLoot loot)
+        {
+            if (loot != null && loot.gameObject != null)
+                loot.gameObject.SetActive(false);
+        }
+
+        static void SuppressMapRest()
+        {
+            // Consumption handled in adapter InjectSpecialActions via IsVisible
+        }
+
+        static string Truncate(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+        }
+    }
+}

@@ -141,9 +141,16 @@ namespace DaggerfallWorkshop.Game
             bool isMovementJoystick = verticalAxisAction == InputManager.AxisActions.MovementVertical;
             if (Mathf.Abs(inputVector.x) < deadzone.x && Mathf.Abs(inputVector.y) < deadzone.y)
                 inputVector = Vector2.zero;
-            else if (isMovementJoystick && Mathf.Abs(inputVector.x) / Mathf.Abs(inputVector.y) > 2.4142f)
+            // Soft cardinal snap is touch-only; skip when a physical gamepad is driving movement
+            else if (isMovementJoystick
+                && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                && Mathf.Abs(inputVector.y) > 0.0001f
+                && Mathf.Abs(inputVector.x) / Mathf.Abs(inputVector.y) > 2.4142f)
                 inputVector.y = 0;
-            else if (isMovementJoystick && Mathf.Abs(inputVector.y) / Mathf.Abs(inputVector.x) > 2.4142f)
+            else if (isMovementJoystick
+                && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                && Mathf.Abs(inputVector.x) > 0.0001f
+                && Mathf.Abs(inputVector.y) / Mathf.Abs(inputVector.x) > 2.4142f)
                 inputVector.x = 0;
             UpdateVirtualAxes(inputVector);
         }

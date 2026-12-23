@@ -405,6 +405,106 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void OnPop()
         {
             ClearSelectedItems();
+            InventoryGamepadNav.OnWindowClose();
+        }
+
+        /// <summary>
+        /// Pass 2 — Sell Junk: gather unequipped non-magical clutter and confirm sale.
+        /// </summary>
+        public void ModernSellJunk()
+        {
+            if (!DaggerfallUnity.Settings.EnableSellJunkShortcut)
+                return;
+            if (WindowMode != WindowModes.Sell && WindowMode != WindowModes.SellMagic)
+                return;
+            if (localItems == null || remoteItems == null)
+                return;
+
+            // Start from a clean merchant offer pile
+            ClearSelectedItems();
+            Refresh(false);
+
+            int moved = 0;
+            // Snapshot first — Transfer mutates collections
+            var candidates = new List<DaggerfallUnityItem>();
+            for (int i = 0; i < localItems.Count; i++)
+            {
+                DaggerfallUnityItem item = localItems.GetItem(i);
+                if (IsJunkCandidate(item))
+                    candidates.Add(item);
+            }
+
+            foreach (DaggerfallUnityItem item in candidates)
+            {
+                // Skip transportation with a loaded wagon
+                if (item.ItemGroup == ItemGroups.Transportation && PlayerEntity.WagonItems.Count > 0)
+                {
+                    DaggerfallUnityItem usedWagon = PlayerEntity.Items.GetItem(ItemGroups.Transportation, (int)Transportation.Small_cart);
+                    if (usedWagon != null && usedWagon.Equals(item))
+                        continue;
+                }
+
+                TransferItem(item, localItems, remoteItems);
+                moved++;
+            }
+
+            if (moved <= 0)
+            {
+                DaggerfallUI.MessageBox("No junk items to sell.");
+                return;
+            }
+
+            UpdateCostAndGold();
+            int tradePrice = GetTradePrice();
+            string msg = string.Format("Sell {0} junk item(s) for {1} gold?", moved, tradePrice);
+            DaggerfallMessageBox box = new DaggerfallMessageBox(uiManager, DaggerfallMessageBox.CommonMessageBoxButtons.YesNo, msg, this);
+            box.OnButtonClick += SellJunkConfirm_OnButtonClick;
+            uiManager.PushWindow(box);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void SellJunkConfirm_OnButtonClick(DaggerfallMessageBox sender, DaggerfallMessageBox.MessageBoxButtons messageBoxButton)
+        {
+            if (messageBoxButton == DaggerfallMessageBox.MessageBoxButtons.Yes)
+            {
+                ConfirmTrade_OnButtonClick(sender, messageBoxButton);
+                return;
+            }
+
+            // Cancel — restore junk to the player and dismiss the prompt
+            CloseWindow();
+            ClearSelectedItems();
+            Refresh();
+        }
+
+        static bool IsJunkCandidate(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return false;
+            if (item.IsEquipped || item.IsEnchanted || item.IsQuestItem)
+                return false;
+            if (item.IsPotion || item.IsPotionRecipe)
+                return false;
+            if (item.IsOfTemplate(ItemGroups.MiscItems, (int)MiscItems.Spellbook))
+                return false;
+            if (item.IsOfTemplate(ItemGroups.Currency, (int)Currency.Gold_pieces))
+                return false;
+            if (item.IsArtifact)
+                return false;
+
+            // Common clutter: useless items, or low-value mundane gear/clothing
+            if (item.ItemGroup == ItemGroups.UselessItems1 || item.ItemGroup == ItemGroups.UselessItems2)
+                return true;
+
+            if (item.ItemGroup == ItemGroups.Weapons)
+                return item.value <= 25 && item.NativeMaterialValue <= (int)WeaponMaterialTypes.Iron;
+            if (item.ItemGroup == ItemGroups.Armor)
+                return item.value <= 25 && item.NativeMaterialValue <= (int)ArmorMaterialTypes.Iron;
+
+            if (item.ItemGroup == ItemGroups.MensClothing || item.ItemGroup == ItemGroups.WomensClothing)
+                return item.value <= 30;
+
+            return item.value <= 15;
         }
 
         public override void Refresh(bool refreshPaperDoll = true)

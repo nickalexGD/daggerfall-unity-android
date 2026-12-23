@@ -577,7 +577,9 @@ namespace DaggerfallWorkshop.Game.Formulas
                 {
                     if (attacker == player)
                     {
-                        DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedText("materialIneffective"));
+                        CombatFeedback.LastHitWasIneffective = true;
+                        if (CombatFeedback.UseClassicCombatPopups)
+                            DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedText("materialIneffective"));
                     }
                     return 0;
                 }
@@ -984,8 +986,12 @@ namespace DaggerfallWorkshop.Game.Formulas
             if (backstabbingLevel > 1 && Dice100.SuccessRoll(backstabbingLevel))
             {
                 damage *= 3;
-                string backstabMessage = TextManager.Instance.GetLocalizedText("successfulBackstab");
-                DaggerfallUI.Instance.PopupMessage(backstabMessage);
+                CombatFeedback.LastHitWasBackstab = true;
+                if (CombatFeedback.UseClassicCombatPopups)
+                {
+                    string backstabMessage = TextManager.Instance.GetLocalizedText("successfulBackstab");
+                    DaggerfallUI.Instance.PopupMessage(backstabMessage);
+                }
             }
             return damage;
         }
@@ -1216,6 +1222,7 @@ namespace DaggerfallWorkshop.Game.Formulas
             if (Dice100.SuccessRoll(attacker.Skills.GetLiveSkillValue(DFCareer.Skills.CriticalStrike)))
             {
                 chanceToHitMod += attacker.Skills.GetLiveSkillValue(DFCareer.Skills.CriticalStrike) / 10;
+                CombatFeedback.LastHitWasCriticalStrike = true;
             }
 
             return chanceToHitMod;

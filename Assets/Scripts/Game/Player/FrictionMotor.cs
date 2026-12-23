@@ -81,7 +81,9 @@ namespace DaggerfallWorkshop.Game
                     inputY = 0;
                 }
 
-                float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && playerMotor.limitDiagonalSpeed) ? .7071f : 1.0f;
+                // Skip keyboard diagonal clamp for true analog stick movement
+                bool clampDiagonal = playerMotor.limitDiagonalSpeed && !InputManager.Instance.AnalogMovementActive;
+                float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && clampDiagonal) ? .7071f : 1.0f;
                 moveDirection = new Vector3(inputX * inputModifyFactor, 0, inputY * inputModifyFactor);
                 moveDirection = myTransform.TransformDirection(moveDirection) * playerMotor.Speed;
                 playerControl = true;

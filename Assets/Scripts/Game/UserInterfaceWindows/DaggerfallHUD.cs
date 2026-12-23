@@ -42,6 +42,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         EscortingNPCFacePanel escortingFaces = new EscortingNPCFacePanel();
         HUDQuestDebugger questDebugger = new HUDQuestDebugger();
         HUDActiveSpells activeSpells = new HUDActiveSpells();
+        HUDEquippedSpell equippedSpellHud = new HUDEquippedSpell();
+        HUDContextPrompt contextPrompt = new HUDContextPrompt();
+        HUDTargetHealthBar targetHealthBar = new HUDTargetHealthBar();
+        HUDCompassBar compassBar = new HUDCompassBar();
+        HUDRadialWheel radialWheel = new HUDRadialWheel();
+        HUDQuickLoot quickLoot = new HUDQuickLoot();
+        HUDQuestTracker questTracker = new HUDQuestTracker();
+        HUDDamageDirection damageDirection = new HUDDamageDirection();
+        HUDLockOnReticle lockOnReticle = new HUDLockOnReticle();
         HUDLarge largeHUD = new HUDLarge();
         Panel debugPanel = null;
         bool renderHUD = true;
@@ -113,6 +122,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return activeSpells; }
         }
 
+        public HUDContextPrompt ContextPrompt
+        {
+            get { return contextPrompt; }
+        }
+
+        public HUDEquippedSpell EquippedSpellHud
+        {
+            get { return equippedSpellHud; }
+        }
+
+        public HUDTargetHealthBar TargetHealthBar
+        {
+            get { return targetHealthBar; }
+        }
+
+        public HUDCompassBar CompassBar
+        {
+            get { return compassBar; }
+        }
+
+        public HUDQuickLoot QuickLoot
+        {
+            get { return quickLoot; }
+        }
+
+        public HUDRadialWheel RadialWheel
+        {
+            get { return radialWheel; }
+        }
+
+        public HUDQuestTracker QuestTracker
+        {
+            get { return questTracker; }
+        }
+
         // Extra debug panel used by random systems. Only one active at a time
         public Panel DebugPanel
         {
@@ -168,6 +212,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             activeSpells.Size = NativePanel.Size;
             activeSpells.HorizontalAlignment = HorizontalAlignment.Center;
             NativePanel.Components.Add(activeSpells);
+
+            equippedSpellHud.Size = NativePanel.Size;
+            NativePanel.Components.Add(equippedSpellHud);
+
+            contextPrompt.Size = NativePanel.Size;
+            NativePanel.Components.Add(contextPrompt);
+
+            // Compass bar at very top; target HP bar stacks beneath it
+            compassBar.Size = new Vector2(220, HUDCompassBar.BarHeight);
+            NativePanel.Components.Add(compassBar);
+
+            targetHealthBar.Size = new Vector2(160, 22);
+            NativePanel.Components.Add(targetHealthBar);
+
+            NativePanel.Components.Add(radialWheel);
+
+            quickLoot.Size = new Vector2(130, 90);
+            NativePanel.Components.Add(quickLoot);
+
+            questTracker.Size = new Vector2(120, 42);
+            NativePanel.Components.Add(questTracker);
+
+            damageDirection.Size = NativePanel.Size;
+            NativePanel.Components.Add(damageDirection);
+
+            lockOnReticle.Size = new Vector2(40, 20);
+            NativePanel.Components.Add(lockOnReticle);
 
             popupText.Size = NativePanel.Size;
             NativePanel.Components.Add(popupText);

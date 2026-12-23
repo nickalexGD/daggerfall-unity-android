@@ -73,7 +73,8 @@ namespace DaggerfallWorkshop.Game
 
             if (inputX != 0.0f || inputY != 0.0f)
             {
-                float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && playerMotor.limitDiagonalSpeed) ? .7071f : 1.0f;
+                bool clampDiagonal = playerMotor.limitDiagonalSpeed && !InputManager.Instance.AnalogMovementActive;
+                float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && clampDiagonal) ? .7071f : 1.0f;
                 AddMovement(playerCamera.transform.TransformDirection(new Vector3(inputX * inputModifyFactor, 0, inputY * inputModifyFactor)));
             }
 

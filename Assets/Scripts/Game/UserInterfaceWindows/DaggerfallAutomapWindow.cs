@@ -711,6 +711,78 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Update();
             ResizeGUIelementsOnDemand();
 
+            // Cursor-free gamepad: L-stick pan, R-stick orbit/tilt, LT/RT zoom, LB/RB floors, Y recenter, B close
+            if (GamepadMapInput.IsActive)
+            {
+                GamepadMapInput.SuppressVirtualCursor();
+
+                Vector2 pan = GamepadMapInput.GetPanDelta();
+                if (pan.sqrMagnitude > 0.0001f)
+                {
+                    float speed = (automapViewMode == AutomapViewMode.View3D) ? dragSpeedInView3D : dragSpeedInTopView;
+                    float dragSpeedCompensated = speed * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
+                    // In 3D, pan along flattened forward/right for natural dungeon exploration
+                    Vector3 right = cameraAutomap.transform.right;
+                    Vector3 forward = cameraAutomap.transform.forward;
+                    if (automapViewMode == AutomapViewMode.View3D)
+                    {
+                        forward.y = 0f;
+                        if (forward.sqrMagnitude > 0.0001f) forward.Normalize();
+                        right.y = 0f;
+                        if (right.sqrMagnitude > 0.0001f) right.Normalize();
+                    }
+                    else
+                    {
+                        forward = cameraAutomap.transform.up;
+                    }
+                    Vector3 translation = right * dragSpeedCompensated * pan.x * 0.045f
+                        + forward * dragSpeedCompensated * pan.y * 0.045f;
+                    cameraAutomap.transform.position += translation;
+                    UpdateAutomapView();
+                }
+
+                Vector2 orbit = GamepadMapInput.GetRightStickDelta();
+                if (orbit.sqrMagnitude > 0.0001f)
+                {
+                    ActionRotateCamera(-orbit.x);
+                    if (automapViewMode == AutomapViewMode.View3D)
+                        ActionrotateCameraOnCameraYZplaneAroundObject(orbit.y * 0.85f);
+                    UpdateAutomapView();
+                }
+
+                float zoomDelta = GamepadMapInput.GetZoomDelta();
+                if (zoomDelta > 0.0001f)
+                    ActionZoomIn(Mathf.Abs(zoomDelta) * 10f);
+                else if (zoomDelta < -0.0001f)
+                    ActionZoomOut(Mathf.Abs(zoomDelta) * 10f);
+
+                if (GamepadMapInput.FilterPrevPressed)
+                    ActionDecreaseSliceLevel();
+                if (GamepadMapInput.FilterNextPressed)
+                    ActionIncreaseSliceLevel();
+
+                // Y recenters on player (does not flip to world map while in dungeon automap)
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+                {
+                    ResetCameraPosition();
+                    UpdateAutomapView();
+                }
+
+                if (GamepadMapInput.BackPressed)
+                {
+                    CloseWindow();
+                    return;
+                }
+
+                // Back button still flips to world map (Select/View button)
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack))
+                {
+                    CloseWindow();
+                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+                    return;
+                }
+            }
+
             HotkeySequence.KeyModifiers keyModifiers = HotkeySequence.GetKeyboardKeyModifiers();
 
             if (InputManager.Instance.GetBackButtonDown() ||

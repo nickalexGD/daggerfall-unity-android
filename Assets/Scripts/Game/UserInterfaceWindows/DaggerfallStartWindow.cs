@@ -62,6 +62,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
             exitButton.Hotkey = DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.MainMenuExit);
             exitButton.OnKeyboardEvent += ExitButton_OnKeyboardEvent;
+
+            // Check for Updates (Android GitHub Releases)
+            Button updatesButton = DaggerfallUI.AddButton(new Vector2(72, 122), new Vector2(147, 14), NativePanel);
+            updatesButton.Label.Text = "Check for Updates";
+            updatesButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            updatesButton.Label.TextColor = new Color(0.85f, 0.9f, 1f);
+            updatesButton.Label.ShadowColor = Color.clear;
+            updatesButton.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.7f);
+            updatesButton.OnMouseClick += (s, p) =>
+            {
+                GitHubReleaseUpdater.EnsureExists();
+                GitHubReleaseUpdater.Instance.CheckForUpdates(true);
+            };
+
+            updateBadgeLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(72, 137), string.Empty, NativePanel);
+            updateBadgeLabel.TextColor = new Color(1f, 0.85f, 0.35f);
+            updateBadgeLabel.ShadowColor = Color.clear;
+            updateBadgeLabel.Enabled = false;
+        }
+
+        TextLabel updateBadgeLabel;
+
+        public override void OnPush()
+        {
+            base.OnPush();
+            GitHubReleaseUpdater.EnsureExists();
+            GitHubReleaseUpdater.Instance.OnUpdateAvailabilityChanged -= RefreshUpdateBadge;
+            GitHubReleaseUpdater.Instance.OnUpdateAvailabilityChanged += RefreshUpdateBadge;
+            GitHubReleaseUpdater.Instance.SilentCheckOnLaunch();
+            RefreshUpdateBadge(GitHubReleaseUpdater.Instance.UpdateAvailable, GitHubReleaseUpdater.Instance.LatestVersionLabel);
+        }
+
+        void RefreshUpdateBadge(bool available, string versionLabel)
+        {
+            if (updateBadgeLabel == null)
+                return;
+            if (available && !string.IsNullOrEmpty(versionLabel))
+            {
+                updateBadgeLabel.Text = string.Format("Update Available ({0})", versionLabel);
+                updateBadgeLabel.Enabled = true;
+            }
+            else
+            {
+                updateBadgeLabel.Text = string.Empty;
+                updateBadgeLabel.Enabled = false;
+            }
         }
 
         public override void Update()

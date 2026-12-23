@@ -99,6 +99,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox spellShadows;
         Checkbox bowDrawback;
         Checkbox toggleSneak;
+        Checkbox forceControllerLookSmoothing;
+        Checkbox contextualInteract;
+        Checkbox autoHideTouchControlsWithGamepad;
+        Checkbox gamepadButtonTester;
+        Checkbox showEnemyHealthBars;
+        Checkbox showFloatingCombatText;
+        Checkbox enableRadialWheel;
+        Checkbox enableModernMelee;
+        Checkbox enableCombatHitStop;
+        Checkbox enableCombatScreenShake;
+        Checkbox enableDamageDirectionIndicators;
+        Checkbox enableSoftLockOn;
+        Checkbox enableCompassBar;
+        Checkbox enableQuickLoot;
+        Checkbox enableQuestTracker;
+        Checkbox enableSmartAutoSave;
+        Checkbox enableInventoryGridNav;
+        Checkbox enableGearStatCompare;
+        Checkbox enableSellJunkShortcut;
+        Checkbox passiveMagickaRegen;
+        HorizontalSlider passiveMagickaRegenSpeed;
+        Checkbox enableVisualPresets;
+        Checkbox enableFoldableLayoutAdapter;
         Checkbox alternateMusic;
 
         // Interface
@@ -260,6 +283,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             weaponAttackThreshold = AddTextbox(leftPanel, "weaponAttackThreshold", DaggerfallUnity.Settings.WeaponAttackThreshold.ToString());
             bowDrawback = AddCheckbox(leftPanel, "bowDrawback", DaggerfallUnity.Settings.BowDrawback);
             toggleSneak = AddCheckbox(leftPanel, "toggleSneak", DaggerfallUnity.Settings.ToggleSneak);
+            forceControllerLookSmoothing = AddCheckbox(leftPanel, "forceControllerLookSmoothing", DaggerfallUnity.Settings.ForceControllerLookSmoothing);
+            contextualInteract = AddCheckbox(leftPanel, "contextualInteract", DaggerfallUnity.Settings.ContextualInteract);
+            autoHideTouchControlsWithGamepad = AddCheckbox(leftPanel, "autoHideTouchControlsWithGamepad", DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad);
+            gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
+            showEnemyHealthBars = AddCheckbox(leftPanel, "showEnemyHealthBars", DaggerfallUnity.Settings.ShowEnemyHealthBars);
+            showFloatingCombatText = AddCheckbox(leftPanel, "showFloatingCombatText", DaggerfallUnity.Settings.ShowFloatingCombatText);
+
+            AddSectionTitle(leftPanel, "modernUX");
+            enableRadialWheel = AddCheckbox(leftPanel, "enableRadialWheel", DaggerfallUnity.Settings.EnableRadialWheel);
+            enableModernMelee = AddCheckbox(leftPanel, "enableModernMelee", DaggerfallUnity.Settings.EnableModernMelee);
+            enableCombatHitStop = AddCheckbox(leftPanel, "enableCombatHitStop", DaggerfallUnity.Settings.EnableCombatHitStop);
+            enableCombatScreenShake = AddCheckbox(leftPanel, "enableCombatScreenShake", DaggerfallUnity.Settings.EnableCombatScreenShake);
+            enableDamageDirectionIndicators = AddCheckbox(leftPanel, "enableDamageDirectionIndicators", DaggerfallUnity.Settings.EnableDamageDirectionIndicators);
+            enableSoftLockOn = AddCheckbox(leftPanel, "enableSoftLockOn", DaggerfallUnity.Settings.EnableSoftLockOn);
+            enableCompassBar = AddCheckbox(leftPanel, "enableCompassBar", DaggerfallUnity.Settings.EnableCompassBar);
+            enableQuickLoot = AddCheckbox(leftPanel, "enableQuickLoot", DaggerfallUnity.Settings.EnableQuickLoot);
+            enableQuestTracker = AddCheckbox(leftPanel, "enableQuestTracker", DaggerfallUnity.Settings.EnableQuestTracker);
+            enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
+
+            // Check for Updates (same flow as title screen)
+            Button checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
+            checkUpdatesButton.Label.Text = "Check for Updates";
+            checkUpdatesButton.Label.TextColor = itemColor;
+            checkUpdatesButton.Label.TextScale = itemTextScale;
+            checkUpdatesButton.OnMouseClick += (s, p) =>
+            {
+                GitHubReleaseUpdater.EnsureExists();
+                GitHubReleaseUpdater.Instance.CheckForUpdates(true);
+            };
+            y += itemSpacing;
 
             y = 0;
 
@@ -280,6 +333,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "spells");
             spellLighting = AddCheckbox(rightPanel, "spellLighting", DaggerfallUnity.Settings.EnableSpellLighting);
             spellShadows = AddCheckbox(rightPanel, "spellShadows", DaggerfallUnity.Settings.EnableSpellShadows);
+
+            // Pass 2 — Menus / QoL / Presets / Foldable
+            AddSectionTitle(rightPanel, "modernUXPass2");
+            enableInventoryGridNav = AddCheckbox(rightPanel, "enableInventoryGridNav", DaggerfallUnity.Settings.EnableInventoryGridNav);
+            enableGearStatCompare = AddCheckbox(rightPanel, "enableGearStatCompare", DaggerfallUnity.Settings.EnableGearStatCompare);
+            enableSellJunkShortcut = AddCheckbox(rightPanel, "enableSellJunkShortcut", DaggerfallUnity.Settings.EnableSellJunkShortcut);
+            passiveMagickaRegen = AddCheckbox(rightPanel, "passiveMagickaRegen", DaggerfallUnity.Settings.PassiveMagickaRegen);
+            passiveMagickaRegenSpeed = AddSlider(rightPanel, "passiveMagickaRegenSpeed", 0.5f, 2.0f, DaggerfallUnity.Settings.PassiveMagickaRegenSpeed);
+            enableVisualPresets = AddCheckbox(rightPanel, "enableVisualPresets", DaggerfallUnity.Settings.EnableVisualPresets);
+            enableFoldableLayoutAdapter = AddCheckbox(rightPanel, "enableFoldableLayoutAdapter", DaggerfallUnity.Settings.EnableFoldableLayoutAdapter);
         }
 
         private void Interface(Panel leftPanel, Panel rightPanel)
@@ -367,7 +430,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             runInBackground = AddCheckbox(leftPanel, "runInBackground", DaggerfallUnity.Settings.RunInBackground);
             qualityLevel = AddSlider(leftPanel, "qualityLevel", DaggerfallUnity.Settings.QualityLevel, TextManager.Instance.GetLocalizedTextList("qualitySettings", TextCollections.TextSettings));
             qualityLevel.OnScroll += QualityLevel_OnScroll;
-            framerate = AddSlider(leftPanel, "framerate", 5, 120, DaggerfallUnity.Settings.TargetFrameRate == 0 ? 30 : DaggerfallUnity.Settings.TargetFrameRate);
+            framerate = AddSlider(leftPanel, "framerate", 5, 120, DaggerfallUnity.Settings.TargetFrameRate <= 0 ? 60 : DaggerfallUnity.Settings.TargetFrameRate);
             framerate.OnScroll += Framerate_OnScroll;
             string[] filterModes = TextManager.Instance.GetLocalizedTextList("filterModes", TextCollections.TextSettings);
             mainFilterMode = AddSlider(leftPanel, "mainFilterMode", DaggerfallUnity.Settings.MainFilterMode, filterModes);
@@ -393,6 +456,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exteriorLightShadows = AddCheckbox(rightPanel, "exteriorLightShadows", DaggerfallUnity.Settings.ExteriorLightShadows);
             ambientLitInteriors = AddCheckbox(rightPanel, "ambientLitInteriors", DaggerfallUnity.Settings.AmbientLitInteriors);
             enableObjectCulling = AddCheckbox(rightPanel, "enableObjectCulling", DaggerfallUnity.Settings.EnableObjectCulling);
+
+            AddSectionTitle(rightPanel, "visualPresets");
+            AddButton(rightPanel, "Moody Dark Fantasy", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.MoodyDarkFantasy);
+            });
+            AddButton(rightPanel, "Crisp Modern", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.CrispModern);
+            });
+            AddButton(rightPanel, "Classic DOS", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.ClassicDos);
+            });
+
             string textureArrayLabel = TextManager.Instance.GetLocalizedText("textureArrayLabel", TextCollections.TextSettings);
             if (!SystemInfo.supports2DArrayTextures)
                 textureArrayLabel += TextManager.Instance.GetLocalizedText("unsupported", TextCollections.TextSettings);
@@ -450,6 +531,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.WeaponAttackThreshold = Mathf.Clamp(weaponAttackThresholdValue, 0.001f, 1.0f);
             DaggerfallUnity.Settings.BowDrawback = bowDrawback.IsChecked;
             DaggerfallUnity.Settings.ToggleSneak = toggleSneak.IsChecked;
+            DaggerfallUnity.Settings.ForceControllerLookSmoothing = forceControllerLookSmoothing.IsChecked;
+            DaggerfallUnity.Settings.ContextualInteract = contextualInteract.IsChecked;
+            DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad = autoHideTouchControlsWithGamepad.IsChecked;
+            DaggerfallUnity.Settings.GamepadButtonTester = gamepadButtonTester.IsChecked;
+            DaggerfallUnity.Settings.ShowEnemyHealthBars = showEnemyHealthBars.IsChecked;
+            DaggerfallUnity.Settings.ShowFloatingCombatText = showFloatingCombatText.IsChecked;
+            DaggerfallUnity.Settings.EnableRadialWheel = enableRadialWheel.IsChecked;
+            DaggerfallUnity.Settings.EnableModernMelee = enableModernMelee.IsChecked;
+            DaggerfallUnity.Settings.EnableCombatHitStop = enableCombatHitStop.IsChecked;
+            DaggerfallUnity.Settings.EnableCombatScreenShake = enableCombatScreenShake.IsChecked;
+            DaggerfallUnity.Settings.EnableDamageDirectionIndicators = enableDamageDirectionIndicators.IsChecked;
+            DaggerfallUnity.Settings.EnableSoftLockOn = enableSoftLockOn.IsChecked;
+            DaggerfallUnity.Settings.EnableCompassBar = enableCompassBar.IsChecked;
+            DaggerfallUnity.Settings.EnableQuickLoot = enableQuickLoot.IsChecked;
+            DaggerfallUnity.Settings.EnableQuestTracker = enableQuestTracker.IsChecked;
+            DaggerfallUnity.Settings.EnableSmartAutoSave = enableSmartAutoSave.IsChecked;
+            DaggerfallUnity.Settings.EnableInventoryGridNav = enableInventoryGridNav.IsChecked;
+            DaggerfallUnity.Settings.EnableGearStatCompare = enableGearStatCompare.IsChecked;
+            DaggerfallUnity.Settings.EnableSellJunkShortcut = enableSellJunkShortcut.IsChecked;
+            DaggerfallUnity.Settings.PassiveMagickaRegen = passiveMagickaRegen.IsChecked;
+            DaggerfallUnity.Settings.PassiveMagickaRegenSpeed = Mathf.Clamp(passiveMagickaRegenSpeed.GetValue(), 0.5f, 2.0f);
+            DaggerfallUnity.Settings.EnableVisualPresets = enableVisualPresets.IsChecked;
+            DaggerfallUnity.Settings.EnableFoldableLayoutAdapter = enableFoldableLayoutAdapter.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -528,12 +632,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.ExteriorLightShadows = exteriorLightShadows.IsChecked;
             DaggerfallUnity.Settings.AmbientLitInteriors = ambientLitInteriors.IsChecked;
             DaggerfallUnity.Settings.EnableObjectCulling = enableObjectCulling.IsChecked;
-            float lastFramerate = DaggerfallUnity.Settings.TargetFrameRate == 0 ? 30 : DaggerfallUnity.Settings.TargetFrameRate;
+            float lastFramerate = DaggerfallUnity.Settings.TargetFrameRate <= 0 ? 60 : DaggerfallUnity.Settings.TargetFrameRate;
             if (framerate.Value != lastFramerate)
             {
                 DaggerfallUnity.Settings.TargetFrameRate = framerate.Value;
                 Application.targetFrameRate = framerate.Value;
             }
+#if UNITY_ANDROID || UNITY_IOS
+            // Keep Android unlocked from the 30 fps VSync trap whenever graphics settings are saved
+            QualitySettings.vSyncCount = 0;
+            DaggerfallUnity.Settings.VSync = false;
+            if (DaggerfallUnity.Settings.TargetFrameRate <= 0)
+            {
+                DaggerfallUnity.Settings.TargetFrameRate = 60;
+                Application.targetFrameRate = 60;
+            }
+#endif
 
             /* Accessibility */
             DaggerfallUnity.Settings.AutomapTempleColor = automapTempleColor.BackgroundColor;
@@ -838,6 +952,104 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Object Culling";
                 case "enableObjectCullingInfo":
                     return "Cull distant objects to improve performance";
+                case "showEnemyHealthBars":
+                    return "Enemy Health Bars";
+                case "showEnemyHealthBarsInfo":
+                    return "Show modern health bars above damaged or targeted enemies";
+                case "showFloatingCombatText":
+                    return "Floating Combat Text";
+                case "showFloatingCombatTextInfo":
+                    return "Show floating damage numbers and combat feedback at impact points";
+                case "forceControllerLookSmoothing":
+                    return "Force controller look smoothing";
+                case "forceControllerLookSmoothingInfo":
+                    return "Always smooth right-stick look even when mouse look smoothing is off";
+                case "contextualInteract":
+                    return "Contextual Interact";
+                case "contextualInteractInfo":
+                    return "A/Interact uses Grab near loot, Talk near NPCs, otherwise Activate";
+                case "autoHideTouchControlsWithGamepad":
+                    return "Auto-hide touch controls with gamepad";
+                case "autoHideTouchControlsWithGamepadInfo":
+                    return "Hides on-screen touch controls when a gamepad is used; tap screen to restore";
+                case "gamepadButtonTester":
+                    return "Gamepad Button Tester";
+                case "gamepadButtonTesterInfo":
+                    return "Shows a live overlay of Xbox button/trigger/stick input for testing";
+                case "modernUX":
+                    return "Modern UX";
+                case "modernUXPass2":
+                    return "Modern UX (Pass 2)";
+                case "visualPresets":
+                    return "Visual Presets";
+                case "enableRadialWheel":
+                    return "Quick-Slot Radial Wheel (Hold LB)";
+                case "enableRadialWheelInfo":
+                    return "Hold LB for an 8-slot weapon/spell/potion/torch wheel with soft time-slow";
+                case "enableModernMelee":
+                    return "Tap-to-Swing / Heavy Attack";
+                case "enableModernMeleeInfo":
+                    return "Tap RT for a light swing; hold RT for a charged heavy strike";
+                case "enableCombatHitStop":
+                    return "Combat Hit-Stop";
+                case "enableCombatHitStopInfo":
+                    return "Brief micro-pause on solid melee hits and crits";
+                case "enableCombatScreenShake":
+                    return "Combat Screen Shake";
+                case "enableCombatScreenShakeInfo":
+                    return "Subtle camera shake scaled to hit intensity";
+                case "enableDamageDirectionIndicators":
+                    return "Damage Direction Arcs";
+                case "enableDamageDirectionIndicatorsInfo":
+                    return "Red arcs show which direction incoming hits came from";
+                case "enableSoftLockOn":
+                    return "Soft Target Lock-On (R3)";
+                case "enableSoftLockOnInfo":
+                    return "Press Right Stick to soft-lock the nearest enemy in view";
+                case "enableCompassBar":
+                    return "Top Compass Bar";
+                case "enableCompassBarInfo":
+                    return "Skyrim-style compass with town shops and quest markers (no dungeon exits)";
+                case "enableQuickLoot":
+                    return "Quick Loot Popup";
+                case "enableQuickLootInfo":
+                    return "Fallout-style loot list when looking at corpses/containers";
+                case "enableQuestTracker":
+                    return "Active Quest Tracker";
+                case "enableQuestTrackerInfo":
+                    return "Show a pinned quest objective on the HUD";
+                case "enableSmartAutoSave":
+                    return "Smart Auto-Save";
+                case "enableSmartAutoSaveInfo":
+                    return "Auto-save on dungeon enter/exit, fast travel, and rest (throttled)";
+                case "enableInventoryGridNav":
+                    return "Cursor-Free Inventory Grids";
+                case "enableInventoryGridNavInfo":
+                    return "D-Pad/stick navigates item slots; LB/RB tabs; LT/RT panes; A use, X info, B close";
+                case "enableGearStatCompare":
+                    return "Instant Gear Stat Compare";
+                case "enableGearStatCompareInfo":
+                    return "Shows damage/armor delta vs equipped gear when highlighting weapons or armor";
+                case "enableSellJunkShortcut":
+                    return "Sell Junk (Y at Shops)";
+                case "enableSellJunkShortcutInfo":
+                    return "In Sell mode, Y sells unequipped non-magical clutter after confirmation";
+                case "passiveMagickaRegen":
+                    return "Passive Magicka Regen";
+                case "passiveMagickaRegenInfo":
+                    return "Skyrim-style magicka regeneration while awake (slower near enemies)";
+                case "passiveMagickaRegenSpeed":
+                    return "Magicka Regen Speed";
+                case "passiveMagickaRegenSpeedInfo":
+                    return "Multiplier for passive magicka regen (0.5× – 2.0×)";
+                case "enableVisualPresets":
+                    return "One-Tap Visual Presets";
+                case "enableVisualPresetsInfo":
+                    return "Allow Moody / Crisp / Classic preset buttons to apply live graphics settings";
+                case "enableFoldableLayoutAdapter":
+                    return "Z Fold HUD Scaling";
+                case "enableFoldableLayoutAdapterInfo":
+                    return "Auto-adjust HUD scale, safe margins, and FOV when the screen folds/unfolds";
                 default:
                     return "<TextError-NotFound>";
             }

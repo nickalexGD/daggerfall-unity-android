@@ -214,7 +214,7 @@ namespace DaggerfallWorkshop.Game
             if (mainCamera == null)
                 return;
 
-            // Change activate mode
+            // Classic mode switching (still available when Contextual Interact is off, or via hotkeys)
             if (InputManager.Instance.ActionStarted(InputManager.Actions.StealMode))
                 ChangeInteractionMode(PlayerActivateModes.Steal);
             else if (InputManager.Instance.ActionStarted(InputManager.Actions.GrabMode))
@@ -223,6 +223,9 @@ namespace DaggerfallWorkshop.Game
                 ChangeInteractionMode(PlayerActivateModes.Info);
             else if (InputManager.Instance.ActionStarted(InputManager.Actions.TalkMode))
                 ChangeInteractionMode(PlayerActivateModes.Talk);
+
+            // Live context prompt near crosshair
+            UpdateContextualPrompt();
 
             // Do not do scene activation if player has cursor active over large HUD
             if (GameManager.Instance.PlayerMouseLook.cursorActive &&
@@ -276,36 +279,7 @@ namespace DaggerfallWorkshop.Game
             // Player activates object
             if (InputManager.Instance.ActionComplete(InputManager.Actions.ActivateCenterObject))
             {
-                // Fire ray into scene from active mouse cursor or camera
-                Ray ray = new Ray();
-                if (GameManager.Instance.PlayerMouseLook.cursorActive)
-                {
-                    if (DaggerfallUnity.Settings.RetroRenderingMode > 0)
-                    {
-                        // Need to scale screen mouse position to match actual viewport area when retro rendering enabled
-                        // Also need to account for when large HUD is enabled and docked as this changes the retro viewport area
-                        // Undocked large HUD does not change retro viewport area
-                        float largeHUDHeight = 0;
-                        if (DaggerfallUI.Instance.DaggerfallHUD != null && DaggerfallUI.Instance.DaggerfallHUD.LargeHUD.Enabled && DaggerfallUnity.Settings.LargeHUDDocked)
-                            largeHUDHeight = DaggerfallUI.Instance.DaggerfallHUD.LargeHUD.ScreenHeight;
-                        Vector3 mousePosition = InputManager.Instance.MousePosition;
-                        float xm = mousePosition.x / AScreen.width;
-                        float ym = (mousePosition.y - largeHUDHeight) / (AScreen.height - largeHUDHeight);
-                        Vector2 retroMousePos = new Vector2(mainCamera.targetTexture.width * xm, mainCamera.targetTexture.height * ym);
-                        ray = mainCamera.ScreenPointToRay(retroMousePos);
-                        //Debug.Log(retroMousePos);
-                    }
-                    else
-                    {
-                        // Ray from mouse position into viewport
-                        ray = mainCamera.ScreenPointToRay(InputManager.Instance.MousePosition);
-                    }
-                }
-                else
-                {
-                    // Ray from camera crosshair position
-                    ray = new Ray(mainCamera.transform.position, mainCamera.transform.forward);
-                }
+                Ray ray = GetActivationRay();
 
                 // Test ray against scene
                 RaycastHit hit;
@@ -313,6 +287,13 @@ namespace DaggerfallWorkshop.Game
                     DFULayerMasks.CorporealMaskWithPlayerExcluded | (1 << LayerMask.NameToLayer("Ignore Raycast"))); // why are loot containers "Ignore Raycast" when we absolutely use a raycast to interact with them???
                 if (hitSomething)
                 {
+                    // Contextual Interact: auto-pick Talk / Steal / Grab / Info from look target
+                    if (DaggerfallUnity.Settings.ContextualInteract)
+                    {
+                        string prompt;
+                        currentMode = ResolveContextualMode(hit, out prompt);
+                    }
+
                     bool hitBuilding = false;
                     bool buildingUnlocked = false;
                     int buildingLockValue = 0;
@@ -386,7 +367,17 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallLoot loot;
                     if (LootCheck(hit, out loot))
                     {
-                        ActivateLootContainer(hit, loot);
+                        // Quick Loot HUD already handles A/X/Y — do not open full inventory on A
+                        if (DaggerfallUnity.Settings.EnableQuickLoot
+                            && HUDQuickLoot.IsVisible
+                            && HUDQuickLoot.ActiveLoot == loot)
+                        {
+                            // no-op
+                        }
+                        else
+                        {
+                            ActivateLootContainer(hit, loot);
+                        }
                     }
 
                     // Check for bulletin board object hit
@@ -1421,6 +1412,170 @@ namespace DaggerfallWorkshop.Game
             // Present new mode to player
             if (showText)
                 DaggerfallUI.SetMidScreenText(TextManager.Instance.GetLocalizedText("interactionIsNowInMode").Replace("%s", modeText));
+        }
+
+        Ray GetActivationRay()
+        {
+            if (GameManager.Instance.PlayerMouseLook.cursorActive)
+            {
+                if (DaggerfallUnity.Settings.RetroRenderingMode > 0)
+                {
+                    float largeHUDHeight = 0;
+                    if (DaggerfallUI.Instance.DaggerfallHUD != null && DaggerfallUI.Instance.DaggerfallHUD.LargeHUD.Enabled && DaggerfallUnity.Settings.LargeHUDDocked)
+                        largeHUDHeight = DaggerfallUI.Instance.DaggerfallHUD.LargeHUD.ScreenHeight;
+                    Vector3 mousePosition = InputManager.Instance.MousePosition;
+                    float xm = mousePosition.x / AScreen.width;
+                    float ym = (mousePosition.y - largeHUDHeight) / (AScreen.height - largeHUDHeight);
+                    Vector2 retroMousePos = new Vector2(mainCamera.targetTexture.width * xm, mainCamera.targetTexture.height * ym);
+                    return mainCamera.ScreenPointToRay(retroMousePos);
+                }
+                return mainCamera.ScreenPointToRay(InputManager.Instance.MousePosition);
+            }
+            return new Ray(mainCamera.transform.position, mainCamera.transform.forward);
+        }
+
+        void UpdateContextualPrompt()
+        {
+            var hud = DaggerfallUI.Instance != null ? DaggerfallUI.Instance.DaggerfallHUD : null;
+            if (hud == null || hud.ContextPrompt == null)
+                return;
+
+            if (!DaggerfallUnity.Settings.ContextualInteract || GameManager.IsGamePaused)
+            {
+                hud.ContextPrompt.SetPrompt(string.Empty);
+                return;
+            }
+
+            Ray ray = GetActivationRay();
+            RaycastHit hit;
+            if (!Physics.Raycast(ray, out hit, RayDistance,
+                DFULayerMasks.CorporealMaskWithPlayerExcluded | (1 << LayerMask.NameToLayer("Ignore Raycast"))))
+            {
+                hud.ContextPrompt.SetPrompt(string.Empty);
+                return;
+            }
+
+            string prompt;
+            ResolveContextualMode(hit, out prompt);
+            hud.ContextPrompt.SetPrompt(prompt);
+        }
+
+        bool IsPlayerSneakingOrCrouching()
+        {
+            PlayerMotor motor = GameManager.Instance.PlayerMotor;
+            PlayerSpeedChanger speed = GameManager.Instance.SpeedChanger;
+            return (motor != null && motor.IsCrouching) || (speed != null && speed.isSneaking);
+        }
+
+        PlayerActivateModes ResolveContextualMode(RaycastHit hit, out string prompt)
+        {
+            prompt = string.Empty;
+            bool sneak = IsPlayerSneakingOrCrouching();
+            string btn = XboxButtonNames.A;
+
+            // NPCs → Talk (or Pickpocket when sneaking)
+            MobilePersonNPC mobileNpc;
+            if (MobilePersonMotorCheck(hit, out mobileNpc))
+            {
+                if (sneak)
+                {
+                    prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
+                    return PlayerActivateModes.Steal;
+                }
+                prompt = XboxButtonNames.FormatPrompt(btn, "Talk");
+                return PlayerActivateModes.Talk;
+            }
+
+            StaticNPC npc;
+            if (NPCCheck(hit, out npc))
+            {
+                if (sneak)
+                {
+                    prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
+                    return PlayerActivateModes.Steal;
+                }
+                prompt = XboxButtonNames.FormatPrompt(btn, "Talk");
+                return PlayerActivateModes.Talk;
+            }
+
+            // Enemies → Info normally; Steal/pickpocket classes when sneaking
+            DaggerfallEntityBehaviour mobileEnemyBehaviour;
+            if (MobileEnemyCheck(hit, out mobileEnemyBehaviour))
+            {
+                if (sneak && mobileEnemyBehaviour.EntityType == EntityTypes.EnemyClass)
+                {
+                    prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
+                    return PlayerActivateModes.Steal;
+                }
+                prompt = XboxButtonNames.FormatPrompt(btn, "Inspect");
+                return PlayerActivateModes.Info;
+            }
+
+            // Loot / corpses / containers (steal shop goods when crouching)
+            DaggerfallLoot loot;
+            if (LootCheck(hit, out loot))
+            {
+                if (sneak && loot.ContainerType == LootContainerTypes.ShopShelves)
+                {
+                    prompt = XboxButtonNames.FormatPrompt(btn, "Steal");
+                    return PlayerActivateModes.Steal;
+                }
+                if (DaggerfallUnity.Settings.EnableQuickLoot
+                    && loot.ContainerType != LootContainerTypes.ShopShelves
+                    && loot.ContainerType != LootContainerTypes.HouseContainers
+                    && loot.Items != null && loot.Items.Count > 0)
+                {
+                    prompt = "[A] Take  [X] All  [Y] Full";
+                    return PlayerActivateModes.Grab;
+                }
+                prompt = XboxButtonNames.FormatPrompt(btn, loot.ContainerType == LootContainerTypes.CorpseMarker ? "Loot" : "Open");
+                return PlayerActivateModes.Grab;
+            }
+
+            // Doors / switches / actions → Open / Activate
+            DaggerfallActionDoor actionDoor;
+            if (ActionDoorCheck(hit, out actionDoor))
+            {
+                prompt = XboxButtonNames.FormatPrompt(btn, "Open");
+                return PlayerActivateModes.Grab;
+            }
+
+            DaggerfallAction action;
+            if (ActionCheck(hit, out action))
+            {
+                prompt = XboxButtonNames.FormatPrompt(btn, "Activate");
+                return PlayerActivateModes.Grab;
+            }
+
+            Transform doorOwner;
+            DaggerfallStaticDoors doors = GetDoors(hit.transform, out doorOwner);
+            if (doors)
+            {
+                prompt = XboxButtonNames.FormatPrompt(btn, "Open");
+                return PlayerActivateModes.Grab;
+            }
+
+            // Buildings / signs → Inspect
+            Transform buildingOwner;
+            DaggerfallStaticBuildings buildings = GetBuildings(hit.transform, out buildingOwner);
+            StaticBuilding building;
+            if (buildings && buildings.HasHit(hit.point, out building))
+            {
+                prompt = XboxButtonNames.FormatPrompt(btn, "Inspect");
+                return PlayerActivateModes.Info;
+            }
+
+            // Furniture / misc activables
+            if (hit.transform.GetComponent<DaggerfallLadder>() || hit.transform.GetComponent<DaggerfallBookshelf>()
+                || hit.transform.GetComponent<IPlayerActivable>() != null)
+            {
+                prompt = XboxButtonNames.FormatPrompt(btn, "Activate");
+                return PlayerActivateModes.Grab;
+            }
+
+            // Default grab / interact
+            prompt = XboxButtonNames.FormatPrompt(btn, "Interact");
+            return PlayerActivateModes.Grab;
         }
 
         /// <summary>

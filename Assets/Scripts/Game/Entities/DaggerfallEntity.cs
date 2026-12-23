@@ -325,7 +325,22 @@ namespace DaggerfallWorkshop.Game.Entity
                 }
             }
 
-            return SetHealth(currentHealth - amount);
+            // Capture spell / DoT / other damage deltas for floating combat text on enemies
+            // (WeaponManager / DamageHealthFromSource set SuppressNextHealthFeedback when they already reported.)
+            int before = currentHealth;
+            int result = SetHealth(currentHealth - amount);
+            int delta = before - result;
+            if (delta > 0
+                && !CombatFeedback.SuppressNextHealthFeedback
+                && EntityBehaviour != null
+                && (EntityBehaviour.EntityType == EntityTypes.EnemyMonster || EntityBehaviour.EntityType == EntityTypes.EnemyClass))
+            {
+                CombatFeedback.Spawn(CombatFeedback.GetEntityAnchor(EntityBehaviour), delta, CombatTextKind.SpellDamage);
+                CombatFeedback.MarkEnemyDamaged(EntityBehaviour);
+            }
+            CombatFeedback.SuppressNextHealthFeedback = false;
+
+            return result;
         }
 
         public virtual int SetHealth(int amount, bool restoreMode = false)
