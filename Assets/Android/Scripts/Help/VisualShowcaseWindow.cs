@@ -40,7 +40,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float width = unfolded ? 300f : 292f;
-            float height = unfolded ? 170f : 168f;
+            float height = unfolded ? 182f : 180f;
 
             panel = new Panel
             {
@@ -80,15 +80,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddActionButton(194, 110, 48, 14, "Thunder", () => SetWeather(WeatherType.Thunder));
             AddActionButton(244, 110, 40, 14, "Snow", () => SetWeather(WeatherType.Snow));
 
-            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 132), string.Empty, panel);
+            // Phase 3 — Armory & Story Preview (compact, optional)
+            AddSectionHeader(8, 128, "D — Phase 3 Armory & Story Preview");
+            AddActionButton(10, 140, 135, 12, "Equip Next Retro Blade", () =>
+            {
+                if (UniqueLootManager.Instance != null)
+                    UniqueLootManager.Instance.EquipPreviewNextBlade();
+                else
+                    DaggerfallUI.AddHUDText("Unique loot not ready.");
+            });
+            AddActionButton(152, 140, 135, 12, "Open Chronicle & Contracts", () =>
+            {
+                uiManager.PushWindow(new ModernChronicleWindow(uiManager));
+            });
+
+            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 154), string.Empty, panel);
             statusLabel.TextColor = new Color(0.75f, 0.88f, 1f);
             statusLabel.ShadowColor = Color.clear;
-            statusLabel.TextScale = 0.7f;
+            statusLabel.TextScale = 0.65f;
             statusLabel.WrapText = true;
             statusLabel.WrapWords = true;
             statusLabel.MaxWidth = (int)(width - 16);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 14),
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12),
                 "A Activate   B Back to Gameplay   D-Pad Navigate", panel);
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;

@@ -21,6 +21,11 @@ namespace DaggerfallWorkshop.Game
         string destRegionName = string.Empty;
         Vector3 destWorldHint;
 
+        // Phase 3 modern objective pin (independent of classic QuestMachine UIDs)
+        bool modernPinActive;
+        string modernPinTitle = string.Empty;
+        string modernPinBody = string.Empty;
+
         void Awake()
         {
             Instance = this;
@@ -47,9 +52,11 @@ namespace DaggerfallWorkshop.Game
             if (quest == null)
             {
                 Clear();
+                ClearModernPin();
                 return;
             }
 
+            modernPinActive = false;
             pinnedQuestUid = quest.UID;
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
@@ -99,8 +106,63 @@ namespace DaggerfallWorkshop.Game
             destRegionName = string.Empty;
         }
 
+        public void PinModernObjective(string title, string body)
+        {
+            modernPinActive = true;
+            modernPinTitle = title ?? string.Empty;
+            modernPinBody = body ?? string.Empty;
+            // Mirror into classic pin fields so HUDQuestTracker / compass text keep working
+            pinnedQuestUid = 1; // non-zero sentinel — classic quest lookups treat missing UID as clear
+            pinnedTitle = modernPinTitle;
+            pinnedBody = modernPinBody;
+        }
+
+        public void ClearModernPin()
+        {
+            if (!modernPinActive)
+                return;
+            modernPinActive = false;
+            modernPinTitle = string.Empty;
+            modernPinBody = string.Empty;
+            if (pinnedQuestUid == 1)
+                Clear();
+        }
+
+        public void RefreshModernPin()
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+
+            // Prefer first incomplete active arc
+            for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+            {
+                var arc = ModernQuestCatalog.Arcs[i];
+                var state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
+                if (state.Completed || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+                PinModernObjective(arc.Title, ModernQuestCatalog.DescribePin(arc.Id, state.StageId));
+                return;
+            }
+
+            var contracts = ModernQuestStateStore.Instance.GetActiveContracts();
+            if (contracts.Count > 0)
+            {
+                PinModernObjective(contracts[0].Title, contracts[0].ObjectiveHint);
+                return;
+            }
+
+            ClearModernPin();
+        }
+
         public bool TryGetPinnedText(out string title, out string body)
         {
+            if (modernPinActive)
+            {
+                title = modernPinTitle;
+                body = modernPinBody;
+                return true;
+            }
+
             title = pinnedTitle;
             body = pinnedBody;
             if (pinnedQuestUid == 0)

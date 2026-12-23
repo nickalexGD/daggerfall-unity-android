@@ -127,6 +127,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableTownTopography;
         Checkbox enableTownRegionalDressing;
         Checkbox enableInteriorDressing;
+        Checkbox enableCustomWeaponVisuals;
+        Checkbox enableModernChronicleQuests;
         Checkbox alternateMusic;
 
         // Interface
@@ -356,6 +358,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableTownTopography = AddCheckbox(rightPanel, "enableTownTopography", DaggerfallUnity.Settings.EnableTownTopography);
             enableTownRegionalDressing = AddCheckbox(rightPanel, "enableTownRegionalDressing", DaggerfallUnity.Settings.EnableTownRegionalDressing);
             enableInteriorDressing = AddCheckbox(rightPanel, "enableInteriorDressing", DaggerfallUnity.Settings.EnableInteriorDressing);
+
+            // Phase 3 — Custom weapons & chronicle
+            AddSectionTitle(rightPanel, "modernUXPhase3");
+            enableCustomWeaponVisuals = AddCheckbox(rightPanel, "enableCustomWeaponVisuals", DaggerfallUnity.Settings.EnableCustomWeaponVisuals);
+            enableModernChronicleQuests = AddCheckbox(rightPanel, "enableModernChronicleQuests", DaggerfallUnity.Settings.EnableModernChronicleQuests);
         }
 
         private void Interface(Panel leftPanel, Panel rightPanel)
@@ -572,6 +579,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableTownTopography = enableTownTopography.IsChecked;
             DaggerfallUnity.Settings.EnableTownRegionalDressing = enableTownRegionalDressing.IsChecked;
             DaggerfallUnity.Settings.EnableInteriorDressing = enableInteriorDressing.IsChecked;
+            DaggerfallUnity.Settings.EnableCustomWeaponVisuals = enableCustomWeaponVisuals.IsChecked;
+            DaggerfallUnity.Settings.EnableModernChronicleQuests = enableModernChronicleQuests.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -1087,6 +1096,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Auto-adjust HUD scale, safe margins, and FOV when the screen folds/unfolds";
                 case "modernUXPhase2":
                     return "Modern UX (Phase 2)";
+                case "modernUXPhase3":
+                    return "Modern UX (Phase 3)";
+                case "enableCustomWeaponVisuals":
+                    return "Custom Retro Weapon Visuals & Swing Feel";
+                case "enableCustomWeaponVisualsInfo":
+                    return "Point-filtered first-person legendary blades with smooth 60fps swing arcs";
+                case "enableModernChronicleQuests":
+                    return "Chronicle Quests & Tavern Contracts";
+                case "enableModernChronicleQuestsInfo":
+                    return "Branching story hooks, chronicle UI, and endless tavern contract board";
                 case "enableWorldAtmosphere":
                     return "World Atmosphere (Fog & Particles)";
                 case "enableWorldAtmosphereInfo":

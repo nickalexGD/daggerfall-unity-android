@@ -661,6 +661,8 @@ namespace DaggerfallWorkshop.Game
                         CombatFeedback.MarkEnemyDamaged(entityBehaviour);
                         CombatJuiceController.OnPlayerDealtMeleeHit(damage,
                             CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike);
+                        UniqueLootManager.OnMeleeHit(enemyEntity, damage, strikingWeapon,
+                            CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike);
                     }
 
                     // Remove health (suppress duplicate floating text from DecreaseHealth hook)

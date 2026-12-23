@@ -324,6 +324,10 @@ namespace DaggerfallWorkshop
         public bool EnableTownRegionalDressing { get; set; }
         public bool EnableInteriorDressing { get; set; }
 
+        // Phase 3 — Custom weapon visuals & branching chronicle (default ON)
+        public bool EnableCustomWeaponVisuals { get; set; }
+        public bool EnableModernChronicleQuests { get; set; }
+
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
         public float WeaponAttackThreshold { get; set; }
@@ -626,6 +630,8 @@ namespace DaggerfallWorkshop
             EnableTownTopography = GetBool(sectionControls, "EnableTownTopography");
             EnableTownRegionalDressing = GetBool(sectionControls, "EnableTownRegionalDressing");
             EnableInteriorDressing = GetBool(sectionControls, "EnableInteriorDressing");
+            EnableCustomWeaponVisuals = GetBool(sectionControls, "EnableCustomWeaponVisuals");
+            EnableModernChronicleQuests = GetBool(sectionControls, "EnableModernChronicleQuests");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -855,6 +861,8 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "EnableTownTopography", EnableTownTopography);
             SetBool(sectionControls, "EnableTownRegionalDressing", EnableTownRegionalDressing);
             SetBool(sectionControls, "EnableInteriorDressing", EnableInteriorDressing);
+            SetBool(sectionControls, "EnableCustomWeaponVisuals", EnableCustomWeaponVisuals);
+            SetBool(sectionControls, "EnableModernChronicleQuests", EnableModernChronicleQuests);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);
