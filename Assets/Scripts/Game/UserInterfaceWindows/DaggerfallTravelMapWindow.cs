@@ -372,17 +372,56 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             distance = null;
         }
 
+        // Smooth gamepad zoom level (1 = fully zoomed out crop factor; higher = closer)
+        protected float smoothZoomFactor = 2f;
+
         public override void Update()
         {
             base.Update();
 
             // Toggle window closed with same hotkey used to open it
-            if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp())
+            if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp()
+                || (GamepadMapInput.IsActive && GamepadMapInput.BackPressed))
             {
                 if (RegionSelected)
                     CloseRegionPanel();
                 else
                     CloseWindow();
+            }
+
+            // Gamepad: stick pan + trigger zoom; Y/Back flips to local automap; A selects
+            if (GamepadMapInput.IsActive && RegionSelected)
+            {
+                Vector2 pan = GamepadMapInput.GetPanDelta();
+                if (pan.sqrMagnitude > 0.0001f)
+                {
+                    zoom = true;
+                    zoomPosition += new Vector2(pan.x * 0.35f, -pan.y * 0.35f);
+                    ZoomMapTextures();
+                }
+
+                float zoomDelta = GamepadMapInput.GetZoomDelta();
+                if (Mathf.Abs(zoomDelta) > 0.0001f)
+                {
+                    zoom = true;
+                    smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 3f, 1.25f, 6f);
+                    zoomfactor = Mathf.RoundToInt(smoothZoomFactor);
+                    if (zoomfactor < 2) zoomfactor = 2;
+                    ZoomMapTextures();
+                }
+
+                if (GamepadMapInput.FlipMapPressed)
+                {
+                    CloseWindow();
+                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+                    return;
+                }
+            }
+            else if (GamepadMapInput.IsActive && GamepadMapInput.FlipMapPressed)
+            {
+                CloseWindow();
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+                return;
             }
 
             // Input handling
@@ -402,6 +441,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (RegionSelected)
             {
+                if (GamepadMapInput.IsActive && GamepadMapInput.SelectPressed)
+                {
+                    ClickHandler(NativePanel, currentMousePos);
+                }
+
                 if (InputManager.Instance.GetMouseButtonUp(1))
                 {
                     // Zoom to mouse position

@@ -42,6 +42,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         EscortingNPCFacePanel escortingFaces = new EscortingNPCFacePanel();
         HUDQuestDebugger questDebugger = new HUDQuestDebugger();
         HUDActiveSpells activeSpells = new HUDActiveSpells();
+        HUDEquippedSpell equippedSpellHud = new HUDEquippedSpell();
+        HUDContextPrompt contextPrompt = new HUDContextPrompt();
         HUDLarge largeHUD = new HUDLarge();
         Panel debugPanel = null;
         bool renderHUD = true;
@@ -113,6 +115,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return activeSpells; }
         }
 
+        public HUDContextPrompt ContextPrompt
+        {
+            get { return contextPrompt; }
+        }
+
+        public HUDEquippedSpell EquippedSpellHud
+        {
+            get { return equippedSpellHud; }
+        }
+
         // Extra debug panel used by random systems. Only one active at a time
         public Panel DebugPanel
         {
@@ -168,6 +180,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             activeSpells.Size = NativePanel.Size;
             activeSpells.HorizontalAlignment = HorizontalAlignment.Center;
             NativePanel.Components.Add(activeSpells);
+
+            equippedSpellHud.Size = NativePanel.Size;
+            NativePanel.Components.Add(equippedSpellHud);
+
+            contextPrompt.Size = NativePanel.Size;
+            NativePanel.Components.Add(contextPrompt);
 
             popupText.Size = NativePanel.Size;
             NativePanel.Components.Add(popupText);

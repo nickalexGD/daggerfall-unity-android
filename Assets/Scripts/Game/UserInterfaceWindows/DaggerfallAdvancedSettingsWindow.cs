@@ -99,6 +99,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox spellShadows;
         Checkbox bowDrawback;
         Checkbox toggleSneak;
+        Checkbox forceControllerLookSmoothing;
+        Checkbox contextualInteract;
+        Checkbox autoHideTouchControlsWithGamepad;
+        Checkbox gamepadButtonTester;
         Checkbox alternateMusic;
 
         // Interface
@@ -260,6 +264,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             weaponAttackThreshold = AddTextbox(leftPanel, "weaponAttackThreshold", DaggerfallUnity.Settings.WeaponAttackThreshold.ToString());
             bowDrawback = AddCheckbox(leftPanel, "bowDrawback", DaggerfallUnity.Settings.BowDrawback);
             toggleSneak = AddCheckbox(leftPanel, "toggleSneak", DaggerfallUnity.Settings.ToggleSneak);
+            forceControllerLookSmoothing = AddCheckbox(leftPanel, "forceControllerLookSmoothing", DaggerfallUnity.Settings.ForceControllerLookSmoothing);
+            contextualInteract = AddCheckbox(leftPanel, "contextualInteract", DaggerfallUnity.Settings.ContextualInteract);
+            autoHideTouchControlsWithGamepad = AddCheckbox(leftPanel, "autoHideTouchControlsWithGamepad", DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad);
+            gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
 
             y = 0;
 
@@ -450,6 +458,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.WeaponAttackThreshold = Mathf.Clamp(weaponAttackThresholdValue, 0.001f, 1.0f);
             DaggerfallUnity.Settings.BowDrawback = bowDrawback.IsChecked;
             DaggerfallUnity.Settings.ToggleSneak = toggleSneak.IsChecked;
+            DaggerfallUnity.Settings.ForceControllerLookSmoothing = forceControllerLookSmoothing.IsChecked;
+            DaggerfallUnity.Settings.ContextualInteract = contextualInteract.IsChecked;
+            DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad = autoHideTouchControlsWithGamepad.IsChecked;
+            DaggerfallUnity.Settings.GamepadButtonTester = gamepadButtonTester.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;

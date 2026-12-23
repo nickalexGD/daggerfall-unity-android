@@ -283,17 +283,26 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
-            if (MouseOverComponent || AlwaysAcceptKeyboardInput)
+            bool acceptNav = MouseOverComponent || AlwaysAcceptKeyboardInput
+                || (InputManager.Instance != null && (InputManager.Instance.UsingController || InputManager.Instance.UsingPhysicalGamepad));
+
+            if (acceptNav)
             {
-                if (DaggerfallUI.Instance.LastKeyCode == KeyCode.UpArrow)
+                bool dpadUp = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp);
+                bool dpadDown = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown);
+                bool dpadLeft = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft);
+                bool dpadRight = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight);
+                bool aSelect = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA);
+
+                if (DaggerfallUI.Instance.LastKeyCode == KeyCode.UpArrow || dpadUp)
                     SelectPrevious();
-                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.DownArrow)
+                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.DownArrow || dpadDown)
                     SelectNext();
-                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.LeftArrow)
+                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.LeftArrow || dpadLeft)
                     HorizontalScrollLeft();
-                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.RightArrow)
+                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.RightArrow || dpadRight)
                     HorizontalScrollRight();
-                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.Return || TouchscreenKeyboardManager.SubmittedInput)
+                else if (DaggerfallUI.Instance.LastKeyCode == KeyCode.Return || TouchscreenKeyboardManager.SubmittedInput || aSelect)
                     UseSelectedItem();
             }
         }

@@ -140,7 +140,8 @@ namespace DaggerfallWorkshop.Game
                 inputY = 0;
             }
 
-            float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && playerMotor.limitDiagonalSpeed) ? .7071f : 1.0f;
+            bool clampDiagonal = playerMotor.limitDiagonalSpeed && !InputManager.Instance.AnalogMovementActive;
+            float inputModifyFactor = (inputX != 0.0f && inputY != 0.0f && clampDiagonal) ? .7071f : 1.0f;
 
             if ((rappelMotor.IsRappelling || airControl || GameManager.Instance.PlayerEntity.IsEnhancedJumping) && frictionMotor.PlayerControl)
             {

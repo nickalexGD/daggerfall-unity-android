@@ -711,6 +711,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Update();
             ResizeGUIelementsOnDemand();
 
+            // Gamepad: left stick pan, LT/RT zoom, B close, Y/Back flip to world map
+            if (GamepadMapInput.IsActive)
+            {
+                Vector2 pan = GamepadMapInput.GetPanDelta();
+                if (pan.sqrMagnitude > 0.0001f)
+                {
+                    float dragSpeedCompensated = dragSpeedInTopView * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
+                    Vector3 translation = cameraAutomap.transform.right * dragSpeedCompensated * pan.x * 0.02f
+                        + cameraAutomap.transform.up * dragSpeedCompensated * pan.y * 0.02f;
+                    cameraAutomap.transform.position += translation;
+                    UpdateAutomapView();
+                }
+
+                float zoomDelta = GamepadMapInput.GetZoomDelta();
+                if (zoomDelta > 0.0001f)
+                    ActionZoomIn(Mathf.Abs(zoomDelta) * 8f);
+                else if (zoomDelta < -0.0001f)
+                    ActionZoomOut(Mathf.Abs(zoomDelta) * 8f);
+
+                if (GamepadMapInput.BackPressed)
+                {
+                    CloseWindow();
+                    return;
+                }
+
+                if (GamepadMapInput.FlipMapPressed)
+                {
+                    CloseWindow();
+                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+                    return;
+                }
+            }
+
             HotkeySequence.KeyModifiers keyModifiers = HotkeySequence.GetKeyboardKeyModifiers();
 
             if (InputManager.Instance.GetBackButtonDown() ||

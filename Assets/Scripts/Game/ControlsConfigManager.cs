@@ -500,7 +500,13 @@ namespace DaggerfallWorkshop.Game
                     break;
             }
 
-            if ((int)key >= (int)KeyCode.JoystickButton0 && (int)key <= (int)KeyCode.JoystickButton19)
+            // Prefer Xbox naming for gamepad KeyCodes (A/B/X/Y, LB/RB, LT/RT, etc.)
+            string xboxName = XboxButtonNames.GetName(key);
+            if (!string.IsNullOrEmpty(xboxName))
+            {
+                text = xboxName;
+            }
+            else if ((int)key >= (int)KeyCode.JoystickButton0 && (int)key <= (int)KeyCode.JoystickButton19)
             {
                 text = "Joy B" + (((int)key - 10) % 20);
             }

@@ -318,6 +318,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             GameManager.Instance.PlayerEntity.Notebook.AddNote(copiedEntries);
         }
 
+        TextLabel gamepadHintsLabel;
+
         public override void Update()
         {
             base.Update();
@@ -329,6 +331,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 if (!string.IsNullOrEmpty(suppressTalkMessage))
                     DaggerfallUI.MessageBox(suppressTalkMessage);
                 return;
+            }
+
+            if (gamepadHintsLabel != null)
+            {
+                gamepadHintsLabel.Enabled = InputManager.Instance != null
+                    && (InputManager.Instance.UsingController || InputManager.Instance.UsingPhysicalGamepad);
             }
         }
 
@@ -600,7 +608,18 @@ namespace DaggerfallWorkshop.Game.UserInterface
             //SetListItems(ref listboxTopic, ref listTopicLocation);
             listboxTopic.OnUseSelectedItem += ListboxTopic_OnUseSelectedItem;
             listboxTopic.OnSelectItem += ListboxTopic_OnSelectItem;
+            listboxTopic.AlwaysAcceptKeyboardInput = true;
             mainPanel.Components.Add(listboxTopic);
+
+            gamepadHintsLabel = new TextLabel();
+            gamepadHintsLabel.Position = new Vector2(110, 178);
+            gamepadHintsLabel.Size = new Vector2(200, 12);
+            gamepadHintsLabel.TextScale = 0.75f;
+            gamepadHintsLabel.TextColor = new Color(0.85f, 0.85f, 0.7f, 0.9f);
+            gamepadHintsLabel.ShadowColor = Color.clear;
+            gamepadHintsLabel.Text = "[A] Select   [B] Back";
+            gamepadHintsLabel.Enabled = false;
+            mainPanel.Components.Add(gamepadHintsLabel);
 
             // Cut out red up/down arrows (topic)
             Texture2D redArrowsTexture = ImageReader.GetTexture(redArrowsTextureName);

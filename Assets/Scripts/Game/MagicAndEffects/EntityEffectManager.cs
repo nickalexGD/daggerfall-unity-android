@@ -60,6 +60,8 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
         bool readySpellDoesNotCostSpellPoints = false;
         int readySpellCastingCost;
         int lastReadySpellCastingCost;
+        int equippedSpellIndex = 0;
+        bool suppressReadySpellHudMessage = false;
 
         DaggerfallEntityBehaviour entityBehaviour = null;
         EntityTypes entityType;
@@ -102,6 +104,13 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
         public EntityEffectBundle LastSpell
         {
             get { return lastSpell; }
+        }
+
+        /// <summary>Index into the player's spellbook for quick-cast / cycling.</summary>
+        public int EquippedSpellIndex
+        {
+            get { return equippedSpellIndex; }
+            set { equippedSpellIndex = Mathf.Max(0, value); }
         }
 
         public DaggerfallEntityBehaviour EntityBehaviour
@@ -253,6 +262,26 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
                     return;
                 }
 
+                // Instant-cast equipped / last-used spell (LT on Xbox layout) — single press, no ready confirmation
+                if (InputManager.Instance.ActionStarted(InputManager.Actions.InstantCastSpell)
+                    && !GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
+                {
+                    TryInstantCastEquippedSpell();
+                    return;
+                }
+
+                // Cycle equipped spell without opening the spellbook
+                if (InputManager.Instance.ActionStarted(InputManager.Actions.PreviousSpell))
+                {
+                    CycleEquippedSpell(-1);
+                    return;
+                }
+                if (InputManager.Instance.ActionStarted(InputManager.Actions.NextSpell))
+                {
+                    CycleEquippedSpell(1);
+                    return;
+                }
+
                 // Recast spell - not available while playing another spell animation
                 if (InputManager.Instance.ActionStarted(InputManager.Actions.RecastSpell) && lastSpell != null &&
                     !GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
@@ -350,7 +379,10 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
             if (readySpell.Settings.TargetType == TargetTypes.CasterOnly)
                 instantCast = true;
 
-            if (IsPlayerEntity && !instantCast)
+            if (IsPlayerEntity)
+                SetEquippedSpellFromSettings(spell.Settings);
+
+            if (IsPlayerEntity && !instantCast && !suppressReadySpellHudMessage)
             {
                 DaggerfallUI.AddHUDText(TextManager.Instance.GetLocalizedText("pressButtonToFireSpell"), 0.4f);
             }
@@ -362,6 +394,113 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
         {
             readySpell = null;
             readySpellDoesNotCostSpellPoints = false;
+        }
+
+        /// <summary>
+        /// Instantly ready and cast the equipped spellbook entry (or last spell) in one press.
+        /// </summary>
+        public bool TryInstantCastEquippedSpell()
+        {
+            if (!IsPlayerEntity || castInProgress)
+                return false;
+
+            if (!GameManager.Instance.PlayerEntity.Items.Contains(ItemGroups.MiscItems, (int)MiscItems.Spellbook))
+            {
+                DaggerfallUI.AddHUDText(TextManager.Instance.GetLocalizedText("noSpellbook"));
+                return false;
+            }
+
+            EntityEffectBundle bundle = GetEquippedSpellBundle();
+            if (bundle == null && lastSpell != null)
+                bundle = lastSpell;
+            if (bundle == null)
+            {
+                DaggerfallUI.AddHUDText("No spell equipped.");
+                return false;
+            }
+
+            suppressReadySpellHudMessage = true;
+            bool ok = SetReadySpell(bundle);
+            suppressReadySpellHudMessage = false;
+            if (!ok || readySpell == null)
+                return false;
+
+            // Caster-only already sets instantCast; force cast for all other target types too
+            CastReadySpell();
+            return true;
+        }
+
+        public EntityEffectBundle GetEquippedSpellBundle()
+        {
+            if (!IsPlayerEntity)
+                return null;
+
+            EffectBundleSettings settings;
+            if (!TryGetEquippedSpellSettings(out settings))
+                return null;
+
+            return new EntityEffectBundle(settings, GameManager.Instance.PlayerEntityBehaviour);
+        }
+
+        public bool TryGetEquippedSpellSettings(out EffectBundleSettings settings)
+        {
+            settings = new EffectBundleSettings();
+            if (!IsPlayerEntity)
+                return false;
+
+            EffectBundleSettings[] spells = GameManager.Instance.PlayerEntity.GetSpells();
+            if (spells == null || spells.Length == 0)
+                return false;
+
+            equippedSpellIndex = Mathf.Clamp(equippedSpellIndex, 0, spells.Length - 1);
+            settings = spells[equippedSpellIndex];
+            return true;
+        }
+
+        public void CycleEquippedSpell(int direction)
+        {
+            if (!IsPlayerEntity)
+                return;
+
+            if (!GameManager.Instance.PlayerEntity.Items.Contains(ItemGroups.MiscItems, (int)MiscItems.Spellbook))
+            {
+                DaggerfallUI.AddHUDText(TextManager.Instance.GetLocalizedText("noSpellbook"));
+                return;
+            }
+
+            EffectBundleSettings[] spells = GameManager.Instance.PlayerEntity.GetSpells();
+            if (spells == null || spells.Length == 0)
+            {
+                DaggerfallUI.AddHUDText("No spells known.");
+                return;
+            }
+
+            equippedSpellIndex = (equippedSpellIndex + direction) % spells.Length;
+            if (equippedSpellIndex < 0)
+                equippedSpellIndex += spells.Length;
+
+            EffectBundleSettings spell = spells[equippedSpellIndex];
+            (int _, int cost) = FormulaHelper.CalculateTotalEffectCosts(spell.Effects, spell.TargetType, null, spell.MinimumCastingCost);
+            DaggerfallUI.AddHUDText(string.Format("{0}  ({1} magicka)", spell.Name, cost), 1.2f);
+        }
+
+        public void SetEquippedSpellFromSettings(EffectBundleSettings settings)
+        {
+            if (!IsPlayerEntity)
+                return;
+
+            EffectBundleSettings[] spells = GameManager.Instance.PlayerEntity.GetSpells();
+            if (spells == null)
+                return;
+
+            for (int i = 0; i < spells.Length; i++)
+            {
+                if (spells[i].Name == settings.Name)
+                {
+                    equippedSpellIndex = i;
+                    return;
+                }
+            }
         }
 
         public void CastNoAnimSpell()
