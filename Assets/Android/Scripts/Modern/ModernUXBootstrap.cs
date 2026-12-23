@@ -31,6 +31,12 @@ namespace DaggerfallWorkshop.Game
             Ensure<WorldAtmosphereController>("WorldAtmosphereController");
             Ensure<TownRegionalDressing>("TownRegionalDressing");
             Ensure<InteriorDressingController>("InteriorDressingController");
+            // Phase 3 — unique loot, custom weapon visuals, branching quests / contracts
+            Ensure<ModernQuestStateStore>("ModernQuestStateStore");
+            Ensure<ModernQuestToast>("ModernQuestToast");
+            Ensure<UniqueLootManager>("UniqueLootManager");
+            Ensure<CustomWeaponVisualController>("CustomWeaponVisualController");
+            Ensure<DynamicQuestDirector>("DynamicQuestDirector");
         }
 
         static void Ensure<T>(string name) where T : Component
