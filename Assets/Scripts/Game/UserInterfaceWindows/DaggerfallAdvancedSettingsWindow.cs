@@ -188,6 +188,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HorizontalSlider terrainDistance;
         HorizontalSlider shadowResolutionMode;
         HorizontalSlider screenOrientationMode;
+        HorizontalSlider androidThermalMode;
         Checkbox dungeonLightShadows;
         Checkbox interiorLightShadows;
         Checkbox exteriorLightShadows;
@@ -497,6 +498,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.ScreenOrientationMode, TextManager.Instance.GetLocalizedTextList("screenOrientationModes", TextCollections.TextSettings));
             screenOrientationMode.OnMouseUp += ScreenOrientation_OnScroll;
 
+            androidThermalMode = AddSlider(rightPanel, "androidThermalMode",
+                DaggerfallUnity.Settings.AndroidThermalMode, VisualPresetApplier.ThermalModeLabels);
+            androidThermalMode.OnMouseUp += AndroidThermalMode_OnScroll;
 
             dungeonLightShadows = AddCheckbox(rightPanel, "dungeonLightShadows", DaggerfallUnity.Settings.DungeonLightShadows);
             interiorLightShadows = AddCheckbox(rightPanel, "interiorLightShadows", DaggerfallUnity.Settings.InteriorLightShadows);
@@ -680,6 +684,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.ShadowResolutionMode = shadowResolutionMode.ScrollIndex;
 
             DaggerfallUnity.Settings.ScreenOrientationMode = screenOrientationMode.ScrollIndex;
+            DaggerfallUnity.Settings.AndroidThermalMode = androidThermalMode.ScrollIndex;
 
             DaggerfallUnity.Settings.DungeonLightShadows = dungeonLightShadows.IsChecked;
             DaggerfallUnity.Settings.InteriorLightShadows = interiorLightShadows.IsChecked;
@@ -1019,6 +1024,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Screen Orientation";
                 case "screenOrientationModeInfo":
                     return "Allowed screen orientation(s)";
+                case "androidThermalMode":
+                    return "Thermal / FPS Mode";
+                case "androidThermalModeInfo":
+                    return "Cool 30fps, Balanced 45fps (default), or Max 60fps — keeps Fold devices cooler";
                 case "enableObjectCulling":
                     return "Object Culling";
                 case "enableObjectCullingInfo":
@@ -1222,6 +1231,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             DaggerfallUnity.Settings.ScreenOrientationMode = screenOrientationMode.Value;
             GameManager.UpdateScreenOrientation();
+        }
+
+        private void AndroidThermalMode_OnScroll(BaseScreenComponent sender, Vector2 position)
+        {
+            int mode = androidThermalMode.ScrollIndex;
+            VisualPresetApplier.ApplyThermalProfile(mode);
+
+            // Keep related video controls in sync with the profile that just applied.
+            if (framerate != null)
+                framerate.Value = DaggerfallUnity.Settings.TargetFrameRate;
+            if (qualityLevel != null)
+                qualityLevel.ScrollIndex = DaggerfallUnity.Settings.QualityLevel;
+            if (terrainDistance != null)
+                terrainDistance.Value = DaggerfallUnity.Settings.TerrainDistance;
+            if (shadowResolutionMode != null)
+                shadowResolutionMode.ScrollIndex = DaggerfallUnity.Settings.ShadowResolutionMode;
+            if (exteriorLightShadows != null)
+                exteriorLightShadows.IsChecked = DaggerfallUnity.Settings.ExteriorLightShadows;
+            if (interiorLightShadows != null)
+                interiorLightShadows.IsChecked = DaggerfallUnity.Settings.InteriorLightShadows;
+            if (dungeonLightShadows != null)
+                dungeonLightShadows.IsChecked = DaggerfallUnity.Settings.DungeonLightShadows;
+
+            applyScreenChanges = true;
+            DaggerfallUI.AddHUDText("Thermal mode: " + VisualPresetApplier.ThermalModeLabel(mode), 2f);
         }
 
          private void MusicVolume_OnScroll()

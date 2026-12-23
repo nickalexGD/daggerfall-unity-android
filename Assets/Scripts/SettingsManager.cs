@@ -168,6 +168,10 @@ namespace DaggerfallWorkshop
         public int ShadowResolutionMode { get; set; }
 
         public int ScreenOrientationMode { get; set; }
+        /// <summary>
+        /// Android thermal / FPS profile: 0=Cool (30), 1=Balanced (45), 2=Max (60).
+        /// </summary>
+        public int AndroidThermalMode { get; set; }
         public int MainFilterMode { get; set; }
         public int QualityLevel { get; set; }
         public bool DungeonLightShadows { get; set; }
@@ -491,6 +495,7 @@ namespace DaggerfallWorkshop
             MainFilterMode = GetInt(sectionVideo, "MainFilterMode", 0, 2);
             ShadowResolutionMode = GetInt(sectionVideo, "ShadowResolutionMode", 0, 3);
             ScreenOrientationMode = GetInt(sectionVideo, "ScreenOrientationMode", 0, 2);
+            AndroidThermalMode = GetInt(sectionVideo, "AndroidThermalMode", 0, 2);
             QualityLevel = GetInt(sectionVideo, "QualityLevel", 0, 5);
             DungeonLightShadows = GetBool(sectionVideo, "DungeonLightShadows");
             InteriorLightShadows = GetBool(sectionVideo, "InteriorLightShadows");
@@ -664,7 +669,7 @@ namespace DaggerfallWorkshop
             StartInDungeon = GetBool(sectionStartup, "StartInDungeon");
 
             TerrainDistance = GetInt(sectionExperimental, "TerrainDistance", 1, 4);
-            TerrainHeightmapPixelError = GetFloat(sectionExperimental, "TerrainHeightmapPixelError", 1, 10);
+            TerrainHeightmapPixelError = GetFloat(sectionExperimental, "TerrainHeightmapPixelError", 1, 25);
             SmallerDungeons = GetBool(sectionExperimental, "SmallerDungeons");
             AssetCacheThreshold = GetInt(sectionExperimental, "AssetCacheThreshold", 0, 120);
 
@@ -723,6 +728,7 @@ namespace DaggerfallWorkshop
             SetInt(sectionVideo, "MainFilterMode", MainFilterMode);
             SetInt(sectionVideo, "ShadowResolutionMode", ShadowResolutionMode);
             SetInt(sectionVideo, "ScreenOrientationMode", ScreenOrientationMode);
+            SetInt(sectionVideo, "AndroidThermalMode", AndroidThermalMode);
             SetInt(sectionVideo, "QualityLevel", QualityLevel);
             SetBool(sectionVideo, "DungeonLightShadows", DungeonLightShadows);
             SetBool(sectionVideo, "InteriorLightShadows", InteriorLightShadows);

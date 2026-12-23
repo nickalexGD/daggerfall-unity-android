@@ -61,7 +61,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionHeader(8, 18, "A — Instant Location Teleports");
             AddActionButton(10, 30, 135, 14, "Large City — Daggerfall", () => TeleportToLocation("Daggerfall", "Daggerfall", false));
             AddActionButton(152, 30, 135, 14, "Town — Gothway Garden", () => TeleportToLocation("Daggerfall", "Gothway Garden", false));
-            AddActionButton(10, 46, 135, 14, "Dungeon — Privateer's Hold", () => TeleportToLocation("Daggerfall", "Privateer's Hold", false));
+            AddActionButton(10, 46, 78, 14, "Dungeon Entrance", () => TeleportToDungeonEntrance());
+            AddActionButton(90, 46, 55, 14, "Enter Dungeon", () => TeleportToLocation("Daggerfall", "Privateer's Hold", true));
             AddActionButton(152, 46, 135, 14, "Interior — City Tavern", () => TeleportToTavernInterior());
 
             // Section B — Time of Day
@@ -252,6 +253,141 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             var host = new GameObject("VisualShowcaseTeleport");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<TeleportRunner>().Begin(TeleportToTavernRoutine(host));
+        }
+
+        void TeleportToDungeonEntrance()
+        {
+            if (GameManager.Instance == null)
+                return;
+
+            var host = new GameObject("VisualShowcaseDungeonEntrance");
+            Object.DontDestroyOnLoad(host);
+            host.AddComponent<TeleportRunner>().Begin(TeleportToDungeonEntranceRoutine(host));
+        }
+
+        /// <summary>
+        /// Teleport to Privateer's Hold exterior entrance: stand ~8m in front of the
+        /// dungeon door, grounded on terrain, facing the torches / mist.
+        /// </summary>
+        static IEnumerator TeleportToDungeonEntranceRoutine(GameObject host)
+        {
+            const float standOffMeters = 8f;
+            const string regionName = "Daggerfall";
+            const string locationName = "Privateer's Hold";
+
+            DFLocation location;
+            if (!DaggerfallUnity.Instance.ContentReader.GetLocation(regionName, locationName, out location)
+                || !location.Loaded)
+            {
+                DaggerfallUI.AddHUDText(string.Format("Location not found: {0}/{1}", regionName, locationName));
+                Object.Destroy(host);
+                yield break;
+            }
+
+            EnsureExterior();
+            DFPosition mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                location.MapTableData.Longitude, location.MapTableData.Latitude);
+            StreamingWorld world = GameManager.Instance.StreamingWorld;
+            GameManager.Instance.PlayerEnterExit.EnableExteriorParent();
+            world.TeleportToCoordinates(mapPixel.X, mapPixel.Y, StreamingWorld.RepositionMethods.RandomStartMarker);
+
+            if (GameManager.Instance.PlayerGPS != null)
+                GameManager.Instance.PlayerGPS.DiscoverLocation(regionName, locationName);
+
+            CloseAndReturnToHud();
+
+            // Wait until streaming world is ready and the exterior location has loaded.
+            float timeout = 10f;
+            while (timeout > 0f
+                && (world.IsInit
+                    || !world.IsReady
+                    || world.CurrentPlayerLocationObject == null))
+            {
+                timeout -= Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            DaggerfallLocation locObj = world.CurrentPlayerLocationObject;
+            if (locObj == null)
+            {
+                DaggerfallUI.AddHUDText("Teleported near Privateer's Hold (entrance not ready yet).");
+                Object.Destroy(host);
+                yield break;
+            }
+
+            // Find lowest (ground-level) dungeon entrance — same heuristic as StreamingWorld.PositionPlayerToDungeonExit.
+            int foundIndex = -1;
+            float lowestHeight = float.MaxValue;
+            DaggerfallStaticDoors foundCollection = null;
+            Vector3 foundDoorNormal = Vector3.forward;
+            DaggerfallStaticDoors[] doorSets = locObj.StaticDoorCollections;
+            if (doorSets != null)
+            {
+                for (int s = 0; s < doorSets.Length; s++)
+                {
+                    DaggerfallStaticDoors collection = doorSets[s];
+                    if (collection == null || collection.Doors == null)
+                        continue;
+                    for (int i = 0; i < collection.Doors.Length; i++)
+                    {
+                        if (collection.Doors[i].doorType != DoorTypes.DungeonEntrance)
+                            continue;
+                        Vector3 pos = collection.GetDoorPosition(i);
+                        if (pos.y < lowestHeight)
+                        {
+                            lowestHeight = pos.y;
+                            foundCollection = collection;
+                            foundDoorNormal = collection.GetDoorNormal(i);
+                            foundIndex = i;
+                        }
+                    }
+                }
+            }
+
+            if (foundCollection == null || foundIndex < 0)
+            {
+                DaggerfallUI.AddHUDText("At Privateer's Hold (no dungeon entrance door found).");
+                if (WorldAtmosphereController.Instance != null)
+                    WorldAtmosphereController.Instance.ForceRefresh();
+                Object.Destroy(host);
+                yield break;
+            }
+
+            Vector3 doorPos = foundCollection.GetDoorPosition(foundIndex);
+            Vector3 standPos = doorPos + foundDoorNormal.normalized * standOffMeters;
+
+            // Ground safely onto terrain / collision so the player never clips underground.
+            RaycastHit hit;
+            Vector3 rayOrigin = standPos + Vector3.up * 50f;
+            if (Physics.Raycast(rayOrigin, Vector3.down, out hit, 200f))
+                standPos.y = hit.point.y + 0.1f;
+            else
+                standPos.y = doorPos.y;
+
+            GameObject player = GameManager.Instance.PlayerObject;
+            if (player != null)
+            {
+                CharacterController cc = player.GetComponent<CharacterController>();
+                if (cc != null)
+                {
+                    standPos.y += cc.height * 0.5f;
+                    cc.enabled = false;
+                }
+                player.transform.position = standPos;
+                if (cc != null)
+                    cc.enabled = true;
+            }
+
+            // Face straight at the entrance (inward = opposite of outward door normal).
+            PlayerMouseLook mouseLook = GameManager.Instance.PlayerMouseLook;
+            if (mouseLook != null)
+                mouseLook.SetHorizontalFacing(-foundDoorNormal.normalized);
+
+            if (WorldAtmosphereController.Instance != null)
+                WorldAtmosphereController.Instance.ForceRefresh();
+
+            DaggerfallUI.AddHUDText("At Privateer's Hold dungeon entrance.");
+            Object.Destroy(host);
         }
 
         static IEnumerator TeleportToTavernRoutine(GameObject host)

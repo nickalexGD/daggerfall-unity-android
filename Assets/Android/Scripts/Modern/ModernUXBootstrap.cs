@@ -37,6 +37,17 @@ namespace DaggerfallWorkshop.Game
             Ensure<UniqueLootManager>("UniqueLootManager");
             Ensure<CustomWeaponVisualController>("CustomWeaponVisualController");
             Ensure<DynamicQuestDirector>("DynamicQuestDirector");
+
+            // Apply thermal / FPS profile from settings (defaults to Balanced 45fps).
+            try
+            {
+                if (DaggerfallUnity.Settings != null)
+                    VisualPresetApplier.ApplyThermalProfile(DaggerfallUnity.Settings.AndroidThermalMode);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernUXBootstrap: thermal profile apply failed — " + ex.Message);
+            }
         }
 
         static void Ensure<T>(string name) where T : Component
