@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using DaggerfallWorkshop.Game.Items;
+using ItemWeapons = DaggerfallWorkshop.Game.Items.Weapons;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -86,25 +87,25 @@ namespace DaggerfallWorkshop.Game
         public static readonly UniqueWeaponDef[] Weapons = new UniqueWeaponDef[]
         {
             W("winters_oath", "Winter's Oath", "Frostbite Edge: cold bite and a brief chill.",
-                Weapons.Longsword, WeaponMaterialTypes.Silver, UniqueWeaponEffect.FrostbiteEdge, 0.55f, 0.82f, 1f),
+                ItemWeapons.Longsword, WeaponMaterialTypes.Silver, UniqueWeaponEffect.FrostbiteEdge, 0.55f, 0.82f, 1f),
             W("ashblade_of_wayrest", "Ashblade of Wayrest", "Cinder Brand: a short burning DoT.",
-                Weapons.Broadsword, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.CinderBrand, 1f, 0.45f, 0.15f),
+                ItemWeapons.Broadsword, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.CinderBrand, 1f, 0.45f, 0.15f),
             W("vespers_edge", "Vesper's Edge", "Spellweaver's Return: modest Magicka on hit.",
-                Weapons.Longsword, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.SpellweaverReturn, 0.7f, 0.35f, 0.95f),
+                ItemWeapons.Longsword, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.SpellweaverReturn, 0.7f, 0.35f, 0.95f),
             W("siroccos_bite", "Sirocco's Bite", "Desert Wind: snappier cadence and Fatigue on hit.",
-                Weapons.Saber, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.DesertWind, 0.95f, 0.75f, 0.35f),
+                ItemWeapons.Saber, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.DesertWind, 0.95f, 0.75f, 0.35f),
             W("barrow_warden", "Barrow-Warden", "Gravebreaker: stagger plus undead bane.",
-                Weapons.Claymore, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.Gravebreaker, 0.75f, 0.85f, 0.7f),
+                ItemWeapons.Claymore, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.Gravebreaker, 0.75f, 0.85f, 0.7f),
             W("vigil_of_saint_pelin", "Vigil of Saint Pelin", "Dawn's Mercy: undead bane; heal on kill.",
-                Weapons.Longsword, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.DawnsMercy, 1f, 0.92f, 0.55f),
+                ItemWeapons.Longsword, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.DawnsMercy, 1f, 0.92f, 0.55f),
             W("crimson_vow", "Crimson Vow", "Arterial cut: crit chance and bleed DoT.",
-                Weapons.Katana, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.ArterialCut, 0.95f, 0.2f, 0.25f),
+                ItemWeapons.Katana, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.ArterialCut, 0.95f, 0.2f, 0.25f),
             W("oathbreaker", "Oathbreaker", "Blood Debt: life-siphon with fatigue cost.",
-                Weapons.Claymore, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.BloodDebt, 0.45f, 0.15f, 0.2f),
+                ItemWeapons.Claymore, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.BloodDebt, 0.45f, 0.15f, 0.2f),
             W("court_of_venom", "Court of Venom", "Noble's Whisper: brisk thrusts and poison DoT.",
-                Weapons.Longsword, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.NoblesWhisper, 0.45f, 0.9f, 0.35f),
+                ItemWeapons.Longsword, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.NoblesWhisper, 0.45f, 0.9f, 0.35f),
             W("tempests_reckoning", "Tempest's Reckoning", "Storm Arc: charged swings shock nearby foes.",
-                Weapons.Broadsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.StormArc, 0.35f, 0.85f, 1f),
+                ItemWeapons.Broadsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.StormArc, 0.35f, 0.85f, 1f),
         };
 
         public static readonly UniqueArmorDef[] Armors = new UniqueArmorDef[]
