@@ -237,8 +237,8 @@ namespace DaggerfallWorkshop.Game
                 light.color = tint;
                 light.range = range;
                 light.intensity = intensity;
-                light.shadows = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.InteriorLightShadows
-                    ? LightShadows.Soft : LightShadows.None;
+                // Soft point-light shadows force 6 cubemap passes per light on mobile — always off.
+                light.shadows = LightShadows.None;
                 light.renderMode = LightRenderMode.ForcePixel;
                 moodLights.Add(light);
             }

@@ -8,6 +8,7 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// One-tap visual presets that write settings.ini and redeploy post-processing live.
+    /// Also owns Android thermal / FPS profiles that keep Fold-class devices cool.
     /// </summary>
     public static class VisualPresetApplier
     {
@@ -17,6 +18,23 @@ namespace DaggerfallWorkshop.Game
             CrispModern = 1,
             ClassicDos = 2,
         }
+
+        /// <summary>
+        /// 0 = Cool (30 FPS), 1 = Balanced (45 FPS, default), 2 = Max Visuals (60 FPS).
+        /// </summary>
+        public enum ThermalMode
+        {
+            Cool = 0,
+            Balanced = 1,
+            Max = 2,
+        }
+
+        public static readonly string[] ThermalModeLabels =
+        {
+            "Cool 30fps",
+            "Balanced 45fps",
+            "Max 60fps",
+        };
 
         public static void Apply(Preset preset)
         {
@@ -30,15 +48,16 @@ namespace DaggerfallWorkshop.Game
                     s.DungeonAmbientLightScale = 0.55f;
                     s.NightAmbientLightScale = 0.45f;
                     s.PlayerTorchLightScale = 1.0f;
-                    s.DungeonLightShadows = true;
-                    s.InteriorLightShadows = true;
+                    // Keep mobile-safe: no interior/dungeon point-light shadows, no SSAO.
+                    s.DungeonLightShadows = false;
+                    s.InteriorLightShadows = false;
                     s.ExteriorLightShadows = true;
                     s.AmbientLitInteriors = false;
                     s.BloomEnable = true;
                     s.BloomIntensity = 1.4f;
                     s.BloomThreshold = 0.9f;
                     s.BloomDiffusion = 5.5f;
-                    s.AmbientOcclusionEnable = true;
+                    s.AmbientOcclusionEnable = false;
                     s.VignetteEnable = true;
                     s.ColorBoostEnable = true;
                     s.ColorBoostIntensity = 0.35f;
@@ -53,15 +72,15 @@ namespace DaggerfallWorkshop.Game
                     s.DungeonAmbientLightScale = 0.85f;
                     s.NightAmbientLightScale = 0.75f;
                     s.PlayerTorchLightScale = 1.0f;
-                    s.DungeonLightShadows = true;
-                    s.InteriorLightShadows = true;
+                    s.DungeonLightShadows = false;
+                    s.InteriorLightShadows = false;
                     s.ExteriorLightShadows = true;
                     s.AmbientLitInteriors = true;
                     s.BloomEnable = true;
                     s.BloomIntensity = 0.55f;
                     s.BloomThreshold = 1.1f;
                     s.BloomDiffusion = 4.0f;
-                    s.AmbientOcclusionEnable = true;
+                    s.AmbientOcclusionEnable = false;
                     s.VignetteEnable = false;
                     s.ColorBoostEnable = false;
                     s.MainFilterMode = 0; // Point — sharp filtering
@@ -103,6 +122,77 @@ namespace DaggerfallWorkshop.Game
             DaggerfallUI.AddHUDText(PresetLabel(preset) + " applied", 2.5f);
         }
 
+        /// <summary>
+        /// Applies a thermal / FPS profile using QualitySettings + targetFrameRate only
+        /// (no ScalableBufferManager / resolution rescale — UI stays sharp).
+        /// </summary>
+        public static void ApplyThermalProfile(int mode)
+        {
+            var s = DaggerfallUnity.Settings;
+            if (s == null)
+                return;
+
+            if (mode < 0) mode = 0;
+            if (mode > 2) mode = 2;
+            s.AndroidThermalMode = mode;
+
+            switch ((ThermalMode)mode)
+            {
+                case ThermalMode.Cool:
+                    s.TargetFrameRate = 30;
+                    s.QualityLevel = 1;
+                    s.TerrainDistance = 2;
+                    s.ExteriorLightShadows = false;
+                    s.AmbientOcclusionEnable = false;
+                    s.InteriorLightShadows = false;
+                    s.DungeonLightShadows = false;
+                    s.ShadowResolutionMode = 0;
+                    break;
+
+                case ThermalMode.Balanced:
+                default:
+                    s.TargetFrameRate = 45;
+                    s.QualityLevel = 2;
+                    s.TerrainDistance = 2;
+                    s.ExteriorLightShadows = true;
+                    s.ShadowResolutionMode = 0;
+                    s.ExteriorShadowDistance = 55f;
+                    s.AmbientOcclusionEnable = false;
+                    s.InteriorLightShadows = false;
+                    s.DungeonLightShadows = false;
+                    break;
+
+                case ThermalMode.Max:
+                    s.TargetFrameRate = 60;
+                    s.QualityLevel = 3;
+                    s.TerrainDistance = 3;
+                    s.ExteriorLightShadows = true;
+                    s.ShadowResolutionMode = 1;
+                    s.ExteriorShadowDistance = 80f;
+                    s.AmbientOcclusionEnable = false;
+                    break;
+            }
+
+            // Live apply — safe for Android UI (no buffer/resolution rescale).
+            try
+            {
+                QualitySettings.SetQualityLevel(s.QualityLevel, true);
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = s.TargetFrameRate > 0 ? s.TargetFrameRate : 45;
+                GameManager.UpdateShadowResolution();
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEnterExit != null)
+                    GameManager.UpdateShadowDistance();
+                else
+                    QualitySettings.shadowDistance = s.ExteriorShadowDistance;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("VisualPresetApplier.ApplyThermalProfile: " + ex.Message);
+            }
+
+            RedeployLiveEffects();
+        }
+
         public static string PresetLabel(Preset preset)
         {
             switch (preset)
@@ -112,6 +202,13 @@ namespace DaggerfallWorkshop.Game
                 case Preset.ClassicDos: return "Classic DOS";
                 default: return "Preset";
             }
+        }
+
+        public static string ThermalModeLabel(int mode)
+        {
+            if (mode < 0 || mode >= ThermalModeLabels.Length)
+                return ThermalModeLabels[1];
+            return ThermalModeLabels[mode];
         }
 
         static void RedeployLiveEffects()

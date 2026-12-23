@@ -12,17 +12,18 @@ UseMipMapsInRetroMode=False
 RetroModeAspectCorrection=0
 PalettizationLUTShift=1
 VSync=False
-TargetFrameRate=60
+TargetFrameRate=45
 Fullscreen=True
 ExclusiveFullscreen=False
 RunInBackground=True
 FieldOfView=65
 MainFilterMode=0
-QualityLevel=5
-ShadowResolutionMode=1
+QualityLevel=2
+ShadowResolutionMode=0
 ScreenOrientationMode=1
-DungeonLightShadows=True
-InteriorLightShadows=True
+AndroidThermalMode=1
+DungeonLightShadows=False
+InteriorLightShadows=False
 ExteriorLightShadows=True
 AmbientLitInteriors=False
 MobileNPCShadows=False
@@ -30,7 +31,7 @@ GeneralBillboardShadows=False
 NatureBillboardShadows=False
 DungeonShadowDistance=20.0
 InteriorShadowDistance=30.0
-ExteriorShadowDistance=90.0
+ExteriorShadowDistance=55.0
 EnableTextureArrays=True
 EnableObjectCulling=True
 RandomDungeonTextures=0
@@ -40,7 +41,7 @@ AntialiasingMethod=0
 AntialiasingFXAAFastMode=False
 AntialiasingSMAAQuality=1
 AntialiasingTAASharpness=0.3
-AmbientOcclusionEnable=True
+AmbientOcclusionEnable=False
 AmbientOcclusionMethod=0
 AmbientOcclusionIntensity=0.9
 AmbientOcclusionThickness=1.0
@@ -124,7 +125,7 @@ DisableGarbageCollectionDuringMenuing = False
 
 [Spells]
 EnableSpellLighting=True
-EnableSpellShadows=True
+EnableSpellShadows=False
 
 [Controls]
 InvertMouseVertical=False
@@ -202,8 +203,8 @@ StartCellY=158
 StartInDungeon=True
 
 [Experimental]
-TerrainDistance=3
-TerrainHeightmapPixelError=5
+TerrainDistance=2
+TerrainHeightmapPixelError=12
 SmallerDungeons=False
 CustomBooksImport=True
 AssetCacheThreshold = 10
