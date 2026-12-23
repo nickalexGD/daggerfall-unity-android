@@ -10,13 +10,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
     /// <summary>
     /// Crosshair-adjacent prompt like "[A] Talk" for contextual interact.
     /// </summary>
-    public class HUDContextPrompt : BaseScreenComponent
+    public class HUDContextPrompt : Panel
     {
         readonly TextLabel label = new TextLabel();
         string pendingText = string.Empty;
 
         public HUDContextPrompt()
         {
+            // Panel (not BaseScreenComponent) owns Components for child labels — same pattern as HUDVitals
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
             label.HorizontalAlignment = HorizontalAlignment.Center;

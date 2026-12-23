@@ -5,18 +5,20 @@
 using UnityEngine;
 using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.MagicAndEffects;
+using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Subtle HUD readout of the currently equipped (quick-cast) spell name and magicka cost.
     /// </summary>
-    public class HUDEquippedSpell : BaseScreenComponent
+    public class HUDEquippedSpell : Panel
     {
         readonly TextLabel label = new TextLabel();
 
         public HUDEquippedSpell()
         {
+            // Panel (not BaseScreenComponent) owns Components for child labels — same pattern as HUDVitals
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
             label.HorizontalAlignment = HorizontalAlignment.Center;
