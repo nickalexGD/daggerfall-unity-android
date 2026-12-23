@@ -152,6 +152,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return radialWheel; }
         }
 
+        public HUDQuestTracker QuestTracker
+        {
+            get { return questTracker; }
+        }
+
         // Extra debug panel used by random systems. Only one active at a time
         public Panel DebugPanel
         {

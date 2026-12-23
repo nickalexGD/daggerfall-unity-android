@@ -308,6 +308,15 @@ namespace DaggerfallWorkshop
         public bool EnableQuestTracker { get; set; }
         public bool EnableSmartAutoSave { get; set; }
 
+        // Pass 2 — Menus, QoL, Visual Presets & Foldable Scaling (all default ON)
+        public bool EnableInventoryGridNav { get; set; }
+        public bool EnableGearStatCompare { get; set; }
+        public bool EnableSellJunkShortcut { get; set; }
+        public bool PassiveMagickaRegen { get; set; }
+        public float PassiveMagickaRegenSpeed { get; set; }
+        public bool EnableVisualPresets { get; set; }
+        public bool EnableFoldableLayoutAdapter { get; set; }
+
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
         public float WeaponAttackThreshold { get; set; }
@@ -598,6 +607,13 @@ namespace DaggerfallWorkshop
             EnableQuickLoot = GetBool(sectionControls, "EnableQuickLoot");
             EnableQuestTracker = GetBool(sectionControls, "EnableQuestTracker");
             EnableSmartAutoSave = GetBool(sectionControls, "EnableSmartAutoSave");
+            EnableInventoryGridNav = GetBool(sectionControls, "EnableInventoryGridNav");
+            EnableGearStatCompare = GetBool(sectionControls, "EnableGearStatCompare");
+            EnableSellJunkShortcut = GetBool(sectionControls, "EnableSellJunkShortcut");
+            PassiveMagickaRegen = GetBool(sectionControls, "PassiveMagickaRegen");
+            PassiveMagickaRegenSpeed = GetFloat(sectionControls, "PassiveMagickaRegenSpeed", 0.5f, 2.0f);
+            EnableVisualPresets = GetBool(sectionControls, "EnableVisualPresets");
+            EnableFoldableLayoutAdapter = GetBool(sectionControls, "EnableFoldableLayoutAdapter");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -815,6 +831,13 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "EnableQuickLoot", EnableQuickLoot);
             SetBool(sectionControls, "EnableQuestTracker", EnableQuestTracker);
             SetBool(sectionControls, "EnableSmartAutoSave", EnableSmartAutoSave);
+            SetBool(sectionControls, "EnableInventoryGridNav", EnableInventoryGridNav);
+            SetBool(sectionControls, "EnableGearStatCompare", EnableGearStatCompare);
+            SetBool(sectionControls, "EnableSellJunkShortcut", EnableSellJunkShortcut);
+            SetBool(sectionControls, "PassiveMagickaRegen", PassiveMagickaRegen);
+            SetFloat(sectionControls, "PassiveMagickaRegenSpeed", PassiveMagickaRegenSpeed);
+            SetBool(sectionControls, "EnableVisualPresets", EnableVisualPresets);
+            SetBool(sectionControls, "EnableFoldableLayoutAdapter", EnableFoldableLayoutAdapter);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);

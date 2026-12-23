@@ -115,6 +115,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableQuickLoot;
         Checkbox enableQuestTracker;
         Checkbox enableSmartAutoSave;
+        Checkbox enableInventoryGridNav;
+        Checkbox enableGearStatCompare;
+        Checkbox enableSellJunkShortcut;
+        Checkbox passiveMagickaRegen;
+        HorizontalSlider passiveMagickaRegenSpeed;
+        Checkbox enableVisualPresets;
+        Checkbox enableFoldableLayoutAdapter;
         Checkbox alternateMusic;
 
         // Interface
@@ -326,6 +333,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "spells");
             spellLighting = AddCheckbox(rightPanel, "spellLighting", DaggerfallUnity.Settings.EnableSpellLighting);
             spellShadows = AddCheckbox(rightPanel, "spellShadows", DaggerfallUnity.Settings.EnableSpellShadows);
+
+            // Pass 2 — Menus / QoL / Presets / Foldable
+            AddSectionTitle(rightPanel, "modernUXPass2");
+            enableInventoryGridNav = AddCheckbox(rightPanel, "enableInventoryGridNav", DaggerfallUnity.Settings.EnableInventoryGridNav);
+            enableGearStatCompare = AddCheckbox(rightPanel, "enableGearStatCompare", DaggerfallUnity.Settings.EnableGearStatCompare);
+            enableSellJunkShortcut = AddCheckbox(rightPanel, "enableSellJunkShortcut", DaggerfallUnity.Settings.EnableSellJunkShortcut);
+            passiveMagickaRegen = AddCheckbox(rightPanel, "passiveMagickaRegen", DaggerfallUnity.Settings.PassiveMagickaRegen);
+            passiveMagickaRegenSpeed = AddSlider(rightPanel, "passiveMagickaRegenSpeed", 0.5f, 2.0f, DaggerfallUnity.Settings.PassiveMagickaRegenSpeed);
+            enableVisualPresets = AddCheckbox(rightPanel, "enableVisualPresets", DaggerfallUnity.Settings.EnableVisualPresets);
+            enableFoldableLayoutAdapter = AddCheckbox(rightPanel, "enableFoldableLayoutAdapter", DaggerfallUnity.Settings.EnableFoldableLayoutAdapter);
         }
 
         private void Interface(Panel leftPanel, Panel rightPanel)
@@ -439,6 +456,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exteriorLightShadows = AddCheckbox(rightPanel, "exteriorLightShadows", DaggerfallUnity.Settings.ExteriorLightShadows);
             ambientLitInteriors = AddCheckbox(rightPanel, "ambientLitInteriors", DaggerfallUnity.Settings.AmbientLitInteriors);
             enableObjectCulling = AddCheckbox(rightPanel, "enableObjectCulling", DaggerfallUnity.Settings.EnableObjectCulling);
+
+            AddSectionTitle(rightPanel, "visualPresets");
+            AddButton(rightPanel, "Moody Dark Fantasy", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.MoodyDarkFantasy);
+            });
+            AddButton(rightPanel, "Crisp Modern", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.CrispModern);
+            });
+            AddButton(rightPanel, "Classic DOS", (s, p) =>
+            {
+                if (DaggerfallUnity.Settings.EnableVisualPresets)
+                    VisualPresetApplier.Apply(VisualPresetApplier.Preset.ClassicDos);
+            });
+
             string textureArrayLabel = TextManager.Instance.GetLocalizedText("textureArrayLabel", TextCollections.TextSettings);
             if (!SystemInfo.supports2DArrayTextures)
                 textureArrayLabel += TextManager.Instance.GetLocalizedText("unsupported", TextCollections.TextSettings);
@@ -512,6 +547,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableQuickLoot = enableQuickLoot.IsChecked;
             DaggerfallUnity.Settings.EnableQuestTracker = enableQuestTracker.IsChecked;
             DaggerfallUnity.Settings.EnableSmartAutoSave = enableSmartAutoSave.IsChecked;
+            DaggerfallUnity.Settings.EnableInventoryGridNav = enableInventoryGridNav.IsChecked;
+            DaggerfallUnity.Settings.EnableGearStatCompare = enableGearStatCompare.IsChecked;
+            DaggerfallUnity.Settings.EnableSellJunkShortcut = enableSellJunkShortcut.IsChecked;
+            DaggerfallUnity.Settings.PassiveMagickaRegen = passiveMagickaRegen.IsChecked;
+            DaggerfallUnity.Settings.PassiveMagickaRegenSpeed = Mathf.Clamp(passiveMagickaRegenSpeed.GetValue(), 0.5f, 2.0f);
+            DaggerfallUnity.Settings.EnableVisualPresets = enableVisualPresets.IsChecked;
+            DaggerfallUnity.Settings.EnableFoldableLayoutAdapter = enableFoldableLayoutAdapter.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -935,7 +977,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 case "gamepadButtonTesterInfo":
                     return "Shows a live overlay of Xbox button/trigger/stick input for testing";
                 case "modernUX":
-                    return "Modern UX (Pass 1)";
+                    return "Modern UX";
+                case "modernUXPass2":
+                    return "Modern UX (Pass 2)";
+                case "visualPresets":
+                    return "Visual Presets";
                 case "enableRadialWheel":
                     return "Quick-Slot Radial Wheel (Hold LB)";
                 case "enableRadialWheelInfo":
@@ -976,6 +1022,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Smart Auto-Save";
                 case "enableSmartAutoSaveInfo":
                     return "Auto-save on dungeon enter/exit, fast travel, and rest (throttled)";
+                case "enableInventoryGridNav":
+                    return "Cursor-Free Inventory Grids";
+                case "enableInventoryGridNavInfo":
+                    return "D-Pad/stick navigates item slots; LB/RB tabs; LT/RT panes; A use, X info, B close";
+                case "enableGearStatCompare":
+                    return "Instant Gear Stat Compare";
+                case "enableGearStatCompareInfo":
+                    return "Shows damage/armor delta vs equipped gear when highlighting weapons or armor";
+                case "enableSellJunkShortcut":
+                    return "Sell Junk (Y at Shops)";
+                case "enableSellJunkShortcutInfo":
+                    return "In Sell mode, Y sells unequipped non-magical clutter after confirmation";
+                case "passiveMagickaRegen":
+                    return "Passive Magicka Regen";
+                case "passiveMagickaRegenInfo":
+                    return "Skyrim-style magicka regeneration while awake (slower near enemies)";
+                case "passiveMagickaRegenSpeed":
+                    return "Magicka Regen Speed";
+                case "passiveMagickaRegenSpeedInfo":
+                    return "Multiplier for passive magicka regen (0.5× – 2.0×)";
+                case "enableVisualPresets":
+                    return "One-Tap Visual Presets";
+                case "enableVisualPresetsInfo":
+                    return "Allow Moody / Crisp / Classic preset buttons to apply live graphics settings";
+                case "enableFoldableLayoutAdapter":
+                    return "Z Fold HUD Scaling";
+                case "enableFoldableLayoutAdapterInfo":
+                    return "Auto-adjust HUD scale, safe margins, and FOV when the screen folds/unfolds";
                 default:
                     return "<TextError-NotFound>";
             }

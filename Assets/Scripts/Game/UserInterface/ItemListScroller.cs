@@ -112,6 +112,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
         ItemForegroundAnimationHandler foregroundAnimationHandler;
         ItemLabelTextHandler labelTextHandler;
 
+        int selectedIndex = -1;
+        bool selectionHighlightEnabled = false;
+        static readonly Color selectionOutlineColor = new Color(0.95f, 0.82f, 0.25f, 1f);
+
         #endregion
 
         #region Delegates, Events, Properties
@@ -134,6 +138,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public delegate void OnItemHoverHandler(DaggerfallUnityItem item);
         public event OnItemHoverHandler OnItemHover;
+
+        public delegate void OnSelectedIndexChangedHandler(DaggerfallUnityItem item);
+        public event OnSelectedIndexChangedHandler OnSelectedIndexChanged;
 
         /// <summary>Handler for colour highlighting</summary>
         public ItemBackgroundColourHandler BackgroundColourHandler
@@ -178,9 +185,42 @@ namespace DaggerfallWorkshop.Game.UserInterface
             get { return items; }
             set {
                 items = value;
+                if (selectedIndex >= items.Count)
+                    selectedIndex = items.Count > 0 ? items.Count - 1 : -1;
                 UpdateItemsDisplay(true);
+                ApplySelectionHighlight();
             }
         }
+
+        /// <summary>Absolute index into Items for gamepad/grid selection. -1 = none.</summary>
+        public int SelectedIndex
+        {
+            get { return selectedIndex; }
+            set { SetSelectedIndex(value, true); }
+        }
+
+        public DaggerfallUnityItem SelectedItem
+        {
+            get
+            {
+                if (items == null || selectedIndex < 0 || selectedIndex >= items.Count)
+                    return null;
+                return items[selectedIndex];
+            }
+        }
+
+        public bool SelectionHighlightEnabled
+        {
+            get { return selectionHighlightEnabled; }
+            set
+            {
+                selectionHighlightEnabled = value;
+                ApplySelectionHighlight();
+            }
+        }
+
+        public int ListWidth { get { return listWidth; } }
+        public int ListDisplayTotal { get { return listDisplayTotal; } }
 
         #endregion
 
@@ -267,6 +307,110 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             if (scroller)
                 itemListScrollBar.Reset(listDisplayUnits);
+        }
+
+        /// <summary>
+        /// Navigate selection by grid delta. dx = columns, dy = rows.
+        /// Returns true if selection moved.
+        /// </summary>
+        public bool Navigate(int dx, int dy)
+        {
+            if (items == null || items.Count == 0)
+                return false;
+
+            if (selectedIndex < 0)
+            {
+                SetSelectedIndex(0, true);
+                return true;
+            }
+
+            int cols = Mathf.Max(1, listWidth);
+            int row = selectedIndex / cols;
+            int col = selectedIndex % cols;
+            int rows = (items.Count + cols - 1) / cols;
+
+            col = Mathf.Clamp(col + dx, 0, cols - 1);
+            row = Mathf.Clamp(row + dy, 0, rows - 1);
+            int next = row * cols + col;
+            if (next >= items.Count)
+                next = items.Count - 1;
+            if (next == selectedIndex)
+                return false;
+
+            SetSelectedIndex(next, true);
+            return true;
+        }
+
+        public void EnsureSelectedVisible()
+        {
+            if (!scroller || items == null || selectedIndex < 0)
+                return;
+
+            int cols = Mathf.Max(1, listWidth);
+            int selectedRow = selectedIndex / cols;
+            int firstRow = itemListScrollBar.ScrollIndex;
+            int lastRow = firstRow + listDisplayUnits - 1;
+
+            if (selectedRow < firstRow)
+            {
+                itemListScrollBar.ScrollIndex = selectedRow;
+                UpdateItemsDisplay(false);
+            }
+            else if (selectedRow > lastRow)
+            {
+                itemListScrollBar.ScrollIndex = selectedRow - listDisplayUnits + 1;
+                UpdateItemsDisplay(false);
+            }
+        }
+
+        void SetSelectedIndex(int index, bool raiseEvent)
+        {
+            if (items == null || items.Count == 0)
+            {
+                selectedIndex = -1;
+                ApplySelectionHighlight();
+                return;
+            }
+
+            index = Mathf.Clamp(index, 0, items.Count - 1);
+            if (selectedIndex == index)
+            {
+                EnsureSelectedVisible();
+                ApplySelectionHighlight();
+                return;
+            }
+
+            selectedIndex = index;
+            EnsureSelectedVisible();
+            ApplySelectionHighlight();
+
+            DaggerfallUnityItem item = SelectedItem;
+            if (item != null && OnItemHover != null)
+                OnItemHover(item);
+            if (raiseEvent && OnSelectedIndexChanged != null)
+                OnSelectedIndexChanged(item);
+        }
+
+        void ApplySelectionHighlight()
+        {
+            if (itemButtons == null)
+                return;
+
+            int scrollIndex = GetScrollIndex() * listWidth;
+            for (int i = 0; i < itemButtons.Length; i++)
+            {
+                bool selected = selectionHighlightEnabled
+                    && selectedIndex >= 0
+                    && (scrollIndex + i) == selectedIndex
+                    && selectedIndex < items.Count;
+
+                itemButtons[i].Outline.Enabled = selected;
+                if (selected)
+                {
+                    itemButtons[i].Outline.Color = selectionOutlineColor;
+                    itemButtons[i].Outline.Thickness = 1;
+                }
+            }
         }
 
         #endregion
@@ -390,6 +534,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 itemButtons[i].AnimatedBackgroundTextures = null;
                 itemIconPanels[i].AnimatedBackgroundTextures = null;
                 itemAnimPanels[i].AnimatedBackgroundTextures = null;
+                itemButtons[i].Outline.Enabled = false;
             }
             if (scroller)
             {
@@ -464,6 +609,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 itemButtons[i].ToolTipText =
                     (item.ItemGroup == ItemGroups.Books && !item.IsArtifact) ? DaggerfallUnity.Instance.ItemHelper.GetBookTitle(item.message, item.LongName) : item.LongName;
             }
+
+            ApplySelectionHighlight();
         }
 
         int GetSafeScrollIndex(VerticalScrollBar scroller, bool delayScrollUp)
