@@ -14,7 +14,9 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-namespace DaggerfallWorkshop.Editor.CI
+// NOTE: Do not use a namespace segment named "Editor" under DaggerfallWorkshop —
+// it shadows UnityEditor.Editor and breaks existing DFU custom editors (CS0118).
+namespace DaggerfallWorkshop.CI
 {
     public class CIEnsureAddressablesBuilt : IPreprocessBuildWithReport
     {
