@@ -45,6 +45,11 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallUI.UIManager.PushWindow(new AdvancedSettingsWindow(DaggerfallUI.UIManager));
                 });
 
+                DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Visual Showcase", () =>
+                {
+                    DaggerfallUI.UIManager.PushWindow(new VisualShowcaseWindow(DaggerfallUI.UIManager));
+                });
+
                 registered = true;
                 Destroy(gameObject);
             }

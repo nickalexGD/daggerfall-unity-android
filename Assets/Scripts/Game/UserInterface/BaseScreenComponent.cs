@@ -879,6 +879,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
             MouseClick(Vector2.zero);
         }
 
+        /// <summary>
+        /// Trigger a synthetic click at a local-space position (used by gamepad menu nav for volume bars, etc.).
+        /// </summary>
+        public virtual void TriggerMouseClickAt(Vector2 localPosition)
+        {
+            MouseClick(localPosition);
+        }
+
         #endregion
 
         #region Protected Methods

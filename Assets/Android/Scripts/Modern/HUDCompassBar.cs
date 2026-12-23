@@ -194,6 +194,30 @@ namespace DaggerfallWorkshop.Game.UserInterface
                         markerLabels[markerIdx].Text = string.IsNullOrEmpty(questLabel) ? "!" : questLabel;
                         markerLabels[markerIdx].TextColor = new Color(0.55f, 0.95f, 1f);
                         markerLabels[markerIdx].Position = new Vector2(x - 6f, 2f);
+                        markerIdx++;
+                    }
+                }
+            }
+
+            // Active town waypoint (gold pin + live distance) — never dungeon exits
+            if (!GameManager.Instance.IsPlayerInsideDungeon && TownWaypointStore.Instance != null
+                && TownWaypointStore.Instance.TryGetWaypoint(out Vector3 wpPos, out string wpLabel, out float wpDist)
+                && markerIdx < markerLabels.Count)
+            {
+                Vector3 delta = wpPos - GameManager.Instance.PlayerObject.transform.position;
+                delta.y = 0f;
+                if (delta.sqrMagnitude > 0.25f)
+                {
+                    float bearing = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
+                    if (bearing < 0f) bearing += 360f;
+                    float x;
+                    if (TryProject(yaw, bearing, out x))
+                    {
+                        string pin = string.Format("◆{0:0}m", wpDist);
+                        markerLabels[markerIdx].Text = pin;
+                        markerLabels[markerIdx].TextColor = new Color(1f, 0.82f, 0.28f, 0.98f);
+                        markerLabels[markerIdx].Position = new Vector2(x - 10f, 2f);
+                        markerIdx++;
                     }
                 }
             }

@@ -20,9 +20,12 @@ namespace DaggerfallWorkshop.Game
             Ensure<RadialWheelController>("RadialWheelController");
             Ensure<SmartAutoSaveController>("SmartAutoSaveController");
             Ensure<QuestPinStore>("QuestPinStore");
+            Ensure<TownWaypointStore>("TownWaypointStore");
             // Pass 2
             Ensure<PassiveMagickaRegen>("PassiveMagickaRegen");
             Ensure<FoldableLayoutAdapter>("FoldableLayoutAdapter");
+            // Phase 1 — console-grade menu nav
+            Ensure<UniversalMenuGamepadNav>("UniversalMenuGamepadNav");
         }
 
         static void Ensure<T>(string name) where T : Component

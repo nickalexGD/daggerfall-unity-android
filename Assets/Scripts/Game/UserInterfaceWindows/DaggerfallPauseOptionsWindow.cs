@@ -150,6 +150,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             versionTextLabel.ShadowPosition = Vector2.one;
             versionTextLabel.HorizontalAlignment = HorizontalAlignment.Right;
             ParentPanel.Components.Add(versionTextLabel);
+
+            // Phase-1: direct pause buttons (also remain in the top-left dropdown)
+            AddModernPauseButton(new Vector2(4, 82), new Vector2(70, 12), "Adventurer's Guide", () =>
+            {
+                uiManager.PushWindow(new AdventurersGuideWindow(uiManager));
+            });
+            AddModernPauseButton(new Vector2(76, 82), new Vector2(70, 12), "Graphics Setup", () =>
+            {
+                uiManager.PushWindow(new AdvancedSettingsWindow(uiManager));
+            });
+            AddModernPauseButton(new Vector2(4, 96), new Vector2(142, 12), "Visual Showcase", () =>
+            {
+                uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
+            });
+        }
+
+        void AddModernPauseButton(Vector2 pos, Vector2 size, string label, Action action)
+        {
+            Button b = DaggerfallUI.AddButton(pos, size, optionsPanel);
+            b.Label.Text = label;
+            b.Label.TextScale = 0.7f;
+            b.Label.TextColor = new Color(0.95f, 0.9f, 0.7f);
+            b.Label.ShadowColor = Color.clear;
+            b.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.85f);
+            b.Outline.Enabled = true;
+            b.Outline.Color = new Color(0.75f, 0.65f, 0.3f, 0.8f);
+            Action captured = action;
+            b.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                if (captured != null)
+                    captured();
+            };
         }
 
         public override void OnPush()

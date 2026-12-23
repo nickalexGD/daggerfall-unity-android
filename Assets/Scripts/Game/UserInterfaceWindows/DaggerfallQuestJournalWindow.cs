@@ -248,25 +248,68 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void DialogButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            switch (DisplayMode)
-            {
-                case JournalDisplay.ActiveQuests:
-                    DisplayMode = JournalDisplay.FinshedQuests;
-                    break;
-                case JournalDisplay.FinshedQuests:
-                    DisplayMode = JournalDisplay.Notebook;
-                    break;
-                case JournalDisplay.Notebook:
-                    DisplayMode = JournalDisplay.Messages;
-                    break;
-                case JournalDisplay.Messages:
-                    DisplayMode = JournalDisplay.ActiveQuests;
-                    break;
-            }
+            ModernCycleCategory(1);
+        }
+
+        /// <summary>Gamepad LB/RB category cycle for UniversalMenuGamepadNav.</summary>
+        public void ModernCycleCategory(int delta)
+        {
+            int mode = (int)DisplayMode;
+            int count = System.Enum.GetValues(typeof(JournalDisplay)).Length;
+            mode = (mode + delta) % count;
+            if (mode < 0)
+                mode += count;
+            DisplayMode = (JournalDisplay)mode;
             lastMessageIndex = NULLINT;
             currentMessageIndex = 0;
             selectedEntry = NULLINT;
             DaggerfallUI.Instance.PlayOneShot(openJournal);
+        }
+
+        /// <summary>
+        /// Gamepad X — pin/unpin the currently highlighted active quest in QuestPinStore.
+        /// </summary>
+        public void ModernTogglePinSelectedQuest()
+        {
+            if (DisplayMode != JournalDisplay.ActiveQuests)
+            {
+                DaggerfallUI.AddHUDText("Switch to Active Quests to pin (LB/RB).");
+                return;
+            }
+
+            if (questMessages == null || questMessages.Count == 0)
+            {
+                DaggerfallUI.AddHUDText("No active quests to pin.");
+                return;
+            }
+
+            int index = selectedEntry;
+            if (index < 0 || index >= questMessages.Count)
+                index = currentMessageIndex;
+            if (index < 0 || index >= questMessages.Count)
+                index = 0;
+
+            Message message = questMessages[index];
+            if (message == null || message.ParentQuest == null)
+                return;
+
+            if (QuestPinStore.Instance == null)
+                return;
+
+            // Toggle: if same quest already pinned, clear; otherwise pin
+            if (QuestPinStore.Instance.HasPinnedQuest
+                && QuestPinStore.Instance.IsPinnedQuest(message.ParentQuest.UID))
+            {
+                QuestPinStore.Instance.Clear();
+                DaggerfallUI.AddHUDText("Quest unpinned.");
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                return;
+            }
+
+            Place place = GetLastPlaceMentionedInMessage(message);
+            QuestPinStore.Instance.PinQuest(message.ParentQuest, message, place);
+            selectedEntry = index;
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         protected virtual void UpArrowButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)

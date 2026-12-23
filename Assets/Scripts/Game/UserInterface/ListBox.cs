@@ -283,8 +283,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
-            bool acceptNav = MouseOverComponent || AlwaysAcceptKeyboardInput
-                || (InputManager.Instance != null && (InputManager.Instance.UsingController || InputManager.Instance.UsingPhysicalGamepad));
+            // Only accept D-Pad/A when hovered, explicitly opted-in, or currently focused.
+            // Blanket "any gamepad connected" stole D-Pad from UniversalMenuGamepadNav spatial focus.
+            bool acceptNav = MouseOverComponent || AlwaysAcceptKeyboardInput || HasFocus();
 
             if (acceptNav)
             {
