@@ -122,6 +122,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HorizontalSlider passiveMagickaRegenSpeed;
         Checkbox enableVisualPresets;
         Checkbox enableFoldableLayoutAdapter;
+        Checkbox enableWorldAtmosphere;
+        Checkbox enableNightTownLighting;
+        Checkbox enableTownTopography;
+        Checkbox enableTownRegionalDressing;
+        Checkbox enableInteriorDressing;
         Checkbox alternateMusic;
 
         // Interface
@@ -343,6 +348,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             passiveMagickaRegenSpeed = AddSlider(rightPanel, "passiveMagickaRegenSpeed", 0.5f, 2.0f, DaggerfallUnity.Settings.PassiveMagickaRegenSpeed);
             enableVisualPresets = AddCheckbox(rightPanel, "enableVisualPresets", DaggerfallUnity.Settings.EnableVisualPresets);
             enableFoldableLayoutAdapter = AddCheckbox(rightPanel, "enableFoldableLayoutAdapter", DaggerfallUnity.Settings.EnableFoldableLayoutAdapter);
+
+            // Phase 2 — World Atmosphere / Town Topography / Interiors
+            AddSectionTitle(rightPanel, "modernUXPhase2");
+            enableWorldAtmosphere = AddCheckbox(rightPanel, "enableWorldAtmosphere", DaggerfallUnity.Settings.EnableWorldAtmosphere);
+            enableNightTownLighting = AddCheckbox(rightPanel, "enableNightTownLighting", DaggerfallUnity.Settings.EnableNightTownLighting);
+            enableTownTopography = AddCheckbox(rightPanel, "enableTownTopography", DaggerfallUnity.Settings.EnableTownTopography);
+            enableTownRegionalDressing = AddCheckbox(rightPanel, "enableTownRegionalDressing", DaggerfallUnity.Settings.EnableTownRegionalDressing);
+            enableInteriorDressing = AddCheckbox(rightPanel, "enableInteriorDressing", DaggerfallUnity.Settings.EnableInteriorDressing);
         }
 
         private void Interface(Panel leftPanel, Panel rightPanel)
@@ -554,6 +567,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.PassiveMagickaRegenSpeed = Mathf.Clamp(passiveMagickaRegenSpeed.GetValue(), 0.5f, 2.0f);
             DaggerfallUnity.Settings.EnableVisualPresets = enableVisualPresets.IsChecked;
             DaggerfallUnity.Settings.EnableFoldableLayoutAdapter = enableFoldableLayoutAdapter.IsChecked;
+            DaggerfallUnity.Settings.EnableWorldAtmosphere = enableWorldAtmosphere.IsChecked;
+            DaggerfallUnity.Settings.EnableNightTownLighting = enableNightTownLighting.IsChecked;
+            DaggerfallUnity.Settings.EnableTownTopography = enableTownTopography.IsChecked;
+            DaggerfallUnity.Settings.EnableTownRegionalDressing = enableTownRegionalDressing.IsChecked;
+            DaggerfallUnity.Settings.EnableInteriorDressing = enableInteriorDressing.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -1067,6 +1085,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Z Fold HUD Scaling";
                 case "enableFoldableLayoutAdapterInfo":
                     return "Auto-adjust HUD scale, safe margins, and FOV when the screen folds/unfolds";
+                case "modernUXPhase2":
+                    return "Modern UX (Phase 2)";
+                case "enableWorldAtmosphere":
+                    return "World Atmosphere (Fog & Particles)";
+                case "enableWorldAtmosphereInfo":
+                    return "Dynamic time-of-day / climate / weather fog and lightweight ambient particles";
+                case "enableNightTownLighting":
+                    return "Night Town Lighting";
+                case "enableNightTownLightingInfo":
+                    return "Pooled warm flickering lights near streetlamps and taverns after dusk (distance-culled)";
+                case "enableTownTopography":
+                    return "Town Topography (Hillsides)";
+                case "enableTownTopographyInfo":
+                    return "Gentle per-block terracing so towns nest in real terrain instead of flat pancakes";
+                case "enableTownRegionalDressing":
+                    return "Town Regional Dressing";
+                case "enableTownRegionalDressingInfo":
+                    return "Native ARENA2 props around plazas, outskirts, and dungeon entrances";
+                case "enableInteriorDressing":
+                    return "Unique Interior Dressing";
+                case "enableInteriorDressingInfo":
+                    return "Per-building mood lights and native interior prop clutter (deterministic)";
                 default:
                     return "<TextError-NotFound>";
             }

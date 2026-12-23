@@ -231,6 +231,19 @@ namespace DaggerfallWorkshop
             MapData.averageHeight = MapData.avgMaxHeight[TerrainHelper.avgHeightIdx];
             MapData.maxHeight = MapData.avgMaxHeight[TerrainHelper.maxHeightIdx];
 
+            // Optional town terracing (Android Phase 2) — raise flattened location pads into gentle hillsides
+            if (MapData.hasLocation && TerrainHelper.ApplyTownTerracing != null)
+            {
+                try
+                {
+                    TerrainHelper.ApplyTownTerracing(ref MapData);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning("DaggerfallTerrain: ApplyTownTerracing failed — " + ex.Message);
+                }
+            }
+
             DisposeNativeMemory();
         }
 
