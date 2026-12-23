@@ -55,6 +55,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected HorizontalSlider joystickUIMouseSensitivitySlider = new HorizontalSlider();
         protected HorizontalSlider joystickMovementThresholdSlider = new HorizontalSlider();
         protected HorizontalSlider joystickDeadzoneSlider = new HorizontalSlider();
+        protected HorizontalSlider analogWalkSpeedScaleSlider = new HorizontalSlider();
 
         protected Checkbox enableControllerCheckbox = new Checkbox();
 #if UNITY_ANDROID
@@ -174,6 +175,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             joystickDeadzoneSlider = CreateSlider(GetText("deadzone"), 15, 140, 0.0f, 0.9f, DaggerfallUnity.Settings.JoystickDeadzone);
 
+            // Light tilt = careful walk; full tilt = normal DFU walk (never faster than stock)
+            analogWalkSpeedScaleSlider = CreateSlider("Analog Walk Speed", 115, 140, 0.5f, 1.0f, DaggerfallUnity.Settings.AnalogWalkSpeedScale);
+
             continueButton.OnMouseClick += ContinueButton_OnMouseClick;
         }
 
@@ -219,6 +223,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UnsavedSettingsDict["JoystickCursorSensitivity"] = DaggerfallUnity.Settings.JoystickCursorSensitivity;
             UnsavedSettingsDict["JoystickMovementThreshold"] = DaggerfallUnity.Settings.JoystickMovementThreshold;
             UnsavedSettingsDict["JoystickDeadzone"] = DaggerfallUnity.Settings.JoystickDeadzone;
+            UnsavedSettingsDict["AnalogWalkSpeedScale"] = DaggerfallUnity.Settings.AnalogWalkSpeedScale;
 
             UnsavedSettingsDict["InvertMovementHorizontal"] = InputManager.Instance.GetAxisActionInversion(InputManager.AxisActions.MovementHorizontal);
             UnsavedSettingsDict["InvertMovementVertical"] = InputManager.Instance.GetAxisActionInversion(InputManager.AxisActions.MovementVertical);
@@ -234,6 +239,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.JoystickCursorSensitivity = (float)UnsavedSettingsDict["JoystickCursorSensitivity"];
             DaggerfallUnity.Settings.JoystickMovementThreshold = (float)UnsavedSettingsDict["JoystickMovementThreshold"];
             DaggerfallUnity.Settings.JoystickDeadzone = (float)UnsavedSettingsDict["JoystickDeadzone"];
+            DaggerfallUnity.Settings.AnalogWalkSpeedScale = (float)UnsavedSettingsDict["AnalogWalkSpeedScale"];
 
             InputManager.Instance.SetAxisActionInversion(InputManager.AxisActions.MovementHorizontal, (bool)UnsavedSettingsDict["InvertMovementHorizontal"]);
             InputManager.Instance.SetAxisActionInversion(InputManager.AxisActions.MovementVertical, (bool)UnsavedSettingsDict["InvertMovementVertical"]);
@@ -399,6 +405,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             joystickUIMouseSensitivitySlider.SetValue((float)UnsavedSettingsDict["JoystickCursorSensitivity"]);
             joystickMovementThresholdSlider.SetValue((float)UnsavedSettingsDict["JoystickMovementThreshold"]);
             joystickDeadzoneSlider.SetValue((float)UnsavedSettingsDict["JoystickDeadzone"]);
+            if (UnsavedSettingsDict.ContainsKey("AnalogWalkSpeedScale"))
+                analogWalkSpeedScaleSlider.SetValue((float)UnsavedSettingsDict["AnalogWalkSpeedScale"]);
 
             enableControllerCheckbox.IsChecked = (bool)UnsavedSettingsDict["EnableController"];
             invertMovementHorizontalCheckbox.IsChecked = (bool)UnsavedSettingsDict["InvertMovementHorizontal"];
@@ -416,6 +424,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UnsavedSettingsDict["JoystickCursorSensitivity"] = joystickUIMouseSensitivitySlider.GetValue();
             UnsavedSettingsDict["JoystickMovementThreshold"] = joystickMovementThresholdSlider.GetValue();
             UnsavedSettingsDict["JoystickDeadzone"] = joystickDeadzoneSlider.GetValue();
+            UnsavedSettingsDict["AnalogWalkSpeedScale"] = analogWalkSpeedScaleSlider.GetValue();
 
             UnsavedSettingsDict["EnableController"] = enableControllerCheckbox.IsChecked;
             UnsavedSettingsDict["InvertMovementHorizontal"] = invertMovementHorizontalCheckbox.IsChecked;

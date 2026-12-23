@@ -55,6 +55,13 @@ namespace DaggerfallWorkshop.Game
             if (enemy == null)
                 return;
             DamagedEnemyTimes[enemy.GetInstanceID()] = Time.unscaledTime;
+
+            // Keep fixed HUD target bar in sync with recent hits
+            if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DaggerfallHUD != null
+                && DaggerfallUI.Instance.DaggerfallHUD.TargetHealthBar != null)
+            {
+                DaggerfallUI.Instance.DaggerfallHUD.TargetHealthBar.NotifyDamaged(enemy);
+            }
         }
 
         public static bool WasRecentlyDamaged(DaggerfallEntityBehaviour enemy)

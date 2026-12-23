@@ -391,7 +391,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             runInBackground = AddCheckbox(leftPanel, "runInBackground", DaggerfallUnity.Settings.RunInBackground);
             qualityLevel = AddSlider(leftPanel, "qualityLevel", DaggerfallUnity.Settings.QualityLevel, TextManager.Instance.GetLocalizedTextList("qualitySettings", TextCollections.TextSettings));
             qualityLevel.OnScroll += QualityLevel_OnScroll;
-            framerate = AddSlider(leftPanel, "framerate", 5, 120, DaggerfallUnity.Settings.TargetFrameRate == 0 ? 30 : DaggerfallUnity.Settings.TargetFrameRate);
+            framerate = AddSlider(leftPanel, "framerate", 5, 120, DaggerfallUnity.Settings.TargetFrameRate <= 0 ? 60 : DaggerfallUnity.Settings.TargetFrameRate);
             framerate.OnScroll += Framerate_OnScroll;
             string[] filterModes = TextManager.Instance.GetLocalizedTextList("filterModes", TextCollections.TextSettings);
             mainFilterMode = AddSlider(leftPanel, "mainFilterMode", DaggerfallUnity.Settings.MainFilterMode, filterModes);
@@ -558,12 +558,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.ExteriorLightShadows = exteriorLightShadows.IsChecked;
             DaggerfallUnity.Settings.AmbientLitInteriors = ambientLitInteriors.IsChecked;
             DaggerfallUnity.Settings.EnableObjectCulling = enableObjectCulling.IsChecked;
-            float lastFramerate = DaggerfallUnity.Settings.TargetFrameRate == 0 ? 30 : DaggerfallUnity.Settings.TargetFrameRate;
+            float lastFramerate = DaggerfallUnity.Settings.TargetFrameRate <= 0 ? 60 : DaggerfallUnity.Settings.TargetFrameRate;
             if (framerate.Value != lastFramerate)
             {
                 DaggerfallUnity.Settings.TargetFrameRate = framerate.Value;
                 Application.targetFrameRate = framerate.Value;
             }
+#if UNITY_ANDROID || UNITY_IOS
+            // Keep Android unlocked from the 30 fps VSync trap whenever graphics settings are saved
+            QualitySettings.vSyncCount = 0;
+            DaggerfallUnity.Settings.VSync = false;
+            if (DaggerfallUnity.Settings.TargetFrameRate <= 0)
+            {
+                DaggerfallUnity.Settings.TargetFrameRate = 60;
+                Application.targetFrameRate = 60;
+            }
+#endif
 
             /* Accessibility */
             DaggerfallUnity.Settings.AutomapTempleColor = automapTempleColor.BackgroundColor;

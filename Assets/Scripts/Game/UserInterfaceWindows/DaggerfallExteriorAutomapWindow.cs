@@ -582,6 +582,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (GamepadMapInput.IsActive)
             {
+                GamepadMapInput.SuppressVirtualCursor();
+
                 Vector2 pan = GamepadMapInput.GetPanDelta();
                 if (Mathf.Abs(pan.x) > 0.01f || Mathf.Abs(pan.y) > 0.01f)
                 {
@@ -594,13 +596,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (Mathf.Abs(zoomDelta) > 0.0001f)
                     ActionZoom(-zoomDelta * 40f); // RT zoom in (smaller ortho size)
 
+                if (GamepadMapInput.RecenterPressed)
+                {
+                    ActionFocusPlayerPosition();
+                    UpdateAutomapView();
+                }
+
                 if (GamepadMapInput.BackPressed)
                 {
                     CloseWindow();
                     return;
                 }
 
-                if (GamepadMapInput.FlipMapPressed)
+                // Back / View flips to world map (Y is recenter above)
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack))
                 {
                     CloseWindow();
                     DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);

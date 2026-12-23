@@ -44,6 +44,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDActiveSpells activeSpells = new HUDActiveSpells();
         HUDEquippedSpell equippedSpellHud = new HUDEquippedSpell();
         HUDContextPrompt contextPrompt = new HUDContextPrompt();
+        HUDTargetHealthBar targetHealthBar = new HUDTargetHealthBar();
         HUDLarge largeHUD = new HUDLarge();
         Panel debugPanel = null;
         bool renderHUD = true;
@@ -125,6 +126,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return equippedSpellHud; }
         }
 
+        public HUDTargetHealthBar TargetHealthBar
+        {
+            get { return targetHealthBar; }
+        }
+
         // Extra debug panel used by random systems. Only one active at a time
         public Panel DebugPanel
         {
@@ -186,6 +192,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             contextPrompt.Size = NativePanel.Size;
             NativePanel.Components.Add(contextPrompt);
+
+            targetHealthBar.Size = new Vector2(160, 22);
+            NativePanel.Components.Add(targetHealthBar);
 
             popupText.Size = NativePanel.Size;
             NativePanel.Components.Add(popupText);

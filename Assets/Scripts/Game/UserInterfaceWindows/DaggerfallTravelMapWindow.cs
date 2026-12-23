@@ -157,6 +157,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Vector2 zoomOffset = Vector2.zero;
         protected Vector2 zoomPosition = Vector2.zero;
 
+        // Cursor-free gamepad focus
+        protected int gamepadRegionFocus = -1;
+        protected int gamepadLocationFocus = -1;
+        protected readonly List<ContentReader.MapSummary> gamepadLocationList = new List<ContentReader.MapSummary>(128);
+        protected int gamepadFilterCycle = 0;
+
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
 
@@ -389,39 +395,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     CloseWindow();
             }
 
-            // Gamepad: stick pan + trigger zoom; Y/Back flips to local automap; A selects
-            if (GamepadMapInput.IsActive && RegionSelected)
+            // Cursor-free gamepad navigation (regions, locations, zoom, filters)
+            if (GamepadMapInput.IsActive)
             {
-                Vector2 pan = GamepadMapInput.GetPanDelta();
-                if (pan.sqrMagnitude > 0.0001f)
-                {
-                    zoom = true;
-                    zoomPosition += new Vector2(pan.x * 0.35f, -pan.y * 0.35f);
-                    ZoomMapTextures();
-                }
-
-                float zoomDelta = GamepadMapInput.GetZoomDelta();
-                if (Mathf.Abs(zoomDelta) > 0.0001f)
-                {
-                    zoom = true;
-                    smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 3f, 1.25f, 6f);
-                    zoomfactor = Mathf.RoundToInt(smoothZoomFactor);
-                    if (zoomfactor < 2) zoomfactor = 2;
-                    ZoomMapTextures();
-                }
-
-                if (GamepadMapInput.FlipMapPressed)
-                {
-                    CloseWindow();
-                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+                GamepadMapInput.SuppressVirtualCursor();
+                if (HandleGamepadMapNavigation())
                     return;
-                }
-            }
-            else if (GamepadMapInput.IsActive && GamepadMapInput.FlipMapPressed)
-            {
-                CloseWindow();
-                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
-                return;
             }
 
             // Input handling
@@ -439,13 +418,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             UpdateRegionLabel();
 
-            if (RegionSelected)
-            {
-                if (GamepadMapInput.IsActive && GamepadMapInput.SelectPressed)
+                if (RegionSelected)
                 {
-                    ClickHandler(NativePanel, currentMousePos);
-                }
-
                 if (InputManager.Instance.GetMouseButtonUp(1))
                 {
                     // Zoom to mouse position
@@ -1060,6 +1034,189 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SetupArrowButtons();
             UpdateMapTextures();
             UpdateCrosshair();
+        }
+
+        /// <summary>
+        /// Cursor-free Xbox navigation for world / region travel map.
+        /// Returns true if the Update loop should early-out.
+        /// </summary>
+        protected virtual bool HandleGamepadMapNavigation()
+        {
+            // Flip to local automap
+            if (GamepadMapInput.FlipMapPressed && !RegionSelected)
+            {
+                CloseWindow();
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+                return true;
+            }
+
+            if (!RegionSelected)
+            {
+                // Cycle regions on Iliac overview
+                int cycle = GamepadMapInput.GetCycleDeltaHorizontal();
+                if (cycle == 0)
+                    cycle = GamepadMapInput.GetCycleDeltaVertical();
+                if (cycle != 0)
+                    CycleGamepadRegionFocus(cycle);
+
+                if (GamepadMapInput.SelectPressed && gamepadRegionFocus >= 0)
+                {
+                    OpenRegionPanel(gamepadRegionFocus);
+                    RebuildGamepadLocationList();
+                    if (gamepadLocationList.Count > 0)
+                        FocusGamepadLocation(0);
+                    return false;
+                }
+                return false;
+            }
+
+            // Inside a region
+            float zoomDelta = GamepadMapInput.GetZoomDelta();
+            if (Mathf.Abs(zoomDelta) > 0.0001f)
+            {
+                zoom = true;
+                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 3f, 1.25f, 6f);
+                zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                ZoomMapTextures();
+            }
+
+            // Subtle stick pan while zoomed (does not fight location snap when cycling)
+            Vector2 pan = GamepadMapInput.GetPanDelta();
+            if (zoom && pan.sqrMagnitude > 0.0001f
+                && Mathf.Abs(AndroidXboxGamepadAdapter.LeftStick.x) < 0.55f
+                && Mathf.Abs(AndroidXboxGamepadAdapter.LeftStick.y) < 0.55f)
+            {
+                zoomPosition += new Vector2(pan.x * 0.35f, -pan.y * 0.35f);
+                ZoomMapTextures();
+            }
+
+            int locCycle = GamepadMapInput.GetCycleDeltaHorizontal();
+            if (locCycle == 0)
+                locCycle = GamepadMapInput.GetCycleDeltaVertical();
+            if (locCycle != 0)
+            {
+                if (gamepadLocationList.Count == 0)
+                    RebuildGamepadLocationList();
+                if (gamepadLocationList.Count > 0)
+                {
+                    int next = gamepadLocationFocus < 0 ? 0 : gamepadLocationFocus + locCycle;
+                    if (next < 0) next = gamepadLocationList.Count - 1;
+                    if (next >= gamepadLocationList.Count) next = 0;
+                    FocusGamepadLocation(next);
+                }
+            }
+
+            if (GamepadMapInput.FilterPrevPressed || GamepadMapInput.FilterNextPressed)
+                CycleGamepadFilter(GamepadMapInput.FilterNextPressed ? 1 : -1);
+
+            if (GamepadMapInput.FindPressed)
+            {
+                FindlocationButtonClickHandler(null, Vector2.zero);
+                return false;
+            }
+
+            if (GamepadMapInput.SelectPressed && locationSelected)
+            {
+                CreatePopUpWindow();
+                return false;
+            }
+
+            return false;
+        }
+
+        protected virtual void CycleGamepadRegionFocus(int delta)
+        {
+            int count = DaggerfallUnity.Instance.ContentReader.MapFileReader.RegionCount;
+            if (count <= 0)
+                return;
+
+            if (gamepadRegionFocus < 0)
+                gamepadRegionFocus = GetPlayerRegion();
+
+            for (int i = 0; i < count; i++)
+            {
+                gamepadRegionFocus = (gamepadRegionFocus + delta + count) % count;
+                string name = GetRegionName(gamepadRegionFocus);
+                if (!string.IsNullOrEmpty(name))
+                    break;
+            }
+
+            mouseOverRegion = gamepadRegionFocus;
+            UpdateRegionLabel();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        protected virtual void RebuildGamepadLocationList()
+        {
+            gamepadLocationList.Clear();
+            gamepadLocationFocus = -1;
+            if (!RegionSelected || currentDFRegion.LocationCount < 1)
+                return;
+
+            for (int i = 0; i < currentDFRegion.MapTable.Length; i++)
+            {
+                DFRegion.RegionMapTable info = currentDFRegion.MapTable[i];
+                if (GetPixelColorIndex(info.LocationType) == -1)
+                    continue;
+
+                DFPosition pos = MapsFile.LongitudeLatitudeToMapPixel((int)info.Longitude, (int)info.Latitude);
+                ContentReader.MapSummary summary;
+                if (!DaggerfallUnity.ContentReader.HasLocation(pos.X, pos.Y, out summary))
+                    continue;
+                if (!checkLocationDiscovered(summary))
+                    continue;
+
+                gamepadLocationList.Add(summary);
+            }
+        }
+
+        protected virtual void FocusGamepadLocation(int index)
+        {
+            if (index < 0 || index >= gamepadLocationList.Count)
+                return;
+
+            gamepadLocationFocus = index;
+            locationSummary = gamepadLocationList[index];
+            locationSelected = true;
+            mouseOverRegion = selectedRegion;
+
+            DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+            string mapName = selectedRegionMapNames[mapIndex];
+            Vector2 origin = offsetLookup[mapName];
+            float scale = GetRegionMapScale(selectedRegion);
+            int yAdjust = (selectedRegion == betonyIndex) ? -477 : 0;
+            int scaledX = (int)((pos.X - origin.x) * scale);
+            int scaledY = (int)((pos.Y - origin.y) * scale) + regionPanelOffset + yAdjust;
+            zoomPosition = new Vector2(scaledX, scaledY);
+            zoom = true;
+            if (zoomfactor < 2)
+            {
+                smoothZoomFactor = 3f;
+                zoomfactor = 3;
+            }
+            ZoomMapTextures();
+            UpdateIdentifyTextureForPosition(pos, selectedRegion);
+            StartIdentify();
+            UpdateRegionLabel();
+        }
+
+        protected virtual void CycleGamepadFilter(int delta)
+        {
+            // 0=dungeons, 1=temples, 2=homes, 3=towns
+            gamepadFilterCycle = (gamepadFilterCycle + delta + 4) % 4;
+            BaseScreenComponent sender = dungeonsFilterButton;
+            switch (gamepadFilterCycle)
+            {
+                case 0: sender = dungeonsFilterButton; break;
+                case 1: sender = templesFilterButton; break;
+                case 2: sender = homesFilterButton; break;
+                case 3: sender = townsFilterButton; break;
+            }
+            FilterButtonClickHandler(sender, Vector2.zero);
+            RebuildGamepadLocationList();
+            if (gamepadLocationList.Count > 0)
+                FocusGamepadLocation(0);
+            DaggerfallUI.AddHUDText(string.Format("Filter toggled: {0}", sender.Name.Replace("FilterButton", "")));
         }
 
         /// <summary>

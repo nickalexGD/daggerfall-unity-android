@@ -178,6 +178,22 @@ namespace DaggerfallWorkshop.Game.Utility
         public void ApplyStartSettings()
         {
             // Resolution
+#if UNITY_ANDROID || UNITY_IOS
+            // Prefer crisp native display resolution on mobile. Desktop defaults (1920x1080)
+            // look soft / letterboxed on Fold / flagship panels — upgrade once to native.
+            int nativeW = Mathf.Max(1, Display.main.systemWidth);
+            int nativeH = Mathf.Max(1, Display.main.systemHeight);
+            int resW = DaggerfallUnity.Settings.ResolutionWidth;
+            int resH = DaggerfallUnity.Settings.ResolutionHeight;
+            if (resW <= 0 || resH <= 0 || (resW == 1920 && resH == 1080))
+            {
+                resW = nativeW;
+                resH = nativeH;
+                DaggerfallUnity.Settings.ResolutionWidth = resW;
+                DaggerfallUnity.Settings.ResolutionHeight = resH;
+            }
+            SettingsManager.SetScreenResolution(resW, resH, true);
+#else
             if (DaggerfallUnity.Settings.ExclusiveFullscreen && DaggerfallUnity.Settings.Fullscreen)
             {
                 SettingsManager.SetScreenResolution(
@@ -192,6 +208,7 @@ namespace DaggerfallWorkshop.Game.Utility
                     DaggerfallUnity.Settings.ResolutionHeight,
                     DaggerfallUnity.Settings.Fullscreen);
             }
+#endif
 
             // Camera settings
             GameObject cameraObject = GameObject.FindGameObjectWithTag("MainCamera");
@@ -234,15 +251,27 @@ namespace DaggerfallWorkshop.Game.Utility
             // Set screen orientation
             GameManager.UpdateScreenOrientation();
 
-            // VSync settings
+            // Quality level (Android was previously only set from the startup wizard / pause detail bar)
+            QualitySettings.SetQualityLevel(DaggerfallUnity.Settings.QualityLevel, true);
+
+            // VSync + frame rate
+            // Unity Android defaults to ~30 fps when targetFrameRate is -1/unset and vsync is on.
+            // On mobile, prefer unlocked refresh with an explicit 60 fps (or user setting) for smooth play.
+#if UNITY_ANDROID || UNITY_IOS
+            QualitySettings.vSyncCount = 0;
+            int mobileFps = DaggerfallUnity.Settings.TargetFrameRate;
+            if (mobileFps <= 0)
+                mobileFps = 60;
+            Application.targetFrameRate = mobileFps;
+#else
             if (DaggerfallUnity.Settings.VSync)
                 QualitySettings.vSyncCount = 1;
             else
                 QualitySettings.vSyncCount = 0;
 
-            // Target frame rate settings
-            if(DaggerfallUnity.Settings.TargetFrameRate != 0)
+            if (DaggerfallUnity.Settings.TargetFrameRate != 0)
                 Application.targetFrameRate = DaggerfallUnity.Settings.TargetFrameRate;
+#endif
 
             // Filter settings
             DaggerfallUnity.Instance.MaterialReader.MainFilterMode = (FilterMode)DaggerfallUnity.Settings.MainFilterMode;

@@ -2151,7 +2151,13 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             float mag = combined.magnitude;
-            float dist = mag / Mathf.Max(0.01f, JoystickMovementThreshold);
+            // Ease-in response: light tilt = careful walk; full tilt approaches normal DFU walk
+            float curved = Mathf.Pow(Mathf.Clamp01(mag), 1.35f);
+            // Cap walk below stock DFU full speed unless sprinting (MaximizeJoystickMovement / Run)
+            if (!MaximizeJoystickMovement && DaggerfallUnity.Settings != null)
+                curved *= Mathf.Clamp(DaggerfallUnity.Settings.AnalogWalkSpeedScale, 0.5f, 1.0f);
+
+            float dist = curved / Mathf.Max(0.01f, JoystickMovementThreshold);
             if (MaximizeJoystickMovement || dist > 1.0f)
                 dist = 1.0f;
 

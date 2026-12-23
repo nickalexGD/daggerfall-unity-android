@@ -293,6 +293,8 @@ namespace DaggerfallWorkshop
         public bool GamepadButtonTester { get; set; }
         public bool ShowEnemyHealthBars { get; set; }
         public bool ShowFloatingCombatText { get; set; }
+        /// <summary>Scales walk-speed analog stick magnitude (not run). 1.0 = stock DFU walk at full tilt.</summary>
+        public float AnalogWalkSpeedScale { get; set; }
 
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
@@ -573,6 +575,7 @@ namespace DaggerfallWorkshop
             GamepadButtonTester = GetBool(sectionControls, "GamepadButtonTester");
             ShowEnemyHealthBars = GetBool(sectionControls, "ShowEnemyHealthBars");
             ShowFloatingCombatText = GetBool(sectionControls, "ShowFloatingCombatText");
+            AnalogWalkSpeedScale = GetFloat(sectionControls, "AnalogWalkSpeedScale", 0.5f, 1.0f);
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -779,6 +782,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "GamepadButtonTester", GamepadButtonTester);
             SetBool(sectionControls, "ShowEnemyHealthBars", ShowEnemyHealthBars);
             SetBool(sectionControls, "ShowFloatingCombatText", ShowFloatingCombatText);
+            SetFloat(sectionControls, "AnalogWalkSpeedScale", AnalogWalkSpeedScale);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);
