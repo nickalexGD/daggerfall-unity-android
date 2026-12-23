@@ -105,7 +105,8 @@ namespace DaggerfallWorkshop.Game
                     yield break;
                 }
 
-                string remoteVersion = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag.Substring(1) : tag;
+                // Normalize tags like "v1.0.10" / "V1.0.10" → "1.0.10" for numeric compare
+                string remoteVersion = NormalizeVersionLabel(tag);
                 string localVersion = GetLocalVersion();
                 LatestVersionLabel = "v" + remoteVersion;
                 LatestApkUrl = apkUrl;
@@ -223,13 +224,30 @@ namespace DaggerfallWorkshop.Game
             string v = Application.version;
             if (string.IsNullOrEmpty(v))
                 v = VersionInfo.DaggerfallUnityForAndroidVersion;
-            return v.TrimStart('v', 'V');
+            return NormalizeVersionLabel(v);
         }
 
+        /// <summary>
+        /// Strip a single leading 'v'/'V' and surrounding whitespace so tags like
+        /// "v1.0.10" compare numerically against Application.version "1.0.9".
+        /// </summary>
+        public static string NormalizeVersionLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label))
+                return "0";
+            string v = label.Trim();
+            if (v.Length > 1 && (v[0] == 'v' || v[0] == 'V') && char.IsDigit(v[1]))
+                v = v.Substring(1);
+            return v.Trim();
+        }
+
+        /// <summary>
+        /// Numeric dotted compare (1.0.10 &gt; 1.0.9). Ignores prerelease suffixes.
+        /// </summary>
         public static bool IsRemoteNewer(string local, string remote)
         {
-            int[] a = ParseVersion(local);
-            int[] b = ParseVersion(remote);
+            int[] a = ParseVersion(NormalizeVersionLabel(local));
+            int[] b = ParseVersion(NormalizeVersionLabel(remote));
             int len = Mathf.Max(a.Length, b.Length);
             for (int i = 0; i < len; i++)
             {
@@ -245,7 +263,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(v))
                 return new[] { 0 };
-            // Keep only numeric dotted segments (ignore -rc etc.)
+            // Keep only numeric dotted segments (ignore -rc / +meta etc.)
             Match m = Regex.Match(v, @"(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?");
             if (!m.Success)
                 return new[] { 0 };
@@ -255,6 +273,8 @@ namespace DaggerfallWorkshop.Game
                 if (m.Groups[i].Success)
                     list.Add(int.Parse(m.Groups[i].Value));
             }
+            if (list.Count == 0)
+                return new[] { 0 };
             return list.ToArray();
         }
 
@@ -262,20 +282,43 @@ namespace DaggerfallWorkshop.Game
         {
             // Lightweight extract: "key": "value"
             Match m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]+)\"");
-            return m.Success ? m.Groups[1].Value : null;
+            return m.Success ? UnescapeJsonString(m.Groups[1].Value) : null;
         }
 
         static string ExtractFirstApkUrl(string json)
         {
-            // Find first browser_download_url ending in .apk
+            // Prefer browser_download_url entries that end in .apk (case-insensitive).
             MatchCollection matches = Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"");
             foreach (Match m in matches)
             {
-                string url = m.Groups[1].Value;
+                string url = UnescapeJsonString(m.Groups[1].Value);
                 if (url.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
                     return url;
+                // Some mirrors append query strings
+                int q = url.IndexOf('?');
+                string path = q >= 0 ? url.Substring(0, q) : url;
+                if (path.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                    return url;
             }
+
+            // Fallback: asset "name": "...apk" near a browser_download_url in the same object
+            Match nameMatch = Regex.Match(json,
+                "\"name\"\\s*:\\s*\"([^\"]+\\.apk)\"[\\s\\S]{0,400}?\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"",
+                RegexOptions.IgnoreCase);
+            if (nameMatch.Success)
+                return UnescapeJsonString(nameMatch.Groups[2].Value);
+
             return null;
+        }
+
+        static string UnescapeJsonString(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+                return s;
+            return s
+                .Replace("\\/", "/")
+                .Replace("\\u0026", "&")
+                .Replace("\\\"", "\"");
         }
     }
 }

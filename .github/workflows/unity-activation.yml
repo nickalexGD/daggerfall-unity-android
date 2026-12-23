@@ -1,0 +1,31 @@
+# One-time manual workflow: generate a Unity .alf activation file.
+# Download the artifact, upload it at https://license.unity3d.com/manual,
+# then store the resulting .ulf text as the UNITY_LICENSE repository secret.
+#
+# Note: GameCI now also documents creating a .ulf via Unity Hub Preferences → Licenses.
+# This workflow preserves the classic .alf → license.unity3d.com/manual path.
+# Pinned to v2.1.0 so `unityVersion` is still accepted (v2.2+ removed inputs).
+
+name: Unity License Activation (.alf)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  request-activation-file:
+    name: Request Unity activation file
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request manual activation file
+        id: activation
+        uses: game-ci/unity-request-activation-file@v2.1.0
+        with:
+          unityVersion: 2022.3.62f3
+
+      - name: Upload .alf artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnityActivationFile
+          path: ${{ steps.activation.outputs.filePath }}
+          if-no-files-found: error
+          retention-days: 14
