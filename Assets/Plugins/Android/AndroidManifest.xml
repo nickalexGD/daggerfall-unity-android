@@ -25,16 +25,12 @@
             <meta-data android:name="notch_support" android:value="true" />
         </activity>
 
-        <!-- FileProvider for APK install from temporary cache (custom, no androidx dependency) -->
+        <!-- Custom APK FileProvider (hardcoded cache/files roots in Java — no @xml/res needed) -->
         <provider
             android:name="net.dfworkshop.dfu.ApkFileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true"
-            tools:replace="android:authorities">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
+            tools:replace="android:authorities" />
     </application>
 </manifest>

@@ -17,6 +17,8 @@ import java.io.FileNotFoundException;
 /**
  * Minimal FileProvider-compatible ContentProvider for APK installs.
  * Avoids a hard dependency on androidx.core at build time.
+ * Allowed roots are hardcoded (cache/files/external-cache/external-files)
+ * so no Assets/Plugins/Android/res XML paths are required (Unity 2022+).
  */
 public class ApkFileProvider extends ContentProvider
 {
