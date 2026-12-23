@@ -175,6 +175,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             now.Minute = minute;
             now.Second = 0;
             DaggerfallUI.AddHUDText(string.Format("Time set to {0:00}:{1:00}", hour, minute));
+            // Phase 2: immediately refresh fog / night lights / particles
+            if (WorldAtmosphereController.Instance != null)
+                WorldAtmosphereController.Instance.ForceRefresh();
         }
 
         void SetWeather(WeatherType type)
@@ -183,6 +186,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             GameManager.Instance.WeatherManager.SetWeather(type);
             DaggerfallUI.AddHUDText("Weather: " + type);
+            if (WorldAtmosphereController.Instance != null)
+                WorldAtmosphereController.Instance.ForceRefresh();
         }
 
         void TeleportToLocation(string regionName, string locationName, bool enterDungeonIfPresent)

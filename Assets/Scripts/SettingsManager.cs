@@ -317,6 +317,13 @@ namespace DaggerfallWorkshop
         public bool EnableVisualPresets { get; set; }
         public bool EnableFoldableLayoutAdapter { get; set; }
 
+        // Phase 2 — World Atmosphere / Town Topography / Interior Dressing (all default ON)
+        public bool EnableWorldAtmosphere { get; set; }
+        public bool EnableNightTownLighting { get; set; }
+        public bool EnableTownTopography { get; set; }
+        public bool EnableTownRegionalDressing { get; set; }
+        public bool EnableInteriorDressing { get; set; }
+
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
         public float WeaponAttackThreshold { get; set; }
@@ -614,6 +621,11 @@ namespace DaggerfallWorkshop
             PassiveMagickaRegenSpeed = GetFloat(sectionControls, "PassiveMagickaRegenSpeed", 0.5f, 2.0f);
             EnableVisualPresets = GetBool(sectionControls, "EnableVisualPresets");
             EnableFoldableLayoutAdapter = GetBool(sectionControls, "EnableFoldableLayoutAdapter");
+            EnableWorldAtmosphere = GetBool(sectionControls, "EnableWorldAtmosphere");
+            EnableNightTownLighting = GetBool(sectionControls, "EnableNightTownLighting");
+            EnableTownTopography = GetBool(sectionControls, "EnableTownTopography");
+            EnableTownRegionalDressing = GetBool(sectionControls, "EnableTownRegionalDressing");
+            EnableInteriorDressing = GetBool(sectionControls, "EnableInteriorDressing");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -838,6 +850,11 @@ namespace DaggerfallWorkshop
             SetFloat(sectionControls, "PassiveMagickaRegenSpeed", PassiveMagickaRegenSpeed);
             SetBool(sectionControls, "EnableVisualPresets", EnableVisualPresets);
             SetBool(sectionControls, "EnableFoldableLayoutAdapter", EnableFoldableLayoutAdapter);
+            SetBool(sectionControls, "EnableWorldAtmosphere", EnableWorldAtmosphere);
+            SetBool(sectionControls, "EnableNightTownLighting", EnableNightTownLighting);
+            SetBool(sectionControls, "EnableTownTopography", EnableTownTopography);
+            SetBool(sectionControls, "EnableTownRegionalDressing", EnableTownRegionalDressing);
+            SetBool(sectionControls, "EnableInteriorDressing", EnableInteriorDressing);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);

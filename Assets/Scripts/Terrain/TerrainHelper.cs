@@ -54,6 +54,14 @@ namespace DaggerfallWorkshop
         public static AdditionalLocationBlendSpace ExtraBlendSpace = (locationType) => { return 0; };
 
         /// <summary>
+        /// Optional post-flatten terracing hook. Invoked after location heightmap is flattened/blended
+        /// and converted to managed heightmapSamples, before terrain promotion.
+        /// Used by Android Phase 2 town topography for gentle hillside / terraced districts.
+        /// </summary>
+        public delegate void ApplyTownTerracingHandler(ref MapPixelData mapPixel);
+        public static ApplyTownTerracingHandler ApplyTownTerracing;
+
+        /// <summary>
         /// Gets map pixel data for any location in world.
         /// </summary>
         public static MapPixelData GetMapPixelData(ContentReader contentReader, int mapPixelX, int mapPixelY)

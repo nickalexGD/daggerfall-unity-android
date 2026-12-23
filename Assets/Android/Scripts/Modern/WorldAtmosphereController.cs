@@ -1,0 +1,606 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using System.Collections.Generic;
+using DaggerfallConnect;
+using DaggerfallWorkshop.Game.Weather;
+using DaggerfallWorkshop.Utility;
+using UnityEngine;
+
+namespace DaggerfallWorkshop.Game
+{
+    /// <summary>
+    /// Phase 2 atmosphere: dynamic engine fog, pooled night town lighting, and ambient particles.
+    /// Hooks alongside WeatherManager / WorldTime without fighting indoor/dungeon fog.
+    /// Responds live to Visual Showcase time-of-day and weather changes.
+    /// </summary>
+    public class WorldAtmosphereController : MonoBehaviour
+    {
+        public static WorldAtmosphereController Instance { get; private set; }
+
+        const int LightPoolSize = 16;
+        const int MaxActiveRealtimeLights = 7;
+        const float LightCullDistance = 42f;
+        const float LightRefreshInterval = 0.35f;
+
+        static readonly Color WarmAmber = new Color(1f, 0.678f, 0.361f); // #FFAD5C
+
+        AmbientParticleRig particleRig;
+        readonly List<Light> lightPool = new List<Light>(LightPoolSize);
+        readonly List<Transform> lightAnchors = new List<Transform>(64);
+        readonly List<LightCandidate> candidates = new List<LightCandidate>(64);
+
+        float lightRefreshTimer;
+        Color currentFogColor = Color.gray;
+        float currentFogDensity;
+        float currentFogStart;
+        float currentFogEnd;
+        FogMode currentFogMode = FogMode.Linear;
+        bool fogInitialized;
+        bool lightsOn;
+
+        struct LightCandidate
+        {
+            public Vector3 position;
+            public float priority;
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            particleRig = AmbientParticleRig.Create(transform);
+            BuildLightPool();
+
+            WeatherManager.OnWeatherChange += OnWeatherChange;
+            WorldTime.OnNewHour += OnTimePulse;
+            WorldTime.OnDawn += OnTimePulse;
+            WorldTime.OnDusk += OnTimePulse;
+            WorldTime.OnCityLightsOn += OnCityLightsOn;
+            WorldTime.OnCityLightsOff += OnCityLightsOff;
+            PlayerEnterExit.OnTransitionInterior += OnTransitionInterior;
+            PlayerEnterExit.OnTransitionExterior += OnTransitionExterior;
+            PlayerEnterExit.OnTransitionDungeonInterior += OnTransitionDungeon;
+            PlayerEnterExit.OnTransitionDungeonExterior += OnTransitionExterior;
+            PlayerGPS.OnEnterLocationRect += OnEnterLocation;
+            PlayerGPS.OnExitLocationRect += OnExitLocation;
+            StreamingWorld.OnUpdateLocationGameObject += OnLocationUpdated;
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+
+            WeatherManager.OnWeatherChange -= OnWeatherChange;
+            WorldTime.OnNewHour -= OnTimePulse;
+            WorldTime.OnDawn -= OnTimePulse;
+            WorldTime.OnDusk -= OnTimePulse;
+            WorldTime.OnCityLightsOn -= OnCityLightsOn;
+            WorldTime.OnCityLightsOff -= OnCityLightsOff;
+            PlayerEnterExit.OnTransitionInterior -= OnTransitionInterior;
+            PlayerEnterExit.OnTransitionExterior -= OnTransitionExterior;
+            PlayerEnterExit.OnTransitionDungeonInterior -= OnTransitionDungeon;
+            PlayerEnterExit.OnTransitionDungeonExterior -= OnTransitionExterior;
+            PlayerGPS.OnEnterLocationRect -= OnEnterLocation;
+            PlayerGPS.OnExitLocationRect -= OnExitLocation;
+            StreamingWorld.OnUpdateLocationGameObject -= OnLocationUpdated;
+        }
+
+        void Start()
+        {
+            SyncLightsFlagFromWorld();
+            ForceRefresh();
+        }
+
+        void LateUpdate()
+        {
+            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableWorldAtmosphere)
+            {
+                if (particleRig != null)
+                    particleRig.SetMode(AmbientParticleRig.ParticleMode.Off);
+                DisableAllPoolLights();
+                return;
+            }
+
+            UpdateFog();
+            UpdateParticles();
+            UpdateNightLights();
+        }
+
+        /// <summary>Call after Visual Showcase time/weather changes if needed — LateUpdate already polls live state.</summary>
+        public void ForceRefresh()
+        {
+            fogInitialized = false;
+            lightRefreshTimer = 0f;
+            CollectLightAnchors();
+            SyncLightsFlagFromWorld();
+        }
+
+        #region Fog
+
+        void UpdateFog()
+        {
+            var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+            if (pee != null && pee.IsPlayerInside)
+            {
+                // Leave WeatherManager interior/dungeon fog alone
+                return;
+            }
+
+            DaggerfallUnity dfUnity = DaggerfallUnity.Instance;
+            if (dfUnity == null || dfUnity.WorldTime == null)
+                return;
+
+            DaggerfallDateTime now = dfUnity.WorldTime.Now;
+            WeatherType weather = WeatherType.Sunny;
+            if (GameManager.Instance != null &&
+                GameManager.Instance.WeatherManager != null &&
+                GameManager.Instance.WeatherManager.PlayerWeather != null)
+            {
+                weather = GameManager.Instance.WeatherManager.PlayerWeather.WeatherType;
+            }
+
+            DFLocation.ClimateBaseType climate = DFLocation.ClimateBaseType.Temperate;
+            if (GameManager.Instance != null &&
+                GameManager.Instance.PlayerGPS != null)
+            {
+                climate = GameManager.Instance.PlayerGPS.ClimateSettings.ClimateType;
+            }
+
+            float tod = EvaluateTimeOfDayFactor(now.Hour, now.Minute);
+            EvaluateFogTarget(tod, climate, weather, out FogMode mode, out float density, out float start, out float end, out Color color);
+
+            // Respect VisualPresetApplier mood
+            float presetMul = EvaluatePresetFogMultiplier();
+            density *= presetMul;
+            if (mode == FogMode.Linear)
+            {
+                // Richer haze → shorter end distance
+                end = Mathf.Lerp(end, end * 0.72f, Mathf.Clamp01(presetMul - 1f));
+            }
+
+            if (!fogInitialized)
+            {
+                currentFogMode = mode;
+                currentFogDensity = density;
+                currentFogStart = start;
+                currentFogEnd = end;
+                currentFogColor = color;
+                fogInitialized = true;
+            }
+            else
+            {
+                float t = 1f - Mathf.Exp(-3.5f * Time.deltaTime);
+                // Mode switches instantly when weather changes dramatically
+                if (mode != currentFogMode)
+                {
+                    currentFogMode = mode;
+                    currentFogDensity = density;
+                    currentFogStart = start;
+                    currentFogEnd = end;
+                }
+                else
+                {
+                    currentFogDensity = Mathf.Lerp(currentFogDensity, density, t);
+                    currentFogStart = Mathf.Lerp(currentFogStart, start, t);
+                    currentFogEnd = Mathf.Lerp(currentFogEnd, end, t);
+                }
+                currentFogColor = Color.Lerp(currentFogColor, color, t);
+            }
+
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = currentFogMode;
+            RenderSettings.fogDensity = currentFogDensity;
+            RenderSettings.fogStartDistance = currentFogStart;
+            RenderSettings.fogEndDistance = currentFogEnd;
+            // Blend our atmospheric tint with whatever DaggerfallSky last wrote
+            RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, currentFogColor, 0.55f);
+        }
+
+        static float EvaluateTimeOfDayFactor(int hour, int minute)
+        {
+            // 0=dawn, 0.33=midday, 0.66=sunset, 1=night — piecewise for color blending
+            float h = hour + minute / 60f;
+            return h;
+        }
+
+        void EvaluateFogTarget(
+            float hour,
+            DFLocation.ClimateBaseType climate,
+            WeatherType weather,
+            out FogMode mode,
+            out float density,
+            out float start,
+            out float end,
+            out Color color)
+        {
+            // Base TOD palette
+            Color dawn = new Color(0.55f, 0.58f, 0.78f);      // cool blue-violet
+            Color midday = new Color(0.72f, 0.78f, 0.85f);    // crisp subtle
+            Color sunset = new Color(0.92f, 0.68f, 0.42f);    // warm golden-amber
+            Color night = new Color(0.28f, 0.34f, 0.48f);     // deep slate-blue
+
+            Color todColor;
+            float todDensityBoost;
+            float todEnd;
+            if (hour >= 5f && hour < 8f)
+            {
+                float t = (hour - 5f) / 3f;
+                todColor = Color.Lerp(night, dawn, t);
+                todDensityBoost = Mathf.Lerp(0.004f, 0.0025f, t);
+                todEnd = Mathf.Lerp(900f, 1600f, t);
+            }
+            else if (hour >= 8f && hour < 16f)
+            {
+                float t = (hour - 8f) / 8f;
+                todColor = Color.Lerp(dawn, midday, Mathf.Clamp01(t * 2f));
+                if (t > 0.5f)
+                    todColor = Color.Lerp(midday, midday, 1f);
+                todDensityBoost = 0.0012f;
+                todEnd = 2200f;
+            }
+            else if (hour >= 16f && hour < 20f)
+            {
+                float t = (hour - 16f) / 4f;
+                todColor = Color.Lerp(midday, sunset, Mathf.Clamp01(t * 1.4f));
+                if (t > 0.55f)
+                    todColor = Color.Lerp(sunset, night, (t - 0.55f) / 0.45f);
+                todDensityBoost = Mathf.Lerp(0.0015f, 0.0035f, t);
+                todEnd = Mathf.Lerp(2000f, 1100f, t);
+            }
+            else
+            {
+                todColor = night;
+                todDensityBoost = 0.0045f;
+                todEnd = 850f;
+            }
+
+            // Climate modulation
+            switch (climate)
+            {
+                case DFLocation.ClimateBaseType.Desert:
+                    todColor = Color.Lerp(todColor, new Color(0.9f, 0.78f, 0.55f), 0.35f);
+                    todDensityBoost *= 1.15f;
+                    todEnd *= 0.9f;
+                    break;
+                case DFLocation.ClimateBaseType.Swamp:
+                    todColor = Color.Lerp(todColor, new Color(0.5f, 0.62f, 0.55f), 0.3f);
+                    todDensityBoost *= 1.45f;
+                    todEnd *= 0.75f;
+                    break;
+                case DFLocation.ClimateBaseType.Mountain:
+                    todColor = Color.Lerp(todColor, new Color(0.75f, 0.82f, 0.9f), 0.25f);
+                    todDensityBoost *= 0.95f;
+                    todEnd *= 1.05f;
+                    break;
+            }
+
+            // Weather
+            mode = FogMode.Linear;
+            density = todDensityBoost;
+            start = 0f;
+            end = todEnd;
+            color = todColor;
+
+            switch (weather)
+            {
+                case WeatherType.Overcast:
+                case WeatherType.Cloudy:
+                    density = Mathf.Max(density, 0.0022f);
+                    end *= 0.85f;
+                    color = Color.Lerp(color, new Color(0.55f, 0.58f, 0.62f), 0.35f);
+                    break;
+                case WeatherType.Rain:
+                    mode = FogMode.Exponential;
+                    density = Mathf.Max(0.0035f, density * 1.6f);
+                    color = Color.Lerp(color, new Color(0.45f, 0.5f, 0.55f), 0.4f);
+                    break;
+                case WeatherType.Thunder:
+                    mode = FogMode.Exponential;
+                    density = Mathf.Max(0.005f, density * 2f);
+                    color = Color.Lerp(color, new Color(0.35f, 0.38f, 0.45f), 0.5f);
+                    break;
+                case WeatherType.Fog:
+                    mode = FogMode.Exponential;
+                    density = Mathf.Max(0.035f, density * 8f);
+                    color = Color.Lerp(color, new Color(0.6f, 0.62f, 0.65f), 0.5f);
+                    break;
+                case WeatherType.Snow:
+                    mode = FogMode.Exponential;
+                    density = Mathf.Max(0.0045f, density * 1.8f);
+                    color = Color.Lerp(color, new Color(0.8f, 0.85f, 0.92f), 0.45f);
+                    break;
+                default:
+                    // Sunny — keep linear atmospheric depth
+                    mode = FogMode.Linear;
+                    break;
+            }
+        }
+
+        static float EvaluatePresetFogMultiplier()
+        {
+            var s = DaggerfallUnity.Settings;
+            if (s == null)
+                return 1f;
+            // Classic DOS — lighter fog
+            if (s.RetroRenderingMode > 0)
+                return 0.55f;
+            // Moody — richer haze (vignette + strong bloom)
+            if (s.VignetteEnable && s.BloomEnable && s.BloomIntensity >= 1.2f)
+                return 1.35f;
+            // Crisp — subtle
+            return 0.9f;
+        }
+
+        #endregion
+
+        #region Particles
+
+        void UpdateParticles()
+        {
+            if (particleRig == null)
+                return;
+
+            var gm = GameManager.Instance;
+            if (gm == null)
+                return;
+
+            bool indoors = gm.IsPlayerInside;
+            bool inDungeon = gm.IsPlayerInsideDungeon;
+            bool isNight = false;
+            if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                isNight = DaggerfallUnity.Instance.WorldTime.Now.IsNight;
+
+            WeatherType weather = WeatherType.Sunny;
+            if (gm.WeatherManager != null && gm.WeatherManager.PlayerWeather != null)
+                weather = gm.WeatherManager.PlayerWeather.WeatherType;
+
+            ClimateNatureSets nature = ClimateNatureSets.TemperateWoodland;
+            DFLocation.ClimateBaseType climate = DFLocation.ClimateBaseType.Temperate;
+            if (gm.PlayerGPS != null)
+            {
+                climate = gm.PlayerGPS.ClimateSettings.ClimateType;
+                nature = ClimateSwaps.FromAPITextureSet(gm.PlayerGPS.ClimateSettings.NatureSet);
+            }
+
+            DFLocation.BuildingTypes buildingType = DFLocation.BuildingTypes.None;
+            if (indoors && gm.PlayerEnterExit != null)
+                buildingType = gm.PlayerEnterExit.BuildingType;
+
+            particleRig.UpdateFromWorldContext(indoors, inDungeon, isNight, weather, nature, climate, buildingType);
+        }
+
+        #endregion
+
+        #region Night Lights
+
+        void BuildLightPool()
+        {
+            for (int i = 0; i < LightPoolSize; i++)
+            {
+                var go = new GameObject("AtmosphereLight_" + i);
+                go.transform.SetParent(transform, false);
+                var light = go.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = WarmAmber;
+                light.range = 9f;
+                light.intensity = 0f;
+                light.shadows = LightShadows.None;
+                light.renderMode = LightRenderMode.ForcePixel;
+                light.enabled = false;
+                lightPool.Add(light);
+            }
+        }
+
+        void OnCityLightsOn()
+        {
+            lightsOn = true;
+            lightRefreshTimer = 0f;
+        }
+
+        void OnCityLightsOff()
+        {
+            lightsOn = false;
+            DisableAllPoolLights();
+        }
+
+        void SyncLightsFlagFromWorld()
+        {
+            if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                lightsOn = DaggerfallUnity.Instance.WorldTime.Now.IsCityLightsOn;
+        }
+
+        void UpdateNightLights()
+        {
+            var gm = GameManager.Instance;
+            if (gm == null || gm.PlayerObject == null)
+                return;
+            if (gm.IsPlayerInside)
+            {
+                DisableAllPoolLights();
+                return;
+            }
+
+            // Also light during gloomy weather in towns
+            bool gloomy = false;
+            if (gm.WeatherManager != null && gm.WeatherManager.PlayerWeather != null)
+            {
+                var w = gm.WeatherManager.PlayerWeather.WeatherType;
+                gloomy = w == WeatherType.Fog || w == WeatherType.Thunder || w == WeatherType.Rain || w == WeatherType.Overcast;
+            }
+
+            bool wantLights = lightsOn || (gloomy && gm.PlayerGPS != null && gm.PlayerGPS.IsPlayerInLocationRect);
+            if (!wantLights || (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableNightTownLighting))
+            {
+                DisableAllPoolLights();
+                return;
+            }
+
+            lightRefreshTimer -= Time.deltaTime;
+            if (lightRefreshTimer <= 0f)
+            {
+                lightRefreshTimer = LightRefreshInterval;
+                AssignClosestLights(gm.PlayerObject.transform.position);
+            }
+
+            // Organic flicker — no allocations
+            float time = Time.time;
+            for (int i = 0; i < lightPool.Count; i++)
+            {
+                Light L = lightPool[i];
+                if (!L.enabled)
+                    continue;
+                float flicker = 1f + 0.08f * Mathf.Sin(time * 6.2f + i * 1.7f) + 0.05f * Mathf.Sin(time * 13.1f + i * 3.3f);
+                L.intensity = 1.15f * flicker;
+            }
+        }
+
+        void AssignClosestLights(Vector3 playerPos)
+        {
+            candidates.Clear();
+            for (int i = 0; i < lightAnchors.Count; i++)
+            {
+                Transform t = lightAnchors[i];
+                if (t == null)
+                    continue;
+                float dist = Vector3.Distance(playerPos, t.position);
+                if (dist > LightCullDistance)
+                    continue;
+                candidates.Add(new LightCandidate
+                {
+                    position = t.position + Vector3.up * 1.6f,
+                    priority = dist,
+                });
+            }
+
+            // Sort by distance (insertion — small N)
+            for (int i = 1; i < candidates.Count; i++)
+            {
+                var key = candidates[i];
+                int j = i - 1;
+                while (j >= 0 && candidates[j].priority > key.priority)
+                {
+                    candidates[j + 1] = candidates[j];
+                    j--;
+                }
+                candidates[j + 1] = key;
+            }
+
+            int active = Mathf.Min(MaxActiveRealtimeLights, Mathf.Min(candidates.Count, lightPool.Count));
+            for (int i = 0; i < lightPool.Count; i++)
+            {
+                Light L = lightPool[i];
+                if (i < active)
+                {
+                    L.transform.position = candidates[i].position;
+                    L.color = WarmAmber;
+                    L.range = 8.5f;
+                    L.intensity = 1.15f;
+                    L.enabled = true;
+                }
+                else
+                {
+                    L.enabled = false;
+                    L.intensity = 0f;
+                }
+            }
+        }
+
+        void DisableAllPoolLights()
+        {
+            for (int i = 0; i < lightPool.Count; i++)
+            {
+                if (lightPool[i] != null)
+                {
+                    lightPool[i].enabled = false;
+                    lightPool[i].intensity = 0f;
+                }
+            }
+        }
+
+        void CollectLightAnchors()
+        {
+            lightAnchors.Clear();
+            var gm = GameManager.Instance;
+            if (gm == null || gm.StreamingWorld == null)
+                return;
+
+            DaggerfallLocation loc = gm.StreamingWorld.CurrentPlayerLocationObject;
+            if (loc == null)
+                return;
+
+            // Native city lights live under Lights nodes / DaggerfallLight
+            DaggerfallLight[] existing = loc.GetComponentsInChildren<DaggerfallLight>(true);
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i] != null)
+                    lightAnchors.Add(existing[i].transform);
+            }
+
+            // Also pick exterior light billboards (archive 210) as anchors when present as standalone
+            Billboard[] bills = loc.GetComponentsInChildren<Billboard>(true);
+            for (int i = 0; i < bills.Length; i++)
+            {
+                var db = bills[i] as DaggerfallBillboard;
+                if (db == null)
+                    continue;
+                if (db.Summary.Archive == TextureReader.LightsTextureArchive)
+                    lightAnchors.Add(db.transform);
+            }
+        }
+
+        #endregion
+
+        #region Event Handlers
+
+        void OnWeatherChange(WeatherType weather)
+        {
+            fogInitialized = false;
+            lightRefreshTimer = 0f;
+        }
+
+        void OnTimePulse()
+        {
+            SyncLightsFlagFromWorld();
+            lightRefreshTimer = 0f;
+        }
+
+        void OnTransitionInterior(PlayerEnterExit.TransitionEventArgs args)
+        {
+            DisableAllPoolLights();
+        }
+
+        void OnTransitionDungeon(PlayerEnterExit.TransitionEventArgs args)
+        {
+            DisableAllPoolLights();
+        }
+
+        void OnTransitionExterior(PlayerEnterExit.TransitionEventArgs args)
+        {
+            fogInitialized = false;
+            CollectLightAnchors();
+            lightRefreshTimer = 0f;
+        }
+
+        void OnEnterLocation(DFLocation location)
+        {
+            CollectLightAnchors();
+            lightRefreshTimer = 0f;
+        }
+
+        void OnExitLocation()
+        {
+            lightAnchors.Clear();
+            DisableAllPoolLights();
+        }
+
+        void OnLocationUpdated(GameObject locationObject, bool allowYield)
+        {
+            CollectLightAnchors();
+            lightRefreshTimer = 0f;
+        }
+
+        #endregion
+    }
+}
