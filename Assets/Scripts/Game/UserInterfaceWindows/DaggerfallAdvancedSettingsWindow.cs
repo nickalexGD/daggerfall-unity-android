@@ -736,6 +736,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pagesButton[currentPage].Label.TextColor = pageButtonSelected;
         }
 
+        /// <summary>Gamepad LB/RB page cycle for UniversalMenuGamepadNav.</summary>
+        public void ModernCyclePage(int delta)
+        {
+            if (pages == null || pages.Count == 0)
+                return;
+
+            pages[currentPage].Enabled = false;
+            pagesButton[currentPage].Label.TextColor = pageButtonUnselected;
+
+            currentPage = (currentPage + delta) % pages.Count;
+            if (currentPage < 0)
+                currentPage += pages.Count;
+
+            pages[currentPage].Enabled = true;
+            pagesButton[currentPage].Label.TextColor = pageButtonSelected;
+        }
+
         private void SelectPage(string title)
         {
             pages[currentPage].Enabled = false;

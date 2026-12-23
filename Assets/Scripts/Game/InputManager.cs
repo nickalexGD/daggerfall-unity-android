@@ -1775,8 +1775,8 @@ namespace DaggerfallWorkshop.Game
 
             if (CursorVisible && UsingController)
             {
-                // Pass 2 — suppress virtual-cursor hunting while inventory grid nav owns the stick/D-Pad
-                if (InventoryGamepadNav.SuppressVirtualCursor)
+                // Pass 2 / Phase 1 — suppress virtual-cursor hunting while inventory or universal menu nav owns the stick/D-Pad
+                if (InventoryGamepadNav.SuppressVirtualCursor || UniversalMenuGamepadNav.SuppressVirtualCursor)
                 {
                     controllerCursorRect = new Rect(controllerCursorPosition.x, AScreen.height - controllerCursorPosition.y, controllerCursorWidth, controllerCursorHeight);
                     return;

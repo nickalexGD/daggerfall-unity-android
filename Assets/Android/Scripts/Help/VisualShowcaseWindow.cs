@@ -1,0 +1,416 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using System.Collections;
+using UnityEngine;
+using DaggerfallConnect;
+using DaggerfallConnect.Arena2;
+using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.UserInterface;
+using DaggerfallWorkshop.Game.Utility;
+using DaggerfallWorkshop.Game.Weather;
+using DaggerfallWorkshop.Utility;
+
+namespace DaggerfallWorkshop.Game.UserInterfaceWindows
+{
+    /// <summary>
+    /// Controller-friendly visual playtest / showcase menu:
+    /// instant location teleports, live time-of-day, and weather toggles.
+    /// </summary>
+    public class VisualShowcaseWindow : DaggerfallPopupWindow
+    {
+        Panel panel;
+        TextLabel titleLabel;
+        TextLabel statusLabel;
+        TextLabel hintLabel;
+        readonly System.Collections.Generic.List<Button> focusButtons = new System.Collections.Generic.List<Button>();
+
+        public VisualShowcaseWindow(IUserInterfaceManager uiManager)
+            : base(uiManager)
+        {
+            AllowCancel = true;
+        }
+
+        protected override void Setup()
+        {
+            ParentPanel.BackgroundColor = ScreenDimColor;
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float width = unfolded ? 300f : 292f;
+            float height = unfolded ? 170f : 168f;
+
+            panel = new Panel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Size = new Vector2(width, height),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.09f, 0.95f)
+            };
+            panel.Outline.Enabled = true;
+            panel.Outline.Color = new Color(0.9f, 0.75f, 0.3f, 0.85f);
+            NativePanel.Components.Add(panel);
+
+            titleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 4), "Visual Showcase / Playtest", panel);
+            titleLabel.TextColor = new Color(0.98f, 0.9f, 0.55f);
+            titleLabel.ShadowColor = Color.clear;
+
+            // Section A — Instant Location Teleports
+            AddSectionHeader(8, 18, "A — Instant Location Teleports");
+            AddActionButton(10, 30, 135, 14, "Large City — Daggerfall", () => TeleportToLocation("Daggerfall", "Daggerfall", false));
+            AddActionButton(152, 30, 135, 14, "Town — Gothway Garden", () => TeleportToLocation("Daggerfall", "Gothway Garden", false));
+            AddActionButton(10, 46, 135, 14, "Dungeon — Privateer's Hold", () => TeleportToLocation("Daggerfall", "Privateer's Hold", false));
+            AddActionButton(152, 46, 135, 14, "Interior — City Tavern", () => TeleportToTavernInterior());
+
+            // Section B — Time of Day
+            AddSectionHeader(8, 66, "B — Live Time of Day");
+            AddActionButton(10, 78, 66, 14, "Dawn 06:00", () => SetTimeOfDay(6, 0));
+            AddActionButton(80, 78, 66, 14, "Noon 12:00", () => SetTimeOfDay(12, 0));
+            AddActionButton(150, 78, 66, 14, "Sunset 18:30", () => SetTimeOfDay(18, 30));
+            AddActionButton(220, 78, 66, 14, "Night 23:00", () => SetTimeOfDay(23, 0));
+
+            // Section C — Weather
+            AddSectionHeader(8, 98, "C — Live Weather");
+            AddActionButton(10, 110, 44, 14, "Sunny", () => SetWeather(WeatherType.Sunny));
+            AddActionButton(56, 110, 52, 14, "Overcast", () => SetWeather(WeatherType.Overcast));
+            AddActionButton(110, 110, 40, 14, "Fog", () => SetWeather(WeatherType.Fog));
+            AddActionButton(152, 110, 40, 14, "Rain", () => SetWeather(WeatherType.Rain));
+            AddActionButton(194, 110, 48, 14, "Thunder", () => SetWeather(WeatherType.Thunder));
+            AddActionButton(244, 110, 40, 14, "Snow", () => SetWeather(WeatherType.Snow));
+
+            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 132), string.Empty, panel);
+            statusLabel.TextColor = new Color(0.75f, 0.88f, 1f);
+            statusLabel.ShadowColor = Color.clear;
+            statusLabel.TextScale = 0.7f;
+            statusLabel.WrapText = true;
+            statusLabel.WrapWords = true;
+            statusLabel.MaxWidth = (int)(width - 16);
+
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 14),
+                "A Activate   B Back to Gameplay   D-Pad Navigate", panel);
+            hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
+            hintLabel.ShadowColor = Color.clear;
+            hintLabel.TextScale = 0.65f;
+
+            RefreshStatus();
+        }
+
+        void AddSectionHeader(float x, float y, string text)
+        {
+            TextLabel h = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(x, y), text, panel);
+            h.TextColor = new Color(0.7f, 0.85f, 1f);
+            h.ShadowColor = Color.clear;
+            h.TextScale = 0.75f;
+        }
+
+        void AddActionButton(float x, float y, float w, float h, string label, System.Action action)
+        {
+            Button b = DaggerfallUI.AddButton(new Vector2(x, y), new Vector2(w, h), panel);
+            b.Label.Text = label;
+            b.Label.TextScale = 0.65f;
+            b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
+            b.Label.ShadowColor = Color.clear;
+            b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.9f);
+            b.Outline.Enabled = true;
+            b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+            System.Action captured = action;
+            b.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                if (captured != null)
+                    captured();
+                RefreshStatus();
+            };
+            focusButtons.Add(b);
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            RefreshStatus();
+        }
+
+        void RefreshStatus()
+        {
+            if (statusLabel == null)
+                return;
+
+            string loc = "(no location)";
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+            {
+                if (GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                    loc = GameManager.Instance.PlayerGPS.CurrentLocalizedLocationName;
+                else
+                    loc = string.Format("Wilderness ({0},{1})",
+                        GameManager.Instance.PlayerGPS.CurrentMapPixel.X,
+                        GameManager.Instance.PlayerGPS.CurrentMapPixel.Y);
+            }
+
+            string time = "--:--";
+            if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+            {
+                var now = DaggerfallUnity.Instance.WorldTime.Now;
+                time = string.Format("{0:00}:{1:00}", now.Hour, now.Minute);
+            }
+
+            string weather = "Unknown";
+            if (GameManager.Instance != null && GameManager.Instance.WeatherManager != null
+                && GameManager.Instance.WeatherManager.PlayerWeather != null)
+            {
+                weather = GameManager.Instance.WeatherManager.PlayerWeather.WeatherType.ToString();
+            }
+
+            statusLabel.Text = string.Format("Location: {0}   Time: {1}   Weather: {2}", loc, time, weather);
+        }
+
+        void SetTimeOfDay(int hour, int minute)
+        {
+            if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
+                return;
+
+            DaggerfallDateTime now = DaggerfallUnity.Instance.WorldTime.Now;
+            now.Hour = hour;
+            now.Minute = minute;
+            now.Second = 0;
+            DaggerfallUI.AddHUDText(string.Format("Time set to {0:00}:{1:00}", hour, minute));
+        }
+
+        void SetWeather(WeatherType type)
+        {
+            if (GameManager.Instance == null || GameManager.Instance.WeatherManager == null)
+                return;
+            GameManager.Instance.WeatherManager.SetWeather(type);
+            DaggerfallUI.AddHUDText("Weather: " + type);
+        }
+
+        void TeleportToLocation(string regionName, string locationName, bool enterDungeonIfPresent)
+        {
+            if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
+                return;
+
+            DFLocation location;
+            if (!DaggerfallUnity.Instance.ContentReader.GetLocation(regionName, locationName, out location)
+                || !location.Loaded)
+            {
+                DaggerfallUI.AddHUDText(string.Format("Location not found: {0}/{1}", regionName, locationName));
+                return;
+            }
+
+            // Leave interior/dungeon first
+            EnsureExterior();
+
+            DFPosition mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                location.MapTableData.Longitude, location.MapTableData.Latitude);
+
+            StreamingWorld world = GameManager.Instance.StreamingWorld;
+            GameManager.Instance.PlayerEnterExit.EnableExteriorParent();
+
+            if (enterDungeonIfPresent && location.HasDungeon)
+            {
+                world.TeleportToCoordinates(mapPixel.X, mapPixel.Y, StreamingWorld.RepositionMethods.None);
+                GameManager.Instance.PlayerEnterExit.StartDungeonInterior(location);
+            }
+            else
+            {
+                world.TeleportToCoordinates(mapPixel.X, mapPixel.Y, StreamingWorld.RepositionMethods.RandomStartMarker);
+            }
+
+            // Discover location so nameplates / directory populate
+            if (GameManager.Instance.PlayerGPS != null)
+                GameManager.Instance.PlayerGPS.DiscoverLocation(regionName, locationName);
+
+            DaggerfallUI.AddHUDText(string.Format("Teleported to {0}", locationName));
+            CloseAndReturnToHud();
+        }
+
+        void TeleportToTavernInterior()
+        {
+            if (GameManager.Instance == null)
+                return;
+
+            var host = new GameObject("VisualShowcaseTeleport");
+            Object.DontDestroyOnLoad(host);
+            host.AddComponent<TeleportRunner>().Begin(TeleportToTavernRoutine(host));
+        }
+
+        static IEnumerator TeleportToTavernRoutine(GameObject host)
+        {
+            DFLocation location;
+            if (!DaggerfallUnity.Instance.ContentReader.GetLocation("Daggerfall", "Daggerfall", out location)
+                || !location.Loaded)
+            {
+                DaggerfallUI.AddHUDText("Could not load Daggerfall City.");
+                Object.Destroy(host);
+                yield break;
+            }
+
+            EnsureExterior();
+            DFPosition mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                location.MapTableData.Longitude, location.MapTableData.Latitude);
+            StreamingWorld world = GameManager.Instance.StreamingWorld;
+            GameManager.Instance.PlayerEnterExit.EnableExteriorParent();
+            world.TeleportToCoordinates(mapPixel.X, mapPixel.Y, StreamingWorld.RepositionMethods.RandomStartMarker);
+
+            CloseAndReturnToHud();
+
+            // Wait for streaming world + location object
+            float timeout = 8f;
+            while (timeout > 0f
+                && (world.IsInit
+                    || world.CurrentPlayerLocationObject == null
+                    || world.GetCurrentBuildingDirectory() == null))
+            {
+                timeout -= Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            BuildingDirectory dir = world.GetCurrentBuildingDirectory();
+            DaggerfallLocation locObj = world.CurrentPlayerLocationObject;
+            if (dir == null || locObj == null)
+            {
+                DaggerfallUI.AddHUDText("Teleported to Daggerfall City (no tavern door found yet).");
+                Object.Destroy(host);
+                yield break;
+            }
+
+            var taverns = dir.GetBuildingsOfType(DFLocation.BuildingTypes.Tavern);
+            if (taverns == null || taverns.Count == 0)
+            {
+                DaggerfallUI.AddHUDText("No tavern found in Daggerfall City.");
+                Object.Destroy(host);
+                yield break;
+            }
+
+            BuildingSummary tavern = taverns[0];
+            Vector3 worldPos = locObj.transform.TransformPoint(tavern.Position);
+            if (GameManager.Instance.PlayerObject != null)
+            {
+                CharacterController cc = GameManager.Instance.PlayerObject.GetComponent<CharacterController>();
+                Vector3 pos = worldPos;
+                pos.y = GameManager.Instance.PlayerObject.transform.position.y;
+                if (cc != null)
+                    cc.enabled = false;
+                GameManager.Instance.PlayerObject.transform.position = pos;
+                if (cc != null)
+                    cc.enabled = true;
+            }
+
+            // Find matching StaticDoor by buildingKey
+            bool entered = false;
+            DaggerfallStaticDoors[] doorSets = locObj.GetComponentsInChildren<DaggerfallStaticDoors>(true);
+            for (int s = 0; s < doorSets.Length && !entered; s++)
+            {
+                StaticDoor[] doors = doorSets[s].Doors;
+                if (doors == null)
+                    continue;
+                for (int d = 0; d < doors.Length; d++)
+                {
+                    if (doors[d].buildingKey == tavern.buildingKey)
+                    {
+                        GameManager.Instance.PlayerEnterExit.StartBuildingInterior(location, doors[d]);
+                        entered = true;
+                        DaggerfallUI.AddHUDText("Entered tavern interior.");
+                        break;
+                    }
+                }
+            }
+
+            if (!entered)
+                DaggerfallUI.AddHUDText("Moved to tavern exterior (door not ready — walk in with A).");
+
+            Object.Destroy(host);
+        }
+
+        static void CloseAndReturnToHud()
+        {
+            if (DaggerfallUI.UIManager != null)
+            {
+                var top = DaggerfallUI.UIManager.TopWindow as UserInterfaceWindow;
+                if (top is VisualShowcaseWindow)
+                    top.CloseWindow();
+            }
+            if (DaggerfallUI.Instance != null)
+                DaggerfallUI.Instance.PopToHUD();
+        }
+
+        class TeleportRunner : MonoBehaviour
+        {
+            public void Begin(IEnumerator routine)
+            {
+                StartCoroutine(routine);
+            }
+        }
+
+        static void EnsureExterior()
+        {
+            var pee = GameManager.Instance.PlayerEnterExit;
+            if (pee == null)
+                return;
+            if (pee.IsPlayerInsideDungeon)
+            {
+                // Respawn-style exit to exterior of current map pixel
+                pee.EnableExteriorParent();
+            }
+            else if (pee.IsPlayerInside)
+            {
+                pee.EnableExteriorParent();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a Jacari Vincent showcase session from the title screen without touching save slots.
+    /// </summary>
+    public static class VisualShowcaseLauncher
+    {
+        public static bool OpenShowcaseAfterSpawn { get; set; }
+
+        public static void StartJacariShowcaseSession()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.StartGameBehaviour == null)
+            {
+                DaggerfallUI.AddHUDText("Cannot start showcase session.");
+                return;
+            }
+
+            OpenShowcaseAfterSpawn = true;
+            var start = GameManager.Instance.StartGameBehaviour;
+            start.CharacterDocument = JacariVincentPreset.Build();
+            start.StartMethod = StartGameBehaviour.StartMethods.NewCharacter;
+        }
+
+        public static void OpenShowcaseWindow()
+        {
+            if (DaggerfallUI.UIManager == null)
+                return;
+            DaggerfallUI.UIManager.PushWindow(new VisualShowcaseWindow(DaggerfallUI.UIManager));
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void WatchForSpawn()
+        {
+            var go = new GameObject("VisualShowcaseLauncher");
+            Object.DontDestroyOnLoad(go);
+            go.AddComponent<Watcher>();
+        }
+
+        class Watcher : MonoBehaviour
+        {
+            void Update()
+            {
+                if (!OpenShowcaseAfterSpawn)
+                    return;
+                if (GameManager.Instance == null || !GameManager.Instance.IsPlayingGame())
+                    return;
+                if (DaggerfallUI.UIManager == null || DaggerfallUI.UIManager.TopWindow == null)
+                    return;
+                if (!(DaggerfallUI.UIManager.TopWindow is DaggerfallHUD))
+                    return;
+
+                OpenShowcaseAfterSpawn = false;
+                OpenShowcaseWindow();
+            }
+        }
+    }
+}

@@ -11,6 +11,7 @@
 
 using UnityEngine;
 using System;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
@@ -543,6 +544,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         public override void OnPop()
         {
+            ModernTownMapController.OnWindowClose();
+
             // store the current camera zoom level (so we can reuse it when reopening map)
             zoomLevel = cameraExteriorAutomap.orthographicSize;
 
@@ -560,6 +563,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             exteriorAutomap.UpdateAutomapStateOnWindowPop(); // signal ExteriorAutomap script that exterior automap window was closed
+        }
+
+        /// <summary>Center exterior automap camera over a world-space building position.</summary>
+        public void ModernCenterOnWorldPosition(Vector3 worldPos)
+        {
+            if (cameraExteriorAutomap == null)
+                return;
+            cameraExteriorAutomap.transform.position = new Vector3(
+                worldPos.x,
+                cameraExteriorAutomap.transform.position.y,
+                worldPos.z);
+            UpdateAutomapView();
+        }
+
+        /// <summary>Extra right-stick pan hook used by ModernTownMapController (no-op; pan handled in Update).</summary>
+        public void ModernPanWithRightStick()
+        {
+            // Pan is applied in Update() so directory D-Pad is not stolen by left-stick pan.
         }
 
         public override void Draw()
@@ -584,11 +605,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 GamepadMapInput.SuppressVirtualCursor();
 
-                Vector2 pan = GamepadMapInput.GetPanDelta();
-                if (Mathf.Abs(pan.x) > 0.01f || Mathf.Abs(pan.y) > 0.01f)
+                // Phase-1 town map UX: directory + category tabs + waypoints
+                ModernTownMapController.Tick(this);
+
+                // Pan with right stick (left stick / D-Pad drive the town directory)
+                Vector2 pan = AndroidXboxGamepadAdapter.RightStick;
+                if (pan.sqrMagnitude > 0.04f)
                 {
-                    float speed = cameraExteriorAutomap.orthographicSize * 1.2f * Time.unscaledDeltaTime;
-                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed, 0f, pan.y * speed);
+                    float mag = pan.magnitude;
+                    Vector2 curved = (pan / mag) * Mathf.Pow(mag, 1.35f);
+                    float speed = cameraExteriorAutomap.orthographicSize * 1.35f * Time.unscaledDeltaTime;
+                    cameraExteriorAutomap.transform.position += new Vector3(curved.x * speed * 40f, 0f, curved.y * speed * 40f);
                     UpdateAutomapView();
                 }
 

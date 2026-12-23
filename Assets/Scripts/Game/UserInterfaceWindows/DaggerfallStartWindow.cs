@@ -76,6 +76,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 GitHubReleaseUpdater.Instance.CheckForUpdates(true);
             };
 
+            // Visual Showcase — starts a Jacari Vincent session (does not overwrite manual saves)
+            Button showcaseButton = DaggerfallUI.AddButton(new Vector2(72, 168), new Vector2(147, 14), NativePanel);
+            showcaseButton.Label.Text = "Visual Showcase";
+            showcaseButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            showcaseButton.Label.TextColor = new Color(0.98f, 0.9f, 0.55f);
+            showcaseButton.Label.ShadowColor = Color.clear;
+            showcaseButton.BackgroundColor = new Color(0.12f, 0.1f, 0.06f, 0.75f);
+            showcaseButton.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                VisualShowcaseLauncher.StartJacariShowcaseSession();
+            };
+
             updateBadgeLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(72, 137), string.Empty, NativePanel);
             updateBadgeLabel.TextColor = new Color(1f, 0.85f, 0.35f);
             updateBadgeLabel.ShadowColor = Color.clear;
