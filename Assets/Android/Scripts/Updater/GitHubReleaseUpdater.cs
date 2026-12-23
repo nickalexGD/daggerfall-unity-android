@@ -13,11 +13,23 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Checks GitHub Releases for a newer APK and installs it on Android.
+    /// Renders a high-DPI OnGUI overlay so status is visible on Title Screen and Settings.
     /// </summary>
     public class GitHubReleaseUpdater : MonoBehaviour
     {
         const string ReleasesUrl = "https://api.github.com/repos/nickalexGD/daggerfall-unity-android/releases/latest";
         const string UserAgent = "DaggerfallUnity-Android-Updater";
+        const float UpToDateAutoDismissSeconds = 4f;
+
+        enum OverlayState
+        {
+            Hidden,
+            Checking,
+            UpToDate,
+            Downloading,
+            Installing,
+            ActionRequired
+        }
 
         public static GitHubReleaseUpdater Instance { get; private set; }
 
@@ -31,8 +43,26 @@ namespace DaggerfallWorkshop.Game
         public event Action<string> OnStatusMessage;
 
         bool silentChecked;
-        bool showProgressGui;
-        string progressLabel = string.Empty;
+        OverlayState overlayState = OverlayState.Hidden;
+        string statusLabel = string.Empty;
+        string cachedApkPath;
+        ulong downloadedBytes;
+        ulong totalBytes;
+        float upToDateDismissAt = -1f;
+        bool cancelRequested;
+
+        Texture2D pixelTex;
+        GUIStyle labelStyle;
+        GUIStyle buttonStyle;
+        float cachedGuiScale = -1f;
+        int cachedScreenW = -1;
+        int cachedScreenH = -1;
+
+        static readonly Color CardBg = new Color(0.08f, 0.09f, 0.12f, 0.94f);
+        static readonly Color TrackBg = new Color(0.18f, 0.19f, 0.22f, 1f);
+        static readonly Color FillGold = new Color(0.92f, 0.74f, 0.22f, 1f);
+        static readonly Color TextColor = new Color(0.95f, 0.95f, 0.97f, 1f);
+        static readonly Color ButtonBg = new Color(0.16f, 0.18f, 0.24f, 1f);
 
         public static void EnsureExists()
         {
@@ -49,6 +79,23 @@ namespace DaggerfallWorkshop.Game
             EnsureExists();
         }
 
+        void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+            DestroyPixelTex();
+        }
+
         public void SilentCheckOnLaunch()
         {
             if (silentChecked)
@@ -61,17 +108,45 @@ namespace DaggerfallWorkshop.Game
         {
             if (IsBusy)
             {
-                RaiseStatus(interactive ? "Update check already in progress…" : null);
+                if (interactive)
+                    ShowOverlay(OverlayState.Checking, "Update check already in progress…");
                 return;
             }
             StartCoroutine(CheckCoroutine(interactive));
+        }
+
+        /// <summary>
+        /// Retries installing a previously downloaded APK without re-downloading.
+        /// </summary>
+        public void InstallCachedApk()
+        {
+            if (string.IsNullOrEmpty(cachedApkPath) || !File.Exists(cachedApkPath))
+            {
+                ShowOverlay(OverlayState.ActionRequired, "No downloaded APK found. Tap Check for Updates to download again.");
+                return;
+            }
+
+            ShowOverlay(OverlayState.Installing, "Download complete — opening Android installer…");
+            bool launched = AndroidApkInstaller.InstallApk(cachedApkPath, out string error);
+            if (!launched)
+            {
+                ShowOverlay(OverlayState.ActionRequired,
+                    string.IsNullOrEmpty(error) ? "Could not launch installer." : error);
+            }
+            else
+            {
+                ShowOverlay(OverlayState.Installing, "Download complete — opening Android installer…");
+            }
         }
 
         IEnumerator CheckCoroutine(bool interactive)
         {
             IsBusy = true;
             if (interactive)
-                RaiseStatus("Checking for updates…");
+            {
+                string local = GetLocalVersion();
+                ShowOverlay(OverlayState.Checking, string.Format("Checking for updates… (Current: v{0})", local));
+            }
 
             using (UnityWebRequest req = UnityWebRequest.Get(ReleasesUrl))
             {
@@ -89,7 +164,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     IsBusy = false;
                     if (interactive)
-                        RaiseStatus("Could not reach GitHub Releases. Try again later.");
+                        ShowOverlay(OverlayState.ActionRequired, "Could not reach GitHub Releases. Try again later.");
                     yield break;
                 }
 
@@ -101,7 +176,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     IsBusy = false;
                     if (interactive)
-                        RaiseStatus("No release tag found.");
+                        ShowOverlay(OverlayState.ActionRequired, "No release tag found.");
                     yield break;
                 }
 
@@ -122,19 +197,26 @@ namespace DaggerfallWorkshop.Game
 
                 if (!newer)
                 {
-                    RaiseStatus(string.Format("You're up to date (v{0}).", localVersion));
+                    ShowOverlay(OverlayState.UpToDate, string.Format("You're up to date! (v{0})", localVersion));
                     yield break;
                 }
 
                 if (string.IsNullOrEmpty(apkUrl))
                 {
-                    RaiseStatus("Update found but no APK asset is attached to the release.");
+                    ShowOverlay(OverlayState.ActionRequired, "Update found but no APK asset is attached to the release.");
                     yield break;
                 }
 
-                // Prompt download
-                showProgressGui = true;
-                progressLabel = string.Format("Update {0} available. Downloading…", LatestVersionLabel);
+                // If we already have this version cached, offer install instead of re-downloading
+                string existing = Path.Combine(Application.temporaryCachePath, "dfu-update-" + remoteVersion + ".apk");
+                if (File.Exists(existing))
+                {
+                    cachedApkPath = existing;
+                    ShowOverlay(OverlayState.ActionRequired,
+                        string.Format("Update {0} is ready. Tap Install Downloaded APK.", LatestVersionLabel));
+                    yield break;
+                }
+
                 yield return DownloadAndInstall(apkUrl, remoteVersion);
             }
         }
@@ -142,8 +224,12 @@ namespace DaggerfallWorkshop.Game
         IEnumerator DownloadAndInstall(string url, string version)
         {
             IsBusy = true;
+            cancelRequested = false;
             DownloadProgress = 0f;
+            downloadedBytes = 0;
+            totalBytes = 0;
             string dest = Path.Combine(Application.temporaryCachePath, "dfu-update-" + version + ".apk");
+            ShowOverlay(OverlayState.Downloading, string.Format("Downloading {0}… 0%", LatestVersionLabel));
 
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
@@ -152,9 +238,26 @@ namespace DaggerfallWorkshop.Game
                 var op = req.SendWebRequest();
                 while (!op.isDone)
                 {
+                    if (cancelRequested)
+                    {
+                        req.Abort();
+                        break;
+                    }
+
                     DownloadProgress = req.downloadProgress;
-                    progressLabel = string.Format("Downloading {0}… {1}%", LatestVersionLabel, Mathf.RoundToInt(DownloadProgress * 100f));
+                    downloadedBytes = req.downloadedBytes;
+                    if (totalBytes == 0)
+                        totalBytes = TryParseContentLength(req);
+
+                    UpdateDownloadLabel(LatestVersionLabel);
                     yield return null;
+                }
+
+                if (cancelRequested)
+                {
+                    IsBusy = false;
+                    ShowOverlay(OverlayState.ActionRequired, "Download cancelled.");
+                    yield break;
                 }
 
 #if UNITY_2020_2_OR_NEWER
@@ -165,48 +268,354 @@ namespace DaggerfallWorkshop.Game
                 if (!ok)
                 {
                     IsBusy = false;
-                    showProgressGui = false;
-                    RaiseStatus("Download failed. Check your connection and try again.");
+                    ShowOverlay(OverlayState.ActionRequired, "Download failed. Check your connection and try again.");
                     yield break;
                 }
 
                 try
                 {
                     File.WriteAllBytes(dest, req.downloadHandler.data);
+                    cachedApkPath = dest;
                 }
                 catch (Exception ex)
                 {
                     IsBusy = false;
-                    showProgressGui = false;
-                    RaiseStatus("Could not save APK: " + ex.Message);
+                    ShowOverlay(OverlayState.ActionRequired, "Could not save APK: " + ex.Message);
                     yield break;
                 }
             }
 
-            progressLabel = "Installing…";
+            ShowOverlay(OverlayState.Installing, "Download complete — opening Android installer…");
             bool launched = AndroidApkInstaller.InstallApk(dest, out string error);
             IsBusy = false;
-            showProgressGui = false;
 
             if (!launched)
-                RaiseStatus(string.IsNullOrEmpty(error) ? "Could not launch installer." : error);
+            {
+                ShowOverlay(OverlayState.ActionRequired,
+                    string.IsNullOrEmpty(error) ? "Could not launch installer." : error);
+            }
             else
-                RaiseStatus("Opening Android installer…");
+            {
+                ShowOverlay(OverlayState.Installing, "Download complete — opening Android installer…");
+                // Keep visible briefly so the user sees confirmation, then leave as soft dismissible
+                upToDateDismissAt = Time.realtimeSinceStartup + UpToDateAutoDismissSeconds;
+            }
+        }
+
+        void UpdateDownloadLabel(string versionLabel)
+        {
+            int pct = Mathf.RoundToInt(Mathf.Clamp01(DownloadProgress) * 100f);
+            if (totalBytes > 0)
+            {
+                statusLabel = string.Format("Downloading {0}… {1}% ({2} / {3} MB)",
+                    versionLabel, pct, FormatMb(downloadedBytes), FormatMb(totalBytes));
+            }
+            else if (downloadedBytes > 0)
+            {
+                statusLabel = string.Format("Downloading {0}… {1}% ({2} MB)",
+                    versionLabel, pct, FormatMb(downloadedBytes));
+            }
+            else
+            {
+                statusLabel = string.Format("Downloading {0}… {1}%", versionLabel, pct);
+            }
+        }
+
+        static string FormatMb(ulong bytes)
+        {
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0");
+        }
+
+        static ulong TryParseContentLength(UnityWebRequest req)
+        {
+            try
+            {
+                string header = req.GetResponseHeader("Content-Length");
+                if (!string.IsNullOrEmpty(header) && ulong.TryParse(header, out ulong len) && len > 0)
+                    return len;
+            }
+            catch (Exception) { /* ignore */ }
+            return 0;
+        }
+
+        void ShowOverlay(OverlayState state, string message)
+        {
+            overlayState = state;
+            statusLabel = message ?? string.Empty;
+            RaiseStatus(statusLabel);
+
+            if (state == OverlayState.UpToDate)
+                upToDateDismissAt = Time.realtimeSinceStartup + UpToDateAutoDismissSeconds;
+            else if (state != OverlayState.Installing)
+                upToDateDismissAt = -1f;
+        }
+
+        void DismissOverlay()
+        {
+            overlayState = OverlayState.Hidden;
+            statusLabel = string.Empty;
+            upToDateDismissAt = -1f;
+        }
+
+        void Update()
+        {
+            if (overlayState == OverlayState.Hidden)
+                return;
+
+            // Auto-dismiss up-to-date / brief install confirmation
+            if (upToDateDismissAt > 0f && Time.realtimeSinceStartup >= upToDateDismissAt)
+            {
+                if (overlayState == OverlayState.UpToDate || overlayState == OverlayState.Installing)
+                {
+                    DismissOverlay();
+                    return;
+                }
+            }
+
+            // Tap / A / B dismisses up-to-date or checking idle
+            if (overlayState == OverlayState.UpToDate || overlayState == OverlayState.Installing)
+            {
+                if (WasDismissInput())
+                    DismissOverlay();
+            }
         }
 
         void OnGUI()
         {
-            if (!showProgressGui)
+            if (overlayState == OverlayState.Hidden)
                 return;
 
-            float w = Mathf.Min(Screen.width * 0.7f, 480f);
-            float h = 70f;
-            Rect box = new Rect((Screen.width - w) * 0.5f, Screen.height * 0.12f, w, h);
-            GUI.Box(box, GUIContent.none);
-            GUI.Label(new Rect(box.x + 12f, box.y + 10f, w - 24f, 24f), progressLabel);
-            Rect barBg = new Rect(box.x + 12f, box.y + 40f, w - 24f, 16f);
-            GUI.Box(barBg, GUIContent.none);
-            GUI.Box(new Rect(barBg.x, barBg.y, barBg.width * Mathf.Clamp01(DownloadProgress), barBg.height), GUIContent.none);
+            GUI.depth = -1000;
+            EnsureGuiStyles();
+            EnsurePixelTex();
+
+            float scale = GetGuiScale();
+            float pad = 16f * scale;
+            float cardW = Mathf.Min(Screen.width - pad * 2f, 720f * scale);
+            float lineH = 28f * scale;
+            float barH = 18f * scale;
+            float btnH = 44f * scale;
+            float btnGap = 10f * scale;
+
+            bool showBar = overlayState == OverlayState.Downloading;
+            bool showCancel = overlayState == OverlayState.Downloading;
+            bool showActions = overlayState == OverlayState.ActionRequired;
+            bool showCloseOnly = overlayState == OverlayState.UpToDate
+                || overlayState == OverlayState.Checking
+                || overlayState == OverlayState.Installing;
+
+            float contentH = pad + lineH * 2.2f + pad;
+            if (showBar)
+                contentH += barH + pad * 0.5f;
+            if (showCancel)
+                contentH += btnH + btnGap;
+            if (showActions)
+                contentH += (btnH + btnGap) * 3f;
+            if (showCloseOnly && overlayState != OverlayState.Checking)
+                contentH += btnH + btnGap;
+
+            float cardH = contentH;
+            Rect card = new Rect((Screen.width - cardW) * 0.5f, Screen.height * 0.10f, cardW, cardH);
+
+            // Card background
+            Color prev = GUI.color;
+            GUI.color = CardBg;
+            GUI.DrawTexture(card, pixelTex);
+            GUI.color = prev;
+
+            // Subtle border
+            DrawRectOutline(card, new Color(1f, 1f, 1f, 0.12f), Mathf.Max(1f, scale));
+
+            Rect textRect = new Rect(card.x + pad, card.y + pad, card.width - pad * 2f, lineH * 2.2f);
+            GUI.Label(textRect, statusLabel, labelStyle);
+
+            float y = textRect.yMax + pad * 0.4f;
+
+            if (showBar)
+            {
+                Rect track = new Rect(card.x + pad, y, card.width - pad * 2f, barH);
+                GUI.color = TrackBg;
+                GUI.DrawTexture(track, pixelTex);
+                float fillW = track.width * Mathf.Clamp01(DownloadProgress);
+                if (fillW > 0.5f)
+                {
+                    Rect fill = new Rect(track.x, track.y, fillW, track.height);
+                    GUI.color = FillGold;
+                    GUI.DrawTexture(fill, pixelTex);
+                }
+                GUI.color = prev;
+                y = track.yMax + pad * 0.6f;
+            }
+
+            Event e = Event.current;
+
+            if (showCancel)
+            {
+                Rect cancelRect = new Rect(card.x + pad, y, card.width - pad * 2f, btnH);
+                if (DrawButton(cancelRect, "Cancel", e) || WasCancelInput())
+                    cancelRequested = true;
+                y = cancelRect.yMax + btnGap;
+            }
+
+            if (showActions)
+            {
+                bool hasApk = !string.IsNullOrEmpty(cachedApkPath) && File.Exists(cachedApkPath);
+                bool handledGamepad = false;
+
+                if (hasApk)
+                {
+                    Rect installRect = new Rect(card.x + pad, y, card.width - pad * 2f, btnH);
+                    if (DrawButton(installRect, "Install Downloaded APK", e) || WasConfirmInput())
+                    {
+                        InstallCachedApk();
+                        handledGamepad = true;
+                    }
+                    y = installRect.yMax + btnGap;
+                }
+
+                Rect browserRect = new Rect(card.x + pad, y, card.width - pad * 2f, btnH);
+                if (!handledGamepad && (DrawButton(browserRect, "Open in Browser", e) || WasSecondaryInput()))
+                {
+                    if (!string.IsNullOrEmpty(LatestApkUrl))
+                        Application.OpenURL(LatestApkUrl);
+                    else
+                        Application.OpenURL("https://github.com/nickalexGD/daggerfall-unity-android/releases/latest");
+                    handledGamepad = true;
+                }
+                y = browserRect.yMax + btnGap;
+
+                Rect closeRect = new Rect(card.x + pad, y, card.width - pad * 2f, btnH);
+                // B / Escape closes; do not also treat A as Close when Install is available
+                if (!handledGamepad && (DrawButton(closeRect, "Close", e)
+                    || Input.GetKeyDown(KeyCode.JoystickButton1)
+                    || Input.GetKeyDown(KeyCode.Escape)
+                    || (!hasApk && WasConfirmInput())))
+                {
+                    DismissOverlay();
+                }
+            }
+            else if (showCloseOnly && overlayState != OverlayState.Checking)
+            {
+                Rect closeRect = new Rect(card.x + pad, y, card.width - pad * 2f, btnH);
+                if (DrawButton(closeRect, "Close", e))
+                    DismissOverlay();
+            }
+        }
+
+        bool DrawButton(Rect rect, string text, Event e)
+        {
+            Color prev = GUI.color;
+            GUI.color = ButtonBg;
+            GUI.DrawTexture(rect, pixelTex);
+            GUI.color = prev;
+            DrawRectOutline(rect, new Color(1f, 1f, 1f, 0.18f), Mathf.Max(1f, GetGuiScale() * 0.5f));
+            GUI.Label(rect, text, buttonStyle);
+
+            if (e.type == EventType.MouseUp && rect.Contains(e.mousePosition))
+            {
+                e.Use();
+                return true;
+            }
+            return false;
+        }
+
+        void DrawRectOutline(Rect r, Color color, float thickness)
+        {
+            Color prev = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, thickness), pixelTex);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - thickness, r.width, thickness), pixelTex);
+            GUI.DrawTexture(new Rect(r.x, r.y, thickness, r.height), pixelTex);
+            GUI.DrawTexture(new Rect(r.xMax - thickness, r.y, thickness, r.height), pixelTex);
+            GUI.color = prev;
+        }
+
+        float GetGuiScale()
+        {
+            if (cachedScreenW == Screen.width && cachedScreenH == Screen.height && cachedGuiScale > 0f)
+                return cachedGuiScale;
+
+            cachedScreenW = Screen.width;
+            cachedScreenH = Screen.height;
+
+            float dpi = Screen.dpi > 1f ? Screen.dpi : 160f;
+            float dpiScale = dpi / 160f;
+            float resScale = Mathf.Max(Screen.width, Screen.height) / 1280f;
+            cachedGuiScale = Mathf.Clamp(Mathf.Max(dpiScale, resScale), 1.25f, 4.5f);
+            cachedGuiScale = Mathf.Max(cachedGuiScale, Screen.height / 720f);
+            return cachedGuiScale;
+        }
+
+        void EnsureGuiStyles()
+        {
+            float scale = GetGuiScale();
+            int fontSize = Mathf.RoundToInt(18f * scale);
+            int btnFontSize = Mathf.RoundToInt(17f * scale);
+
+            if (labelStyle == null)
+                labelStyle = new GUIStyle(GUI.skin.label);
+            labelStyle.fontSize = fontSize;
+            labelStyle.normal.textColor = TextColor;
+            labelStyle.wordWrap = true;
+            labelStyle.alignment = TextAnchor.UpperLeft;
+            labelStyle.richText = false;
+
+            if (buttonStyle == null)
+                buttonStyle = new GUIStyle(GUI.skin.label);
+            buttonStyle.fontSize = btnFontSize;
+            buttonStyle.normal.textColor = TextColor;
+            buttonStyle.alignment = TextAnchor.MiddleCenter;
+            buttonStyle.fontStyle = FontStyle.Bold;
+        }
+
+        void EnsurePixelTex()
+        {
+            if (pixelTex != null)
+                return;
+            pixelTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            pixelTex.SetPixel(0, 0, Color.white);
+            pixelTex.Apply(false, true);
+            pixelTex.hideFlags = HideFlags.HideAndDontSave;
+        }
+
+        void DestroyPixelTex()
+        {
+            if (pixelTex != null)
+            {
+                Destroy(pixelTex);
+                pixelTex = null;
+            }
+        }
+
+        static bool WasConfirmInput()
+        {
+            // A / Enter
+            return Input.GetKeyDown(KeyCode.JoystickButton0)
+                || Input.GetKeyDown(KeyCode.Return)
+                || Input.GetKeyDown(KeyCode.KeypadEnter)
+                || Input.GetKeyDown(KeyCode.Space);
+        }
+
+        static bool WasDismissInput()
+        {
+            // A or B / Esc / tap handled in DrawButton; also B / Escape / Backspace
+            return Input.GetKeyDown(KeyCode.JoystickButton0)
+                || Input.GetKeyDown(KeyCode.JoystickButton1)
+                || Input.GetKeyDown(KeyCode.Escape)
+                || Input.GetKeyDown(KeyCode.Backspace)
+                || Input.GetMouseButtonDown(0);
+        }
+
+        static bool WasCancelInput()
+        {
+            // B
+            return Input.GetKeyDown(KeyCode.JoystickButton1) || Input.GetKeyDown(KeyCode.Escape);
+        }
+
+        static bool WasSecondaryInput()
+        {
+            // X
+            return Input.GetKeyDown(KeyCode.JoystickButton2);
         }
 
         void RaiseStatus(string msg)
@@ -214,7 +623,14 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(msg))
                 return;
             OnStatusMessage?.Invoke(msg);
-            DaggerfallUI.AddHUDText(msg);
+            // HUD text is invisible on Title Screen / Pause menus — overlay is the primary feedback.
+            // Still emit HUD text for in-game contexts where HUD is visible.
+            try
+            {
+                if (DaggerfallUI.Instance != null)
+                    DaggerfallUI.AddHUDText(msg);
+            }
+            catch (Exception) { /* UI may not be ready */ }
             Debug.Log("[GitHubReleaseUpdater] " + msg);
         }
 
