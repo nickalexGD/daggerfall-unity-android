@@ -105,6 +105,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox gamepadButtonTester;
         Checkbox showEnemyHealthBars;
         Checkbox showFloatingCombatText;
+        Checkbox enableRadialWheel;
+        Checkbox enableModernMelee;
+        Checkbox enableCombatHitStop;
+        Checkbox enableCombatScreenShake;
+        Checkbox enableDamageDirectionIndicators;
+        Checkbox enableSoftLockOn;
+        Checkbox enableCompassBar;
+        Checkbox enableQuickLoot;
+        Checkbox enableQuestTracker;
+        Checkbox enableSmartAutoSave;
         Checkbox alternateMusic;
 
         // Interface
@@ -272,6 +282,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
             showEnemyHealthBars = AddCheckbox(leftPanel, "showEnemyHealthBars", DaggerfallUnity.Settings.ShowEnemyHealthBars);
             showFloatingCombatText = AddCheckbox(leftPanel, "showFloatingCombatText", DaggerfallUnity.Settings.ShowFloatingCombatText);
+
+            AddSectionTitle(leftPanel, "modernUX");
+            enableRadialWheel = AddCheckbox(leftPanel, "enableRadialWheel", DaggerfallUnity.Settings.EnableRadialWheel);
+            enableModernMelee = AddCheckbox(leftPanel, "enableModernMelee", DaggerfallUnity.Settings.EnableModernMelee);
+            enableCombatHitStop = AddCheckbox(leftPanel, "enableCombatHitStop", DaggerfallUnity.Settings.EnableCombatHitStop);
+            enableCombatScreenShake = AddCheckbox(leftPanel, "enableCombatScreenShake", DaggerfallUnity.Settings.EnableCombatScreenShake);
+            enableDamageDirectionIndicators = AddCheckbox(leftPanel, "enableDamageDirectionIndicators", DaggerfallUnity.Settings.EnableDamageDirectionIndicators);
+            enableSoftLockOn = AddCheckbox(leftPanel, "enableSoftLockOn", DaggerfallUnity.Settings.EnableSoftLockOn);
+            enableCompassBar = AddCheckbox(leftPanel, "enableCompassBar", DaggerfallUnity.Settings.EnableCompassBar);
+            enableQuickLoot = AddCheckbox(leftPanel, "enableQuickLoot", DaggerfallUnity.Settings.EnableQuickLoot);
+            enableQuestTracker = AddCheckbox(leftPanel, "enableQuestTracker", DaggerfallUnity.Settings.EnableQuestTracker);
+            enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
 
             // Check for Updates (same flow as title screen)
             Button checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
@@ -480,6 +502,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.GamepadButtonTester = gamepadButtonTester.IsChecked;
             DaggerfallUnity.Settings.ShowEnemyHealthBars = showEnemyHealthBars.IsChecked;
             DaggerfallUnity.Settings.ShowFloatingCombatText = showFloatingCombatText.IsChecked;
+            DaggerfallUnity.Settings.EnableRadialWheel = enableRadialWheel.IsChecked;
+            DaggerfallUnity.Settings.EnableModernMelee = enableModernMelee.IsChecked;
+            DaggerfallUnity.Settings.EnableCombatHitStop = enableCombatHitStop.IsChecked;
+            DaggerfallUnity.Settings.EnableCombatScreenShake = enableCombatScreenShake.IsChecked;
+            DaggerfallUnity.Settings.EnableDamageDirectionIndicators = enableDamageDirectionIndicators.IsChecked;
+            DaggerfallUnity.Settings.EnableSoftLockOn = enableSoftLockOn.IsChecked;
+            DaggerfallUnity.Settings.EnableCompassBar = enableCompassBar.IsChecked;
+            DaggerfallUnity.Settings.EnableQuickLoot = enableQuickLoot.IsChecked;
+            DaggerfallUnity.Settings.EnableQuestTracker = enableQuestTracker.IsChecked;
+            DaggerfallUnity.Settings.EnableSmartAutoSave = enableSmartAutoSave.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -902,6 +934,48 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Gamepad Button Tester";
                 case "gamepadButtonTesterInfo":
                     return "Shows a live overlay of Xbox button/trigger/stick input for testing";
+                case "modernUX":
+                    return "Modern UX (Pass 1)";
+                case "enableRadialWheel":
+                    return "Quick-Slot Radial Wheel (Hold LB)";
+                case "enableRadialWheelInfo":
+                    return "Hold LB for an 8-slot weapon/spell/potion/torch wheel with soft time-slow";
+                case "enableModernMelee":
+                    return "Tap-to-Swing / Heavy Attack";
+                case "enableModernMeleeInfo":
+                    return "Tap RT for a light swing; hold RT for a charged heavy strike";
+                case "enableCombatHitStop":
+                    return "Combat Hit-Stop";
+                case "enableCombatHitStopInfo":
+                    return "Brief micro-pause on solid melee hits and crits";
+                case "enableCombatScreenShake":
+                    return "Combat Screen Shake";
+                case "enableCombatScreenShakeInfo":
+                    return "Subtle camera shake scaled to hit intensity";
+                case "enableDamageDirectionIndicators":
+                    return "Damage Direction Arcs";
+                case "enableDamageDirectionIndicatorsInfo":
+                    return "Red arcs show which direction incoming hits came from";
+                case "enableSoftLockOn":
+                    return "Soft Target Lock-On (R3)";
+                case "enableSoftLockOnInfo":
+                    return "Press Right Stick to soft-lock the nearest enemy in view";
+                case "enableCompassBar":
+                    return "Top Compass Bar";
+                case "enableCompassBarInfo":
+                    return "Skyrim-style compass with town shops and quest markers (no dungeon exits)";
+                case "enableQuickLoot":
+                    return "Quick Loot Popup";
+                case "enableQuickLootInfo":
+                    return "Fallout-style loot list when looking at corpses/containers";
+                case "enableQuestTracker":
+                    return "Active Quest Tracker";
+                case "enableQuestTrackerInfo":
+                    return "Show a pinned quest objective on the HUD";
+                case "enableSmartAutoSave":
+                    return "Smart Auto-Save";
+                case "enableSmartAutoSaveInfo":
+                    return "Auto-save on dungeon enter/exit, fast travel, and rest (throttled)";
                 default:
                     return "<TextError-NotFound>";
             }

@@ -296,6 +296,18 @@ namespace DaggerfallWorkshop
         /// <summary>Scales walk-speed analog stick magnitude (not run). 1.0 = stock DFU walk at full tilt.</summary>
         public float AnalogWalkSpeedScale { get; set; }
 
+        // Pass 1 — Combat Feel + Exploration (all default ON)
+        public bool EnableRadialWheel { get; set; }
+        public bool EnableModernMelee { get; set; }
+        public bool EnableCombatHitStop { get; set; }
+        public bool EnableCombatScreenShake { get; set; }
+        public bool EnableDamageDirectionIndicators { get; set; }
+        public bool EnableSoftLockOn { get; set; }
+        public bool EnableCompassBar { get; set; }
+        public bool EnableQuickLoot { get; set; }
+        public bool EnableQuestTracker { get; set; }
+        public bool EnableSmartAutoSave { get; set; }
+
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
         public float WeaponAttackThreshold { get; set; }
@@ -576,6 +588,16 @@ namespace DaggerfallWorkshop
             ShowEnemyHealthBars = GetBool(sectionControls, "ShowEnemyHealthBars");
             ShowFloatingCombatText = GetBool(sectionControls, "ShowFloatingCombatText");
             AnalogWalkSpeedScale = GetFloat(sectionControls, "AnalogWalkSpeedScale", 0.5f, 1.0f);
+            EnableRadialWheel = GetBool(sectionControls, "EnableRadialWheel");
+            EnableModernMelee = GetBool(sectionControls, "EnableModernMelee");
+            EnableCombatHitStop = GetBool(sectionControls, "EnableCombatHitStop");
+            EnableCombatScreenShake = GetBool(sectionControls, "EnableCombatScreenShake");
+            EnableDamageDirectionIndicators = GetBool(sectionControls, "EnableDamageDirectionIndicators");
+            EnableSoftLockOn = GetBool(sectionControls, "EnableSoftLockOn");
+            EnableCompassBar = GetBool(sectionControls, "EnableCompassBar");
+            EnableQuickLoot = GetBool(sectionControls, "EnableQuickLoot");
+            EnableQuestTracker = GetBool(sectionControls, "EnableQuestTracker");
+            EnableSmartAutoSave = GetBool(sectionControls, "EnableSmartAutoSave");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -783,6 +805,16 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "ShowEnemyHealthBars", ShowEnemyHealthBars);
             SetBool(sectionControls, "ShowFloatingCombatText", ShowFloatingCombatText);
             SetFloat(sectionControls, "AnalogWalkSpeedScale", AnalogWalkSpeedScale);
+            SetBool(sectionControls, "EnableRadialWheel", EnableRadialWheel);
+            SetBool(sectionControls, "EnableModernMelee", EnableModernMelee);
+            SetBool(sectionControls, "EnableCombatHitStop", EnableCombatHitStop);
+            SetBool(sectionControls, "EnableCombatScreenShake", EnableCombatScreenShake);
+            SetBool(sectionControls, "EnableDamageDirectionIndicators", EnableDamageDirectionIndicators);
+            SetBool(sectionControls, "EnableSoftLockOn", EnableSoftLockOn);
+            SetBool(sectionControls, "EnableCompassBar", EnableCompassBar);
+            SetBool(sectionControls, "EnableQuickLoot", EnableQuickLoot);
+            SetBool(sectionControls, "EnableQuestTracker", EnableQuestTracker);
+            SetBool(sectionControls, "EnableSmartAutoSave", EnableSmartAutoSave);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);

@@ -33,7 +33,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
-            Position = new Vector2(0, 8);
+            // Default under compass bar (y≈2+14); Update() nudges when compass is off
+            Position = new Vector2(0, 18);
             Size = new Vector2(160, 22);
             BackgroundColor = Color.clear;
 
@@ -144,6 +145,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 Enabled = false;
                 return;
             }
+
+            // Stack under compass bar when enabled
+            float y = (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableCompassBar) ? 18f : 8f;
+            Position = new Vector2(0, y);
 
             Enabled = true;
             EnemyEntity enemy = currentTarget.Entity as EnemyEntity;

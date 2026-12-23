@@ -759,6 +759,7 @@ namespace DaggerfallWorkshop.Game
             FindKeyboardActions();
             FindInputAxisActions();
             AndroidXboxGamepadAdapter.InjectSpecialActions(currentActions);
+            AndroidXboxGamepadAdapter.FilterConflictingActions(currentActions);
 
             // Update look impulse
             UpdateLook();

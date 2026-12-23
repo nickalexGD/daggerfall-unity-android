@@ -729,6 +729,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             DaggerfallUI.Instance.PopToHUD();
             playerEntity.RaiseSkills();
+            RaiseOnRestFinished();
+        }
+
+        /// <summary>Raised after a successful rest completes and the finish popup closes.</summary>
+        public static event System.Action OnRestFinished;
+        static void RaiseOnRestFinished()
+        {
+            if (OnRestFinished != null)
+                OnRestFinished();
         }
 
         #endregion

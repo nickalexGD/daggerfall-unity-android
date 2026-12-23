@@ -367,7 +367,17 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallLoot loot;
                     if (LootCheck(hit, out loot))
                     {
-                        ActivateLootContainer(hit, loot);
+                        // Quick Loot HUD already handles A/X/Y — do not open full inventory on A
+                        if (DaggerfallUnity.Settings.EnableQuickLoot
+                            && HUDQuickLoot.IsVisible
+                            && HUDQuickLoot.ActiveLoot == loot)
+                        {
+                            // no-op
+                        }
+                        else
+                        {
+                            ActivateLootContainer(hit, loot);
+                        }
                     }
 
                     // Check for bulletin board object hit
@@ -1509,6 +1519,14 @@ namespace DaggerfallWorkshop.Game
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Steal");
                     return PlayerActivateModes.Steal;
+                }
+                if (DaggerfallUnity.Settings.EnableQuickLoot
+                    && loot.ContainerType != LootContainerTypes.ShopShelves
+                    && loot.ContainerType != LootContainerTypes.HouseContainers
+                    && loot.Items != null && loot.Items.Count > 0)
+                {
+                    prompt = "[A] Take  [X] All  [Y] Full";
+                    return PlayerActivateModes.Grab;
                 }
                 prompt = XboxButtonNames.FormatPrompt(btn, loot.ContainerType == LootContainerTypes.CorpseMarker ? "Loot" : "Open");
                 return PlayerActivateModes.Grab;

@@ -8,6 +8,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using DaggerfallWorkshop.Game.UserInterface;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -406,17 +407,47 @@ namespace DaggerfallWorkshop.Game
 
             if (LeftTriggerHeld)
                 AddUnique(currentActions, InputManager.Actions.InstantCastSpell);
-            if (RightTriggerHeld)
+
+            // Modern melee owns RT (tap/hold); do not spam SwingWeapon every held frame
+            if (RightTriggerHeld && !ModernMeleeController.SuppressTriggerSwingInjection)
                 AddUnique(currentActions, InputManager.Actions.SwingWeapon);
+
+            bool quickLootBlocksDpad = HUDQuickLoot.IsVisible;
 
             if (GetButton(IdxDpadLeft))
                 AddUnique(currentActions, InputManager.Actions.PreviousSpell);
             if (GetButton(IdxDpadRight))
                 AddUnique(currentActions, InputManager.Actions.NextSpell);
-            if (GetButton(IdxDpadUp))
+            if (GetButton(IdxDpadUp) && !quickLootBlocksDpad)
                 AddUnique(currentActions, InputManager.Actions.SmartMap);
-            if (GetButton(IdxDpadDown))
+            if (GetButton(IdxDpadDown) && !quickLootBlocksDpad)
                 AddUnique(currentActions, InputManager.Actions.Rest);
+        }
+
+        /// <summary>
+        /// Removes actions that conflict with Pass-1 modern UX (radial LB, soft-lock R3, quick loot A/X/Y).
+        /// </summary>
+        public static void FilterConflictingActions(List<InputManager.Actions> currentActions)
+        {
+            if (currentActions == null || currentActions.Count == 0)
+                return;
+
+            if (RadialWheelController.SuppressRunFromLB)
+                currentActions.RemoveAll(a => a == InputManager.Actions.Run);
+
+            if (SoftLockOnController.SuppressCenterView && GetButton(IdxR3))
+                currentActions.RemoveAll(a => a == InputManager.Actions.CenterView);
+
+            if (HUDQuickLoot.IsVisible)
+            {
+                // A/X/Y are consumed by quick loot — suppress Inventory / Crouch / Activate this frame on down
+                if (GetButtonDown(IdxA) || GetButton(IdxA))
+                    currentActions.RemoveAll(a => a == InputManager.Actions.ActivateCenterObject);
+                if (GetButtonDown(IdxX) || GetButton(IdxX))
+                    currentActions.RemoveAll(a => a == InputManager.Actions.Inventory);
+                if (GetButtonDown(IdxY) || GetButton(IdxY))
+                    currentActions.RemoveAll(a => a == InputManager.Actions.Crouch);
+            }
         }
 
         static void AddUnique(List<InputManager.Actions> list, InputManager.Actions action)

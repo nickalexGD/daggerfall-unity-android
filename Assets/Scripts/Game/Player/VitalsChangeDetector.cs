@@ -99,6 +99,19 @@ namespace DaggerfallWorkshop.Game
             MagickaLost = previousMagicka - currentMagicka;
             MagickaLostPercent = (float)MagickaLost / maxMagicka;
 
+            // Pass-1 damage direction arcs when the player takes a hit
+            if (HealthLost > 0 && CombatJuiceController.Instance != null)
+            {
+                Vector3 src = GameManager.Instance.MainCamera != null
+                    ? GameManager.Instance.MainCamera.transform.position + GameManager.Instance.MainCamera.transform.forward * 2f
+                    : Vector3.zero;
+                if (SoftLockOnController.LockedTarget != null)
+                    src = SoftLockOnController.LockedTarget.transform.position;
+                else if (CombatFeedback.ReticleTarget != null)
+                    src = CombatFeedback.ReticleTarget.transform.position;
+                CombatJuiceController.OnPlayerTookDamage(src, HealthLost);
+            }
+
             // Invoking these events after values are set to ensure
             // subscribers see the changes in a synchronized manner.
             if (HealthLost != 0 && HealthChanged != null)
