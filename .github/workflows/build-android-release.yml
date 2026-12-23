@@ -59,6 +59,43 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Building ${TAG} (versionCode=${VERSION_CODE})"
 
+      - name: Verify required secrets
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEYALIAS_NAME: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          ANDROID_KEYALIAS_PASS: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -z "${UNITY_LICENSE}" ]] && missing+=("UNITY_LICENSE")
+          [[ -z "${UNITY_EMAIL}" ]] && missing+=("UNITY_EMAIL")
+          [[ -z "${UNITY_PASSWORD}" ]] && missing+=("UNITY_PASSWORD")
+          [[ -z "${ANDROID_KEYSTORE_BASE64}" ]] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -z "${ANDROID_KEYSTORE_PASS}" ]] && missing+=("ANDROID_KEYSTORE_PASS")
+          [[ -z "${ANDROID_KEYALIAS_NAME}" ]] && missing+=("ANDROID_KEYALIAS_NAME")
+          [[ -z "${ANDROID_KEYALIAS_PASS}" ]] && missing+=("ANDROID_KEYALIAS_PASS")
+          if ((${#missing[@]})); then
+            echo "::error::Missing required GitHub Actions secrets: ${missing[*]}"
+            echo ""
+            echo "Setup steps:"
+            echo "  1) Actions → 'Unity License Activation (.alf)' → download UnityActivationFile"
+            echo "     Upload the .alf at https://license.unity3d.com/manual"
+            echo "     Paste the resulting .ulf into secret UNITY_LICENSE"
+            echo "     (or paste a Unity Hub Preferences → Licenses .ulf directly)"
+            echo "  2) Set UNITY_EMAIL / UNITY_PASSWORD to your Unity account"
+            echo "  3) Create a release keystore, then set:"
+            echo "       ANDROID_KEYSTORE_BASE64=\$(base64 -w0 dfu-release.keystore)"
+            echo "       ANDROID_KEYSTORE_PASS / ANDROID_KEYALIAS_NAME / ANDROID_KEYALIAS_PASS"
+            echo "  4) Re-run this workflow"
+            exit 1
+          fi
+          echo "All required secrets are present."
+
       - name: Enable custom keystore for CI signing
         shell: bash
         run: |
