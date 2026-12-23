@@ -115,6 +115,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableQuickLoot;
         Checkbox enableQuestTracker;
         Checkbox enableSmartAutoSave;
+        Button checkUpdatesButton;
         Checkbox enableInventoryGridNav;
         Checkbox enableGearStatCompare;
         Checkbox enableSellJunkShortcut;
@@ -258,6 +259,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        void OnUpdateAvailabilityChanged(bool available, string versionLabel)
+        {
+            RefreshCheckUpdatesButtonLabel();
+        }
+
+        void RefreshCheckUpdatesButtonLabel()
+        {
+            if (checkUpdatesButton == null)
+                return;
+
+            GitHubReleaseUpdater.EnsureExists();
+            if (GitHubReleaseUpdater.Instance.UpdateAvailable
+                && !string.IsNullOrEmpty(GitHubReleaseUpdater.Instance.LatestVersionLabel))
+            {
+                checkUpdatesButton.Label.Text = string.Format(
+                    "Install Update ({0})", GitHubReleaseUpdater.Instance.LatestVersionLabel);
+            }
+            else
+            {
+                checkUpdatesButton.Label.Text = "Check for Updates";
+            }
+        }
+
         #endregion
 
         #region Load/Save Settings
@@ -310,15 +334,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
 
             // Check for Updates (same flow as title screen)
-            Button checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
-            checkUpdatesButton.Label.Text = "Check for Updates";
+            checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
             checkUpdatesButton.Label.TextColor = itemColor;
             checkUpdatesButton.Label.TextScale = itemTextScale;
+            RefreshCheckUpdatesButtonLabel();
             checkUpdatesButton.OnMouseClick += (s, p) =>
             {
                 GitHubReleaseUpdater.EnsureExists();
                 GitHubReleaseUpdater.Instance.CheckForUpdates(true);
             };
+            GitHubReleaseUpdater.EnsureExists();
+            GitHubReleaseUpdater.Instance.OnUpdateAvailabilityChanged -= OnUpdateAvailabilityChanged;
+            GitHubReleaseUpdater.Instance.OnUpdateAvailabilityChanged += OnUpdateAvailabilityChanged;
             y += itemSpacing;
 
             y = 0;

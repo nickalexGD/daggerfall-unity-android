@@ -64,7 +64,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.OnKeyboardEvent += ExitButton_OnKeyboardEvent;
 
             // Check for Updates (Android GitHub Releases)
-            Button updatesButton = DaggerfallUI.AddButton(new Vector2(72, 122), new Vector2(147, 14), NativePanel);
+            updatesButton = DaggerfallUI.AddButton(new Vector2(72, 122), new Vector2(147, 14), NativePanel);
             updatesButton.Label.Text = "Check for Updates";
             updatesButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
             updatesButton.Label.TextColor = new Color(0.85f, 0.9f, 1f);
@@ -95,6 +95,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             updateBadgeLabel.Enabled = false;
         }
 
+        Button updatesButton;
         TextLabel updateBadgeLabel;
 
         public override void OnPush()
@@ -109,6 +110,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshUpdateBadge(bool available, string versionLabel)
         {
+            if (updatesButton != null)
+            {
+                if (available && !string.IsNullOrEmpty(versionLabel))
+                    updatesButton.Label.Text = string.Format("Install Update ({0})", versionLabel);
+                else
+                    updatesButton.Label.Text = "Check for Updates";
+            }
+
             if (updateBadgeLabel == null)
                 return;
             if (available && !string.IsNullOrEmpty(versionLabel))

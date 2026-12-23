@@ -35,21 +35,19 @@ namespace DaggerfallWorkshop.Game
                 using (AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (AndroidJavaObject context = activity.Call<AndroidJavaObject>("getApplicationContext"))
                 {
-                    // Android 8+ unknown sources permission
+                    // Android 8+ unknown sources permission — canRequestPackageInstalls lives on PackageManager, not Activity
                     if (GetSdkInt() >= 26)
                     {
-                        bool canInstall = activity.Call<bool>("canRequestPackageInstalls");
+                        bool canInstall = false;
+                        using (AndroidJavaObject pm = context.Call<AndroidJavaObject>("getPackageManager"))
+                        {
+                            canInstall = pm.Call<bool>("canRequestPackageInstalls");
+                        }
+
                         if (!canInstall)
                         {
-                            using (AndroidJavaClass settings = new AndroidJavaClass("android.provider.Settings"))
-                            using (AndroidJavaObject uri = new AndroidJavaClass("android.net.Uri")
-                                .CallStatic<AndroidJavaObject>("parse", "package:" + Application.identifier))
-                            using (AndroidJavaObject intent = new AndroidJavaObject("android.content.Intent",
-                                settings.GetStatic<string>("ACTION_MANAGE_UNKNOWN_APP_SOURCES"), uri))
-                            {
-                                activity.Call("startActivity", intent);
-                            }
-                            error = "Please allow install from this source, then tap Check for Updates again.";
+                            OpenUnknownSourcesSettings(activity);
+                            error = "Enable 'Install unknown apps' for Daggerfall Unity, then tap Install Downloaded APK.";
                             return false;
                         }
                     }
@@ -90,7 +88,44 @@ namespace DaggerfallWorkshop.Game
 #endif
         }
 
+        /// <summary>
+        /// Opens Android's "Install unknown apps" settings for this package (Android 8+).
+        /// </summary>
+        public static bool OpenUnknownSourcesSettings()
+        {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (AndroidJavaClass unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                {
+                    return OpenUnknownSourcesSettings(activity);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[AndroidApkInstaller] OpenUnknownSourcesSettings: " + ex.Message);
+                return false;
+            }
+#else
+            return false;
+#endif
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static bool OpenUnknownSourcesSettings(AndroidJavaObject activity)
+        {
+            using (AndroidJavaClass settings = new AndroidJavaClass("android.provider.Settings"))
+            using (AndroidJavaObject uri = new AndroidJavaClass("android.net.Uri")
+                .CallStatic<AndroidJavaObject>("parse", "package:" + Application.identifier))
+            using (AndroidJavaObject intent = new AndroidJavaObject("android.content.Intent",
+                settings.GetStatic<string>("ACTION_MANAGE_UNKNOWN_APP_SOURCES"), uri))
+            {
+                activity.Call("startActivity", intent);
+            }
+            return true;
+        }
+
         static AndroidJavaObject GetContentUri(AndroidJavaObject context, string authority, AndroidJavaObject fileObj)
         {
             // Prefer our bundled provider (no androidx required)
