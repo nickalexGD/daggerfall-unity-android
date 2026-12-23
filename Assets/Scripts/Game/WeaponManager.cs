@@ -538,6 +538,7 @@ namespace DaggerfallWorkshop.Game
                     bool isEnemyFacingAwayFromPlayer = entityMobileUnit.IsBackFacing &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform1 &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform2;
+                    CombatFeedback.BeginAttackResolution();
                     int damage = FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon);
 
                     // Break any "normal power" concealment effects on player
@@ -617,7 +618,31 @@ namespace DaggerfallWorkshop.Game
                         strikingWeapon.RaiseOnWeaponStrikeEvent(entityBehaviour, damage);
                     }
 
-                    // Remove health
+                    // Floating combat text + health bar tracking
+                    Vector3 floatPos = impactPosition;
+                    if (floatPos == Vector3.zero)
+                        floatPos = CombatFeedback.GetEntityAnchor(entityBehaviour);
+
+                    if (CombatFeedback.LastHitWasIneffective)
+                    {
+                        CombatFeedback.Spawn(floatPos, 0, CombatTextKind.Ineffective);
+                    }
+                    else if (damage <= 0)
+                    {
+                        bool blocked = enemyEntity.MobileEnemy.ParrySounds && strikingWeapon != null && !arrowHit;
+                        CombatFeedback.Spawn(floatPos, 0, blocked ? CombatTextKind.Blocked : CombatTextKind.Miss);
+                    }
+                    else
+                    {
+                        CombatTextKind kind = (CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike)
+                            ? CombatTextKind.CriticalOrBackstab
+                            : CombatTextKind.PhysicalDamage;
+                        CombatFeedback.Spawn(floatPos, damage, kind);
+                        CombatFeedback.MarkEnemyDamaged(entityBehaviour);
+                    }
+
+                    // Remove health (suppress duplicate floating text from DecreaseHealth hook)
+                    CombatFeedback.SuppressNextHealthFeedback = true;
                     enemyEntity.DecreaseHealth(damage);
 
                     // Handle attack from player

@@ -54,6 +54,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         CreateCharSummary createCharSummaryWindow;
 
         bool skillsNeedReroll;
+        bool jacariQuickStartPending;
+        bool jacariQuickStartActive;
 
         WizardStages WizardStage
         {
@@ -116,6 +118,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 createCharRaceSelectWindow = new CreateCharRaceSelect(uiManager);
                 createCharRaceSelectWindow.OnClose += RaceSelectWindow_OnClose;
+                createCharRaceSelectWindow.OnJacariVincentQuickStart += RaceSelectWindow_OnJacariVincentQuickStart;
             }
 
             createCharRaceSelectWindow.Reset();
@@ -125,6 +128,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (uiManager.TopWindow != createCharRaceSelectWindow)
                 uiManager.PushWindow(createCharRaceSelectWindow);
+        }
+
+        void RaceSelectWindow_OnJacariVincentQuickStart()
+        {
+            jacariQuickStartPending = true;
+            jacariQuickStartActive = true;
+            characterDocument = JacariVincentPreset.Build();
+            // Close race select; RaceSelectWindow_OnClose will jump to summary
+            createCharRaceSelectWindow.CloseWindow();
         }
 
         void SetGenderSelectWindow()
@@ -291,6 +303,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RaceSelectWindow_OnClose()
         {
+            if (jacariQuickStartPending)
+            {
+                jacariQuickStartPending = false;
+                SetSummaryWindow();
+                return;
+            }
+
             if (!createCharRaceSelectWindow.Cancelled)
             {
                 characterDocument.raceTemplate = createCharRaceSelectWindow.SelectedRace;
@@ -553,6 +572,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         private void SummaryWindow_OnRestart()
         {
+            jacariQuickStartActive = false;
             SetRaceSelectWindow();
         }
 
@@ -561,7 +581,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!createCharSummaryWindow.Cancelled)
             {
                 characterDocument = createCharSummaryWindow.GetUpdatedCharacterDocument();
+                jacariQuickStartActive = false;
                 StartNewGame();
+            }
+            else if (jacariQuickStartActive)
+            {
+                // Quick-start skipped bonus skill/stat windows — cancel returns to race select
+                jacariQuickStartActive = false;
+                SetRaceSelectWindow();
             }
             else
             {

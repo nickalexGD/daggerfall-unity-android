@@ -67,6 +67,10 @@ autoHideTouchControlsWithGamepad,                   Auto-hide touch controls wit
 autoHideTouchControlsWithGamepadInfo,               Hides on-screen touch controls when a gamepad is used; tap screen to restore
 gamepadButtonTester,                                Gamepad Button Tester
 gamepadButtonTesterInfo,                            Shows a live overlay of Xbox button/trigger/stick input for testing
+showEnemyHealthBars,                                Enemy Health Bars
+showEnemyHealthBarsInfo,                            Show modern health bars above damaged or targeted enemies
+showFloatingCombatText,                             Floating Combat Text
+showFloatingCombatTextInfo,                         Show floating damage numbers and combat feedback at impact points
 
 toolTips,                                           Tool Tips
 toolTipsInfo,                                       Shows information about GUI items

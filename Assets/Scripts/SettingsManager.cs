@@ -291,6 +291,8 @@ namespace DaggerfallWorkshop
         public bool ContextualInteract { get; set; }
         public bool AutoHideTouchControlsWithGamepad { get; set; }
         public bool GamepadButtonTester { get; set; }
+        public bool ShowEnemyHealthBars { get; set; }
+        public bool ShowFloatingCombatText { get; set; }
 
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
@@ -569,6 +571,8 @@ namespace DaggerfallWorkshop
             ContextualInteract = GetBool(sectionControls, "ContextualInteract");
             AutoHideTouchControlsWithGamepad = GetBool(sectionControls, "AutoHideTouchControlsWithGamepad");
             GamepadButtonTester = GetBool(sectionControls, "GamepadButtonTester");
+            ShowEnemyHealthBars = GetBool(sectionControls, "ShowEnemyHealthBars");
+            ShowFloatingCombatText = GetBool(sectionControls, "ShowFloatingCombatText");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -773,6 +777,8 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "ContextualInteract", ContextualInteract);
             SetBool(sectionControls, "AutoHideTouchControlsWithGamepad", AutoHideTouchControlsWithGamepad);
             SetBool(sectionControls, "GamepadButtonTester", GamepadButtonTester);
+            SetBool(sectionControls, "ShowEnemyHealthBars", ShowEnemyHealthBars);
+            SetBool(sectionControls, "ShowFloatingCombatText", ShowFloatingCombatText);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);

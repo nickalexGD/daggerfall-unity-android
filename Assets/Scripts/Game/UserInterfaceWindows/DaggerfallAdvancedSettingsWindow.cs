@@ -103,6 +103,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox contextualInteract;
         Checkbox autoHideTouchControlsWithGamepad;
         Checkbox gamepadButtonTester;
+        Checkbox showEnemyHealthBars;
+        Checkbox showFloatingCombatText;
         Checkbox alternateMusic;
 
         // Interface
@@ -268,6 +270,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             contextualInteract = AddCheckbox(leftPanel, "contextualInteract", DaggerfallUnity.Settings.ContextualInteract);
             autoHideTouchControlsWithGamepad = AddCheckbox(leftPanel, "autoHideTouchControlsWithGamepad", DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad);
             gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
+            showEnemyHealthBars = AddCheckbox(leftPanel, "showEnemyHealthBars", DaggerfallUnity.Settings.ShowEnemyHealthBars);
+            showFloatingCombatText = AddCheckbox(leftPanel, "showFloatingCombatText", DaggerfallUnity.Settings.ShowFloatingCombatText);
+
+            // Check for Updates (same flow as title screen)
+            Button checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
+            checkUpdatesButton.Label.Text = "Check for Updates";
+            checkUpdatesButton.Label.TextColor = itemColor;
+            checkUpdatesButton.Label.TextScale = itemTextScale;
+            checkUpdatesButton.OnMouseClick += (s, p) =>
+            {
+                GitHubReleaseUpdater.EnsureExists();
+                GitHubReleaseUpdater.Instance.CheckForUpdates(true);
+            };
+            y += itemSpacing;
 
             y = 0;
 
@@ -462,6 +478,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.ContextualInteract = contextualInteract.IsChecked;
             DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad = autoHideTouchControlsWithGamepad.IsChecked;
             DaggerfallUnity.Settings.GamepadButtonTester = gamepadButtonTester.IsChecked;
+            DaggerfallUnity.Settings.ShowEnemyHealthBars = showEnemyHealthBars.IsChecked;
+            DaggerfallUnity.Settings.ShowFloatingCombatText = showFloatingCombatText.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -850,6 +868,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Object Culling";
                 case "enableObjectCullingInfo":
                     return "Cull distant objects to improve performance";
+                case "showEnemyHealthBars":
+                    return "Enemy Health Bars";
+                case "showEnemyHealthBarsInfo":
+                    return "Show modern health bars above damaged or targeted enemies";
+                case "showFloatingCombatText":
+                    return "Floating Combat Text";
+                case "showFloatingCombatTextInfo":
+                    return "Show floating damage numbers and combat feedback at impact points";
+                case "forceControllerLookSmoothing":
+                    return "Force controller look smoothing";
+                case "forceControllerLookSmoothingInfo":
+                    return "Always smooth right-stick look even when mouse look smoothing is off";
+                case "contextualInteract":
+                    return "Contextual Interact";
+                case "contextualInteractInfo":
+                    return "A/Interact uses Grab near loot, Talk near NPCs, otherwise Activate";
+                case "autoHideTouchControlsWithGamepad":
+                    return "Auto-hide touch controls with gamepad";
+                case "autoHideTouchControlsWithGamepadInfo":
+                    return "Hides on-screen touch controls when a gamepad is used; tap screen to restore";
+                case "gamepadButtonTester":
+                    return "Gamepad Button Tester";
+                case "gamepadButtonTesterInfo":
+                    return "Shows a live overlay of Xbox button/trigger/stick input for testing";
                 default:
                     return "<TextError-NotFound>";
             }

@@ -69,7 +69,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Handle clicks
             NativePanel.OnMouseClick += ClickHandler;
+
+            // One-click preset for Android / quick play
+            Button jacariButton = DaggerfallUI.AddButton(new Vector2(8, 175), new Vector2(160, 16), NativePanel);
+            jacariButton.Label.Text = "Quick Start: Jacari Vincent";
+            jacariButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            jacariButton.Label.TextColor = new Color(0.95f, 0.9f, 0.7f);
+            jacariButton.Label.ShadowColor = Color.clear;
+            jacariButton.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.75f);
+            jacariButton.OnMouseClick += JacariButton_OnMouseClick;
         }
+
+        void JacariButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            if (OnJacariVincentQuickStart != null)
+                OnJacariVincentQuickStart();
+        }
+
+        public event System.Action OnJacariVincentQuickStart;
 
         public override void Update()
         {

@@ -21,6 +21,8 @@ forceControllerLookSmoothing,Force controller look smoothing
 contextualInteract,Contextual Interact
 autoHideTouchControlsWithGamepad,Auto-hide touch controls with gamepad
 gamepadButtonTester,Gamepad Button Tester
+showEnemyHealthBars,Enemy Health Bars
+showFloatingCombatText,Floating Combat Text
 mouseWeaponAttackThreshold,Mouse Weapon Attack Threshold
 Escape,Escape
 AutoRun,AutoRun
