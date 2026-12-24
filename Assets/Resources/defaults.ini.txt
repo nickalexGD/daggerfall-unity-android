@@ -162,7 +162,6 @@ EnableVisualPresets=True
 EnableFoldableLayoutAdapter=True
 EnableWorldAtmosphere=True
 EnableNightTownLighting=True
-EnableTownTopography=True
 EnableTownRegionalDressing=True
 EnableInteriorDressing=True
 EnableCustomWeaponVisuals=True

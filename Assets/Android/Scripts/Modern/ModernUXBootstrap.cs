@@ -27,8 +27,7 @@ namespace DaggerfallWorkshop.Game
             // Phase 1 — console-grade menu nav
             Ensure<UniversalMenuGamepadNav>("UniversalMenuGamepadNav");
             Ensure<GamepadTalkNavigator>("GamepadTalkNavigator");
-            // Phase 2 — world atmosphere, town topography, regional dressing, interior dressing
-            Ensure<TownTopographyController>("TownTopographyController");
+            // Phase 2 — world atmosphere, regional dressing, interior dressing
             Ensure<WorldAtmosphereController>("WorldAtmosphereController");
             Ensure<TownRegionalDressing>("TownRegionalDressing");
             Ensure<InteriorDressingController>("InteriorDressingController");

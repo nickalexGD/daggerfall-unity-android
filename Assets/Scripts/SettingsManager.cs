@@ -321,10 +321,9 @@ namespace DaggerfallWorkshop
         public bool EnableVisualPresets { get; set; }
         public bool EnableFoldableLayoutAdapter { get; set; }
 
-        // Phase 2 — World Atmosphere / Town Topography / Interior Dressing (all default ON)
+        // Phase 2 — World Atmosphere / Interior Dressing (all default ON)
         public bool EnableWorldAtmosphere { get; set; }
         public bool EnableNightTownLighting { get; set; }
-        public bool EnableTownTopography { get; set; }
         public bool EnableTownRegionalDressing { get; set; }
         public bool EnableInteriorDressing { get; set; }
 
@@ -636,7 +635,6 @@ namespace DaggerfallWorkshop
             EnableFoldableLayoutAdapter = GetBool(sectionControls, "EnableFoldableLayoutAdapter");
             EnableWorldAtmosphere = GetBool(sectionControls, "EnableWorldAtmosphere");
             EnableNightTownLighting = GetBool(sectionControls, "EnableNightTownLighting");
-            EnableTownTopography = GetBool(sectionControls, "EnableTownTopography");
             EnableTownRegionalDressing = GetBool(sectionControls, "EnableTownRegionalDressing");
             EnableInteriorDressing = GetBool(sectionControls, "EnableInteriorDressing");
             EnableCustomWeaponVisuals = GetBool(sectionControls, "EnableCustomWeaponVisuals");
@@ -869,7 +867,6 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "EnableFoldableLayoutAdapter", EnableFoldableLayoutAdapter);
             SetBool(sectionControls, "EnableWorldAtmosphere", EnableWorldAtmosphere);
             SetBool(sectionControls, "EnableNightTownLighting", EnableNightTownLighting);
-            SetBool(sectionControls, "EnableTownTopography", EnableTownTopography);
             SetBool(sectionControls, "EnableTownRegionalDressing", EnableTownRegionalDressing);
             SetBool(sectionControls, "EnableInteriorDressing", EnableInteriorDressing);
             SetBool(sectionControls, "EnableCustomWeaponVisuals", EnableCustomWeaponVisuals);

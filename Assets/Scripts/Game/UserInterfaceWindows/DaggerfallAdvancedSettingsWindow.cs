@@ -129,7 +129,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableFoldableLayoutAdapter;
         Checkbox enableWorldAtmosphere;
         Checkbox enableNightTownLighting;
-        Checkbox enableTownTopography;
         Checkbox enableTownRegionalDressing;
         Checkbox enableInteriorDressing;
         Checkbox enableCustomWeaponVisuals;
@@ -400,7 +399,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "modernUXPhase2");
             enableWorldAtmosphere = AddCheckbox(rightPanel, "enableWorldAtmosphere", DaggerfallUnity.Settings.EnableWorldAtmosphere);
             enableNightTownLighting = AddCheckbox(rightPanel, "enableNightTownLighting", DaggerfallUnity.Settings.EnableNightTownLighting);
-            enableTownTopography = AddCheckbox(rightPanel, "enableTownTopography", DaggerfallUnity.Settings.EnableTownTopography);
             enableTownRegionalDressing = AddCheckbox(rightPanel, "enableTownRegionalDressing", DaggerfallUnity.Settings.EnableTownRegionalDressing);
             enableInteriorDressing = AddCheckbox(rightPanel, "enableInteriorDressing", DaggerfallUnity.Settings.EnableInteriorDressing);
 
@@ -627,7 +625,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableFoldableLayoutAdapter = enableFoldableLayoutAdapter.IsChecked;
             DaggerfallUnity.Settings.EnableWorldAtmosphere = enableWorldAtmosphere.IsChecked;
             DaggerfallUnity.Settings.EnableNightTownLighting = enableNightTownLighting.IsChecked;
-            DaggerfallUnity.Settings.EnableTownTopography = enableTownTopography.IsChecked;
             DaggerfallUnity.Settings.EnableTownRegionalDressing = enableTownRegionalDressing.IsChecked;
             DaggerfallUnity.Settings.EnableInteriorDressing = enableInteriorDressing.IsChecked;
             DaggerfallUnity.Settings.EnableCustomWeaponVisuals = enableCustomWeaponVisuals.IsChecked;
@@ -1177,10 +1174,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Night Town Lighting";
                 case "enableNightTownLightingInfo":
                     return "Pooled warm flickering lights near streetlamps and taverns after dusk (distance-culled)";
-                case "enableTownTopography":
-                    return "Town Topography (Hillsides)";
-                case "enableTownTopographyInfo":
-                    return "Gentle per-block terracing so towns nest in real terrain instead of flat pancakes";
                 case "enableTownRegionalDressing":
                     return "Town Regional Dressing";
                 case "enableTownRegionalDressingInfo":
