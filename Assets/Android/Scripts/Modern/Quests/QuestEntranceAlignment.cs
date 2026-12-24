@@ -31,7 +31,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Infer a dungeon theme from free-form quest / location text (titles, pins, bodies).
-        /// More specific keywords win over broad ones (mine before cave, barrow before crypt, etc.).
+        /// More specific keywords win over broad ones (mine before cave, crypt before shrine, etc.).
         /// </summary>
         public static EntranceTheme InferThemeFromText(string text)
         {
@@ -45,24 +45,28 @@ namespace DaggerfallWorkshop.Game
                 return EntranceTheme.Mine;
             if (ContainsAny(t, "barrow", "cairn", "burial mound", "hilltop mound", "forgotten king", "phylactery", "hollow crown"))
                 return EntranceTheme.Barrow;
+            // Crypt / tomb words before shrine / sanctum so "crypt shrine" and tomb-temples stay Crypt.
+            if (ContainsAny(t, "crypt", "tomb", "catacomb", "mausoleum", "graveyard", "cemetery",
+                "desecrated temple", "grave", "chapel", "oracle"))
+                return EntranceTheme.Crypt;
             if (ContainsAny(t, "grove", "glade", "forest shrine", "woodland", "coven", "witch", "druid", "sacred wood", "shrine"))
                 return EntranceTheme.ForestShrine;
             if (ContainsAny(t, "laboratory", "wizard", "mage tower", "arcane", "necromancer", "daedr", "cultist",
                 "ritual sanctum", "sanctum", "memory-core", "memory core", "star-vault", "seed-chamber",
                 "brass nest", "dwemer", "kagren", "observatory"))
                 return EntranceTheme.Arcane;
-            if (ContainsAny(t, "crypt", "tomb", "catacomb", "mausoleum", "graveyard", "cemetery",
-                "desecrated temple", "grave ", "chapel", "oracle"))
-                return EntranceTheme.Crypt;
+            // "vault" alone is not Fortress — only when paired with fort/keep/citadel/stronghold words.
             if (ContainsAny(t, "fort", "keep", "castle", "stronghold", "garrison", "prison", "outpost",
-                "gatehouse", "privateer's hold", "vault", "herald"))
+                "gatehouse", "privateer's hold", "herald"))
+                return EntranceTheme.Fortress;
+            if (ContainsAny(t, "vault") && ContainsAny(t, "fort", "keep", "citadel", "stronghold"))
                 return EntranceTheme.Fortress;
             if (ContainsAny(t, "cave", "cavern", "grotto", "den", "lair", "dragon", "volcanic",
                 "bolt-hole", "deeps", "nest", "sea-cave", "frost-wyrm", "wyrm"))
                 return EntranceTheme.Cave;
             if (ContainsAny(t, "ruin", "ruined", "citadel", "labyrinth", "sunken observatory", "crumbled", "sunken"))
                 return EntranceTheme.Ruin;
-            if (ContainsAny(t, "tower", "lab ", "mage", "cult", "ritual", "court's", "midnight summons"))
+            if (ContainsAny(t, "tower", "lab", "mage", "cult", "ritual", "court's", "midnight summons"))
                 return EntranceTheme.Arcane;
             if (ContainsAny(t, "temple"))
                 return EntranceTheme.Crypt;
@@ -91,6 +95,8 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Vanilla dungeon types that satisfy a narrative theme. Empty = any dungeon OK.
+        /// Forest shrine no longer claims RuinedCastle; barrow no longer claims plain Crypt/Cemetery
+        /// (those still match via location-name keywords in <see cref="LocationMatchesQuestTheme"/>).
         /// </summary>
         public static DFRegion.DungeonTypes[] PreferredDungeonTypesForTheme(EntranceTheme theme)
         {
@@ -126,18 +132,17 @@ namespace DaggerfallWorkshop.Game
                         DFRegion.DungeonTypes.VampireHaunt,
                     };
                 case EntranceTheme.Barrow:
+                    // Barbarian strongholds only — plain crypts match via location name (barrow/cairn/…).
                     return new[]
                     {
                         DFRegion.DungeonTypes.BarbarianStronghold,
-                        DFRegion.DungeonTypes.Crypt,
-                        DFRegion.DungeonTypes.Cemetery,
                     };
                 case EntranceTheme.ForestShrine:
+                    // Coven / woodland caves only — ruined castles stay RuinedBastion unless named.
                     return new[]
                     {
                         DFRegion.DungeonTypes.Coven,
                         DFRegion.DungeonTypes.NaturalCave,
-                        DFRegion.DungeonTypes.RuinedCastle,
                     };
                 case EntranceTheme.Arcane:
                     return new[]
@@ -188,45 +193,69 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Theme from active Living Iliac Bay arcs that currently require a dungeon delve.
-        /// Returns None when no dungeon-gated stage is active.
+        /// Returns None when no dungeon-gated stage is active. Prefer main arcs over side
+        /// contracts; when a location is supplied, prefer quests tied to that site.
         /// </summary>
         public static EntranceTheme GetActiveQuestDungeonTheme()
+        {
+            return GetActiveQuestDungeonTheme(default(DFLocation), considerLocation: false);
+        }
+
+        /// <summary>
+        /// Prefer a quest specifically tied to <paramref name="location"/> (name mentioned in
+        /// quest text, or theme compatible with the site). Main arcs beat side contracts so a
+        /// late tavern contract cannot overwrite every matching dungeon.
+        /// </summary>
+        public static EntranceTheme GetActiveQuestDungeonTheme(DFLocation location)
+        {
+            return GetActiveQuestDungeonTheme(location, considerLocation: true);
+        }
+
+        static EntranceTheme GetActiveQuestDungeonTheme(DFLocation location, bool considerLocation)
         {
             if (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.Data == null)
                 return EntranceTheme.None;
 
             var arcs = ModernQuestStateStore.Instance.Data.Arcs;
-            if (arcs == null)
-                return EntranceTheme.None;
+            EntranceTheme bestArc = EntranceTheme.None;
+            int bestArcScore = -1;
 
-            EntranceTheme best = EntranceTheme.None;
-            for (int i = 0; i < arcs.Count; i++)
+            if (arcs != null)
             {
-                ModernQuestArcState state = arcs[i];
-                if (state == null || state.Completed)
-                    continue;
-                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
-                    continue;
-                ModernQuestArc def;
-                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
-                    continue;
-                ModernQuestStage stage;
-                if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
-                    continue;
-                if (!stage.RequiresDungeon && !stage.IsDungeonHint)
-                    continue;
-
-                EntranceTheme theme = InferThemeFromStage(stage);
-                if (theme == EntranceTheme.None)
+                for (int i = 0; i < arcs.Count; i++)
                 {
-                    // Fall back to whole-arc title + hook toast for thin stage text.
-                    theme = InferThemeFromText(def.Title + " " + def.HookToast);
+                    ModernQuestArcState state = arcs[i];
+                    if (state == null || state.Completed)
+                        continue;
+                    if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                        continue;
+                    ModernQuestArc def;
+                    if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
+                        continue;
+                    ModernQuestStage stage;
+                    if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                        continue;
+                    if (!stage.RequiresDungeon && !stage.IsDungeonHint)
+                        continue;
+
+                    string questText = BuildStageQuestText(stage, def);
+                    EntranceTheme theme = InferThemeFromStage(stage);
+                    if (theme == EntranceTheme.None)
+                        theme = InferThemeFromText(def.Title + " " + def.HookToast);
+                    if (theme == EntranceTheme.None)
+                        continue;
+
+                    int score = ScoreQuestTheme(theme, questText, location, considerLocation, isMainArc: true, def.Tier);
+                    if (score > bestArcScore)
+                    {
+                        bestArcScore = score;
+                        bestArc = theme;
+                    }
                 }
-                if (theme != EntranceTheme.None)
-                    best = theme; // last active dungeon stage wins (player's current focus)
             }
 
-            // Active tavern contracts with dungeon-flavored objectives.
+            EntranceTheme bestContract = EntranceTheme.None;
+            int bestContractScore = -1;
             var contracts = ModernQuestStateStore.Instance.GetActiveContracts();
             if (contracts != null)
             {
@@ -235,16 +264,98 @@ namespace DaggerfallWorkshop.Game
                     ModernContractState contract = contracts[c];
                     if (contract == null || !contract.Active || contract.Completed)
                         continue;
-                    EntranceTheme theme = InferThemeFromText(
+                    string questText =
                         (contract.Title ?? string.Empty) + " " +
                         (contract.Body ?? string.Empty) + " " +
-                        (contract.ObjectiveHint ?? string.Empty));
-                    if (theme != EntranceTheme.None)
-                        best = theme;
+                        (contract.ObjectiveHint ?? string.Empty);
+                    EntranceTheme theme = InferThemeFromText(questText);
+                    if (theme == EntranceTheme.None)
+                        continue;
+
+                    int score = ScoreQuestTheme(theme, questText, location, considerLocation, isMainArc: false, ModernQuestTier.Small);
+                    if (score > bestContractScore)
+                    {
+                        bestContractScore = score;
+                        bestContract = theme;
+                    }
                 }
             }
 
-            return best;
+            // Main arcs always beat side contracts when both have a usable score.
+            if (bestArcScore >= 0 && (bestArcScore >= bestContractScore || bestContractScore < 0))
+                return bestArc;
+            if (bestContractScore >= 0)
+                return bestContract;
+            return EntranceTheme.None;
+        }
+
+        static string BuildStageQuestText(ModernQuestStage stage, ModernQuestArc def)
+        {
+            var sb = new StringBuilder(256);
+            if (!string.IsNullOrEmpty(def.Title)) sb.Append(def.Title).Append(' ');
+            if (!string.IsNullOrEmpty(def.HookToast)) sb.Append(def.HookToast).Append(' ');
+            if (!string.IsNullOrEmpty(stage.Title)) sb.Append(stage.Title).Append(' ');
+            if (!string.IsNullOrEmpty(stage.PinText)) sb.Append(stage.PinText).Append(' ');
+            if (!string.IsNullOrEmpty(stage.Body)) sb.Append(stage.Body);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Higher is better. Location-tied and main-arc quests outrank generic / contract ones.
+        /// When <paramref name="considerLocation"/> is set, incompatible themes score −1 (skipped).
+        /// </summary>
+        static int ScoreQuestTheme(
+            EntranceTheme theme,
+            string questText,
+            DFLocation location,
+            bool considerLocation,
+            bool isMainArc,
+            ModernQuestTier tier)
+        {
+            if (theme == EntranceTheme.None)
+                return -1;
+
+            int score = isMainArc ? 100 : 10;
+            // Epic > Medium > Small among main arcs.
+            if (isMainArc)
+                score += (2 - (int)tier) * 10;
+
+            if (considerLocation)
+            {
+                if (!location.Loaded)
+                    return score;
+
+                if (!LocationMatchesQuestTheme(location, theme))
+                    return -1;
+
+                // Strong boost when the quest text names this dungeon.
+                string locName = location.Name;
+                if (!string.IsNullOrEmpty(locName) && !string.IsNullOrEmpty(questText))
+                {
+                    string q = questText.ToLowerInvariant();
+                    string n = locName.ToLowerInvariant();
+                    if (q.Contains(n))
+                        score += 200;
+                    else
+                    {
+                        // Also match significant tokens from the location name (skip tiny words).
+                        string[] parts = n.Split(' ', '-', '\'');
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            if (parts[i] != null && parts[i].Length >= 4 && ContainsAny(q, parts[i]))
+                            {
+                                score += 80;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // Compatible site that the player was sent to for this theme.
+                score += 40;
+            }
+
+            return score;
         }
 
         /// <summary>
@@ -264,7 +375,8 @@ namespace DaggerfallWorkshop.Game
             if (theme == EntranceTheme.None)
                 return true;
 
-            // Name keywords always allow a match (e.g. "Lysandus' Tomb" for crypt quests).
+            // Name keywords always allow a match (e.g. "Lysandus' Tomb" for crypt quests,
+            // or a crypt named "… Barrow" for barrow quests).
             EntranceTheme nameTheme = InferThemeFromText(location.Name);
             if (nameTheme == theme)
                 return true;
@@ -351,8 +463,8 @@ namespace DaggerfallWorkshop.Game
             if (TryGetUniqueDungeonTheme(location.Name, out uniqueTheme))
                 return ThemeToArchetype(uniqueTheme);
 
-            // Active quest: only force archetype when this site actually matches the quest theme.
-            EntranceTheme questTheme = GetActiveQuestDungeonTheme();
+            // Active quest: prefer a quest tied to this dungeon (or main arc over contracts).
+            EntranceTheme questTheme = GetActiveQuestDungeonTheme(location);
             if (questTheme != EntranceTheme.None && LocationMatchesQuestTheme(location, questTheme))
                 return ThemeToArchetype(questTheme);
 
@@ -425,27 +537,57 @@ namespace DaggerfallWorkshop.Game
                     return TownRegionalDressing.EntranceArchetype.ArcaneSanctum;
 
                 case DFRegion.DungeonTypes.RuinedCastle:
-                    return woodland
-                        ? TownRegionalDressing.EntranceArchetype.AncientForestShrine
-                        : TownRegionalDressing.EntranceArchetype.RuinedBastion;
+                    // Always ruined bastion — woodland climate no longer forces a forest shrine.
+                    return TownRegionalDressing.EntranceArchetype.RuinedBastion;
 
                 default:
-                    // Prison already handled; NoDungeon / unknown — stable mapId pick across 8 styles.
-                    int mapId = location.MapTableData.MapId;
-                    return (TownRegionalDressing.EntranceArchetype)(System.Math.Abs(mapId) % 8);
+                    // NoDungeon / unknown — type-appropriate default, not an arbitrary mapId % 8 pick.
+                    if (shell == DFRegion.LocationTypes.DungeonRuin
+                        || shell == DFRegion.LocationTypes.DungeonLabyrinth
+                        || shell == DFRegion.LocationTypes.DungeonKeep)
+                        return TownRegionalDressing.EntranceArchetype.RuinedBastion;
+                    return TownRegionalDressing.EntranceArchetype.RockyCaveMouth;
             }
         }
 
+        /// <summary>
+        /// Whole-word (or whole multi-word phrase) match so "hidden"/"wooden" do not match "den"
+        /// and "determine" does not match "mine".
+        /// </summary>
         static bool ContainsAny(string haystack, params string[] needles)
         {
             if (string.IsNullOrEmpty(haystack) || needles == null)
                 return false;
             for (int i = 0; i < needles.Length; i++)
             {
-                if (!string.IsNullOrEmpty(needles[i]) && haystack.Contains(needles[i]))
+                if (!string.IsNullOrEmpty(needles[i]) && ContainsWholeWord(haystack, needles[i]))
                     return true;
             }
             return false;
+        }
+
+        static bool ContainsWholeWord(string haystack, string needle)
+        {
+            int start = 0;
+            while (true)
+            {
+                int idx = haystack.IndexOf(needle, start, System.StringComparison.Ordinal);
+                if (idx < 0)
+                    return false;
+
+                bool leftOk = idx == 0 || !IsWordChar(haystack[idx - 1]);
+                int end = idx + needle.Length;
+                bool rightOk = end >= haystack.Length || !IsWordChar(haystack[end]);
+                if (leftOk && rightOk)
+                    return true;
+
+                start = idx + 1;
+            }
+        }
+
+        static bool IsWordChar(char c)
+        {
+            return char.IsLetterOrDigit(c) || c == '\'';
         }
     }
 }
