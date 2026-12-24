@@ -188,7 +188,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int renderTextureAutomapDepth = 16;
         int oldRenderTextureAutomapWidth; // used to store previous width of automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
         int oldRenderTextureAutomapHeight; // used to store previous height of automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
-        const int maxMobileAutomapRenderDimension = 1024; // cap RT size on mobile/high-DPI to avoid fillrate waste
 
         // backup positions and rotations for 2D and 3D view to allow independent camera settings for both
         Vector3 backupCameraPositionViewFromTop;
@@ -1352,7 +1351,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         /// <summary>
         /// creates RenderTexture with the required size if it is not present or its old size differs from the expected size.
-        /// On mobile/high-DPI, proportions are preserved while capping the longest side at maxMobileAutomapRenderDimension.
+        /// Size must match the panel's native pixel dimensions so WorldToScreenPoint coords stay exact.
         /// </summary>
         /// <param name="width"> the expected width of the RenderTexture </param>
         /// <param name="height"> the expected height of the RenderTexture </param>
@@ -1360,17 +1359,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (!cameraAutomap)
                 return;
-
-            if (Application.isMobilePlatform)
-            {
-                int maxSide = Math.Max(width, height);
-                if (maxSide > maxMobileAutomapRenderDimension)
-                {
-                    float scale = (float)maxMobileAutomapRenderDimension / maxSide;
-                    width = Math.Max(1, Mathf.RoundToInt(width * scale));
-                    height = Math.Max(1, Mathf.RoundToInt(height * scale));
-                }
-            }
 
             if ((!renderTextureAutomap) || (oldRenderTextureAutomapWidth != width) || (oldRenderTextureAutomapHeight != height))
             {

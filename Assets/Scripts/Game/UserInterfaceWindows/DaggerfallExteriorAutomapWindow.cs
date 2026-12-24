@@ -159,7 +159,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int renderTextureExteriorAutomapDepth = 16;
         int oldRenderTextureExteriorAutomapWidth; // used to store previous width of exterior automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
         int oldRenderTextureExteriorAutomapHeight; // used to store previous height of exterior automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
-        const int maxMobileAutomapRenderDimension = 1024; // cap RT size on mobile/high-DPI to avoid fillrate waste
 
         ToolTip nameplateToolTip = null; // used for tooltip when hovering over building nameplates
 
@@ -1142,7 +1141,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         /// <summary>
         /// creates RenderTexture with the required size if it is not present or its old size differs from the expected size.
-        /// On mobile/high-DPI, proportions are preserved while capping the longest side at maxMobileAutomapRenderDimension.
+        /// Size must match the panel's native pixel dimensions so WorldToScreenPoint nameplate coords stay exact.
         /// </summary>
         /// <param name="width"> the expected width of the RenderTexture </param>
         /// <param name="height"> the expected height of the RenderTexture </param>
@@ -1150,17 +1149,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (cameraExteriorAutomap == null)
                 return;
-
-            if (Application.isMobilePlatform)
-            {
-                int maxSide = Math.Max(width, height);
-                if (maxSide > maxMobileAutomapRenderDimension)
-                {
-                    float scale = (float)maxMobileAutomapRenderDimension / maxSide;
-                    width = Math.Max(1, Mathf.RoundToInt(width * scale));
-                    height = Math.Max(1, Mathf.RoundToInt(height * scale));
-                }
-            }
 
             if ((!renderTextureExteriorAutomap) || (oldRenderTextureExteriorAutomapWidth != width) || (oldRenderTextureExteriorAutomapHeight != height))
             {
