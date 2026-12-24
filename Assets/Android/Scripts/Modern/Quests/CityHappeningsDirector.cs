@@ -4,26 +4,20 @@
 
 using UnityEngine;
 using DaggerfallConnect;
-using DaggerfallConnect.Arena2;
-using DaggerfallWorkshop.Game.Entity;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Deterministic per-town City Happenings: ~32% of towns have an active bulletin,
-    /// the rest stay quiet. Hooks enter-location toasts and investigate / rumor APIs.
+    /// Deterministic ~32% town happenings. Once-per-visit toasts; Chronicle Town + NPC rumor hooks.
     /// </summary>
     public class CityHappeningsDirector : MonoBehaviour
     {
         public static CityHappeningsDirector Instance { get; private set; }
 
-        /// <summary>Active happening threshold — MapId hash % 100 below this is live.</summary>
-        const int ActivePercent = 32;
-
-        int sessionToastMapId = int.MinValue;
-        int cachedMapId = int.MinValue;
-        bool cachedQuiet = true;
-        CityHappening cachedHappening;
+        const int ActiveThreshold = 32; // ~32% of MapIds
+        int visitMapId = int.MinValue;
+        bool toastShownThisVisit;
+        bool talkRumorShownThisVisit;
 
         void Awake()
         {
@@ -48,257 +42,189 @@ namespace DaggerfallWorkshop.Game
 
         void PlayerGPS_OnEnterLocationRect(DFLocation location)
         {
+            if (!location.Loaded)
+                return;
+            int mapId = location.MapTableData.MapId;
+            if (mapId != visitMapId)
+            {
+                visitMapId = mapId;
+                toastShownThisVisit = false;
+                talkRumorShownThisVisit = false;
+            }
+
             if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
                 return;
             if (!GameManager.Instance.PlayerGPS.IsPlayerInTown())
-                return;
-            if (ModernQuestStateStore.Instance == null)
-                return;
-            if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableModernChronicleQuests)
                 return;
 
             CityHappening happening;
-            bool isQuiet;
-            if (!TryGetCurrentHappening(out happening, out isQuiet) || isQuiet)
+            bool quiet;
+            if (!TryGetHappeningForMapId(mapId, out happening, out quiet) || quiet)
                 return;
+            if (toastShownThisVisit)
+                return;
+            toastShownThisVisit = true;
 
-            int mapId = CurrentMapId();
-            if (mapId == int.MinValue)
-                return;
-
-            // Once per town visit this session, and once ever via TriggeredHooks.
-            string toastKey = ToastHookKey(mapId);
-            if (sessionToastMapId == mapId)
-                return;
-            if (ModernQuestStateStore.Instance.HasTriggeredHook(toastKey))
-            {
-                sessionToastMapId = mapId;
-                return;
-            }
-
-            string town = !string.IsNullOrEmpty(location.Name) ? location.Name : "this town";
-            string msg = "Whispers stir in " + town + " — open Chronicle → Town to see what's happening.";
-            ModernQuestToast.Show(msg);
-            ModernQuestStateStore.Instance.MarkHook(toastKey);
-            ModernQuestStateStore.Instance.Save();
-            sessionToastMapId = mapId;
+            string town = location.Name;
+            string hint = !string.IsNullOrEmpty(happening.ToastHint)
+                ? happening.ToastHint
+                : string.Format("Whispers stir in {0} — open Chronicle → Town to see what's happening.", town);
+            ModernQuestToast.Show(hint);
         }
 
-        /// <summary>
-        /// Resolves the current town's happening. Returns false if not in a town / no GPS.
-        /// When true, <paramref name="isQuiet"/> is set; <paramref name="h"/> is filled only when active.
-        /// </summary>
-        public bool TryGetCurrentHappening(out CityHappening h, out bool isQuiet)
+        public bool TryGetCurrentHappening(out CityHappening happening, out bool isQuiet)
         {
-            h = default(CityHappening);
+            happening = default(CityHappening);
             isQuiet = true;
-
             if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
                 return false;
-            if (!GameManager.Instance.PlayerGPS.IsPlayerInTown())
-                return false;
-            if (!GameManager.Instance.PlayerGPS.HasCurrentLocation)
+            if (!GameManager.Instance.PlayerGPS.IsPlayerInTown() || !GameManager.Instance.PlayerGPS.HasCurrentLocation)
                 return false;
 
-            int mapId = CurrentMapId();
-            if (mapId == int.MinValue)
-                return false;
+            int mapId = GameManager.Instance.PlayerGPS.CurrentLocation.MapTableData.MapId;
+            return TryGetHappeningForMapId(mapId, out happening, out isQuiet);
+        }
 
-            ResolveForMapId(mapId, out h, out isQuiet);
+        public static bool TryGetHappeningForMapId(int mapId, out CityHappening happening, out bool isQuiet)
+        {
+            happening = default(CityHappening);
+            uint hash = unchecked((uint)mapId * 2654435761u);
+            int roll = (int)(hash % 100u);
+            if (roll >= ActiveThreshold)
+            {
+                isQuiet = true;
+                return true;
+            }
+
+            isQuiet = false;
+            int index = (int)((hash / 100u) % (uint)CityHappeningsCatalog.All.Length);
+            happening = CityHappeningsCatalog.GetByIndex(index);
             return true;
         }
 
-        /// <summary>
-        /// Investigate the current town happening once.
-        /// Linked arcs call <see cref="DynamicQuestDirector.BeginArc"/>; atmospheric entries grant tiny flavor rewards.
-        /// </summary>
+        public string GetRumorLine()
+        {
+            CityHappening h;
+            bool quiet;
+            if (!TryGetCurrentHappening(out h, out quiet) || quiet)
+                return "A quiet town — nothing unusual is stirring here.";
+            return string.IsNullOrEmpty(h.RumorLine) ? h.Bulletin : h.RumorLine;
+        }
+
+        public void NotifyNpcTalkOpened()
+        {
+            if (talkRumorShownThisVisit)
+                return;
+            CityHappening h;
+            bool quiet;
+            if (!TryGetCurrentHappening(out h, out quiet))
+                return;
+            talkRumorShownThisVisit = true;
+            if (quiet)
+            {
+                if (Random.value < 0.15f)
+                    ModernQuestToast.Show("Locals shrug — a quiet town today.");
+                return;
+            }
+
+            ModernQuestToast.Show("Rumor: " + Truncate(GetRumorLine(), 88));
+        }
+
         public bool InvestigateCurrent()
         {
             CityHappening h;
-            bool isQuiet;
-            if (!TryGetCurrentHappening(out h, out isQuiet) || isQuiet)
-                return false;
-            if (string.IsNullOrEmpty(h.Id))
-                return false;
-
-            int mapId = CurrentMapId();
-            if (mapId == int.MinValue || ModernQuestStateStore.Instance == null)
-                return false;
-
-            string investKey = InvestigateHookKey(mapId, h.Id);
-            if (ModernQuestStateStore.Instance.HasTriggeredHook(investKey))
+            bool quiet;
+            if (!TryGetCurrentHappening(out h, out quiet) || quiet)
             {
-                ModernQuestToast.Show("You've already looked into this. The town has moved on.");
+                ModernQuestToast.Show("A quiet town — nothing unusual is stirring here.");
+                return false;
+            }
+
+            string hookKey = "happening_invest_" + h.Id + "_" + CurrentMapId();
+            if (ModernQuestStateStore.Instance != null && ModernQuestStateStore.Instance.HasTriggeredHook(hookKey))
+            {
+                ModernQuestToast.Show("You've already poked this local matter.");
                 return false;
             }
 
             if (!string.IsNullOrEmpty(h.LinkedArcId))
             {
-                ModernQuestStateStore.Instance.MarkHook(investKey);
-                ModernQuestStateStore.Instance.Save();
-
+                if (ModernQuestStateStore.Instance != null)
+                    ModernQuestStateStore.Instance.MarkHook(hookKey);
                 if (DynamicQuestDirector.Instance != null)
                 {
-                    bool began = DynamicQuestDirector.Instance.BeginArc(h.LinkedArcId);
-                    if (!began)
-                        ModernQuestToast.Show("This thread is already woven into your Chronicle — or waiting its turn.");
-                    return began;
+                    if (DynamicQuestDirector.Instance.IsArcStartedOrDone(h.LinkedArcId))
+                    {
+                        ModernQuestToast.Show("That trail is already in your Chronicle.");
+                        return true;
+                    }
+                    if (DynamicQuestDirector.Instance.BeginArc(h.LinkedArcId))
+                        return true;
+                    // Cooldown blocked — force start bypassing cooldown for happening investigate
+                    ForceBeginArc(h.LinkedArcId);
+                    return true;
                 }
-
-                ModernQuestToast.Show(string.IsNullOrEmpty(h.ToastHint) ? h.Title : h.ToastHint);
-                return true;
             }
 
-            // Atmospheric — once-only tiny gold / rep
-            ModernQuestStateStore.Instance.MarkHook(investKey);
-            ApplyFlavorRewards(h);
-            ModernQuestStateStore.Instance.Save();
+            // Atmospheric flavor outcome
+            if (ModernQuestStateStore.Instance != null)
+                ModernQuestStateStore.Instance.MarkHook(hookKey);
 
-            if (!string.IsNullOrEmpty(h.FlavorOutcome))
-                ModernQuestToast.Show(h.FlavorOutcome);
-            else if (!string.IsNullOrEmpty(h.ToastHint))
-                ModernQuestToast.Show(h.ToastHint);
-            else
-                ModernQuestToast.Show("You ask around. The town rewards a quiet look.");
+            if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null && h.FlavorGold > 0)
+                GameManager.Instance.PlayerEntity.GoldPieces += h.FlavorGold;
+            if (h.FlavorRep != 0)
+                DynamicQuestDirector.ApplyRep(h.FlavorRep);
 
+            string outcome = !string.IsNullOrEmpty(h.FlavorOutcome)
+                ? h.FlavorOutcome
+                : "You dig a little — the town notices.";
+            ModernQuestToast.Show(outcome);
+            if (ModernQuestStateStore.Instance != null)
+            {
+                ModernQuestStateStore.Instance.MarkHook("happening_done_" + h.Id);
+                ModernQuestStateStore.Instance.Save();
+            }
             return true;
         }
 
-        /// <summary>
-        /// NPC talk rumor for the current town happening, or null if quiet / already shown this visit.
-        /// </summary>
-        public string GetRumorLine()
+        void ForceBeginArc(string arcId)
         {
-            CityHappening h;
-            bool isQuiet;
-            if (!TryGetCurrentHappening(out h, out isQuiet) || isQuiet)
-                return null;
-            if (string.IsNullOrEmpty(h.RumorLine))
-                return null;
-
-            int mapId = CurrentMapId();
-            if (mapId == int.MinValue || ModernQuestStateStore.Instance == null)
-                return h.RumorLine;
-
-            if (ModernQuestStateStore.Instance.HasTriggeredHook(RumorHookKey(mapId)))
-                return null;
-
-            return h.RumorLine;
-        }
-
-        /// <summary>
-        /// Marks that talk already surfaced the town rumor for this visit (persisted via TriggeredHooks).
-        /// </summary>
-        public void MarkTalkRumorShownForVisit()
-        {
-            int mapId = CurrentMapId();
-            if (mapId == int.MinValue || ModernQuestStateStore.Instance == null)
+            if (DynamicQuestDirector.Instance == null || ModernQuestStateStore.Instance == null)
                 return;
-            string key = RumorHookKey(mapId);
-            if (ModernQuestStateStore.Instance.HasTriggeredHook(key))
+            if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arcId))
                 return;
-            ModernQuestStateStore.Instance.MarkHook(key);
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            state.StageId = def.IntroStageId;
+            state.StageFoesBaseline = ModernQuestStateStore.Instance.Data.EnemiesSlain;
+            state.StageDungeonMet = false;
+            state.StageBuildingMet = false;
+            state.StageTalkMet = false;
+            state.StageRestMet = false;
+            state.StageNightMet = false;
+            state.ObjectiveToastShown = false;
+            ModernQuestStateStore.Instance.MarkHook(arcId);
             ModernQuestStateStore.Instance.Save();
+            ModernQuestToast.Show(def.HookToast);
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
         }
 
-        void ResolveForMapId(int mapId, out CityHappening h, out bool isQuiet)
+        int CurrentMapId()
         {
-            if (mapId == cachedMapId)
-            {
-                h = cachedHappening;
-                isQuiet = cachedQuiet;
-                return;
-            }
-
-            uint hash = MixMapId((uint)mapId);
-            uint roll = hash % 100u;
-            if (roll >= (uint)ActivePercent)
-            {
-                h = default(CityHappening);
-                isQuiet = true;
-            }
-            else
-            {
-                int count = CityHappeningsCatalog.Count;
-                int index = (int)((hash / 100u) % (uint)count);
-                h = CityHappeningsCatalog.GetByIndex(index);
-                isQuiet = false;
-            }
-
-            cachedMapId = mapId;
-            cachedHappening = h;
-            cachedQuiet = isQuiet;
-        }
-
-        static uint MixMapId(uint x)
-        {
-            // SplitMix-style avalanche — stable across sessions, well-distributed.
-            x += 0x9e3779b9u;
-            x = (x ^ (x >> 16)) * 0x85ebca6bu;
-            x = (x ^ (x >> 13)) * 0xc2b2ae35u;
-            x = x ^ (x >> 16);
-            return x;
-        }
-
-        static int CurrentMapId()
-        {
-            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
-                return int.MinValue;
-            if (!GameManager.Instance.PlayerGPS.HasCurrentLocation)
-                return int.MinValue;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null
+                || !GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                return 0;
             return GameManager.Instance.PlayerGPS.CurrentLocation.MapTableData.MapId;
         }
 
-        static string ToastHookKey(int mapId)
+        static string Truncate(string s, int max)
         {
-            return "city_happen_toast_" + mapId;
-        }
-
-        static string InvestigateHookKey(int mapId, string happeningId)
-        {
-            return "city_happen_invest_" + mapId + "_" + happeningId;
-        }
-
-        static string RumorHookKey(int mapId)
-        {
-            return "city_happen_rumor_" + mapId;
-        }
-
-        static void ApplyFlavorRewards(CityHappening h)
-        {
-            int gold = h.FlavorGold;
-            if (gold < 0)
-                gold = 0;
-            if (gold > 25)
-                gold = 25;
-            // Catalog values sit in 5–25; clamp for safety if a quiet default slips through.
-            if (gold > 0 && gold < 5)
-                gold = 5;
-
-            int rep = h.FlavorRep;
-
-            PlayerEntity pe = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
-            if (pe == null)
-                return;
-
-            if (DynamicQuestDirector.Instance != null)
-            {
-                if (gold > 0)
-                    pe.GoldPieces += gold;
-                if (rep != 0)
-                {
-                    try
-                    {
-                        pe.FactionData.ChangeReputation(
-                            (int)FactionFile.FactionIDs.Generic_Knightly_Order, rep, false);
-                    }
-                    catch { /* faction table may omit id in some installs */ }
-                }
-            }
-            else if (gold > 0)
-            {
-                pe.GoldPieces += gold;
-            }
+            if (string.IsNullOrEmpty(s) || s.Length <= max)
+                return s;
+            return s.Substring(0, max - 1) + "…";
         }
     }
 }

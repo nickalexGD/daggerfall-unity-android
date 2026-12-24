@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using UnityEngine;
+using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
@@ -13,25 +14,49 @@ using DaggerfallWorkshop.Game.Serialization;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Low-frequency Phase 3 quest trigger engine. Uses DFU lifecycle events + a slow poll —
-    /// never per-frame heavy work.
+    /// Living Iliac Bay quest director — organic discovery, multi-objective stages,
+    /// Meridia-style relic drops, and real regional reputation. No idle auto-handouts.
     /// </summary>
     public class DynamicQuestDirector : MonoBehaviour
     {
         public static DynamicQuestDirector Instance { get; private set; }
 
         const float PollSeconds = 2.5f;
-        const float ArcHookCooldownSeconds = 90f;
+        const float ArcHookCooldownSeconds = 45f;
+        const float RelicDropCooldownSeconds = 120f;
+        const float RelicDropChanceMin = 0.12f;
+        const float RelicDropChanceMax = 0.18f;
 
         float nextPoll;
         bool tavernHintShown;
-        float sessionStart;
         float lastArcHookRealtime = -999f;
+        float lastRelicDropRealtime = -999f;
+        bool uiHooked;
+        string lastTalkWindowKey = string.Empty;
+
+        struct RelicHook
+        {
+            public string ArcId;
+            public string RelicName;
+        }
+
+        static readonly RelicHook[] RelicHooks =
+        {
+            new RelicHook { ArcId = "hollow_vigil", RelicName = "Cracked Monastic Seal" },
+            new RelicHook { ArcId = "silent_spire", RelicName = "Mute Waystone Shard" },
+            new RelicHook { ArcId = "cinder_wyrm", RelicName = "Ember-Tongue Scale" },
+            new RelicHook { ArcId = "brass_heart", RelicName = "Ticking Brass Heart" },
+            new RelicHook { ArcId = "whispering_blade", RelicName = "Blackened Silver Filament" },
+            new RelicHook { ArcId = "lich_elegy", RelicName = "Hollow King's Fingerbone" },
+            new RelicHook { ArcId = "starfall_observatory", RelicName = "Fallen-Star Lens" },
+            new RelicHook { ArcId = "clockwork_bird", RelicName = "Brass Songbird" },
+            new RelicHook { ArcId = "singing_anvil", RelicName = "Soul-Iron Sliver" },
+            new RelicHook { ArcId = "forged_heir", RelicName = "Ghost-Signed Deed Fragment" },
+        };
 
         void Awake()
         {
             Instance = this;
-            sessionStart = Time.unscaledTime;
         }
 
         void OnDestroy()
@@ -58,6 +83,7 @@ namespace DaggerfallWorkshop.Game
             DaggerfallRestWindow.OnRestFinished -= DaggerfallRestWindow_OnRestFinished;
             EnemyDeath.OnEnemyDeath -= EnemyDeath_OnEnemyDeath;
             SaveLoadManager.OnLoad -= SaveLoadManager_OnLoad;
+            UnhookUi();
         }
 
         void Update()
@@ -68,18 +94,16 @@ namespace DaggerfallWorkshop.Game
                 return;
             if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableModernChronicleQuests)
                 return;
+
+            EnsureUiHook();
+            EnsureStoreBound();
+
             if (Time.unscaledTime < nextPoll)
                 return;
             nextPoll = Time.unscaledTime + PollSeconds;
 
-            EnsureStoreBound();
             EvaluateStageObjectives();
-
-            TryTavernRumorHook();
-            TryReputationMilestoneHook();
-            TryCombatMilestoneHook();
-            TryRareDiscoveryHook();
-            TryHighFantasyHooks();
+            TryNightWalkDiscovery();
             MaybeRefreshContractBoard();
         }
 
@@ -92,11 +116,34 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        void EnsureUiHook()
+        {
+            if (uiHooked || DaggerfallUI.UIManager == null)
+                return;
+            DaggerfallUI.UIManager.OnWindowChange += UIManager_OnWindowChange;
+            uiHooked = true;
+        }
+
+        void UnhookUi()
+        {
+            if (!uiHooked)
+                return;
+            if (DaggerfallUI.UIManager != null)
+                DaggerfallUI.UIManager.OnWindowChange -= UIManager_OnWindowChange;
+            uiHooked = false;
+        }
+
         #region Objective gating
 
         public static bool StageHasGameplayObjective(ModernQuestStage stage)
         {
-            return stage.RequiresDungeon || stage.RequiredFoes > 0;
+            return stage.RequiresDungeon
+                || stage.RequiredFoes > 0
+                || stage.RequiredBuilding != DFLocation.BuildingTypes.None
+                || stage.RequireAnyHouse
+                || stage.RequireNight
+                || stage.RequireTalkNpc
+                || stage.RequireRest;
         }
 
         public static bool IsStageObjectiveMet(ModernQuestArcState arcState, ModernQuestStage stage)
@@ -111,12 +158,22 @@ namespace DaggerfallWorkshop.Game
 
             if (stage.RequiredFoes > 0)
             {
-                int slain = 0;
-                if (ModernQuestStateStore.Instance != null)
-                    slain = ModernQuestStateStore.Instance.Data.EnemiesSlain;
+                int slain = ModernQuestStateStore.Instance != null
+                    ? ModernQuestStateStore.Instance.Data.EnemiesSlain
+                    : 0;
                 if ((slain - arcState.StageFoesBaseline) < stage.RequiredFoes)
                     return false;
             }
+
+            bool needsBuilding = stage.RequiredBuilding != DFLocation.BuildingTypes.None || stage.RequireAnyHouse;
+            if (needsBuilding && !arcState.StageBuildingMet)
+                return false;
+            if (stage.RequireTalkNpc && !arcState.StageTalkMet)
+                return false;
+            if (stage.RequireRest && !arcState.StageRestMet)
+                return false;
+            if (stage.RequireNight && !arcState.StageNightMet)
+                return false;
 
             return true;
         }
@@ -127,21 +184,70 @@ namespace DaggerfallWorkshop.Game
                 return string.Empty;
 
             if (IsStageObjectiveMet(arcState, stage))
-                return "[Ready]";
+                return "Open Chronicle — Decision Ready";
 
-            int slain = 0;
-            if (ModernQuestStateStore.Instance != null)
-                slain = ModernQuestStateStore.Instance.Data.EnemiesSlain;
-            int foesProgress = Mathf.Max(0, slain - arcState.StageFoesBaseline);
+            var parts = new List<string>(4);
 
-            if (stage.RequiresDungeon && stage.RequiredFoes > 0)
+            if (stage.RequireNight && !arcState.StageNightMet)
+                parts.Add("[Night]");
+
+            if (stage.RequireAnyHouse && !arcState.StageBuildingMet)
+                parts.Add("Enter a Town House");
+            else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None && !arcState.StageBuildingMet)
+                parts.Add("Visit a " + FriendlyBuildingName(stage.RequiredBuilding));
+
+            if (stage.RequireTalkNpc && !arcState.StageTalkMet)
+                parts.Add("Talk to locals");
+            if (stage.RequireRest && !arcState.StageRestMet == false)
+                parts.Add("Rest");
+
+            if (stage.RequiresDungeon || stage.RequiredFoes > 0)
             {
-                string delve = arcState.StageDungeonMet ? "Dungeon ✓" : "Enter a dungeon";
-                return string.Format("[Delve] {0} & slay {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes);
+                int slain = ModernQuestStateStore.Instance != null
+                    ? ModernQuestStateStore.Instance.Data.EnemiesSlain
+                    : 0;
+                int foesProgress = Mathf.Max(0, slain - arcState.StageFoesBaseline);
+                if (stage.RequiresDungeon && stage.RequiredFoes > 0)
+                {
+                    string delve = arcState.StageDungeonMet ? "Dungeon ✓" : "Enter a dungeon";
+                    parts.Add(string.Format("[Delve] {0} & {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
+                }
+                else if (stage.RequiresDungeon && !arcState.StageDungeonMet)
+                    parts.Add("[Delve] Enter a dungeon");
+                else if (stage.RequiredFoes > 0)
+                    parts.Add(string.Format("[Hunt] {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
             }
-            if (stage.RequiresDungeon)
-                return arcState.StageDungeonMet ? "[Ready]" : "[Delve] Enter a dungeon";
-            return string.Format("[Hunt] Slay {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes);
+
+            if (parts.Count == 0)
+                return "[Objective]";
+            return string.Join(" · ", parts.ToArray());
+        }
+
+        public static string FriendlyBuildingName(DFLocation.BuildingTypes type)
+        {
+            switch (type)
+            {
+                case DFLocation.BuildingTypes.Alchemist: return "Alchemist";
+                case DFLocation.BuildingTypes.Armorer: return "Armorer";
+                case DFLocation.BuildingTypes.Bank: return "Bank";
+                case DFLocation.BuildingTypes.Bookseller: return "Bookseller";
+                case DFLocation.BuildingTypes.GemStore: return "Gem Store";
+                case DFLocation.BuildingTypes.GeneralStore: return "General Store";
+                case DFLocation.BuildingTypes.GuildHall: return "GuildHall";
+                case DFLocation.BuildingTypes.Library: return "Library";
+                case DFLocation.BuildingTypes.Palace: return "Palace";
+                case DFLocation.BuildingTypes.PawnShop: return "PawnShop";
+                case DFLocation.BuildingTypes.Temple: return "Temple";
+                case DFLocation.BuildingTypes.Tavern: return "Tavern";
+                case DFLocation.BuildingTypes.WeaponSmith: return "WeaponSmith";
+                default: return type.ToString();
+            }
+        }
+
+        public static bool IsHouseBuilding(DFLocation.BuildingTypes type)
+        {
+            return type == DFLocation.BuildingTypes.HouseForSale
+                || (type >= DFLocation.BuildingTypes.House1 && type <= DFLocation.BuildingTypes.House6);
         }
 
         void EvaluateStageObjectives()
@@ -150,6 +256,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             bool insideDungeon = GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon;
+            bool night = IsNightNow();
             var arcs = ModernQuestStateStore.Instance.Data.Arcs;
             if (arcs == null)
                 return;
@@ -178,14 +285,38 @@ namespace DaggerfallWorkshop.Game
                     dirty = true;
                 }
 
+                // Night-only stages: being in town/exterior/building at night counts
+                if (stage.RequireNight && night && !arcState.StageNightMet)
+                {
+                    bool contextOk = insideDungeon
+                        || (GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.IsPlayerInTown())
+                        || (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+                        || !GameManager.Instance.IsPlayerInside;
+                    // If night is paired with building/talk/rest, night flag is set when those fire at night.
+                    // Standalone night: mark when in valid context.
+                    bool paired = stage.RequiredBuilding != DFLocation.BuildingTypes.None
+                        || stage.RequireAnyHouse
+                        || stage.RequireTalkNpc
+                        || stage.RequireRest
+                        || stage.RequiresDungeon
+                        || stage.RequiredFoes > 0;
+                    if (!paired && contextOk)
+                    {
+                        arcState.StageNightMet = true;
+                        dirty = true;
+                    }
+                }
+
                 if (IsStageObjectiveMet(arcState, stage) && !arcState.ObjectiveToastShown)
                 {
                     arcState.ObjectiveToastShown = true;
                     dirty = true;
                     string toast = !string.IsNullOrEmpty(stage.ObjectiveReadyToast)
                         ? stage.ObjectiveReadyToast
-                        : ("Chronicle updated: " + def.Title);
+                        : ("Chronicle ready: " + def.Title);
                     ModernQuestToast.Show(toast);
+                    if (QuestPinStore.Instance != null)
+                        QuestPinStore.Instance.RefreshModernPin();
                 }
             }
 
@@ -199,192 +330,411 @@ namespace DaggerfallWorkshop.Game
                 return;
             arcState.StageFoesBaseline = ModernQuestStateStore.Instance.Data.EnemiesSlain;
             arcState.StageDungeonMet = false;
+            arcState.StageBuildingMet = false;
+            arcState.StageTalkMet = false;
+            arcState.StageRestMet = false;
+            arcState.StageNightMet = false;
             arcState.ObjectiveToastShown = false;
             if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon)
                 arcState.StageDungeonMet = true;
         }
 
-        /// <summary>Alias used by choice windows — advances the arc after a branching pick.</summary>
         public void ChooseOption(string arcId, ModernQuestChoice choice)
         {
             ApplyChoice(arcId, choice);
         }
 
+        static bool IsNightNow()
+        {
+            return DaggerfallUnity.Instance != null
+                && DaggerfallUnity.Instance.WorldTime != null
+                && DaggerfallUnity.Instance.WorldTime.Now.IsNight;
+        }
+
         #endregion
 
-        #region Hooks
+        #region Discovery (organic, missable)
 
         bool CanFireNewArcHook()
         {
             return (Time.unscaledTime - lastArcHookRealtime) >= ArcHookCooldownSeconds;
         }
 
-        void TryTavernRumorHook()
+        /// <summary>Public entry used by City Happenings / Local Leads.</summary>
+        public bool TryDiscoverArc(string arcId, string discoveryToast = null)
         {
-            // Arc 1 — tavern rumor after ~2 minutes or first tavern visit
-            if (IsArcStartedOrDone("ash_crowned"))
+            if (!BeginArc(arcId))
+                return false;
+            if (!string.IsNullOrEmpty(discoveryToast))
+                ModernQuestToast.Show(discoveryToast);
+            return true;
+        }
+
+        void TryNightWalkDiscovery()
+        {
+            if (!CanFireNewArcHook() || !IsNightNow())
+                return;
+            if (GameManager.Instance.PlayerGPS == null || !GameManager.Instance.PlayerGPS.IsPlayerInTown())
+                return;
+            if (GameManager.Instance.IsPlayerInside)
                 return;
 
-            bool inTavern = GameManager.Instance.PlayerEnterExit != null
-                && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern;
-            float play = ModernQuestStateStore.Instance.Data.PlaySeconds;
-            bool timeOk = play >= 120f || (Time.unscaledTime - sessionStart) >= 120f;
-
-            if (inTavern)
-                ModernQuestStateStore.Instance.Data.FirstTavernVisited = true;
-
-            if ((inTavern && (timeOk || ModernQuestStateStore.Instance.Data.FirstTavernVisited))
-                || (timeOk && ModernQuestStateStore.Instance.Data.FirstTavernVisited))
+            // Missable night prowls — only if player is actually walking town at night
+            if (!IsArcStartedOrDone("midnight_taken") && Random.value < 0.12f)
             {
-                BeginArc("ash_crowned");
+                BeginArc("midnight_taken");
+                return;
             }
-        }
-
-        void TryItemDiscoveryHook()
-        {
-            if (IsArcStartedOrDone("hollow_vigil"))
-                return;
-            if (!BeginArc("hollow_vigil"))
-                return;
-            ModernQuestToast.Show("You found a Cracked Monastic Seal. Open Chronicle to read its call.");
-        }
-
-        void TryReputationMilestoneHook()
-        {
-            if (IsArcStartedOrDone("pale_sovereign"))
-                return;
-
-            PlayerEntity pe = GameManager.Instance.PlayerEntity;
-            int level = pe.Level;
-            int slain = ModernQuestStateStore.Instance.Data.EnemiesSlain;
-            int contracts = ModernQuestStateStore.Instance.Data.ContractsCompleted;
-
-            if (level >= 2 || slain >= 5 || contracts >= 1)
-                BeginArc("pale_sovereign");
-        }
-
-        void TryRareDiscoveryHook()
-        {
-            if (IsArcStartedOrDone("silent_spire"))
-                return;
-
-            bool night = DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null
-                && DaggerfallUnity.Instance.WorldTime.Now.IsNight;
-            bool deepDungeon = GameManager.Instance.IsPlayerInsideDungeon;
-            int contracts = ModernQuestStateStore.Instance.Data.ContractsCompleted;
-            float play = ModernQuestStateStore.Instance.Data.PlaySeconds;
-
-            // Rarer — needs night travel, deep delve, or 2+ contracts, and some playtime
-            if (play < 180f)
-                return;
-
-            if ((night && !GameManager.Instance.IsPlayerInside && Random.value < 0.08f)
-                || (deepDungeon && Random.value < 0.06f)
-                || contracts >= 2)
+            if (!IsArcStartedOrDone("sleepwalker_bell") && Random.value < 0.10f)
             {
+                BeginArc("sleepwalker_bell");
+                return;
+            }
+            if (!IsArcStartedOrDone("lucky_dice") && Random.value < 0.08f)
+            {
+                BeginArc("lucky_dice");
+                return;
+            }
+            if (!IsArcStartedOrDone("court_of_crows") && Random.value < 0.06f)
+            {
+                BeginArc("court_of_crows");
+                return;
+            }
+            if (!IsArcStartedOrDone("silent_spire") && Random.value < 0.05f)
                 BeginArc("silent_spire");
-            }
         }
 
-        void TryCombatMilestoneHook()
-        {
-            if (IsArcStartedOrDone("red_pact"))
-                return;
-
-            int slain = ModernQuestStateStore.Instance.Data.EnemiesSlain;
-            int level = GameManager.Instance.PlayerEntity.Level;
-            if (slain >= 8 || level >= 3 || ModernQuestStateStore.Instance.Data.ContractsCompleted >= 2)
-                BeginArc("red_pact");
-        }
-
-        /// <summary>
-        /// Organic, staggered hooks for arcs 6–15. One attempt path per poll; global 90s anti-spam.
-        /// </summary>
-        void TryHighFantasyHooks()
+        void TryBuildingDiscovery(DFLocation.BuildingTypes buildingType)
         {
             if (!CanFireNewArcHook())
                 return;
 
-            var data = ModernQuestStateStore.Instance.Data;
-            float play = data.PlaySeconds;
-            int slain = data.EnemiesSlain;
-            int level = GameManager.Instance.PlayerEntity.Level;
-            int contracts = data.ContractsCompleted;
-            bool night = DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null
-                && DaggerfallUnity.Instance.WorldTime.Now.IsNight;
-            bool inDungeon = GameManager.Instance.IsPlayerInsideDungeon;
-            bool inTavern = GameManager.Instance.PlayerEnterExit != null
-                && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern;
-            bool outdoors = !GameManager.Instance.IsPlayerInside;
-
-            // Arc 6 — dungeon delve after early combat footing
-            if (!IsArcStartedOrDone("cinder_wyrm") && play >= 200f
-                && (inDungeon || slain >= 6) && (level >= 2 || slain >= 4))
+            switch (buildingType)
             {
-                if (BeginArc("cinder_wyrm")) return;
+                case DFLocation.BuildingTypes.Tavern:
+                    ModernQuestStateStore.Instance.Data.FirstTavernVisited = true;
+                    if (!IsArcStartedOrDone("ash_crowned"))
+                    { BeginArc("ash_crowned"); return; }
+                    if (!IsArcStartedOrDone("rigged_brawl") && Random.value < 0.35f)
+                    { BeginArc("rigged_brawl"); return; }
+                    if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
+                    { BeginArc("moonlit_pack"); return; }
+                    break;
+                case DFLocation.BuildingTypes.Alchemist:
+                    if (!IsArcStartedOrDone("alchemist_feud"))
+                    { BeginArc("alchemist_feud"); return; }
+                    if (!IsArcStartedOrDone("poisoned_well") && Random.value < 0.4f)
+                    { BeginArc("poisoned_well"); return; }
+                    break;
+                case DFLocation.BuildingTypes.Temple:
+                    if (!IsArcStartedOrDone("hollow_vigil") && Random.value < 0.25f)
+                    { BeginArc("hollow_vigil"); return; }
+                    if (!IsArcStartedOrDone("singing_anvil") && Random.value < 0.3f)
+                    { BeginArc("singing_anvil"); return; }
+                    if (!IsArcStartedOrDone("sleepwalker_bell") && IsNightNow())
+                    { BeginArc("sleepwalker_bell"); return; }
+                    break;
+                case DFLocation.BuildingTypes.Library:
+                case DFLocation.BuildingTypes.Bookseller:
+                    if (!IsArcStartedOrDone("silent_spire") && Random.value < 0.35f)
+                    { BeginArc("silent_spire"); return; }
+                    if (!IsArcStartedOrDone("forged_heir"))
+                    { BeginArc("forged_heir"); return; }
+                    if (!IsArcStartedOrDone("clockwork_bird") && ModernQuestStateStore.Instance.HasTriggeredHook("relic_clockwork_bird"))
+                    { BeginArc("clockwork_bird"); return; }
+                    break;
+                case DFLocation.BuildingTypes.GuildHall:
+                    if (!IsArcStartedOrDone("stray_familiar"))
+                    { BeginArc("stray_familiar"); return; }
+                    if (!IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.4f)
+                    { BeginArc("stolen_grimoire"); return; }
+                    if (!IsArcStartedOrDone("glass_conspiracy") && Random.value < 0.25f)
+                    { BeginArc("glass_conspiracy"); return; }
+                    break;
+                case DFLocation.BuildingTypes.Bank:
+                case DFLocation.BuildingTypes.Palace:
+                    if (!IsArcStartedOrDone("forged_heir") && Random.value < 0.4f)
+                    { BeginArc("forged_heir"); return; }
+                    if (!IsArcStartedOrDone("cursed_ledger"))
+                    { BeginArc("cursed_ledger"); return; }
+                    if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.3f)
+                    { BeginArc("pale_sovereign"); return; }
+                    break;
+                case DFLocation.BuildingTypes.PawnShop:
+                    if (!IsArcStartedOrDone("lost_locket"))
+                    { BeginArc("lost_locket"); return; }
+                    if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.35f)
+                    { BeginArc("smugglers_cellar"); return; }
+                    break;
+                case DFLocation.BuildingTypes.WeaponSmith:
+                case DFLocation.BuildingTypes.Armorer:
+                    if (!IsArcStartedOrDone("singing_anvil"))
+                    { BeginArc("singing_anvil"); return; }
+                    break;
+                case DFLocation.BuildingTypes.GeneralStore:
+                    if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.25f)
+                    { BeginArc("smugglers_cellar"); return; }
+                    break;
             }
 
-            // Arc 7 — coastal night / tavern murmur
-            if (!IsArcStartedOrDone("drowned_choir") && play >= 240f
-                && ((night && outdoors) || (inTavern && night) || slain >= 9))
-            {
-                if (BeginArc("drowned_choir")) return;
-            }
+            if (IsHouseBuilding(buildingType) && !IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.15f)
+                BeginArc("stolen_grimoire");
+        }
 
-            // Arc 8 — conspiracy after contracts or mid play
-            if (!IsArcStartedOrDone("glass_conspiracy") && play >= 300f
-                && (contracts >= 1 || slain >= 10 || level >= 3))
-            {
-                if (BeginArc("glass_conspiracy")) return;
-            }
+        void TryTalkDiscovery()
+        {
+            // Rumor / talk can surface epic & medium arcs (missable if you never talk)
+            if (!CanFireNewArcHook())
+                return;
 
-            // Arc 9 — deep ruin awakening
-            if (!IsArcStartedOrDone("brass_heart") && play >= 280f && inDungeon
-                && (slain >= 7 || level >= 2))
+            if (!IsArcStartedOrDone("ash_crowned") && ModernQuestStateStore.Instance.Data.FirstTavernVisited)
             {
-                if (BeginArc("brass_heart")) return;
+                BeginArc("ash_crowned");
+                return;
             }
-
-            // Arc 10 — moonlit night travel / rest aftermath
-            if (!IsArcStartedOrDone("moonlit_pack") && play >= 260f
-                && (night || slain >= 8) && (level >= 2 || contracts >= 1))
+            if (!IsArcStartedOrDone("bounty_on_a_ghost") && Random.value < 0.22f)
             {
-                if (BeginArc("moonlit_pack")) return;
+                BeginArc("bounty_on_a_ghost");
+                return;
             }
-
-            // Arc 11 — sealed reliquary in the dark
-            if (!IsArcStartedOrDone("whispering_blade") && play >= 320f
-                && (inDungeon || slain >= 11) && Random.value < 0.35f)
+            if (!IsArcStartedOrDone("drowned_choir") && Random.value < 0.12f)
             {
-                if (BeginArc("whispering_blade")) return;
+                BeginArc("drowned_choir");
+                return;
             }
-
-            // Arc 12 — midnight Wyrd court
-            if (!IsArcStartedOrDone("court_of_crows") && play >= 340f
-                && night && (outdoors || inTavern || Random.value < 0.2f))
+            if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.1f)
             {
-                if (BeginArc("court_of_crows")) return;
+                BeginArc("pale_sovereign");
+                return;
             }
+            if (!IsArcStartedOrDone("red_pact") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 4 && Random.value < 0.12f)
+                BeginArc("red_pact");
+        }
 
-            // Arc 13 — lich barrows
-            if (!IsArcStartedOrDone("lich_elegy") && play >= 360f
-                && (inDungeon || slain >= 12) && (level >= 3 || contracts >= 2))
+        void TryRestDiscovery()
+        {
+            if (!CanFireNewArcHook())
+                return;
+            bool inTown = GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.IsPlayerInTown();
+            bool inTavern = GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern;
+            if (!inTown && !inTavern)
+                return;
+
+            if (!IsArcStartedOrDone("ash_crowned") && inTavern)
             {
-                if (BeginArc("lich_elegy")) return;
+                BeginArc("ash_crowned");
+                return;
             }
-
-            // Arc 14 — star-vault expedition
-            if (!IsArcStartedOrDone("starfall_observatory") && play >= 400f
-                && ((night && inDungeon) || contracts >= 3 || slain >= 14))
+            if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
             {
-                if (BeginArc("starfall_observatory")) return;
+                BeginArc("moonlit_pack");
+                return;
             }
-
-            // Arc 15 — bronze wing oath
-            if (!IsArcStartedOrDone("oath_of_the_sky") && play >= 420f
-                && (slain >= 12 || level >= 4 || contracts >= 2))
-            {
+            if (!IsArcStartedOrDone("oath_of_the_sky") && Random.value < 0.08f)
                 BeginArc("oath_of_the_sky");
+        }
+
+        void TryRelicDropDiscovery()
+        {
+            if (!GameManager.Instance.IsPlayerInsideDungeon)
+                return;
+            if ((Time.unscaledTime - lastRelicDropRealtime) < RelicDropCooldownSeconds)
+                return;
+            if (!CanFireNewArcHook())
+                return;
+
+            float chance = Random.Range(RelicDropChanceMin, RelicDropChanceMax);
+            if (Random.value > chance)
+                return;
+
+            // Pick a not-yet-started relic hook
+            var candidates = new List<RelicHook>(RelicHooks.Length);
+            for (int i = 0; i < RelicHooks.Length; i++)
+            {
+                if (!IsArcStartedOrDone(RelicHooks[i].ArcId))
+                    candidates.Add(RelicHooks[i]);
+            }
+            if (candidates.Count == 0)
+                return;
+
+            RelicHook pick = candidates[Random.Range(0, candidates.Count)];
+            lastRelicDropRealtime = Time.unscaledTime;
+            ModernQuestStateStore.Instance.MarkHook("relic_" + pick.ArcId);
+            ModernQuestToast.Show(string.Format("Strange relic: {0} — a sealed call from the deep.", pick.RelicName));
+            BeginArc(pick.ArcId);
+        }
+
+        void ApplyBuildingToActiveStages(DFLocation.BuildingTypes buildingType)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+            bool night = IsNightNow();
+            bool dirty = false;
+            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
+            if (arcs == null)
+                return;
+
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                ModernQuestArcState state = arcs[i];
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+
+                ModernQuestArc def;
+                ModernQuestStage stage;
+                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                    continue;
+
+                bool buildingMatch = false;
+                if (stage.RequireAnyHouse && IsHouseBuilding(buildingType))
+                    buildingMatch = true;
+                else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None)
+                {
+                    if (stage.RequiredBuilding == buildingType)
+                        buildingMatch = true;
+                    // Library ↔ Bookseller soft match for research stages
+                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Library && buildingType == DFLocation.BuildingTypes.Bookseller)
+                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bookseller && buildingType == DFLocation.BuildingTypes.Library))
+                        buildingMatch = true;
+                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.WeaponSmith && buildingType == DFLocation.BuildingTypes.Armorer)
+                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Armorer && buildingType == DFLocation.BuildingTypes.WeaponSmith))
+                        buildingMatch = true;
+                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Palace && buildingType == DFLocation.BuildingTypes.Bank)
+                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bank && buildingType == DFLocation.BuildingTypes.Palace))
+                        buildingMatch = true;
+                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.PawnShop && buildingType == DFLocation.BuildingTypes.GeneralStore)
+                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.GeneralStore && buildingType == DFLocation.BuildingTypes.PawnShop))
+                        buildingMatch = true;
+                }
+
+                if (!buildingMatch)
+                    continue;
+
+                if (stage.RequireNight && !night)
+                    continue;
+
+                if (!state.StageBuildingMet)
+                {
+                    state.StageBuildingMet = true;
+                    dirty = true;
+                }
+                if (stage.RequireNight && !state.StageNightMet)
+                {
+                    state.StageNightMet = true;
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                ModernQuestStateStore.Instance.Save();
+                EvaluateStageObjectives();
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.RefreshModernPin();
+            }
+        }
+
+        void ApplyTalkToActiveStages()
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+            bool night = IsNightNow();
+            bool dirty = false;
+            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
+            if (arcs == null)
+                return;
+
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                ModernQuestArcState state = arcs[i];
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+
+                ModernQuestArc def;
+                ModernQuestStage stage;
+                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                    continue;
+                if (!stage.RequireTalkNpc)
+                    continue;
+                if (stage.RequireNight && !night)
+                    continue;
+
+                if (!state.StageTalkMet)
+                {
+                    state.StageTalkMet = true;
+                    dirty = true;
+                }
+                if (stage.RequireNight && !state.StageNightMet)
+                {
+                    state.StageNightMet = true;
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                ModernQuestStateStore.Instance.Save();
+                EvaluateStageObjectives();
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.RefreshModernPin();
+            }
+        }
+
+        void ApplyRestToActiveStages()
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+            bool night = IsNightNow();
+            bool dirty = false;
+            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
+            if (arcs == null)
+                return;
+
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                ModernQuestArcState state = arcs[i];
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+
+                ModernQuestArc def;
+                ModernQuestStage stage;
+                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                    continue;
+                if (!stage.RequireRest)
+                    continue;
+                if (stage.RequireNight && !night)
+                    continue;
+
+                if (!state.StageRestMet)
+                {
+                    state.StageRestMet = true;
+                    dirty = true;
+                }
+                if (stage.RequireNight && !state.StageNightMet)
+                {
+                    state.StageNightMet = true;
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                ModernQuestStateStore.Instance.Save();
+                EvaluateStageObjectives();
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.RefreshModernPin();
             }
         }
 
@@ -404,26 +754,6 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
-        static bool IsHighFantasyArcId(string arcId)
-        {
-            switch (arcId)
-            {
-                case "cinder_wyrm":
-                case "drowned_choir":
-                case "glass_conspiracy":
-                case "brass_heart":
-                case "moonlit_pack":
-                case "whispering_blade":
-                case "court_of_crows":
-                case "lich_elegy":
-                case "starfall_observatory":
-                case "oath_of_the_sky":
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
         /// <returns>True if the arc was newly begun.</returns>
         public bool BeginArc(string arcId)
         {
@@ -431,10 +761,7 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (IsArcStartedOrDone(arcId))
                 return false;
-
-            // Original arcs 1–5 keep their existing trigger timing; high-fantasy arcs respect the global 90s anti-spam.
-            bool highFantasy = IsHighFantasyArcId(arcId);
-            if (highFantasy && !CanFireNewArcHook())
+            if (!CanFireNewArcHook())
                 return false;
 
             ModernQuestArc def;
@@ -450,11 +777,27 @@ namespace DaggerfallWorkshop.Game
 
             ModernQuestToast.Show(def.HookToast);
             if (QuestPinStore.Instance != null)
-                QuestPinStore.Instance.PinModernObjective(def.Title, ModernQuestCatalog.DescribePin(arcId, def.IntroStageId));
+                QuestPinStore.Instance.PinModernObjective(
+                    ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                    FormatLivePin(arcId, state, def));
 
-            // If intro already has an objective and player is mid-dungeon, evaluate immediately
             EvaluateStageObjectives();
             return true;
+        }
+
+        public static string FormatLivePin(string arcId, ModernQuestArcState state, ModernQuestArc def)
+        {
+            ModernQuestStage stage;
+            if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                return ModernQuestCatalog.DescribePin(arcId, state.StageId);
+
+            if (StageHasGameplayObjective(stage))
+            {
+                string progress = FormatStageObjectiveProgress(state, stage);
+                if (!string.IsNullOrEmpty(progress))
+                    return progress;
+            }
+            return string.IsNullOrEmpty(stage.PinText) ? stage.Title : stage.PinText;
         }
 
         public void OpenCurrentBeat(string arcId)
@@ -475,11 +818,7 @@ namespace DaggerfallWorkshop.Game
             if (StageHasGameplayObjective(stage) && !IsStageObjectiveMet(state, stage))
             {
                 string progress = FormatStageObjectiveProgress(state, stage);
-                string msg = stage.Title + " — " + (string.IsNullOrEmpty(stage.PinText) ? stage.Body : stage.PinText);
-                if (!string.IsNullOrEmpty(progress))
-                    msg += "  " + progress;
-                DaggerfallUI.AddHUDText(msg);
-                ModernQuestToast.Show(progress + " before the next chronicle beat.");
+                ModernQuestToast.Show(progress + " — then return to the Chronicle.");
                 return;
             }
 
@@ -516,9 +855,12 @@ namespace DaggerfallWorkshop.Game
             ModernQuestArc def;
             if (ModernQuestCatalog.TryGetArc(arcId, out def))
             {
-                string pin = ModernQuestCatalog.DescribePin(arcId, choice.NextStage);
                 if (QuestPinStore.Instance != null)
-                    QuestPinStore.Instance.PinModernObjective(def.Title, pin);
+                {
+                    QuestPinStore.Instance.PinModernObjective(
+                        ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                        FormatLivePin(arcId, arcState, def));
+                }
 
                 ModernQuestStage nextStage;
                 if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage)
@@ -526,7 +868,6 @@ namespace DaggerfallWorkshop.Game
                     && IsStageObjectiveMet(arcState, nextStage)
                     && !arcState.ObjectiveToastShown)
                 {
-                    // Already satisfied (e.g. still inside dungeon) — toast immediately
                     arcState.ObjectiveToastShown = true;
                     ModernQuestStateStore.Instance.Save();
                     string toast = !string.IsNullOrEmpty(nextStage.ObjectiveReadyToast)
@@ -537,17 +878,35 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void ApplyRep(int delta)
+        public static void ApplyRep(int delta)
         {
             if (delta == 0 || GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
                 return;
-            // Generic regional reputation nudge via People of Daggerfall / region people
+
+            PlayerEntity pe = GameManager.Instance.PlayerEntity;
+
             try
             {
-                GameManager.Instance.PlayerEntity.FactionData.ChangeReputation(
+                pe.FactionData.ChangeReputation(
                     (int)FactionFile.FactionIDs.Generic_Knightly_Order, delta, false);
             }
-            catch { /* faction table may omit id in some installs */ }
+            catch { /* faction table may omit id */ }
+
+            try
+            {
+                if (GameManager.Instance.PlayerGPS != null)
+                {
+                    int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                    if (idx >= 0 && pe.RegionData != null && idx < pe.RegionData.Length)
+                    {
+                        int next = pe.RegionData[idx].LegalRep + delta;
+                        if (next > 100) next = 100;
+                        if (next < -100) next = -100;
+                        pe.RegionData[idx].LegalRep = (short)next;
+                    }
+                }
+            }
+            catch { /* region data may be unavailable mid-transition */ }
         }
 
         #endregion
@@ -563,7 +922,6 @@ namespace DaggerfallWorkshop.Game
             if (active.Count >= 3)
                 return;
 
-            // Refresh board when empty / stale
             if (active.Count == 0 || Random.value < 0.15f)
                 RefreshTavernContracts();
         }
@@ -584,7 +942,6 @@ namespace DaggerfallWorkshop.Game
                 "A hedge wizard sells storms to bandits. Alive preferred. Quiet preferred more.",
                 "Track magical residue into a lair", 260, 5));
 
-            // Chance of unique armor on one contract
             int armored = Random.Range(0, 3);
             if (UniqueLootManager.Instance != null)
             {
@@ -645,7 +1002,6 @@ namespace DaggerfallWorkshop.Game
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.ClearModernPin();
 
-            // Contract turn-in can organically surface high-fantasy hooks next poll
             nextPoll = Time.unscaledTime + 0.4f;
         }
 
@@ -653,7 +1009,7 @@ namespace DaggerfallWorkshop.Game
 
         #region Event handlers
 
-        void PlayerGPS_OnEnterLocationRect(DaggerfallConnect.DFLocation location)
+        void PlayerGPS_OnEnterLocationRect(DFLocation location)
         {
             nextPoll = Time.unscaledTime + 0.5f;
         }
@@ -663,22 +1019,24 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null)
                 return;
 
-            if (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
+            DFLocation.BuildingTypes buildingType = DFLocation.BuildingTypes.None;
+            try
             {
-                ModernQuestStateStore.Instance.Data.FirstTavernVisited = true;
-                nextPoll = Time.unscaledTime + 0.2f;
+                if (args != null && args.DaggerfallInterior != null)
+                    buildingType = args.DaggerfallInterior.BuildingData.BuildingType;
+                else if (GameManager.Instance.PlayerEnterExit != null)
+                    buildingType = GameManager.Instance.PlayerEnterExit.BuildingType;
             }
+            catch { /* interior may not expose building data */ }
 
-            // Dungeon loot injection chance when entering dungeon interiors
-            if (GameManager.Instance.IsPlayerInsideDungeon && UniqueLootManager.Instance != null
-                && Random.value < 0.2f)
+            if (buildingType != DFLocation.BuildingTypes.None)
             {
-                // Soft hook for hollow vigil item discovery
-                if (!IsArcStartedOrDone("hollow_vigil") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 1)
-                    TryItemDiscoveryHook();
+                ApplyBuildingToActiveStages(buildingType);
+                TryBuildingDiscovery(buildingType);
             }
 
             EvaluateStageObjectives();
+            nextPoll = Time.unscaledTime + 0.25f;
         }
 
         void PlayerEnterExit_OnTransitionDungeonInterior(PlayerEnterExit.TransitionEventArgs args)
@@ -690,12 +1048,8 @@ namespace DaggerfallWorkshop.Game
         void DaggerfallRestWindow_OnRestFinished()
         {
             nextPoll = Time.unscaledTime + 0.5f;
-            // Resting in city can surface tavern rumor
-            if (!IsArcStartedOrDone("ash_crowned") && ModernQuestStateStore.Instance.Data.PlaySeconds >= 90f)
-            {
-                if (GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.IsPlayerInTown())
-                    ModernQuestStateStore.Instance.Data.FirstTavernVisited = true;
-            }
+            ApplyRestToActiveStages();
+            TryRestDiscovery();
             EvaluateStageObjectives();
         }
 
@@ -705,14 +1059,8 @@ namespace DaggerfallWorkshop.Game
                 return;
             ModernQuestStateStore.Instance.Data.EnemiesSlain++;
 
-            // Occasional seal drop for Hollow Vigil
-            if (!IsArcStartedOrDone("hollow_vigil") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 2
-                && Random.value < 0.12f)
-            {
-                TryItemDiscoveryHook();
-            }
+            TryRelicDropDiscovery();
 
-            // Rare dungeon weapon vault drop
             if (GameManager.Instance.IsPlayerInsideDungeon && UniqueLootManager.Instance != null
                 && Random.value < 0.04f)
             {
@@ -722,6 +1070,29 @@ namespace DaggerfallWorkshop.Game
             }
 
             EvaluateStageObjectives();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        void UIManager_OnWindowChange(object sender, System.EventArgs e)
+        {
+            if (DaggerfallUI.UIManager == null)
+                return;
+            var top = DaggerfallUI.UIManager.TopWindow;
+            if (top is DaggerfallTalkWindow)
+            {
+                // Once per talk open
+                string key = "talk_" + Time.frameCount;
+                if (key == lastTalkWindowKey)
+                    return;
+                lastTalkWindowKey = key;
+
+                ApplyTalkToActiveStages();
+                TryTalkDiscovery();
+
+                if (CityHappeningsDirector.Instance != null)
+                    CityHappeningsDirector.Instance.NotifyNpcTalkOpened();
+            }
         }
 
         void SaveLoadManager_OnLoad(SaveData_v1 saveData)

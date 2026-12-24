@@ -2,285 +2,181 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
-using System;
-
 namespace DaggerfallWorkshop.Game
 {
-    /// <summary>
-    /// A single town/city bulletin entry — quest-linked or pure atmosphere.
-    /// </summary>
-    [Serializable]
     public struct CityHappening
     {
         public string Id;
         public string Title;
         public string Bulletin;
         public string ToastHint;
-        public string LinkedArcId;
         public string RumorLine;
+        public string LinkedArcId;
         public int FlavorGold;
         public int FlavorRep;
         public string FlavorOutcome;
     }
 
     /// <summary>
-    /// Static catalog of 24 rich City Happenings for Living Iliac Bay towns.
-    /// Selection is deterministic from town MapId (see <see cref="CityHappeningsDirector"/>).
+    /// 24 town/city happenings — ~10 quest-linked, ~14 atmospheric depth.
     /// </summary>
     public static class CityHappeningsCatalog
     {
-        static readonly CityHappening[] All = BuildAll();
-
-        public static int Count { get { return All.Length; } }
+        public static readonly CityHappening[] All = Build();
 
         public static CityHappening GetByIndex(int index)
         {
-            if (index < 0 || index >= All.Length)
+            if (All == null || All.Length == 0)
                 return default(CityHappening);
-            return All[index];
+            int i = index % All.Length;
+            if (i < 0) i += All.Length;
+            return All[i];
         }
 
-        public static bool TryGetById(string id, out CityHappening happening)
-        {
-            happening = default(CityHappening);
-            if (string.IsNullOrEmpty(id))
-                return false;
-            for (int i = 0; i < All.Length; i++)
-            {
-                if (All[i].Id == id)
-                {
-                    happening = All[i];
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        static CityHappening[] BuildAll()
-        {
-            return new CityHappening[]
-            {
-                // ——— Quest-linked (~10) ———
-                H(
-                    "ch_emerald_rivalry",
-                    "Rival Stillfires",
-                    "Two alchemist shops face each other like duelists, windows fogged with emerald steam. Couriers slip sealed jars into ordinary houses after midnight, and both rivals swear the other hired them.",
-                    "Rival stills hiss across the alley — Chronicle → Town.",
-                    "alchemist_feud",
-                    "The street between those two alembic shops smells like burnt sugar and a lawsuit waiting to happen."),
-                H(
-                    "ch_twelfth_bell",
-                    "Empty Boots at Midnight",
-                    "Boots sit neatly by the fountain with no owner in sight. Watchmen whisper of a cult that thins the town one sleeper at a time when the twelfth bell fades.",
-                    "Empty boots by the fountain — Chronicle → Town.",
-                    "midnight_taken",
-                    "Don't sleep near open windows after the twelfth. Something walks the roofs collecting names."),
-                H(
-                    "ch_forged_seal",
-                    "Seal of a Dead Name",
-                    "A notary's clerk found a land deed stamped with a seal belonging to a noble buried twenty years. The ink is still wet. Someone is rewriting inheritance with a dead man's hand.",
-                    "A dead seal still presses wet ink — Chronicle → Town.",
-                    "forged_heir",
-                    "Ask the clerks about the 'old' seal that smells of fresh wax. They go pale when you say it aloud."),
-                H(
-                    "ch_quiet_hatch",
-                    "Brine Under Floorboards",
-                    "Fog that smells of brine and temple incense clings to one quiet house. Dockhands swear crates hum when wheeled past, and lucky charms sold last week have started to scream.",
-                    "A cellar that breathes salt fog — Chronicle → Town.",
-                    "smugglers_cellar",
-                    "Follow the flour footprints after dark. The quiet house isn't empty — it's a hatch."),
-                H(
-                    "ch_anvil_hymn",
-                    "Hymn After Closing",
-                    "A forge keeps singing after the smith banks the coals — hymns no living throat taught the iron. He claims thieves took a billet of soul-iron; the anvil still answers the debt.",
-                    "The anvil sings after closing — Chronicle → Town.",
-                    "singing_anvil",
-                    "Stand outside the weapon-smith after dark. If you hear a hymn with no choir, the soul-iron is calling."),
-                H(
-                    "ch_warm_locket",
-                    "Glass and Grief",
-                    "A widow waits outside the pawnbroker with empty hands. Inside the case, her painted locket sits warm as if a thief only just let go — fair coin, the fence insists, fair find.",
-                    "A warm locket in cold glass — Chronicle → Town.",
-                    "lost_locket",
-                    "The widow by the pawn shop isn't begging. She's counting heartbeats until someone opens that case."),
-                H(
-                    "ch_whisper_coin",
-                    "Debts Never Yours",
-                    "A vault coin at the bank whispers ledgers of debts that were never yours. Clerks want it gone. The coin wants a claimant. Either way, the numbers keep rewriting themselves.",
-                    "A vault coin that knows your name — Chronicle → Town.",
-                    "cursed_ledger",
-                    "If a teller slides you a coin that talks, don't pocket it — or do, and own whatever debt it invents."),
-                H(
-                    "ch_self_tolling",
-                    "Rope Without Hands",
-                    "The temple bell tolls itself at midnight. No novice pulls the rope. Priests fear a dead ringer pacing the loft, bound to the bronze until someone listens.",
-                    "Midnight bronze pulls its own rope — Chronicle → Town.",
-                    "sleepwalker_bell",
-                    "When the temple rings and the loft is empty, bring a listening ear — not a louder prayer."),
-                H(
-                    "ch_wrong_green",
-                    "Cistern Lies Green",
-                    "The town cistern glows a wrong green after dusk, as if something upstream is feeding the water stories that are not true. Children who drink dream of drowning on dry streets.",
-                    "Wrong-green water in the cistern — Chronicle → Town.",
-                    "poisoned_well",
-                    "Don't trust the well after sunset. The glow isn't algae — it's a rumor with teeth."),
-                H(
-                    "ch_bone_sixes",
-                    "Dice That Never Miss",
-                    "At a tavern corner table, bone dice warm like skin and land on sixes until the candles lean. A minor Daedra is keeping score; the gambler grins like a man who already sold the cut.",
-                    "Bones that roll only sixes — Chronicle → Town.",
-                    "lucky_dice",
-                    "Watch the corner game after moonrise. If the dice feel warm, walk away — or break them."),
-
-                // ——— Atmospheric (~14) ———
-                HAtm(
-                    "ch_lantern_census",
-                    "Lanterns Counting Heads",
-                    "Street lanterns blink in pairs when strangers pass the east gate, as if taking a quiet census. Merchants swear the count matches the tax rolls — then exceeds them by one.",
-                    "Lanterns are counting someone — Chronicle → Town.",
-                    "They say the east-gate lamps know your name before the guards do.",
-                    12, 1,
-                    "A watchman slips you a few coins to keep quiet about the extra silhouette."),
-                HAtm(
-                    "ch_market_echo",
-                    "Echo Stall at Noon",
-                    "One market stall answers questions a heartbeat before they are asked. The vendor claims it is good hearing. Buyers leave with the exact change they meant to keep.",
-                    "A stall that answers first — Chronicle → Town.",
-                    "Don't haggle at the echo stall. It already knows your last offer.",
-                    8, 0,
-                    "You catch a silver that rolled from the stall's shadow — no one claims it."),
-                HAtm(
-                    "ch_cat_procession",
-                    "Cats Toward the Canal",
-                    "At dusk, alley cats form a patient line toward the canal and vanish under a boarded warehouse. Fishermen find offerings of fishbones arranged like tiny crowns on the quay.",
-                    "Cats keep a schedule — Chronicle → Town.",
-                    "Follow the cats if you want luck. Follow them twice if you want trouble.",
-                    5, 1,
-                    "A fisher presses a few coins into your palm for shooing nothing you could name."),
-                HAtm(
-                    "ch_ink_rain",
-                    "Rain That Writes",
-                    "A brief shower leaves letters on flat stones — names of living townsfolk mixed with dates that have not happened. The letters fade by morning, except one that never does.",
-                    "Rain wrote a name that stays — Chronicle → Town.",
-                    "If the rain writes your name, sleep elsewhere tonight.",
-                    15, 1,
-                    "A scholar pays for a rubbing of the stubborn stone before dawn."),
-                HAtm(
-                    "ch_baker_omen",
-                    "Loaves With Teeth",
-                    "The baker's dawn loaves cool with faint toothmarks already in the crust. He swears the oven is empty when he opens it. Regulars still buy — hunger outranks omen.",
-                    "Bread marked before baking — Chronicle → Town.",
-                    "Bite carefully. Something else already sampled the crust.",
-                    10, 0,
-                    "The baker tips you for watching the oven an hour — nothing bites while you stare."),
-                HAtm(
-                    "ch_mirror_tax",
-                    "Glass That Collects Faces",
-                    "A looking-glass above the tailor's door shows yesterday's customers standing behind today's. The tailor charges a copper extra for fittings after noon, when the glass grows crowded.",
-                    "Mirrors keep last week's faces — Chronicle → Town.",
-                    "Don't tip your hat to the glass. Something tips back a day late.",
-                    18, 1,
-                    "The tailor's apprentice pays you to stand so the glass has a living subject."),
-                HAtm(
-                    "ch_dock_lullaby",
-                    "Hulls That Hum",
-                    "Moored hulls hum a cradle song when the tide turns — a tune sailors remember from childhoods they never lived. Anchors lift a finger's width and settle again, satisfied.",
-                    "Ships humming cradle songs — Chronicle → Town.",
-                    "If a hull sings your mother's voice, check that your mother still breathes.",
-                    20, 0,
-                    "A dockmaster slips you gold to confirm the song stopped when you boarded."),
-                HAtm(
-                    "ch_guild_shadow",
-                    "Second Signature",
-                    "Guild contracts filed this week carry a second signature in pale ink that matches no living member. The steward burns the pale lines; by dusk they rewrite themselves.",
-                    "Pale ink signing itself — Chronicle → Town.",
-                    "Never leave a blank line on guild paper. Something fills blanks for free — then collects.",
-                    14, 2,
-                    "A steward thanks you with coin and a nod for noticing the pale hand."),
-                HAtm(
-                    "ch_fountain_coin",
-                    "Wish That Answers Back",
-                    "Toss a copper in the plaza fountain and you hear a soft reply naming a place you have not visited. Three townsfolk followed the advice. Two returned richer. One did not return.",
-                    "The fountain answers wishes — Chronicle → Town.",
-                    "The fountain doesn't grant wishes. It assigns errands.",
-                    25, 1,
-                    "You fish out a stranger's gold that the fountain spit back, still warm."),
-                HAtm(
-                    "ch_night_watch_extra",
-                    "One Extra Cloak",
-                    "The night watch musters one more cloak than names on the roster. The extra marches, salutes, and never speaks. Sergeants pretend not to count past the list.",
-                    "An unnamed cloak on watch — Chronicle → Town.",
-                    "Salute the quiet one last. He salutes first.",
-                    7, 2,
-                    "A sergeant pays you to forget you counted correctly."),
-                HAtm(
-                    "ch_herb_window",
-                    "Windowsills Blooming Wrong",
-                    "Herb pots on sunny sills sprout nightshade beside mint overnight. Healers say the soil is honest; the moonlight is not. Cats will not sit where the wrong leaves shine.",
-                    "Herbs blooming out of season and sense — Chronicle → Town.",
-                    "If mint smells of regret by morning, dump the pot — don't brew it.",
-                    9, 1,
-                    "An herbalist rewards you for uprooting a pot that hummed."),
-                HAtm(
-                    "ch_carriage_empty",
-                    "Carriage With No Driver",
-                    "A sealed carriage waits at the south post every third dusk, lanterns lit, reins held by nothing. It departs on time whether or not anyone boards. Tickets appear under doors the morning after.",
-                    "An empty carriage keeps schedule — Chronicle → Town.",
-                    "If a ticket finds you, either burn it or pack light.",
-                    22, 0,
-                    "You decline a ride; a passenger who boarded leaves you gold for holding their bag."),
-                HAtm(
-                    "ch_choir_below",
-                    "Singing Under Cobbles",
-                    "After rain, choirs seem to rise through the cobbles near the old chapel lot — parts in a language the priests refuse to translate. Puddles vibrate in time until the verse ends.",
-                    "Choirs under the street after rain — Chronicle → Town.",
-                    "Don't stamp in time. The verse likes company.",
-                    11, 1,
-                    "A priest pays for your silence about the language you almost understood."),
-                HAtm(
-                    "ch_red_thread",
-                    "Thread Across Rooftops",
-                    "A red thread runs rooftop to rooftop after windy nights, tying weathercocks that never used to face the same way. Tailors find matching thread in their shops with no spool sold.",
-                    "Red thread stitching the skyline — Chronicle → Town.",
-                    "Cut the thread if it touches your eaves. Or follow it, and meet whoever is sewing towns together.",
-                    16, 2,
-                    "A tailor tips you for returning a spool that was never theirs — warm from the wind."),
-            };
-        }
-
-        static CityHappening H(
-            string id, string title, string bulletin, string toastHint,
-            string linkedArcId, string rumorLine)
+        static CityHappening H(string id, string title, string bulletin, string toast, string rumor,
+            string linkedArc = null, int gold = 0, int rep = 0, string outcome = null)
         {
             return new CityHappening
             {
                 Id = id,
                 Title = title,
                 Bulletin = bulletin,
-                ToastHint = toastHint,
-                LinkedArcId = linkedArcId,
-                RumorLine = rumorLine,
-                FlavorGold = 0,
-                FlavorRep = 0,
-                FlavorOutcome = null,
-            };
-        }
-
-        static CityHappening HAtm(
-            string id, string title, string bulletin, string toastHint,
-            string rumorLine, int gold, int rep, string outcome)
-        {
-            return new CityHappening
-            {
-                Id = id,
-                Title = title,
-                Bulletin = bulletin,
-                ToastHint = toastHint,
-                LinkedArcId = null,
-                RumorLine = rumorLine,
+                ToastHint = toast,
+                RumorLine = rumor,
+                LinkedArcId = linkedArc,
                 FlavorGold = gold,
                 FlavorRep = rep,
                 FlavorOutcome = outcome,
+            };
+        }
+
+        static CityHappening[] Build()
+        {
+            return new CityHappening[]
+            {
+                // —— Quest-linked (~10) ——
+                H("rival_stills", "Rival Stills",
+                    "Two alchemist shops glare across one alley. Their emerald elixir spatters the stones between them. Locals bet on which still explodes first.",
+                    "Whispers of rival alchemists stir here — Chronicle → Town.",
+                    "Ask the alley about the emerald feud.",
+                    linkedArc: "alchemist_feud"),
+                H("empty_boots", "Empty Boots at Midnight",
+                    "Boots and rings appear by the fountain after the twelfth bell. No bodies. Shutters slam when you look up.",
+                    "Midnight disappearances haunt this town — Chronicle → Town.",
+                    "Someone vanishes every twelfth bell.",
+                    linkedArc: "midnight_taken"),
+                H("ghost_deed", "Ghost-Signed Deed",
+                    "A deed bearing a dead lord's flourish is circulating at the bank. The smiling 'heir' buys drinks for anyone who doubts it.",
+                    "A forged inheritance whispers through clerks — Chronicle → Town.",
+                    "The dead lord signed again, they say.",
+                    linkedArc: "forged_heir"),
+                H("brine_fog", "Smugglers' Fog",
+                    "Dock fog smells of brine and incense. Crates hum after dark. A quiet house near the market never shows a candle.",
+                    "Cursed freight rides the fog here — Chronicle → Town.",
+                    "Follow the humming crates to a cellar.",
+                    linkedArc: "smugglers_cellar"),
+                H("forge_hymn", "Singing Forge",
+                    "A smithy's anvil hums hymns after closing. The master swears soul-iron was stolen — and the forge remembers.",
+                    "A haunted forge sings after dark — Chronicle → Town.",
+                    "The anvil wants its soul-iron back.",
+                    linkedArc: "singing_anvil"),
+                H("widow_case", "Locket in the Case",
+                    "A pawnbroker's glass holds a painted locket. Outside, a widow waits with empty hands and a story of a cutpurse.",
+                    "A stolen heirloom sits in pawn-glass — Chronicle → Town.",
+                    "The widow's face matches the locket.",
+                    linkedArc: "lost_locket"),
+                H("vault_whisper", "Whispering Vault Coin",
+                    "Bankers refuse a hexed coin that names strangers' debts aloud. A temple acolyte offers a rite; a clerk offers a cut.",
+                    "A cursed coin whispers in the vault — Chronicle → Town.",
+                    "Don't hold the vault coin too long.",
+                    linkedArc: "cursed_ledger"),
+                H("self_tolling", "Self-Tolling Bell",
+                    "The temple bell rings itself at midnight. No novice pulls the rope. Priests leave offerings in the loft and hurry down.",
+                    "A restless bell tolls alone at midnight — Chronicle → Town.",
+                    "The bell-ringer never left the loft.",
+                    linkedArc: "sleepwalker_bell"),
+                H("cistern_glow", "Glow in the Cistern",
+                    "Wrong-green algae lights the town cistern. Children scoop it until their tongues numb. Someone upstream is feeding the water lies.",
+                    "The cistern glows wrong green — Chronicle → Town.",
+                    "The glow comes from a cave seep.",
+                    linkedArc: "poisoned_well"),
+                H("bones_sixes", "Bones That Roll Sixes",
+                    "A tavern gambler never misses sixes after dark. The dice warm like skin. Something grins behind his luck.",
+                    "Daedric dice keep score in the tavern — Chronicle → Town.",
+                    "Don't bet against the warm bones.",
+                    linkedArc: "lucky_dice"),
+
+                // —— Atmospheric (~14) ——
+                H("dragon_panic", "Dragon-Sighting Panic",
+                    "A shepherd swears a winged shadow crossed the ridge at dusk. The watch doubles torches and sells lucky charms at triple price.",
+                    "Dragon panic grips the market — Chronicle → Town.",
+                    "Buy a charm or laugh at the shepherd.",
+                    gold: 0, rep: 1, outcome: "You calm a stall panic with a steady voice. Word spreads."),
+                H("haunted_guild", "Haunted Guildhall",
+                    "Apprentices refuse the east wing after midnight. Chalk circles redraw themselves. The guildmaster calls it drafts.",
+                    "The guildhall's east wing will not stay empty — Chronicle → Town.",
+                    "Drafts that write their own names.",
+                    gold: 15, rep: 0, outcome: "You pocket a scared apprentice's tip for walking the wing once."),
+                H("rigged_tourney", "Rigged Tourney",
+                    "A street tourney's brackets look fair until the favorites fall in the first pass. The pit boss's sleeves smell of herb dust.",
+                    "A tourney smells of fixed odds — Chronicle → Town.",
+                    "Watch the water buckets, not the blades.",
+                    gold: 20, rep: -1, outcome: "You walk away ten coins richer — and slightly dirtier."),
+                H("tax_revolt", "Tax Revolt Mutter",
+                    "Notices of a new harbor tithe are torn down by morning. A magistrate's runner has a black eye and a thinner purse.",
+                    "Tax revolt mutters under market awnings — Chronicle → Town.",
+                    "The tithe board won't last the night.",
+                    gold: 0, rep: 2, outcome: "You refuse to snitch. Dockworkers nod when you pass."),
+                H("weeping_statue", "Weeping Statue",
+                    "Temple marble sheds salt tears at noon. Pilgrims leave copper. Priests look tired of explaining weather.",
+                    "A weeping statue draws pilgrims — Chronicle → Town.",
+                    "Salt, not holy water.",
+                    gold: 8, rep: 1, outcome: "You leave copper and gain a quiet blessing murmur."),
+                H("talking_crow", "Talking Crow",
+                    "A market crow names purse-cutters in a child's voice. Merchants feed it scraps and ask who watches the watch.",
+                    "A talking crow works the market — Chronicle → Town.",
+                    "The crow knows your name already.",
+                    gold: 5, rep: 0, outcome: "The crow trades a tip for dried meat from your pack."),
+                H("plague_doctor", "Plague-Doctor Rumor",
+                    "A beaked mask was seen near the cistern. No plague has been declared. Healers sell vinegar and silence.",
+                    "A plague-doctor rumor walks the lanes — Chronicle → Town.",
+                    "Vinegar and fear sell well.",
+                    gold: 0, rep: 1, outcome: "You dismiss the panic; a healer thanks you quietly."),
+                H("elopement", "Noble Elopement Scandal",
+                    "A palace balcony rope still hangs. Two houses scream theft of honor. Bards already have three versions.",
+                    "A scandalous elopement splits two houses — Chronicle → Town.",
+                    "The rope was silk, not hemp.",
+                    gold: 12, rep: 0, outcome: "A bard pays for your less-cruel version of the tale."),
+                H("cursed_fountain", "Cursed Fountain",
+                    "The square fountain runs backward at dusk. Coins thrown in reappear in beggars' cups — sometimes stained.",
+                    "The square fountain misbehaves at dusk — Chronicle → Town.",
+                    "Don't drink after the sun slips.",
+                    gold: 10, rep: 0, outcome: "A coin returns to your palm warmer than it left."),
+                H("daedric_peddler", "Traveling Daedric Peddler",
+                    "A smiling stranger sells mirrors that show yesterday. The watch pretends not to see the horns under the hood.",
+                    "A Daedric peddler works the square — Chronicle → Town.",
+                    "Yesterday's face costs tomorrow's favor.",
+                    gold: 0, rep: -1, outcome: "You decline a mirror. The peddler bows too deeply."),
+                H("missing_magistrate", "Missing Magistrate",
+                    "Court is postponed. The magistrate's chair is cold. Clerks file paperwork as if ink could find him.",
+                    "The magistrate is missing — Chronicle → Town.",
+                    "His chair faces the wrong wall now.",
+                    gold: 0, rep: 2, outcome: "You tip the watch to a muddy boot print. They owe you a favor."),
+                H("blood_market", "Blood-Price Market Day",
+                    "Butchers argue over a 'special cut' wrapped in temple cloth. Priests deny everything. Flies disagree.",
+                    "Temple cloth in a butcher's stall — Chronicle → Town.",
+                    "Don't ask which saint.",
+                    gold: 0, rep: 1, outcome: "You steer a priest to the stall. Quiet justice follows."),
+                H("mirror_rain", "Mirror Rain",
+                    "Puddles show stars at noon. Children splash and come up older for a breath. Mothers bar the shutters.",
+                    "Noon puddles show the wrong sky — Chronicle → Town.",
+                    "Don't step in the star-puddles.",
+                    gold: 0, rep: 0, outcome: "You stamp a puddle dark again. A child stops aging mid-giggle."),
+                H("silent_watch", "Silent Watch Rotation",
+                    "The night watch returns without voices. They write needs on slate. Something on the wall took their words.",
+                    "The night watch came back mute — Chronicle → Town.",
+                    "They point at the east wall and shake.",
+                    gold: 18, rep: 2, outcome: "You walk the wall once. The watch slides coin under your door."),
             };
         }
     }

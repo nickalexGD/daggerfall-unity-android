@@ -9,14 +9,13 @@ using DaggerfallWorkshop.Game.UserInterface;
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
-    /// Chronicle hub: Active Stories / World Status / shortcut to Tavern Contracts.
-    /// LB/RB switch tabs; LT/RT page stories; A opens beat or contracts; B closes.
+    /// Chronicle hub: Stories / Town / Status / Contracts — full gamepad, Z Fold aware.
     /// </summary>
     public class ModernChronicleWindow : DaggerfallPopupWindow
     {
         const int StoriesPerPage = 5;
 
-        enum Tab { Stories, Status, Contracts }
+        enum Tab { Stories, Town, Status, Contracts }
 
         struct StoryRow
         {
@@ -42,6 +41,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Tab tab = Tab.Stories;
         int focusIndex;
         int storyPage;
+        const int TabCount = 4;
 
         public ModernChronicleWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -104,13 +104,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
-                tab = (Tab)(((int)tab + 2) % 3);
+                tab = (Tab)(((int)tab + TabCount - 1) % TabCount);
                 storyPage = 0;
                 RebuildTab();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
             {
-                tab = (Tab)(((int)tab + 1) % 3);
+                tab = (Tab)(((int)tab + 1) % TabCount);
                 storyPage = 0;
                 RebuildTab();
             }
@@ -181,9 +181,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             switch (tab)
             {
                 case Tab.Stories:
-                    tabLabel.Text = "Active Stories";
-                    bodyLabel.Text = "Delve to unlock story beats. Gold [Ready] means A opens the choice.";
+                    tabLabel.Text = "Stories · Town · Status · Contracts";
+                    bodyLabel.Text = "Gold [Ready] = decision. Blue = finish the objective first.";
                     BuildStoryRows(width);
+                    break;
+                case Tab.Town:
+                    tabLabel.Text = "Town — Local Happenings";
+                    BuildTown(width);
                     break;
                 case Tab.Status:
                     tabLabel.Text = "World Status & Reputation";
@@ -209,6 +213,48 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshFocus();
         }
 
+        void BuildTown(float width)
+        {
+            CityHappening h;
+            bool quiet;
+            string townName = "this town";
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
+                && GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                townName = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
+
+            if (CityHappeningsDirector.Instance == null
+                || !CityHappeningsDirector.Instance.TryGetCurrentHappening(out h, out quiet)
+                || quiet)
+            {
+                bodyLabel.Text = "A quiet town — nothing unusual is stirring here.";
+                AddRow(10, 70, width - 20, "Ask locals later (Talk → X Local Leads)", () =>
+                {
+                    DaggerfallUI.AddHUDText("Talk to an NPC and press X for Local Leads.");
+                });
+                return;
+            }
+
+            bodyLabel.Text = h.Title + " — " + Truncate(h.Bulletin, 140);
+            bool hasQuest = !string.IsNullOrEmpty(h.LinkedArcId);
+            string btn = hasQuest ? "Investigate this happening" : "Look into it";
+            AddRow(10, 78, width - 20, btn, () =>
+            {
+                if (CityHappeningsDirector.Instance != null)
+                    CityHappeningsDirector.Instance.InvestigateCurrent();
+                RebuildTab();
+            }, new Color(1f, 0.84f, 0.28f));
+
+            if (hasQuest)
+            {
+                AddRow(10, 98, width - 20, "Pin related story (if started)", () =>
+                {
+                    if (QuestPinStore.Instance != null)
+                        QuestPinStore.Instance.PinModernArc(h.LinkedArcId);
+                    DaggerfallUI.AddHUDText("Compass pin refreshed.");
+                });
+            }
+        }
+
         void CollectStoryRows()
         {
             storyRows.Clear();
@@ -228,9 +274,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     Completed = state.Completed,
                 };
 
+                string badge = ModernQuestCatalog.TierBadge(arc.Tier) + " ";
+
                 if (state.Completed)
                 {
-                    row.Label = arc.Title + " (Closed)";
+                    row.Label = badge + arc.Title + " (Closed)";
                 }
                 else
                 {
@@ -249,11 +297,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
 
                     if (row.ObjectiveBlocked)
-                        row.Label = Truncate(arc.Title + "  " + row.Progress, 42);
+                        row.Label = Truncate(badge + arc.Title + "  " + row.Progress, 44);
                     else if (row.ObjectiveReady)
-                        row.Label = Truncate(arc.Title + "  [Ready]", 42);
+                        row.Label = Truncate(badge + arc.Title + "  [Ready]", 44);
                     else
-                        row.Label = Truncate(arc.Title + " — continue", 42);
+                        row.Label = Truncate(badge + arc.Title + " — continue", 44);
                 }
 
                 storyRows.Add(row);
@@ -272,7 +320,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             CollectStoryRows();
             if (storyRows.Count == 0)
             {
-                bodyLabel.Text = "No active stories yet. Play naturally — hooks find you.";
+                bodyLabel.Text = "No active stories yet. Explore, talk, rest, and delve — hooks are missable.";
                 return;
             }
 
@@ -319,6 +367,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUI.AddHUDText(msg);
                 if (!string.IsNullOrEmpty(row.Progress))
                     ModernQuestToast.Show(row.Progress + " — then return to the Chronicle.");
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.PinModernArc(row.ArcId);
                 return;
             }
 
@@ -330,10 +380,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void BuildStatus(float width)
         {
             var sb = new System.Text.StringBuilder();
+            string region = "Unknown";
+            int legalRep = 0;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+            {
+                region = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                try
+                {
+                    int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                    var pe = GameManager.Instance.PlayerEntity;
+                    if (pe != null && pe.RegionData != null && idx >= 0 && idx < pe.RegionData.Length)
+                        legalRep = pe.RegionData[idx].LegalRep;
+                }
+                catch { /* region data may be unavailable */ }
+            }
+
+            int epicDone = 0, sideDone = 0, shortDone = 0, active = 0;
+            int happenings = 0, relics = 0;
             if (ModernQuestStateStore.Instance != null)
             {
                 var data = ModernQuestStateStore.Instance.Data;
+                for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+                {
+                    var arc = ModernQuestCatalog.Arcs[i];
+                    var st = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
+                    if (st.Completed)
+                    {
+                        if (arc.Tier == ModernQuestTier.Epic) epicDone++;
+                        else if (arc.Tier == ModernQuestTier.Medium) sideDone++;
+                        else shortDone++;
+                    }
+                    else if (st.StageId != "locked" && st.StageId != "done")
+                        active++;
+                }
+
+                if (data.TriggeredHooks != null)
+                {
+                    for (int i = 0; i < data.TriggeredHooks.Count; i++)
+                    {
+                        string hook = data.TriggeredHooks[i];
+                        if (hook != null && hook.StartsWith("happening_invest_"))
+                            happenings++;
+                        if (hook != null && hook.StartsWith("relic_"))
+                            relics++;
+                    }
+                }
+
+                sb.AppendFormat("Region: {0}   Legal Rep: {1}\n", region, legalRep);
+                sb.AppendFormat("Stories closed — Epic {0} · Side {1} · Short {2}   Active {3}\n",
+                    epicDone, sideDone, shortDone, active);
+                sb.AppendFormat("Happenings investigated: {0}   Relics found: {1}\n", happenings, relics);
                 sb.AppendFormat("Contracts done: {0}   Foes felled: {1}\n", data.ContractsCompleted, data.EnemiesSlain);
+
                 if (data.WorldTitles != null && data.WorldTitles.Count > 0)
                 {
                     sb.Append("Titles: ");
@@ -346,9 +444,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                     sb.Append("Titles: (none yet)");
             }
+            else
+            {
+                sb.AppendFormat("Region: {0}   Legal Rep: {1}\nNo chronicle data yet.", region, legalRep);
+            }
+
             bodyLabel.Text = sb.ToString();
 
-            AddRow(10, 70, width - 20, "Pin Active Story to Compass", () =>
+            AddRow(10, 108, width - 20, "Pin Active Story to Compass", () =>
             {
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.RefreshModernPin();
