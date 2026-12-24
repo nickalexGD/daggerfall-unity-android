@@ -2,8 +2,6 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
-using System;
-using System.Reflection;
 using UnityEngine;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
@@ -177,17 +175,21 @@ namespace DaggerfallWorkshop.Game
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
 
-            string title;
-            string body;
-            bool hasHappening = TryReadCityHappening(out title, out body);
+            CityHappening happening = default(CityHappening);
+            bool isQuiet = true;
+            bool hasTown = CityHappeningsDirector.Instance != null
+                && CityHappeningsDirector.Instance.TryGetCurrentHappening(out happening, out isQuiet);
 
-            if (hasHappening)
+            if (hasTown && !isQuiet && !string.IsNullOrEmpty(happening.Title))
             {
-                string cardTitle = string.IsNullOrEmpty(title) ? "Local Leads & Happenings" : title;
-                string cardBody = string.IsNullOrEmpty(body)
-                    ? "Word on the street says something is stirring in this town."
-                    : body;
-                var win = new ModernLocalLeadsWindow(DaggerfallUI.UIManager, cardTitle, cardBody, true);
+                string cardBody = !string.IsNullOrEmpty(happening.Bulletin)
+                    ? happening.Bulletin
+                    : "Word on the street says something is stirring in this town.";
+                var win = new ModernLocalLeadsWindow(
+                    DaggerfallUI.UIManager,
+                    happening.Title,
+                    cardBody,
+                    true);
                 DaggerfallUI.UIManager.PushWindow(win);
                 return;
             }
@@ -206,6 +208,7 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
+                    && GameManager.Instance.PlayerGPS.HasCurrentLocation
                     && !string.IsNullOrEmpty(GameManager.Instance.PlayerGPS.CurrentLocation.Name))
                 {
                     loc = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
@@ -254,88 +257,6 @@ namespace DaggerfallWorkshop.Game
             }
 
             return "Things are quiet in " + loc + ". Ask about rumours, or check the tavern board for contracts.";
-        }
-
-        /// <summary>
-        /// Soft lookup for CityHappeningsDirector — compiles and runs even when the type is absent.
-        /// Looks for HasCurrentHappening / CurrentTitle / CurrentBody (or Get*) members.
-        /// </summary>
-        static bool TryReadCityHappening(out string title, out string body)
-        {
-            title = null;
-            body = null;
-            try
-            {
-                Type type = Type.GetType("DaggerfallWorkshop.Game.CityHappeningsDirector")
-                    ?? Type.GetType("DaggerfallWorkshop.Game.CityHappeningsDirector, Assembly-CSharp");
-                if (type == null)
-                    return false;
-
-                UnityEngine.Object director = UnityEngine.Object.FindObjectOfType(type);
-                if (director == null)
-                    return false;
-
-                bool has = false;
-                PropertyInfo hasProp = type.GetProperty("HasCurrentHappening", BindingFlags.Instance | BindingFlags.Public);
-                if (hasProp != null && hasProp.PropertyType == typeof(bool))
-                    has = (bool)hasProp.GetValue(director, null);
-                else
-                {
-                    MethodInfo hasMethod = type.GetMethod("HasCurrentHappening", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
-                    if (hasMethod != null && hasMethod.ReturnType == typeof(bool))
-                        has = (bool)hasMethod.Invoke(director, null);
-                    else
-                    {
-                        // If no explicit flag, treat non-empty title as a happening
-                        has = true;
-                    }
-                }
-
-                if (!has)
-                    return false;
-
-                title = ReadStringMember(director, type, "CurrentTitle", "GetCurrentTitle", "Title", "HappeningTitle");
-                body = ReadStringMember(director, type, "CurrentBody", "GetCurrentBody", "Body", "HappeningBody", "Description");
-
-                if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(body))
-                    return false;
-
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        static string ReadStringMember(object target, Type type, params string[] names)
-        {
-            for (int i = 0; i < names.Length; i++)
-            {
-                string name = names[i];
-                PropertyInfo prop = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
-                if (prop != null && prop.PropertyType == typeof(string))
-                {
-                    string v = prop.GetValue(target, null) as string;
-                    if (!string.IsNullOrEmpty(v))
-                        return v;
-                }
-                MethodInfo method = type.GetMethod(name, BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
-                if (method != null && method.ReturnType == typeof(string))
-                {
-                    string v = method.Invoke(target, null) as string;
-                    if (!string.IsNullOrEmpty(v))
-                        return v;
-                }
-                FieldInfo field = type.GetField(name, BindingFlags.Instance | BindingFlags.Public);
-                if (field != null && field.FieldType == typeof(string))
-                {
-                    string v = field.GetValue(target) as string;
-                    if (!string.IsNullOrEmpty(v))
-                        return v;
-                }
-            }
-            return null;
         }
     }
 
@@ -482,10 +403,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             if (happeningMode)
             {
+                var director = DaggerfallWorkshop.Game.CityHappeningsDirector.Instance;
                 if (index == 0)
-                    DaggerfallUI.AddHUDText("You press for more detail…");
+                {
+                    // Ask more — surface rumor line if available
+                    string rumor = director != null ? director.GetRumorLine() : null;
+                    if (!string.IsNullOrEmpty(rumor))
+                    {
+                        DaggerfallUI.AddHUDText(rumor);
+                        director.MarkTalkRumorShownForVisit();
+                    }
+                    else
+                    {
+                        DaggerfallUI.AddHUDText("You press for more detail…");
+                    }
+                }
                 else if (index == 1)
-                    DaggerfallUI.AddHUDText("You mark this happening to investigate.");
+                {
+                    if (director != null)
+                        director.InvestigateCurrent();
+                    else
+                        DaggerfallUI.AddHUDText("You mark this happening to investigate.");
+                }
             }
             else if (index == 0)
             {
