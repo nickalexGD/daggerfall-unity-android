@@ -203,7 +203,9 @@ namespace DaggerfallWorkshop.Game
             for (int i = 0; i < arcs.Count; i++)
             {
                 ModernQuestArcState state = arcs[i];
-                if (state == null || !state.Active || state.Completed)
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
                     continue;
                 ModernQuestArc def;
                 if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
