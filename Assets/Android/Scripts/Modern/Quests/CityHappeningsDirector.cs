@@ -111,6 +111,15 @@ namespace DaggerfallWorkshop.Game
             return string.IsNullOrEmpty(h.RumorLine) ? h.Bulletin : h.RumorLine;
         }
 
+        /// <summary>
+        /// Marks that a town happening rumor was already shown this visit
+        /// (e.g. via Local Leads "Ask more"), so NotifyNpcTalkOpened won't re-toast.
+        /// </summary>
+        public void MarkTalkRumorShownForVisit()
+        {
+            talkRumorShownThisVisit = true;
+        }
+
         public void NotifyNpcTalkOpened()
         {
             if (talkRumorShownThisVisit)
