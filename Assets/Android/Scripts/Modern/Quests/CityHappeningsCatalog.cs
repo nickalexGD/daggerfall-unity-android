@@ -2,6 +2,8 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Collections.Generic;
+
 namespace DaggerfallWorkshop.Game
 {
     public struct CityHappening
@@ -18,7 +20,8 @@ namespace DaggerfallWorkshop.Game
     }
 
     /// <summary>
-    /// 24 town/city happenings — ~10 quest-linked, ~14 atmospheric depth.
+    /// Living city happenings — Wave 1 (24) + Wave 2 (32) = 56 total.
+    /// ~22 quest-linked, ~34 atmospheric depth across a long playthrough.
     /// </summary>
     public static class CityHappeningsCatalog
     {
@@ -51,6 +54,14 @@ namespace DaggerfallWorkshop.Game
         }
 
         static CityHappening[] Build()
+        {
+            var list = new List<CityHappening>(56);
+            list.AddRange(BuildWave1());
+            CityHappeningsCatalogWave2.AppendWave2(list);
+            return list.ToArray();
+        }
+
+        static CityHappening[] BuildWave1()
         {
             return new CityHappening[]
             {

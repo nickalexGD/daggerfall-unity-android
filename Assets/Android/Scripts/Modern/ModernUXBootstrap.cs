@@ -39,6 +39,7 @@ namespace DaggerfallWorkshop.Game
             Ensure<CustomWeaponVisualController>("CustomWeaponVisualController");
             Ensure<DynamicQuestDirector>("DynamicQuestDirector");
             Ensure<CityHappeningsDirector>("CityHappeningsDirector");
+            Ensure<ModernDungeonTutorialController>("ModernDungeonTutorialController");
 
             // Apply thermal / FPS profile from settings (defaults to Balanced 45fps).
             try
