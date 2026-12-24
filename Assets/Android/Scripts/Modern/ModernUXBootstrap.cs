@@ -53,6 +53,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             MigrateSmallerDungeonsDefault();
+            MigrateTownRegionalDressingDefault();
         }
 
         /// <summary>
@@ -78,6 +79,33 @@ namespace DaggerfallWorkshop.Game
             catch (System.Exception ex)
             {
                 Debug.LogWarning("ModernUXBootstrap: SmallerDungeons migration failed — " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// One-time upgrade: installs whose settings.ini predate Town Regional Dressing (or
+        /// had it False because GetBool falls back to false when the key is missing) get it
+        /// enabled once. Users can still toggle it off afterward in Advanced Settings.
+        /// </summary>
+        static void MigrateTownRegionalDressingDefault()
+        {
+            const string key = "dfu_android_migrated_town_regional_dressing_v1";
+            if (PlayerPrefs.GetInt(key, 0) != 0)
+                return;
+
+            try
+            {
+                if (DaggerfallUnity.Settings == null)
+                    return;
+
+                DaggerfallUnity.Settings.EnableTownRegionalDressing = true;
+                DaggerfallUnity.Settings.SaveSettings();
+                PlayerPrefs.SetInt(key, 1);
+                PlayerPrefs.Save();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernUXBootstrap: TownRegionalDressing migration failed — " + ex.Message);
             }
         }
 
