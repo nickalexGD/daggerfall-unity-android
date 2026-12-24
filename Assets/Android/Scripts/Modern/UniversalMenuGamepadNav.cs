@@ -146,6 +146,15 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernContractBoardWindow)
                 return false;
+            // Modern Android menu overlays own their own A/B / D-Pad handlers
+            if (top is ModernSpellbookOverlay)
+                return false;
+            if (top is ModernRestWaitOverlay)
+                return false;
+            if (top is ModernCharacterStatusWindow)
+                return false;
+            if (top is ModernSaveLoadOverlay)
+                return false;
             // Visual Showcase owns its own deterministic grid navigator
             if (top is VisualShowcaseWindow)
                 return false;

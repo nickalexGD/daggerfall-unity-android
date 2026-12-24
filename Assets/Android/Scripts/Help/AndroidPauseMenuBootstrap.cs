@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using UnityEngine;
+using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
 namespace DaggerfallWorkshop.Game
@@ -34,6 +35,24 @@ namespace DaggerfallWorkshop.Game
                 }
                 if (DaggerfallUI.Instance == null)
                     return;
+
+                DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Quick Save", () =>
+                {
+                    if (SaveLoadManager.Instance == null || !SaveLoadManager.Instance.IsReady())
+                        return;
+                    if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
+                        return;
+                    if (SaveLoadManager.Instance.IsSavingPrevented)
+                    {
+                        DaggerfallUI.MessageBox(TextManager.Instance.GetLocalizedText("cannotSaveNow"));
+                        return;
+                    }
+                    SaveLoadManager.Instance.QuickSave();
+                    if (ModernQuestToast.Instance != null)
+                        ModernQuestToast.Show("Game Saved", 3.2f);
+                    else
+                        DaggerfallUI.AddHUDText("Game Saved");
+                });
 
                 DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Adventurer's Guide", () =>
                 {

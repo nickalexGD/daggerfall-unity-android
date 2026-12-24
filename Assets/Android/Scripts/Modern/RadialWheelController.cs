@@ -450,5 +450,56 @@ namespace DaggerfallWorkshop.Game
                 ItemUid = item.UID,
             };
         }
+
+        /// <summary>
+        /// Pin a spellbook entry into the radial wheel (next empty spell slot, or SelectedIndex).
+        /// </summary>
+        public bool PinSpell(int spellIndex, out int slotIndex)
+        {
+            slotIndex = -1;
+            var player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            if (player == null || Slots == null)
+                return false;
+
+            EffectBundleSettings[] spells = player.GetSpells();
+            if (spells == null || spellIndex < 0 || spellIndex >= spells.Length)
+                return false;
+
+            // Prefer an empty slot, then overwrite SelectedIndex, then first spell slot
+            int target = -1;
+            for (int i = 0; i < SlotCount; i++)
+            {
+                if (Slots[i].Kind == RadialSlotKind.Empty)
+                {
+                    target = i;
+                    break;
+                }
+            }
+            if (target < 0 && SelectedIndex >= 0 && SelectedIndex < SlotCount)
+                target = SelectedIndex;
+            if (target < 0)
+            {
+                for (int i = 0; i < SlotCount; i++)
+                {
+                    if (Slots[i].Kind == RadialSlotKind.Spell)
+                    {
+                        target = i;
+                        break;
+                    }
+                }
+            }
+            if (target < 0)
+                target = 0;
+
+            Slots[target] = new RadialSlot
+            {
+                Kind = RadialSlotKind.Spell,
+                Label = spells[spellIndex].Name,
+                SpellIndex = spellIndex,
+            };
+            slotIndex = target;
+            SelectedIndex = target;
+            return true;
+        }
     }
 }
