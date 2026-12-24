@@ -23,13 +23,13 @@ namespace DaggerfallWorkshop.Game
         /// Axis-aligned box centered at origin. Size is full extents in meters.
         /// Per-face UVs use planar projection of vertex positions / uvScale.
         /// </summary>
-        public static Mesh CreateBoxMesh(Vector3 size, float uvScale = 0.35f)
+        public static Mesh CreateBoxMesh(Vector3 size, float uvScale = 2.2f)
         {
             float hx = size.x * 0.5f;
             float hy = size.y * 0.5f;
             float hz = size.z * 0.5f;
             if (uvScale < 0.001f)
-                uvScale = 0.35f;
+                uvScale = 2.2f;
 
             var verts = new List<Vector3>(24);
             var norms = new List<Vector3>(24);
@@ -74,11 +74,11 @@ namespace DaggerfallWorkshop.Game
         /// Tapered N-sided prism (octagonal medieval turret / plinth).
         /// Centered on Y, base at y=0, top at y=height. Perimeter UVs unwrap around.
         /// </summary>
-        public static Mesh CreateOctagonalCylinderMesh(float bottomRadius, float topRadius, float height, int sides = 8, float uvScale = 0.35f)
+        public static Mesh CreateOctagonalCylinderMesh(float bottomRadius, float topRadius, float height, int sides = 8, float uvScale = 1.4f)
         {
             sides = Mathf.Max(3, sides);
             if (uvScale < 0.001f)
-                uvScale = 0.35f;
+                uvScale = 1.4f;
 
             float perimeter = Mathf.PI * (bottomRadius + topRadius);
             float vMax = height / uvScale;
@@ -147,17 +147,20 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Conical turret roof: base ring at y=0, apex at y=height.
+        /// No underside disc — oversized caps previously overhanging the spire top
+        /// produced glowing ring artefacts under snow light. Callers must keep
+        /// radius less than or equal to the supporting spire top radius.
         /// </summary>
-        public static Mesh CreateConicalRoofMesh(float radius, float height, int sides = 8, float uvScale = 0.45f)
+        public static Mesh CreateConicalRoofMesh(float radius, float height, int sides = 8, float uvScale = 1.4f)
         {
             sides = Mathf.Max(3, sides);
             if (uvScale < 0.001f)
-                uvScale = 0.45f;
+                uvScale = 1.4f;
 
-            var verts = new List<Vector3>(sides * 3 + sides + 1);
-            var norms = new List<Vector3>(sides * 3 + sides + 1);
-            var uvs = new List<Vector2>(sides * 3 + sides + 1);
-            var tris = new List<int>(sides * 6);
+            var verts = new List<Vector3>(sides * 3);
+            var norms = new List<Vector3>(sides * 3);
+            var uvs = new List<Vector2>(sides * 3);
+            var tris = new List<int>(sides * 3);
 
             Vector3 apex = new Vector3(0f, height, 0f);
             float slant = Mathf.Sqrt(radius * radius + height * height);
@@ -187,22 +190,6 @@ namespace DaggerfallWorkshop.Game
                     outward);
             }
 
-            // Underside (-Y)
-            Vector3 botCenter = Vector3.zero;
-            for (int i = 0; i < sides; i++)
-            {
-                float a0 = (i / (float)sides) * Mathf.PI * 2f;
-                float a1 = ((i + 1) / (float)sides) * Mathf.PI * 2f;
-                Vector3 p0 = new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
-                Vector3 p1 = new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
-                AddTriOrientedExplicitUV(verts, norms, uvs, tris,
-                    botCenter, p0, p1,
-                    new Vector2(0.5f, 0.5f),
-                    new Vector2(0.5f + Mathf.Cos(a0) * 0.5f, 0.5f + Mathf.Sin(a0) * 0.5f),
-                    new Vector2(0.5f + Mathf.Cos(a1) * 0.5f, 0.5f + Mathf.Sin(a1) * 0.5f),
-                    Vector3.down);
-            }
-
             return BuildMesh("DFEntranceConeRoof", verts, norms, uvs, tris);
         }
 
@@ -212,13 +199,13 @@ namespace DaggerfallWorkshop.Game
         /// Place so springing line sits at the desired world height (local y=0 at springers).
         /// Inner soffit faces point into the doorway passage so the tunnel roof is visible.
         /// </summary>
-        public static Mesh CreateCurvedArchMesh(float innerRadius, float outerRadius, float depth, int segments = 9, float uvScale = 0.35f)
+        public static Mesh CreateCurvedArchMesh(float innerRadius, float outerRadius, float depth, int segments = 9, float uvScale = 1.4f)
         {
             segments = Mathf.Max(3, segments);
             if (outerRadius <= innerRadius)
                 outerRadius = innerRadius + 0.4f;
             if (uvScale < 0.001f)
-                uvScale = 0.35f;
+                uvScale = 1.4f;
 
             float hz = depth * 0.5f;
             int ringVerts = segments + 1;
@@ -302,13 +289,14 @@ namespace DaggerfallWorkshop.Game
         /// Organic low-poly faceted cliff / boulder. Flat-shaded triangles, triplanar UVs,
         /// flat/sunken bottom so the mesh sits firmly in the ground.
         /// </summary>
-        public static Mesh CreateFacetedRockMesh(Vector3 radii, int seed, float uvScale = 0.45f)
+        public static Mesh CreateFacetedRockMesh(Vector3 radii, int seed, float uvScale = 2.2f)
         {
             if (uvScale < 0.001f)
-                uvScale = 0.45f;
+                uvScale = 2.2f;
 
-            int latSegs = 6;
-            int lonSegs = 8;
+            // Denser subdivision + gentler jitter → natural cliff masses instead of blocky facets.
+            int latSegs = 10;
+            int lonSegs = 14;
             var rng = new System.Random(seed);
 
             var points = new List<Vector3>();
@@ -324,8 +312,8 @@ namespace DaggerfallWorkshop.Game
                     float nx = Mathf.Sin(phi) * Mathf.Cos(theta);
                     float ny = Mathf.Cos(phi);
                     float nz = Mathf.Sin(phi) * Mathf.Sin(theta);
-                    float jitter = 0.72f + (float)rng.NextDouble() * 0.45f;
-                    float crag = 1f + ((float)rng.NextDouble() - 0.5f) * 0.35f * Mathf.Sin(phi);
+                    float jitter = 0.88f + (float)rng.NextDouble() * 0.20f;
+                    float crag = 1f + ((float)rng.NextDouble() - 0.5f) * 0.16f * Mathf.Sin(phi);
                     Vector3 p = new Vector3(nx * radii.x * jitter * crag, ny * radii.y * jitter, nz * radii.z * jitter * crag);
                     points.Add(p);
                 }
@@ -410,10 +398,10 @@ namespace DaggerfallWorkshop.Game
         /// Gabled / pitched roof with triangular front &amp; back pediments.
         /// Width along X, depth along Z, ridge height along Y. Origin at floor center of eaves.
         /// </summary>
-        public static Mesh CreatePitchedRoofMesh(float width, float height, float depth, float uvScale = 0.45f)
+        public static Mesh CreatePitchedRoofMesh(float width, float height, float depth, float uvScale = 1.4f)
         {
             if (uvScale < 0.001f)
-                uvScale = 0.45f;
+                uvScale = 1.4f;
 
             float hx = width * 0.5f;
             float hz = depth * 0.5f;
