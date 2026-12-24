@@ -86,6 +86,8 @@ namespace DaggerfallWorkshop.Game
         int currentFrame = 0;
         int animTicks = 0;
         float animTickTime;
+        // Time.time stamp for the start of the current discrete anim frame (matches WaitForSeconds).
+        float animStepStartTime;
         Rect curAnimRect;
         float weaponOffsetHeight;
         Rect screenRect;
@@ -221,7 +223,10 @@ namespace DaggerfallWorkshop.Game
 
             // Only reset frame to 0 for bows if idle state
             if (WeaponType != WeaponTypes.Bow || state == WeaponStates.Idle)
+            {
                 currentFrame = animTicks = 0;
+                animStepStartTime = Time.time;
+            }
 
             UpdateWeapon();
         }
@@ -247,6 +252,38 @@ namespace DaggerfallWorkshop.Game
         public float GetAnimTime()
         {
             return animTicks * animTickTime;
+        }
+
+        /// <summary>
+        /// Read-only attack clock for visual sync. Does not alter tick timing, hit frame, or damage.
+        /// progress: smooth 0..1 from currentFrame + sub-frame elapsed / animTickTime over NumFrames.
+        /// hitProgress: GetHitFrame() / NumFrames (when MeleeDamage fires).
+        /// </summary>
+        public bool TryGetNormalizedAttackProgress(out float progress, out float hitProgress)
+        {
+            progress = 0f;
+            hitProgress = 0f;
+
+            if (!IsAttacking() || weaponAnims == null)
+                return false;
+
+            int stateIndex = (int)weaponState;
+            if (stateIndex < 0 || stateIndex >= weaponAnims.Length)
+                return false;
+
+            int totalFrames = weaponAnims[stateIndex].NumFrames;
+            if (totalFrames <= 0)
+                return false;
+
+            hitProgress = (float)GetHitFrame() / totalFrames;
+
+            float tick = animTickTime > 0f ? animTickTime : GetAnimTickTime();
+            float subFrame = 0f;
+            if (tick > 0f)
+                subFrame = Mathf.Clamp01((Time.time - animStepStartTime) / tick);
+
+            progress = Mathf.Clamp01((currentFrame + subFrame) / totalFrames);
+            return true;
         }
 
         public void PlayActivateSound()
@@ -501,7 +538,10 @@ namespace DaggerfallWorkshop.Game
 
                     // Only update if the frame actually changed & weapon drawn
                     if (frameBeforeStepping != currentFrame)
+                    {
+                        animStepStartTime = Time.time;
                         UpdateWeapon();
+                    }
                 }
 
                 yield return new WaitForSeconds(animTickTime);
