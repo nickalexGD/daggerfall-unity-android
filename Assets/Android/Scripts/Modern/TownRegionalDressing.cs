@@ -49,6 +49,7 @@ namespace DaggerfallWorkshop.Game
         Material brazierStoneMat;
         Material brazierEmberMat;
         Material brazierColdEmberMat;
+        Material brazierVioletEmberMat;
         Material bannerMat;
         // Climate-matched ARENA2 materials (MaterialReader-owned — never Destroy these).
         Material matCastle;
@@ -61,6 +62,7 @@ namespace DaggerfallWorkshop.Game
         Material matSnowCap;
         Material matFallback;
         readonly List<Mesh> generatedMeshes = new List<Mesh>(64);
+        readonly List<Material> generatedMats = new List<Material>(16);
         Texture2D softCircle;
         Texture2D stonePixelTex;
         Texture2D ironPixelTex;
@@ -133,6 +135,7 @@ namespace DaggerfallWorkshop.Game
             if (brazierStoneMat != null) Destroy(brazierStoneMat);
             if (brazierEmberMat != null) Destroy(brazierEmberMat);
             if (brazierColdEmberMat != null) Destroy(brazierColdEmberMat);
+            if (brazierVioletEmberMat != null) Destroy(brazierVioletEmberMat);
             if (bannerMat != null) Destroy(bannerMat);
             if (matFallback != null) Destroy(matFallback);
             if (softCircle != null) Destroy(softCircle);
@@ -745,23 +748,25 @@ namespace DaggerfallWorkshop.Game
             int seed = rng.Next();
 
             // Cliff backdrop strictly behind along −4.5 (centre −6.6, radii capped).
+            // Faceted rocks flatten at center.y − 0.35 — seat the center below groundY so nothing floats.
             SpawnMeshRock(parent, "CliffHill",
-                DoorFramePos(doorPos, doorNormal, right, along: -6.6f, lateral: 0f, y: groundY + 1.6f),
+                DoorFramePos(doorPos, doorNormal, right, along: -6.6f, lateral: 0f, y: groundY - 0.55f),
                 new Vector3(5.0f, 3.5f, 2.0f), seed, doorNormal, rockMat, UvWalls);
 
             if (winter)
             {
+                // Same −2.15m delta as CliffHill (was +4.2, now +2.05) so the cap stays on the crest.
                 SpawnMeshRock(parent, "SnowCap",
-                    DoorFramePos(doorPos, doorNormal, right, along: -6.6f, lateral: 0f, y: groundY + 4.2f),
+                    DoorFramePos(doorPos, doorNormal, right, along: -6.6f, lateral: 0f, y: groundY + 2.05f),
                     new Vector3(2.4f, 1.0f, 1.2f), seed ^ 0xABC, doorNormal, snowMat, UvWalls);
             }
 
             // Side buttress rocks outside lateral ±4.2, never into keep-clear.
             SpawnMeshRock(parent, "ButtressL",
-                DoorFramePos(doorPos, doorNormal, right, along: -1.5f, lateral: -5.0f, y: groundY + 1.1f),
+                DoorFramePos(doorPos, doorNormal, right, along: -1.5f, lateral: -5.0f, y: groundY - 0.10f),
                 new Vector3(1.5f, 1.8f, 1.3f), seed + 17, doorNormal, rockMat, UvWalls);
             SpawnMeshRock(parent, "ButtressR",
-                DoorFramePos(doorPos, doorNormal, right, along: -1.5f, lateral: 5.0f, y: groundY + 1.05f),
+                DoorFramePos(doorPos, doorNormal, right, along: -1.5f, lateral: 5.0f, y: groundY - 0.10f),
                 new Vector3(1.5f, 1.7f, 1.3f), seed + 31, doorNormal, rockMat, UvWalls);
 
             // Timber framing posts outside mound wings.
@@ -789,9 +794,16 @@ namespace DaggerfallWorkshop.Game
         void BuildCryptSanctum(Vector3 doorPos, Vector3 doorNormal, Vector3 right,
             float doorRefY, float groundY, System.Random rng, Transform parent)
         {
-            Material stoneMat = FirstMat(matRuins, matCastle, matCityWalls, matFallback, brazierStoneMat);
-            // Darker roof tint — Exterior_Roofs under cold light previously blew out to neon cyan.
-            Material roofMat = FirstMat(matRuins, matCastle, matRoofs, matFallback, brazierStoneMat);
+            // Keep exterior masonry/roof textures + 1.4–2.2m UV scale, tinted frosted slate-blue.
+            Material stoneMat = CreateTintedEntranceMaterial(
+                FirstMat(matRuins, matCastle, matCityWalls, matFallback, brazierStoneMat),
+                new Color(0.66f, 0.76f, 0.90f));
+            Material roofMat = CreateTintedEntranceMaterial(
+                FirstMat(matRuins, matCastle, matRoofs, matFallback, brazierStoneMat),
+                new Color(0.48f, 0.62f, 0.80f));
+            Material iceTrimMat = CreateTintedEntranceMaterial(
+                FirstMat(matSnowCap, matRoofs, stoneMat, brazierStoneMat),
+                new Color(0.82f, 0.90f, 0.98f));
 
             // Split rear crypt blocks — front faces strictly behind along −4.6.
             const float massH = 3.2f;
@@ -811,6 +823,11 @@ namespace DaggerfallWorkshop.Game
                 DoorFramePos(doorPos, doorNormal, right, along: roofAlong, lateral: 0f, y: groundY + massH),
                 width: 8.2f, height: 1.6f, depth: roofDepth, doorNormal, roofMat, UvTrim);
 
+            // Pale-ice ridge cap along the pitched roof crest.
+            SpawnMeshBox(parent, "IceRidgeCap",
+                DoorFramePos(doorPos, doorNormal, right, along: roofAlong, lateral: 0f, y: groundY + massH + 1.55f),
+                new Vector3(1.2f, 0.18f, roofDepth * 0.85f), doorNormal, iceTrimMat, UvTrim);
+
             // Front pilasters outside mound wings.
             const float pilasterH = 3.0f;
             SpawnMeshBox(parent, "PilasterL",
@@ -819,6 +836,14 @@ namespace DaggerfallWorkshop.Game
             SpawnMeshBox(parent, "PilasterR",
                 DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: 3.9f, y: groundY + pilasterH * 0.5f),
                 new Vector3(0.45f, pilasterH, 0.5f), doorNormal, stoneMat, UvTrim);
+
+            // Subtle pale-ice trim caps on the pilasters.
+            SpawnMeshBox(parent, "IceCapL",
+                DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: -3.9f, y: groundY + pilasterH + 0.08f),
+                new Vector3(0.52f, 0.14f, 0.56f), doorNormal, iceTrimMat, UvTrim);
+            SpawnMeshBox(parent, "IceCapR",
+                DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: 3.9f, y: groundY + pilasterH + 0.08f),
+                new Vector3(0.52f, 0.14f, 0.56f), doorNormal, iceTrimMat, UvTrim);
 
             // Stone pediment / lintel — underside at groundY + 2.8m+.
             const float pedimentThick = 0.4f;
@@ -879,14 +904,26 @@ namespace DaggerfallWorkshop.Game
                     new Vector3(1.3f, segH[i], 0.55f), doorNormal, stoneMat, UvWalls, segYaw[i]);
             }
 
-            // Overhead ruined arch / lintel — underside at groundY + 2.75m.
+            // Weathered stone piers under the arch — ends of RuinLintel/RuinArch rest solidly
+            // on these with zero gap. Lateral ±3.9 keeps the doorway keep-clear fully open.
+            const float pierTop = 2.75f;
+            const float pierBottom = -0.35f;
+            const float pierH = pierTop - pierBottom; // 3.1m
+            SpawnMeshCylinder(parent, "RuinPierL",
+                DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: -3.9f, y: groundY + pierBottom),
+                bottomRadius: 0.52f, topRadius: 0.46f, height: pierH, doorNormal, stoneMat, UvTrim);
+            SpawnMeshCylinder(parent, "RuinPierR",
+                DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: 3.9f, y: groundY + pierBottom),
+                bottomRadius: 0.52f, topRadius: 0.46f, height: pierH, doorNormal, stoneMat, UvTrim);
+
+            // Overhead ruined arch / lintel — underside at groundY + 2.75m (seated on pier tops).
             const float archThick = 0.4f;
             SpawnMeshBox(parent, "RuinLintel",
                 DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: 0f,
-                    y: groundY + 2.75f + archThick * 0.5f),
+                    y: groundY + pierTop + archThick * 0.5f),
                 new Vector3(8.2f, archThick, 0.6f), doorNormal, stoneMat, UvTrim);
             SpawnMeshArch(parent, "RuinArch",
-                DoorFramePos(doorPos, doorNormal, right, along: 3.25f, lateral: 0f, y: groundY + 2.75f),
+                DoorFramePos(doorPos, doorNormal, right, along: 3.25f, lateral: 0f, y: groundY + pierTop),
                 innerRadius: 1.5f, outerRadius: 2.0f, depth: 0.7f, doorNormal, stoneMat, UvTrim);
 
             // Fallen masonry chunks outside keep-clear / mound envelope.
@@ -942,12 +979,12 @@ namespace DaggerfallWorkshop.Game
                     y: groundY + 3.0f + beamThick * 0.5f),
                 new Vector3(8.0f, beamThick, 0.3f), doorNormal, timberMat, UvTimber);
 
-            // Mossy boulders outside lateral ±4.2.
+            // Mossy boulders outside lateral ±4.2 — seated so flattened bottoms sit below groundY.
             SpawnMeshRock(parent, "ShrineRockL",
-                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: -4.6f, y: groundY + 0.7f),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: -4.6f, y: groundY - 0.10f),
                 new Vector3(1.3f, 1.0f, 1.1f), seed, doorNormal, rockMat, UvWalls);
             SpawnMeshRock(parent, "ShrineRockR",
-                DoorFramePos(doorPos, doorNormal, right, along: 0.6f, lateral: 4.7f, y: groundY + 0.65f),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.6f, lateral: 4.7f, y: groundY - 0.10f),
                 new Vector3(1.4f, 0.95f, 1.2f), seed ^ 0x3F, doorNormal, rockMat, UvWalls);
 
             ClimateNatureSets nature = ClimateSwaps.FromAPITextureSet(location.Climate.NatureSet);
@@ -984,9 +1021,9 @@ namespace DaggerfallWorkshop.Game
             Material timberMat = FirstMat(matDoors, matRoofs, brazierIronMat, matFallback);
             int seed = rng.Next();
 
-            // Backdrop hill behind along −4.6.
+            // Backdrop hill behind along −4.6 — center below groundY so the flat rock base beds in.
             SpawnMeshRock(parent, "MineHill",
-                DoorFramePos(doorPos, doorNormal, right, along: -6.4f, lateral: 0f, y: groundY + 1.4f),
+                DoorFramePos(doorPos, doorNormal, right, along: -6.4f, lateral: 0f, y: groundY - 0.55f),
                 new Vector3(4.5f, 2.6f, 2.0f), seed, doorNormal, rockMat, UvWalls);
 
             // Timber posts at lateral ±3.9, along +3.2.
@@ -1099,8 +1136,16 @@ namespace DaggerfallWorkshop.Game
         void BuildArcaneSanctum(Vector3 doorPos, Vector3 doorNormal, Vector3 right,
             float doorRefY, float groundY, System.Random rng, Transform parent)
         {
-            Material stoneMat = FirstMat(matCastle, matRuins, matCityWalls, matFallback, brazierStoneMat);
-            Material roofMat = FirstMat(matRuins, matCastle, matRoofs, matFallback, brazierStoneMat);
+            // Weathered dark-amethyst masonry + darker violet-slate roof (textures + UV scale preserved).
+            Material stoneMat = CreateTintedEntranceMaterial(
+                FirstMat(matCastle, matRuins, matCityWalls, matFallback, brazierStoneMat),
+                new Color(0.52f, 0.42f, 0.66f));
+            Material roofMat = CreateTintedEntranceMaterial(
+                FirstMat(matRuins, matCastle, matRoofs, matFallback, brazierStoneMat),
+                new Color(0.36f, 0.28f, 0.50f));
+            Material crystalMat = CreateEntranceMaterial(null, new Color(0.72f, 0.48f, 1.0f));
+            if (crystalMat != null)
+                generatedMats.Add(crystalMat);
 
             // ArcaneKeep behind along −4.6 (centre −6.6, depth 2.6 → front ≈ −5.3, still clear of mound).
             const float keepH = 4.4f;
@@ -1111,15 +1156,16 @@ namespace DaggerfallWorkshop.Game
                 new Vector3(5.5f, keepH, keepDepth), doorNormal, stoneMat, UvWalls);
 
             // Flanking spires at ±4.2, along +3.2 — cone radius <= top radius.
-            BuildArcaneSpire(parent, doorPos, doorNormal, right, groundY, -4.2f, 3.2f, stoneMat, roofMat);
-            BuildArcaneSpire(parent, doorPos, doorNormal, right, groundY, 4.2f, 3.2f, stoneMat, roofMat);
+            BuildArcaneSpire(parent, doorPos, doorNormal, right, groundY, -4.2f, 3.2f, stoneMat, roofMat, crystalMat);
+            BuildArcaneSpire(parent, doorPos, doorNormal, right, groundY, 4.2f, 3.2f, stoneMat, roofMat, crystalMat);
 
             // Overhead arch / lintel — underside at groundY + 2.75m.
+            // Width 9.0 seats ends into the ±4.2 spires (half-width 4.5 embeds past the spire centers).
             const float lintelThick = 0.4f;
             SpawnMeshBox(parent, "ArcaneLintel",
                 DoorFramePos(doorPos, doorNormal, right, along: 3.2f, lateral: 0f,
                     y: groundY + 2.75f + lintelThick * 0.5f),
-                new Vector3(8.4f, lintelThick, 0.6f), doorNormal, stoneMat, UvTrim);
+                new Vector3(9.0f, lintelThick, 0.6f), doorNormal, stoneMat, UvTrim);
             SpawnMeshArch(parent, "ArcaneArch",
                 DoorFramePos(doorPos, doorNormal, right, along: 3.25f, lateral: 0f, y: groundY + 2.75f),
                 innerRadius: 1.45f, outerRadius: 1.95f, depth: 0.7f, doorNormal, stoneMat, UvTrim);
@@ -1131,18 +1177,29 @@ namespace DaggerfallWorkshop.Game
         }
 
         void BuildArcaneSpire(Transform parent, Vector3 doorPos, Vector3 doorNormal, Vector3 right,
-            float groundY, float lateral, float along, Material stoneMat, Material roofMat)
+            float groundY, float lateral, float along, Material stoneMat, Material roofMat, Material crystalMat)
         {
             const float spireH = 5.4f;
             const float topR = 0.55f;
-            SpawnMeshCylinder(parent, "ArcaneSpire" + (lateral < 0 ? "L" : "R"),
+            const float capH = 1.8f;
+            string side = lateral < 0 ? "L" : "R";
+            SpawnMeshCylinder(parent, "ArcaneSpire" + side,
                 DoorFramePos(doorPos, doorNormal, right, along: along, lateral: lateral, y: groundY),
                 bottomRadius: 0.68f, topRadius: topR, height: spireH, doorNormal, stoneMat, UvTrim);
 
             // Cap radius clamped to top radius — no overhanging cone underside.
-            SpawnMeshConeRoof(parent, "ArcaneSpireCap" + (lateral < 0 ? "L" : "R"),
+            SpawnMeshConeRoof(parent, "ArcaneSpireCap" + side,
                 DoorFramePos(doorPos, doorNormal, right, along: along, lateral: lateral, y: groundY + spireH),
-                radius: topR, height: 1.8f, doorNormal, roofMat, UvTrim);
+                radius: topR, height: capH, doorNormal, roofMat, UvTrim);
+
+            // Small faceted amethyst crystal / finial on the spire tip.
+            if (crystalMat != null)
+            {
+                SpawnMeshRock(parent, "AmethystFinial" + side,
+                    DoorFramePos(doorPos, doorNormal, right, along: along, lateral: lateral,
+                        y: groundY + spireH + capH + 0.05f),
+                    new Vector3(0.18f, 0.32f, 0.18f), (int)(lateral * 100f) ^ 0xA7, doorNormal, crystalMat, UvTrim);
+            }
         }
 
         enum EntranceFireStyle
@@ -1167,9 +1224,8 @@ namespace DaggerfallWorkshop.Game
             rightWorld.y = groundY;
 
             Material stoneMat = FirstMat(matCastle, matRuins, brazierStoneMat, matFallback);
-            bool warmCore = fireStyle == EntranceFireStyle.Warm || fireStyle == EntranceFireStyle.ForestEmerald;
-            GameObject leftBrazier = SpawnStandingBrazier(leftWorld, parent, stoneMat, brazierHeight, warmCore);
-            GameObject rightBrazier = SpawnStandingBrazier(rightWorld, parent, stoneMat, brazierHeight, warmCore);
+            GameObject leftBrazier = SpawnStandingBrazier(leftWorld, parent, stoneMat, brazierHeight, fireStyle);
+            GameObject rightBrazier = SpawnStandingBrazier(rightWorld, parent, stoneMat, brazierHeight, fireStyle);
             if (leftBrazier != null) leftWorld = leftBrazier.transform.position;
             if (rightBrazier != null) rightWorld = rightBrazier.transform.position;
 
@@ -1195,19 +1251,19 @@ namespace DaggerfallWorkshop.Game
         {
             switch (style)
             {
-                case EntranceFireStyle.ColdBlue: return new Color(0.72f, 0.82f, 1.0f);
+                case EntranceFireStyle.ColdBlue: return new Color(0.58f, 0.78f, 1.0f);
                 case EntranceFireStyle.ForestEmerald: return new Color(0.78f, 0.94f, 0.78f);
-                case EntranceFireStyle.ArcaneViolet: return new Color(0.84f, 0.74f, 1.0f);
+                case EntranceFireStyle.ArcaneViolet: return new Color(0.74f, 0.52f, 1.0f);
                 default: return new Color(1.0f, 0.74f, 0.46f);
             }
         }
 
         /// <summary>
         /// Weathered stone torch pillar (~0.45m square, ~1.4m tall) with dark-iron fire bowl
-        /// and a clearly visible glowing flame mesh above the rim.
+        /// and a recessed glowing ember bed. Visible flame comes from EnsureBrazierEmbers particles.
         /// </summary>
         GameObject SpawnStandingBrazier(Vector3 worldPos, Transform parent, Material stoneMat,
-            float height = 1.4f, bool warmFire = true)
+            float height, EntranceFireStyle fireStyle)
         {
             if (parent == null)
                 return null;
@@ -1219,7 +1275,6 @@ namespace DaggerfallWorkshop.Game
             float pillarH = Mathf.Clamp(height, 1.15f, 1.6f);
             float pillarW = 0.45f;
             float bowlH = 0.18f;
-            float flameH = 0.5f;
 
             var root = new GameObject("StandingBrazier");
             root.transform.SetParent(parent, false);
@@ -1235,21 +1290,26 @@ namespace DaggerfallWorkshop.Game
                 new Vector3(0.38f, bowlH * 0.5f, 0.38f), ironMat);
             if (bowl != null) bowl.transform.localPosition = new Vector3(0f, pillarH + bowlH * 0.35f, 0f);
 
-            Material emberMat = warmFire ? brazierEmberMat : brazierColdEmberMat;
+            // Recessed glowing ember bed just inside the bowl rim — no solid rectangular flame sticks.
+            Material emberMat = FireStyleEmberMaterial(fireStyle);
             var ember = CreateDressingPart(root.transform, PrimitiveType.Cylinder, "EmberCore",
-                new Vector3(0.28f, 0.06f, 0.28f), emberMat);
-            if (ember != null) ember.transform.localPosition = new Vector3(0f, pillarH + bowlH * 0.55f, 0f);
-
-            // Glowing flame billboard pair (~0.45–0.55m) above the rim — reads as lit fire immediately.
-            float flameY = pillarH + bowlH + flameH * 0.45f;
-            var flameA = CreateDressingPart(root.transform, PrimitiveType.Cube, "FlameA",
-                new Vector3(0.18f, flameH, 0.06f), emberMat);
-            if (flameA != null) flameA.transform.localPosition = new Vector3(0f, flameY, 0f);
-            var flameB = CreateDressingPart(root.transform, PrimitiveType.Cube, "FlameB",
-                new Vector3(0.06f, flameH, 0.18f), emberMat);
-            if (flameB != null) flameB.transform.localPosition = new Vector3(0f, flameY, 0f);
+                new Vector3(0.26f, 0.05f, 0.26f), emberMat);
+            if (ember != null) ember.transform.localPosition = new Vector3(0f, pillarH + bowlH * 0.42f, 0f);
 
             return root;
+        }
+
+        Material FireStyleEmberMaterial(EntranceFireStyle style)
+        {
+            switch (style)
+            {
+                case EntranceFireStyle.ColdBlue:
+                    return brazierColdEmberMat;
+                case EntranceFireStyle.ArcaneViolet:
+                    return FirstMat(brazierVioletEmberMat, brazierColdEmberMat, brazierEmberMat);
+                default:
+                    return brazierEmberMat;
+            }
         }
 
         /// <summary>
@@ -1528,7 +1588,31 @@ namespace DaggerfallWorkshop.Game
             if (brazierEmberMat == null)
                 brazierEmberMat = CreateEntranceMaterial(null, new Color(1f, 0.55f, 0.18f));
             if (brazierColdEmberMat == null)
-                brazierColdEmberMat = CreateEntranceMaterial(null, new Color(0.72f, 0.82f, 1f));
+                // Richer icy-blue ember bed for CryptSanctum cold braziers.
+                brazierColdEmberMat = CreateEntranceMaterial(null, new Color(0.58f, 0.78f, 1f));
+            if (brazierVioletEmberMat == null)
+                brazierVioletEmberMat = CreateEntranceMaterial(null, new Color(0.74f, 0.52f, 1f));
+        }
+
+        /// <summary>
+        /// Clone an ARENA2 / entrance source material's texture into a tinted Daggerfall/Default
+        /// instance so climate masonry keeps its UV look while reading as icy or arcane stone.
+        /// MaterialReader-owned sources are never mutated. Caller-owned results are tracked.
+        /// </summary>
+        Material CreateTintedEntranceMaterial(Material source, Color tint)
+        {
+            Texture2D tex = null;
+            if (source != null)
+            {
+                tex = source.mainTexture as Texture2D;
+                if (tex == null && source.HasProperty("_MainTex"))
+                    tex = source.GetTexture("_MainTex") as Texture2D;
+            }
+
+            Material mat = CreateEntranceMaterial(tex, tint);
+            if (mat != null)
+                generatedMats.Add(mat);
+            return mat ?? source;
         }
 
         /// <summary>
@@ -1620,20 +1704,22 @@ namespace DaggerfallWorkshop.Game
                 var main = embers.main;
                 main.loop = true;
                 main.playOnAwake = true;
-                main.maxParticles = 36;
-                main.startLifetime = 0.85f;
-                main.startSize = 0.48f;
-                main.startSpeed = 0.85f;
+                main.maxParticles = 42;
+                // Slightly larger / longer / faster upward plume — reads as a lively flame
+                // above the bowl without any solid rectangular stick.
+                main.startLifetime = 1.05f;
+                main.startSize = 0.56f;
+                main.startSpeed = 1.05f;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
-                main.gravityModifier = -0.15f;
+                main.gravityModifier = -0.22f;
 
                 var emission = embers.emission;
-                emission.rateOverTime = 22f;
+                emission.rateOverTime = 26f;
 
                 var shape = embers.shape;
                 shape.shapeType = ParticleSystemShapeType.Cone;
-                shape.angle = 12f;
-                shape.radius = 0.12f;
+                shape.angle = 10f;
+                shape.radius = 0.10f;
 
                 var sizeOverLifetime = embers.sizeOverLifetime;
                 sizeOverLifetime.enabled = true;
@@ -1677,10 +1763,11 @@ namespace DaggerfallWorkshop.Game
             switch (style)
             {
                 case EntranceFireStyle.ColdBlue:
-                    start = new Color(0.72f, 0.82f, 1f, 0.85f);
-                    c0 = new Color(0.8f, 0.88f, 1f);
-                    c1 = new Color(0.45f, 0.6f, 0.85f);
-                    c2 = new Color(0.1f, 0.18f, 0.32f);
+                    // Richer icy-blue — reads as a crypt soulfire without blowing out snow.
+                    start = new Color(0.58f, 0.78f, 1f, 0.88f);
+                    c0 = new Color(0.7f, 0.86f, 1f);
+                    c1 = new Color(0.38f, 0.58f, 0.88f);
+                    c2 = new Color(0.08f, 0.16f, 0.34f);
                     break;
                 case EntranceFireStyle.ForestEmerald:
                     start = new Color(0.78f, 0.94f, 0.78f, 0.85f);
@@ -1689,10 +1776,11 @@ namespace DaggerfallWorkshop.Game
                     c2 = new Color(0.08f, 0.22f, 0.1f);
                     break;
                 case EntranceFireStyle.ArcaneViolet:
-                    start = new Color(0.84f, 0.74f, 1f, 0.88f);
-                    c0 = new Color(0.9f, 0.82f, 1f);
-                    c1 = new Color(0.55f, 0.4f, 0.8f);
-                    c2 = new Color(0.15f, 0.08f, 0.28f);
+                    // Soft violet matching ArcaneViolet light — zero neon-pink snow blowout.
+                    start = new Color(0.74f, 0.52f, 1f, 0.88f);
+                    c0 = new Color(0.82f, 0.62f, 1f);
+                    c1 = new Color(0.5f, 0.32f, 0.78f);
+                    c2 = new Color(0.14f, 0.06f, 0.28f);
                     break;
                 default:
                     start = new Color(1f, 0.65f, 0.18f, 0.95f);
@@ -2113,6 +2201,14 @@ namespace DaggerfallWorkshop.Game
                     Destroy(generatedMeshes[i]);
             }
             generatedMeshes.Clear();
+
+            // Dispose tinted entrance materials created for icy / arcane themes.
+            for (int i = 0; i < generatedMats.Count; i++)
+            {
+                if (generatedMats[i] != null)
+                    Destroy(generatedMats[i]);
+            }
+            generatedMats.Clear();
 
             // Drop MaterialReader references (do not Destroy — reader owns the cache).
             matCastle = matCityWalls = matRuins = matCrypt = matMines = matRoofs = matDoors = matSnowCap = null;
