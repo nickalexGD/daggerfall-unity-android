@@ -150,7 +150,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDCompass compass = null;
 
         RenderTexture renderTextureExteriorAutomap = null; // render texture in which exterior automap camera will render into
-        Texture2D textureExteriorAutomap = null; // render texture will converted to this texture so that it can be drawn in panelRenderExteriorAutomap
+        Texture2D textureExteriorAutomap = null; // unused: panel draws RenderTexture via BackgroundTextureOverride (kept for cleanup safety)
 
         Texture2D textureBackgroundAlternative1;
         Texture2D textureBackgroundAlternative2;
@@ -159,8 +159,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int renderTextureExteriorAutomapDepth = 16;
         int oldRenderTextureExteriorAutomapWidth; // used to store previous width of exterior automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
         int oldRenderTextureExteriorAutomapHeight; // used to store previous height of exterior automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
+        const int maxMobileAutomapRenderDimension = 1024; // cap RT size on mobile/high-DPI to avoid fillrate waste
 
         ToolTip nameplateToolTip = null; // used for tooltip when hovering over building nameplates
+
+        int nameplateOffsetFrameCounter = 0; // throttle ComputeNameplateOffsets during active drag/pan
+        bool wasActivelyDraggingOrPanning = false; // detect drag/stick release for a final clean nameplate pass
 
         bool isSetup = false;        
 
@@ -557,6 +561,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ModernTownMapController.OnWindowClose();
 
             // Null-guard so closing ALWAYS completes and UserInterfaceManager can PauseGame(false)
+            if (panelRenderAutomap != null)
+                panelRenderAutomap.BackgroundTextureOverride = null;
+
             if (cameraExteriorAutomap != null)
             {
                 // store the current camera zoom level (so we can reuse it when reopening map)
@@ -569,11 +576,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (renderTextureExteriorAutomap != null)
             {
                 UnityEngine.Object.Destroy(renderTextureExteriorAutomap);
+                renderTextureExteriorAutomap = null;
             }
 
             if (textureExteriorAutomap != null)
             {
                 UnityEngine.Object.Destroy(textureExteriorAutomap);
+                textureExteriorAutomap = null;
             }
 
             if (exteriorAutomap != null)
@@ -821,9 +830,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float dragSpeedCompensated;
                 dragSpeedCompensated = dragSpeed * cameraExteriorAutomap.orthographicSize; // * cameraExteriorAutomap.transform.position.y;
                 Vector2 bias = mousePosition - oldMousePosition;
-                Vector3 translation = -cameraExteriorAutomap.transform.right * dragSpeedCompensated * bias.x + cameraExteriorAutomap.transform.up * dragSpeedCompensated * bias.y;
-                cameraExteriorAutomap.transform.position += translation;
-                UpdateAutomapView();
+                // Skip re-render while finger/cursor is held still (bias == 0 was a major Android stall source)
+                if (bias.sqrMagnitude > 0.0001f)
+                {
+                    Vector3 translation = -cameraExteriorAutomap.transform.right * dragSpeedCompensated * bias.x + cameraExteriorAutomap.transform.up * dragSpeedCompensated * bias.y;
+                    cameraExteriorAutomap.transform.position += translation;
+                    UpdateAutomapView();
+                }
                 oldMousePosition = mousePosition;
             }
 
@@ -833,14 +846,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 Vector2 bias = mousePosition - oldMousePosition;
 
-                ActionRotate(dragRotateSpeed * bias.x);
-                
-                //float zoomSpeedCompensated = dragZoomSpeed * exteriorAutomap.LayoutMultiplier;
-                //ActionZoomOut(zoomSpeedCompensated * bias.y);
+                if (bias.sqrMagnitude > 0.0001f)
+                {
+                    ActionRotate(dragRotateSpeed * bias.x);
 
-                UpdateAutomapView();
+                    //float zoomSpeedCompensated = dragZoomSpeed * exteriorAutomap.LayoutMultiplier;
+                    //ActionZoomOut(zoomSpeedCompensated * bias.y);
+
+                    UpdateAutomapView();
+                }
                 oldMousePosition = mousePosition;
             }
+
+            // When drag/stick pan ends, run one final view+nameplate pass so labels settle cleanly
+            bool stickPanning = GamepadMapInput.IsActive && AndroidXboxGamepadAdapter.RightStick.sqrMagnitude > 0.04f;
+            bool activelyDraggingOrPanning = InDragMode() || stickPanning;
+            if (wasActivelyDraggingOrPanning && !activelyDraggingOrPanning)
+                UpdateAutomapView();
+            wasActivelyDraggingOrPanning = activelyDraggingOrPanning;
 
             if (leftMouseDownOnForwardButton)
             {
@@ -934,18 +957,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if ((!cameraExteriorAutomap) || (!renderTextureExteriorAutomap) || exteriorAutomap == null || exteriorAutomap.buildingNameplates == null)
                 return;
 
+            // Zero-copy: keep the camera's RenderTexture on the GPU and draw it directly
             cameraExteriorAutomap.Render();
+            panelRenderAutomap.BackgroundTextureOverride = renderTextureExteriorAutomap;
 
-            RenderTexture.active = renderTextureExteriorAutomap;
-            textureExteriorAutomap.ReadPixels(new Rect(0, 0, renderTextureExteriorAutomap.width, renderTextureExteriorAutomap.height), 0, 0);
-            textureExteriorAutomap.Apply(false);
-            RenderTexture.active = null;
+            // During active drag/stick pan, keep label screen positions snappy but only run the
+            // expensive ComputeNameplateOffsets collision pass every ~3 frames (final pass on release).
+            bool stickPanning = GamepadMapInput.IsActive && AndroidXboxGamepadAdapter.RightStick.sqrMagnitude > 0.04f;
+            bool activelyDraggingOrPanning = InDragMode() || stickPanning;
+            bool runNameplateOffsets = true;
+            if (activelyDraggingOrPanning)
+            {
+                nameplateOffsetFrameCounter++;
+                runNameplateOffsets = (nameplateOffsetFrameCounter % 3) == 0;
+            }
+            else
+            {
+                nameplateOffsetFrameCounter = 0;
+            }
 
-            panelRenderAutomap.BackgroundTexture = textureExteriorAutomap;
+            Rect restrictionRect = panelRenderAutomap.Rectangle;
+
+            // Fast path while dragging: only update screen positions; keep last collision offsets.
+            if (!runNameplateOffsets)
+            {
+                for (int i = 0; i < exteriorAutomap.buildingNameplates.Length; i++)
+                {
+                    float posX = exteriorAutomap.buildingNameplates[i].anchorPoint.x - exteriorAutomap.LocationWidth * exteriorAutomap.BlockSizeWidth * 0.5f;
+                    float posY = exteriorAutomap.buildingNameplates[i].anchorPoint.y - exteriorAutomap.LocationHeight * exteriorAutomap.BlockSizeHeight * 0.5f;
+                    Vector3 transformedPosition = exteriorAutomap.CameraExteriorAutomap.WorldToScreenPoint(new Vector3(posX, 0, posY));
+                    exteriorAutomap.buildingNameplates[i].textLabel.TextScale = Math.Max(minTextScaleNameplates, textScaleNameplates / cameraExteriorAutomap.orthographicSize * dummyPanelAutomap.LocalScale.x);
+                    Vector2 basePos = new Vector2(transformedPosition.x, dummyPanelAutomap.InteriorHeight * dummyPanelAutomap.LocalScale.y - transformedPosition.y - exteriorAutomap.buildingNameplates[i].textLabel.TextHeight * 0.5f);
+                    exteriorAutomap.buildingNameplates[i].textLabel.Position = basePos + exteriorAutomap.buildingNameplates[i].offset;
+                    exteriorAutomap.buildingNameplates[i].textLabel.RectRestrictedRenderArea = restrictionRect;
+                }
+                return;
+            }
 
             panelRenderAutomap.Components.Clear();
 
-            Rect restrictionRect = panelRenderAutomap.Rectangle;
             for (int i=0; i < exteriorAutomap.buildingNameplates.Length; i++)
             {
                 float posX = exteriorAutomap.buildingNameplates[i].anchorPoint.x - exteriorAutomap.LocationWidth * exteriorAutomap.BlockSizeWidth * 0.5f;
@@ -1091,27 +1141,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// creates RenderTexture and Texture2D with the required size if it is not present or its old size differs from the expected size
+        /// creates RenderTexture with the required size if it is not present or its old size differs from the expected size.
+        /// On mobile/high-DPI, proportions are preserved while capping the longest side at maxMobileAutomapRenderDimension.
         /// </summary>
-        /// <param name="width"> the expected width of the RenderTexture and Texture2D </param>
-        /// <param name="height"> the expected height of the RenderTexture and Texture2D </param>
+        /// <param name="width"> the expected width of the RenderTexture </param>
+        /// <param name="height"> the expected height of the RenderTexture </param>
         private void CreateExteriorAutomapTextures(int width, int height)
         {
             if (cameraExteriorAutomap == null)
                 return;
 
-            if ((cameraExteriorAutomap) || (!renderTextureExteriorAutomap) || (oldRenderTextureExteriorAutomapWidth != width) || (oldRenderTextureExteriorAutomapHeight != height))
+            if (Application.isMobilePlatform)
+            {
+                int maxSide = Math.Max(width, height);
+                if (maxSide > maxMobileAutomapRenderDimension)
+                {
+                    float scale = (float)maxMobileAutomapRenderDimension / maxSide;
+                    width = Math.Max(1, Mathf.RoundToInt(width * scale));
+                    height = Math.Max(1, Mathf.RoundToInt(height * scale));
+                }
+            }
+
+            if ((!renderTextureExteriorAutomap) || (oldRenderTextureExteriorAutomapWidth != width) || (oldRenderTextureExteriorAutomapHeight != height))
             {
                 cameraExteriorAutomap.targetTexture = null;
                 if (renderTextureExteriorAutomap)
                     UnityEngine.Object.Destroy(renderTextureExteriorAutomap);
                 if (textureExteriorAutomap)
+                {
                     UnityEngine.Object.Destroy(textureExteriorAutomap);
+                    textureExteriorAutomap = null;
+                }
 
                 renderTextureExteriorAutomap = new RenderTexture(width, height, renderTextureExteriorAutomapDepth);
+                renderTextureExteriorAutomap.filterMode = FilterMode.Bilinear;
+                renderTextureExteriorAutomap.antiAliasing = 1;
                 cameraExteriorAutomap.targetTexture = renderTextureExteriorAutomap;
-
-                textureExteriorAutomap = new Texture2D(renderTextureExteriorAutomap.width, renderTextureExteriorAutomap.height, TextureFormat.ARGB32, false);
 
                 oldRenderTextureExteriorAutomapWidth = width;
                 oldRenderTextureExteriorAutomapHeight = height;
