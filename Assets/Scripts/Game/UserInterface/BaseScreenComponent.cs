@@ -73,6 +73,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         Color mouseOverBackgroundColor = Color.clear;
         Texture2D backgroundColorTexture;
         protected Texture2D backgroundTexture;
+        protected Texture backgroundTextureOverride;
         protected Texture2D[] animatedBackgroundTextures;
         protected BackgroundLayout backgroundTextureLayout = BackgroundLayout.StretchToFill;
 
@@ -381,6 +382,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             get { return backgroundTexture; }
             set { backgroundTexture = value; }
+        }
+
+        /// <summary>
+        /// Optional non-Texture2D background (e.g. RenderTexture) drawn instead of BackgroundTexture.
+        /// Leaves the existing Texture2D BackgroundTexture API unchanged for the rest of the UI.
+        /// </summary>
+        public Texture BackgroundTextureOverride
+        {
+            get { return backgroundTextureOverride; }
+            set { backgroundTextureOverride = value; }
         }
 
         /// <summary>
@@ -787,30 +798,31 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 DaggerfallUI.DrawTexture(myRect, backgroundColorTexture, ScaleMode.StretchToFill, true, backgroundColor);
             }
 
-            // Draw background texture if present
-            if (backgroundTexture)
+            // Draw background texture if present (override allows RenderTexture without a Texture2D copy)
+            Texture bgTex = backgroundTextureOverride != null ? backgroundTextureOverride : backgroundTexture;
+            if (bgTex)
             {
                 switch (backgroundTextureLayout)
                 {
                     case BackgroundLayout.Tile:
-                        backgroundTexture.wrapMode = TextureWrapMode.Repeat;
-                        DaggerfallUI.DrawTextureWithTexCoords(myRect, backgroundTexture, new Rect(0, 0, myRect.width / backgroundTexture.width, myRect.height / backgroundTexture.height));
+                        bgTex.wrapMode = TextureWrapMode.Repeat;
+                        DaggerfallUI.DrawTextureWithTexCoords(myRect, bgTex, new Rect(0, 0, myRect.width / bgTex.width, myRect.height / bgTex.height));
                         break;
                     case BackgroundLayout.StretchToFill:
-                        backgroundTexture.wrapMode = TextureWrapMode.Clamp;
-                        DaggerfallUI.DrawTexture(myRect, backgroundTexture, ScaleMode.StretchToFill);
+                        bgTex.wrapMode = TextureWrapMode.Clamp;
+                        DaggerfallUI.DrawTexture(myRect, bgTex, ScaleMode.StretchToFill);
                         break;
                     case BackgroundLayout.ScaleToFit:
-                        backgroundTexture.wrapMode = TextureWrapMode.Clamp;
-                        DaggerfallUI.DrawTexture(myRect, backgroundTexture, ScaleMode.ScaleToFit);
+                        bgTex.wrapMode = TextureWrapMode.Clamp;
+                        DaggerfallUI.DrawTexture(myRect, bgTex, ScaleMode.ScaleToFit);
                         break;
                     case BackgroundLayout.Cropped:
-                        backgroundTexture.wrapMode = TextureWrapMode.Clamp;
-                        DaggerfallUI.DrawTextureWithTexCoords(myRect, backgroundTexture, new Rect(
-                            BackgroundCroppedRect.x / backgroundTexture.width,
-                            BackgroundCroppedRect.y / backgroundTexture.height,
-                            BackgroundCroppedRect.width / backgroundTexture.width,
-                            BackgroundCroppedRect.height / backgroundTexture.height));
+                        bgTex.wrapMode = TextureWrapMode.Clamp;
+                        DaggerfallUI.DrawTextureWithTexCoords(myRect, bgTex, new Rect(
+                            BackgroundCroppedRect.x / bgTex.width,
+                            BackgroundCroppedRect.y / bgTex.height,
+                            BackgroundCroppedRect.width / bgTex.width,
+                            BackgroundCroppedRect.height / bgTex.height));
                         break;
                 }
             }

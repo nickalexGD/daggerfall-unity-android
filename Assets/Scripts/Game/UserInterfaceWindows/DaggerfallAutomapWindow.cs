@@ -183,7 +183,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDCompass compass = null;
 
         RenderTexture renderTextureAutomap = null; // render texture in which automap camera will render into
-        Texture2D textureAutomap = null; // render texture will converted to this texture so that it can be drawn in panelRenderAutomap
+        Texture2D textureAutomap = null; // unused: panel draws RenderTexture via BackgroundTextureOverride (kept for cleanup safety)
 
         int renderTextureAutomapDepth = 16;
         int oldRenderTextureAutomapWidth; // used to store previous width of automap render texture to react to changes to NativePanel's size and react accordingly by setting texture up with new widht and height again
@@ -675,16 +675,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // destroy the other gameobjects as well so they don't use system resources
 
-            cameraAutomap.targetTexture = null;
+            if (panelRenderAutomap != null)
+                panelRenderAutomap.BackgroundTextureOverride = null;
+
+            if (cameraAutomap != null)
+                cameraAutomap.targetTexture = null;
 
             if (renderTextureAutomap != null)
             {
                 UnityEngine.Object.Destroy(renderTextureAutomap);
+                renderTextureAutomap = null;
             }
 
             if (textureAutomap != null)
             {
                 UnityEngine.Object.Destroy(textureAutomap);
+                textureAutomap = null;
             }
 
             automap.UpdateAutomapStateOnWindowPop(); // signal Automap script that automap window was closed
@@ -1070,9 +1076,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
 
                 Vector2 bias = mousePosition - oldMousePosition;
-                Vector3 translation = -cameraAutomap.transform.right * dragSpeedCompensated * bias.x + cameraAutomap.transform.up * dragSpeedCompensated * bias.y;
-                cameraAutomap.transform.position += translation;
-                UpdateAutomapView();
+                // Skip re-render while finger/cursor is held still (bias == 0 was a major Android stall source)
+                if (bias.sqrMagnitude > 0.0001f)
+                {
+                    Vector3 translation = -cameraAutomap.transform.right * dragSpeedCompensated * bias.x + cameraAutomap.transform.up * dragSpeedCompensated * bias.y;
+                    cameraAutomap.transform.position += translation;
+                    UpdateAutomapView();
+                }
                 oldMousePosition = mousePosition;
             }
 
@@ -1082,7 +1092,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 Vector2 bias = mousePosition - oldMousePosition;
 
-                if (bias != Vector2.zero)
+                if (bias.sqrMagnitude > 0.0001f)
                 {
                     switch (automapViewMode)
                     {
@@ -1106,9 +1116,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 Vector2 bias = mousePosition - oldMousePosition;
 
-                ActionMoveSliceLevel(bias.y);
-
-                UpdateAutomapView();
+                if (bias.sqrMagnitude > 0.0001f)
+                {
+                    ActionMoveSliceLevel(bias.y);
+                    UpdateAutomapView();
+                }
                 oldMousePosition = mousePosition;
             }
 
@@ -1162,22 +1174,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (touch.phase == TouchPhase.Moved)
                 {
                     Vector2 touchDeltaPosition = touch.deltaPosition;
-
-                    float dragSpeedCompensated;
-                    switch (automapViewMode)
+                    if (touchDeltaPosition.sqrMagnitude > 0.0001f)
                     {
-                        case AutomapViewMode.View2D:
-                        default:
-                            dragSpeedCompensated = dragSpeedInTopView * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
-                            break;
-                        case AutomapViewMode.View3D:
-                            dragSpeedCompensated = dragSpeedInView3D * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
-                            break;
-                    }
+                        float dragSpeedCompensated;
+                        switch (automapViewMode)
+                        {
+                            case AutomapViewMode.View2D:
+                            default:
+                                dragSpeedCompensated = dragSpeedInTopView * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
+                                break;
+                            case AutomapViewMode.View3D:
+                                dragSpeedCompensated = dragSpeedInView3D * Vector3.Magnitude(GameManager.Instance.MainCamera.transform.position - cameraAutomap.transform.position);
+                                break;
+                        }
 
-                    Vector3 translation = -cameraAutomap.transform.right * dragSpeedCompensated * touchDeltaPosition.x + -cameraAutomap.transform.up * dragSpeedCompensated * touchDeltaPosition.y;
-                    cameraAutomap.transform.position += translation;
-                    UpdateAutomapView();
+                        Vector3 translation = -cameraAutomap.transform.right * dragSpeedCompensated * touchDeltaPosition.x + -cameraAutomap.transform.up * dragSpeedCompensated * touchDeltaPosition.y;
+                        cameraAutomap.transform.position += translation;
+                        UpdateAutomapView();
+                    }
                 }
                 ResetRotationPivotAxisPositionView3D();
             }
@@ -1336,24 +1350,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// creates RenderTexture and Texture2D with the required size if it is not present or its old size differs from the expected size
+        /// creates RenderTexture with the required size if it is not present or its old size differs from the expected size.
+        /// Size must match the panel's native pixel dimensions so WorldToScreenPoint coords stay exact.
         /// </summary>
-        /// <param name="width"> the expected width of the RenderTexture and Texture2D </param>
-        /// <param name="height"> the expected height of the RenderTexture and Texture2D </param>
+        /// <param name="width"> the expected width of the RenderTexture </param>
+        /// <param name="height"> the expected height of the RenderTexture </param>
         private void CreateAutomapTextures(int width, int height)
         {
-            if ((!cameraAutomap) || (!renderTextureAutomap) || (oldRenderTextureAutomapWidth != width) || (oldRenderTextureAutomapHeight != height))
+            if (!cameraAutomap)
+                return;
+
+            if ((!renderTextureAutomap) || (oldRenderTextureAutomapWidth != width) || (oldRenderTextureAutomapHeight != height))
             {
                 cameraAutomap.targetTexture = null;
                 if (renderTextureAutomap)
                     UnityEngine.Object.Destroy(renderTextureAutomap);
                 if (textureAutomap)
+                {
                     UnityEngine.Object.Destroy(textureAutomap);
+                    textureAutomap = null;
+                }
 
                 renderTextureAutomap = new RenderTexture(width, height, renderTextureAutomapDepth);
+                renderTextureAutomap.filterMode = FilterMode.Bilinear;
+                renderTextureAutomap.antiAliasing = 1;
                 cameraAutomap.targetTexture = renderTextureAutomap;
-
-                textureAutomap = new Texture2D(renderTextureAutomap.width, renderTextureAutomap.height, TextureFormat.ARGB32, false);
 
                 oldRenderTextureAutomapWidth = width;
                 oldRenderTextureAutomapHeight = height;
@@ -1517,14 +1538,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if ((!cameraAutomap) || (!renderTextureAutomap))
                 return;
 
+            // Zero-copy: keep the camera's RenderTexture on the GPU and draw it directly
             cameraAutomap.Render();
-
-            RenderTexture.active = renderTextureAutomap;
-            textureAutomap.ReadPixels(new Rect(0, 0, renderTextureAutomap.width, renderTextureAutomap.height), 0, 0);
-            textureAutomap.Apply(false);
-            RenderTexture.active = null;
-
-            panelRenderAutomap.BackgroundTexture = textureAutomap;
+            panelRenderAutomap.BackgroundTextureOverride = renderTextureAutomap;
 
             panelRenderOverlay.BackgroundTexture = automap.TextureMicroMap;
         }
