@@ -167,7 +167,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Re-apply dressing for the current streamed location (used by Visual Showcase).
-        /// Returns a short status string for HUD feedback (archetype name on success).
+        /// Returns a short status string for HUD feedback (archetype name + prop count on success).
         /// </summary>
         public string ForceRefreshCurrentLocation()
         {
@@ -180,11 +180,27 @@ namespace DaggerfallWorkshop.Game
             if (current == null)
                 return "no location object";
             TryDressLocation(current.Summary.LegacyLocation, current.transform, force: true);
-            if (!string.IsNullOrEmpty(lastDressResult))
-                return lastDressResult;
             if (activeDressingRoot != null && activeDressingRoot.transform.childCount > 0)
-                return "dressed";
+            {
+                string archetype = !string.IsNullOrEmpty(lastDressResult) ? lastDressResult : "dressed";
+                return string.Format("{0} ({1} props)", archetype, activeDressingRoot.transform.childCount);
+            }
+            if (!string.IsNullOrEmpty(lastDressResult))
+                return lastDressResult + " (0 props)";
             return "no entrance door yet";
+        }
+
+        /// <summary>
+        /// Ensures a live TownRegionalDressing singleton exists (Visual Showcase may run
+        /// before ModernUXBootstrap has spawned one after Quick Start).
+        /// </summary>
+        public static TownRegionalDressing EnsureInstance()
+        {
+            if (Instance != null)
+                return Instance;
+            var go = new GameObject("TownRegionalDressing");
+            Object.DontDestroyOnLoad(go);
+            return go.AddComponent<TownRegionalDressing>();
         }
 
         public static string GetArchetypeDisplayName(EntranceArchetype archetype)
@@ -461,8 +477,10 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// DFU's GetDoorNormal points away from the door into open ground (StreamingWorld /
-        /// VisualShowcase place the player at door + normal). Still flip if a bad matrix
-        /// orients it into the mound/structure so towers spawn in the yard, not inside.
+        /// VisualShowcase place the player at door + normal * stand-off). NEVER flip that
+        /// normal into the mound — averaging all MeshRenderer bounds across the location
+        /// (terrain + blocks) was flipping Privateer's Hold dressing behind the door.
+        /// Prefer the exterior player's yard side, then a short raycast into the mound.
         /// </summary>
         static Vector3 EnsureOutwardDoorNormal(Vector3 doorPos, Vector3 doorNormal, Transform locationTransform)
         {
@@ -471,41 +489,31 @@ namespace DaggerfallWorkshop.Game
                 doorNormal = Vector3.forward;
             doorNormal.Normalize();
 
-            // Prefer direction from keep mesh center toward the door (= into the yard).
-            // MeshRenderer only — billboards/particles would skew the combined bounds.
-            Vector3 structureCenter = locationTransform != null ? locationTransform.position : doorPos;
-            MeshRenderer[] renderers = locationTransform != null
-                ? locationTransform.GetComponentsInChildren<MeshRenderer>(true)
-                : null;
-            if (renderers != null && renderers.Length > 0)
-            {
-                Bounds combined = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++)
-                {
-                    if (renderers[i] != null)
-                        combined.Encapsulate(renderers[i].bounds);
-                }
-                structureCenter = combined.center;
-            }
-
-            Vector3 awayFromStructure = doorPos - structureCenter;
-            awayFromStructure.y = 0f;
-            if (awayFromStructure.sqrMagnitude > 0.25f)
-            {
-                // Outward = into the yard = away from the mound/keep center.
-                if (Vector3.Dot(doorNormal, awayFromStructure) < 0f)
-                    doorNormal = -doorNormal;
-            }
-            else if (GameManager.Instance != null && GameManager.Instance.PlayerObject != null
+            // Visual Showcase / exit placement already stands the player in the yard at
+            // doorPos + foundDoorNormal * N. Keep normal pointing toward that yard.
+            if (GameManager.Instance != null
+                && GameManager.Instance.PlayerObject != null
                 && GameManager.Instance.PlayerEnterExit != null
                 && !GameManager.Instance.PlayerEnterExit.IsPlayerInside)
             {
-                // Degenerate bounds — prefer the side the exterior player is standing on.
                 Vector3 toPlayer = GameManager.Instance.PlayerObject.transform.position - doorPos;
                 toPlayer.y = 0f;
-                if (toPlayer.sqrMagnitude > 0.25f && Vector3.Dot(doorNormal, toPlayer) < 0f)
-                    doorNormal = -doorNormal;
+                if (toPlayer.sqrMagnitude > 1f)
+                {
+                    if (Vector3.Dot(doorNormal, toPlayer.normalized) < 0f)
+                        doorNormal = -doorNormal;
+                    return doorNormal.normalized;
+                }
             }
+
+            // No reliable player cue — probe: mound/keep should be behind the door (-normal).
+            // If the ahead probe hits solid and the behind probe does not, flip into the yard.
+            const float probeDist = 4.5f;
+            Vector3 origin = doorPos + Vector3.up * 1.25f;
+            bool hitBehind = Physics.Raycast(origin, -doorNormal, probeDist);
+            bool hitAhead = Physics.Raycast(origin, doorNormal, probeDist);
+            if (hitAhead && !hitBehind)
+                doorNormal = -doorNormal;
 
             return doorNormal.normalized;
         }
@@ -855,11 +863,14 @@ namespace DaggerfallWorkshop.Game
 
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = name;
+            // Match location layer so exterior culling / cameras see the dressing.
+            part.layer = parent.gameObject.layer;
             // worldPositionStays=false: start at parent origin in local space; callers set localPosition.
             part.transform.SetParent(parent, false);
             part.transform.localPosition = Vector3.zero;
             part.transform.localScale = localScale;
             part.transform.localRotation = Quaternion.identity;
+            part.SetActive(true);
 
             Collider col = part.GetComponent<Collider>();
             if (col != null)
@@ -869,6 +880,7 @@ namespace DaggerfallWorkshop.Game
             if (rend != null && mat != null)
             {
                 rend.sharedMaterial = mat;
+                rend.enabled = true;
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 rend.receiveShadows = false;
             }

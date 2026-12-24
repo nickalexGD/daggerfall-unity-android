@@ -336,22 +336,39 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         private void VitalsDetector_MagickaChanged(object sender, System.EventArgs e)
         {
+            bool passiveGain = vitalsDetector.MagickaLost < 0 && PassiveMagickaRegen.PendingPassiveGain > 0;
+            if (passiveGain)
+                PassiveMagickaRegen.ConsumePendingPassiveGain();
+
             if (!DaggerfallUnity.Settings.EnableVitalsIndicators)
             {
                 return;
             }
 
-            magickaBarGain.Amount = playerEntity.CurrentMagicka / (float)playerEntity.MaxMagicka;
+            float target = playerEntity.CurrentMagicka / (float)playerEntity.MaxMagicka;
+
+            // Passive awake regen: fill the single regular magicka bar — never show the
+            // bright dual rest/potion gain overlay while !IsResting.
+            if (passiveGain)
+            {
+                magickaBar.Amount = target;
+                magickaBarGain.Amount = target;
+                magickaBarLoss.Amount = target;
+                magickaBar.cycleTimer = false;
+                magickaBarLoss.cycleTimer = false;
+                return;
+            }
+
+            magickaBarGain.Amount = target;
 
             // if there's any change in magicka...
             if (vitalsDetector.MagickaLost != 0)
             {
                 if (vitalsDetector.MagickaLost > 0)
                     magickaBar.Amount -= vitalsDetector.MagickaLostPercent;
-                else // assumed gaining health
+                else // assumed gaining (rest / potion / etc.)
                     magickaBarLoss.Amount += vitalsDetector.MagickaGainPercent;
 
-                var target = magickaBarGain.Amount;
                 magickaBar.BeginSmoothChange(target);
                 magickaBarLoss.BeginSmoothChange(target);
             }
