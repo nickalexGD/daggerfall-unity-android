@@ -19,6 +19,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             "Escaping Privateer's Hold",
             "Your First Steps in the World",
             "Xbox Controller Quick Reference",
+            "Dungeon Immersion & Wayfinding",
         };
 
         static readonly string[] PageBodies =
@@ -60,6 +61,25 @@ Back Journal              L3 Toggle Run   R3 Center View
 MAPS
 World Map: Stick/D-Pad select · LT/RT zoom · LB/RB filters · A travel · X Find · B back
 Dungeon Map: L-Stick pan · R-Stick orbit · LT/RT zoom · LB/RB floors · Y recenter · B close",
+
+@"DUNGEON ATMOSPHERE
+• Each dungeon type gets its own fog tint, ambient light, and subtle stone reverb.
+• Moody / Crisp / Classic Visual Presets scale how strong the atmosphere feels.
+• Warm torch & brazier flicker is gentle — never a strobe. Exits restore outdoor light cleanly.
+
+WAYFINDING
+• Hold LB to open the Quick-Slot Radial Wheel, then select Floor Mark.
+• Drops a glowing floor torch or chalk rune at your feet (max 40 per dungeon).
+• Markers recycle oldest-first and clear automatically when you leave the dungeon.
+
+3D DUNGEON MAP
+• Your current floor band stays bright; floors above/below dim for vertical clarity.
+• Explored corridors keep warm color; unvisited geometry reads cooler / gray.
+
+BOSSES & NOTES
+• Formidable foes show a top-center Boss Health Banner (under the target HP bar).
+• Occasional Adventurer's Notes glow in corridors — press A (Interact) to read.
+• Notes are short and spoiler-free: atmosphere only, never quest spoilers.",
         };
 
         Panel panel;
@@ -161,7 +181,8 @@ Dungeon Map: L-Stick pan · R-Stick orbit · LT/RT zoom · LB/RB floors · Y rec
                 Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
                 if (Mathf.Abs(stick.y) > 0.2f)
                 {
-                    scrollY = Mathf.Clamp(scrollY - stick.y * 60f * Time.unscaledDeltaTime, 0f, 80f);
+                    float maxScroll = pageIndex == 3 ? 140f : 80f;
+                    scrollY = Mathf.Clamp(scrollY - stick.y * 60f * Time.unscaledDeltaTime, 0f, maxScroll);
                     bodyLabel.Position = new Vector2(10, 32 - scrollY);
                 }
             }

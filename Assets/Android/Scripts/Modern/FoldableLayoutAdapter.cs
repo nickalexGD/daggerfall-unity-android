@@ -140,6 +140,8 @@ namespace DaggerfallWorkshop.Game
             Layout(hud.CompassBar, new Vector2(0, inset.y + 2f), new Vector2(220f * sx, HUDCompassBar.BarHeight * sx), HorizontalAlignment.Center);
             float targetY = (DaggerfallUnity.Settings.EnableCompassBar ? inset.y + 18f : inset.y + 8f);
             Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(160f * sx, 22f * sx), HorizontalAlignment.Center);
+            float bossY = targetY + 24f * sx;
+            Layout(hud.BossHealthBanner, new Vector2(0, bossY), new Vector2(200f * sx, 28f * sx), HorizontalAlignment.Center);
 
             Layout(hud.QuickLoot, new Vector2(175f - inset.x * 0.25f, 70f), new Vector2(130f * sx, 90f * sx), HorizontalAlignment.None);
             Layout(hud.QuestTracker, new Vector2(inset.x + 4f, inset.y + 28f), new Vector2(120f * sx, 42f * sx), HorizontalAlignment.None);

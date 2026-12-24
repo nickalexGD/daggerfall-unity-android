@@ -40,6 +40,11 @@ namespace DaggerfallWorkshop.Game
             Ensure<DynamicQuestDirector>("DynamicQuestDirector");
             Ensure<CityHappeningsDirector>("CityHappeningsDirector");
             Ensure<ModernDungeonTutorialController>("ModernDungeonTutorialController");
+            // Phase 4 — dungeon immersion (lighting/fog/acoustics/waymarks/map/boss)
+            Ensure<DungeonImmersionController>("DungeonImmersionController");
+            Ensure<DungeonWayfindingController>("DungeonWayfindingController");
+            Ensure<DungeonAutomapEnhancer>("DungeonAutomapEnhancer");
+            Ensure<DungeonBossChamberController>("DungeonBossChamberController");
 
             // Apply thermal / FPS profile from settings (defaults to Balanced 45fps).
             try
@@ -54,6 +59,7 @@ namespace DaggerfallWorkshop.Game
 
             MigrateSmallerDungeonsDefault();
             MigrateTownRegionalDressingDefault();
+            MigrateDungeonImmersionDefault();
         }
 
         /// <summary>
@@ -106,6 +112,31 @@ namespace DaggerfallWorkshop.Game
             catch (System.Exception ex)
             {
                 Debug.LogWarning("ModernUXBootstrap: TownRegionalDressing migration failed — " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// One-time upgrade: installs predating Dungeon Immersion get it enabled once.
+        /// </summary>
+        static void MigrateDungeonImmersionDefault()
+        {
+            const string key = "dfu_android_migrated_dungeon_immersion_v1";
+            if (PlayerPrefs.GetInt(key, 0) != 0)
+                return;
+
+            try
+            {
+                if (DaggerfallUnity.Settings == null)
+                    return;
+
+                DaggerfallUnity.Settings.EnableDungeonImmersion = true;
+                DaggerfallUnity.Settings.SaveSettings();
+                PlayerPrefs.SetInt(key, 1);
+                PlayerPrefs.Save();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernUXBootstrap: DungeonImmersion migration failed — " + ex.Message);
             }
         }
 

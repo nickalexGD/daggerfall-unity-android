@@ -17,6 +17,7 @@ namespace DaggerfallWorkshop.Game
         Spell = 2,
         Potion = 3,
         Light = 4,
+        Waymark = 5,
     }
 
     public struct RadialSlot
@@ -285,6 +286,12 @@ namespace DaggerfallWorkshop.Game
                         }
                         break;
                     }
+                case RadialSlotKind.Waymark:
+                    {
+                        if (DungeonWayfindingController.Instance != null)
+                            DungeonWayfindingController.Instance.TryPlaceMarker();
+                        break;
+                    }
             }
 
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -381,6 +388,19 @@ namespace DaggerfallWorkshop.Game
                     };
                     break;
                 }
+            }
+
+            // Dungeon wayfinding floor marker — always offer while inside a dungeon
+            if (slot < SlotCount
+                && GameManager.Instance != null
+                && GameManager.Instance.IsPlayerInsideDungeon
+                && DungeonWayfindingController.IsFeatureEnabled())
+            {
+                Slots[slot++] = new RadialSlot
+                {
+                    Kind = RadialSlotKind.Waymark,
+                    Label = "Floor Mark",
+                };
             }
         }
 
