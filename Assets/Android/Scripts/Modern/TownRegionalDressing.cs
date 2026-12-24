@@ -72,11 +72,23 @@ namespace DaggerfallWorkshop.Game
 
         public enum EntranceArchetype
         {
-            FortressGatehouse,
-            RockyCaveMouth,
-            CryptSanctum,
-            RuinedBastion,
+            FortressGatehouse = 0,
+            RockyCaveMouth = 1,
+            CryptSanctum = 2,
+            RuinedBastion = 3,
+            AncientForestShrine = 4,
+            TimberMineShaft = 5,
+            SunkenBarrowMound = 6,
+            ArcaneSanctum = 7,
         }
+
+        public const int EntranceArchetypeCount = 8;
+
+        /// <summary>
+        /// Visual Showcase override — when set, the current exterior uses this archetype
+        /// instead of the quest/location resolver. Persists across ForceRefresh until cleared.
+        /// </summary>
+        public static EntranceArchetype? ShowcaseArchetypeOverride { get; private set; }
 
         // Conservative native flat records (nature archives vary by climate — record indices are typical shrubs/trees/rocks)
         static readonly int[] NatureTreeRecords = { 0, 1, 2, 3, 4, 5 };
@@ -253,8 +265,43 @@ namespace DaggerfallWorkshop.Game
                 case EntranceArchetype.FortressGatehouse: return "Fortress Gatehouse";
                 case EntranceArchetype.RockyCaveMouth: return "Rocky Cave Mouth";
                 case EntranceArchetype.CryptSanctum: return "Crypt Sanctum";
-                default: return "Ruined Bastion";
+                case EntranceArchetype.RuinedBastion: return "Ruined Bastion";
+                case EntranceArchetype.AncientForestShrine: return "Ancient Forest Shrine";
+                case EntranceArchetype.TimberMineShaft: return "Timber Mine Shaft";
+                case EntranceArchetype.SunkenBarrowMound: return "Sunken Barrow Mound";
+                case EntranceArchetype.ArcaneSanctum: return "Arcane Sanctum";
+                default: return "Dungeon Entrance";
             }
+        }
+
+        /// <summary>
+        /// Cycles Visual Showcase entrance override through all 8 archetypes and re-dresses
+        /// the current exterior. Returns the display name of the style now showing.
+        /// </summary>
+        public string CycleShowcaseEntranceStyle()
+        {
+            int next = ShowcaseArchetypeOverride.HasValue
+                ? (((int)ShowcaseArchetypeOverride.Value + 1) % EntranceArchetypeCount)
+                : 0;
+            ShowcaseArchetypeOverride = (EntranceArchetype)next;
+            string name = GetArchetypeDisplayName(ShowcaseArchetypeOverride.Value);
+            string status = ForceRefreshCurrentLocation();
+            if (!string.IsNullOrEmpty(status))
+                lastDressResult = name;
+            return name;
+        }
+
+        public static void ClearShowcaseArchetypeOverride()
+        {
+            ShowcaseArchetypeOverride = null;
+        }
+
+        /// <summary>
+        /// Public resolver for quest/location → entrance archetype (used by tests & tooling).
+        /// </summary>
+        public static EntranceArchetype ResolveQuestEntranceArchetype(DFLocation location)
+        {
+            return QuestEntranceAlignment.ResolveEntranceArchetype(location);
         }
 
         void Update()
@@ -505,7 +552,7 @@ namespace DaggerfallWorkshop.Game
 
             EnsureEntranceMaterials();
             LoadClimateEntranceMaterials(location);
-            EntranceArchetype archetype = PickEntranceArchetype(location);
+            EntranceArchetype archetype = ResolveQuestEntranceArchetype(location);
             lastDressResult = GetArchetypeDisplayName(archetype);
             Transform parent = activeDressingRoot.transform;
 
@@ -519,6 +566,18 @@ namespace DaggerfallWorkshop.Game
                     break;
                 case EntranceArchetype.CryptSanctum:
                     BuildCryptSanctum(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                case EntranceArchetype.AncientForestShrine:
+                    BuildAncientForestShrine(doorPos, doorNormal, right, doorRefY, rng, parent, location, locationTransform);
+                    break;
+                case EntranceArchetype.TimberMineShaft:
+                    BuildTimberMineShaft(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                case EntranceArchetype.SunkenBarrowMound:
+                    BuildSunkenBarrowMound(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                case EntranceArchetype.ArcaneSanctum:
+                    BuildArcaneSanctum(doorPos, doorNormal, right, doorRefY, rng, parent);
                     break;
                 default:
                     BuildRuinedBastion(doorPos, doorNormal, right, doorRefY, rng, parent);
@@ -591,55 +650,8 @@ namespace DaggerfallWorkshop.Game
             return doorNormal.normalized;
         }
 
-        static EntranceArchetype PickEntranceArchetype(DFLocation location)
-        {
-            DFRegion.LocationTypes locType = location.MapTableData.LocationType;
-            DFRegion.DungeonTypes dungType = location.MapTableData.DungeonType;
-            int mapId = location.MapTableData.MapId;
-
-            // Exterior shell location types take priority (Privateer's Hold = DungeonKeep → FortressGatehouse).
-            if (locType == DFRegion.LocationTypes.DungeonKeep)
-                return EntranceArchetype.FortressGatehouse;
-            if (locType == DFRegion.LocationTypes.Graveyard)
-                return EntranceArchetype.CryptSanctum;
-            if (locType == DFRegion.LocationTypes.Coven)
-                return EntranceArchetype.RockyCaveMouth;
-            if (locType == DFRegion.LocationTypes.DungeonRuin || locType == DFRegion.LocationTypes.DungeonLabyrinth)
-                return EntranceArchetype.RuinedBastion;
-
-            switch (dungType)
-            {
-                case DFRegion.DungeonTypes.OrcStronghold:
-                case DFRegion.DungeonTypes.HumanStronghold:
-                case DFRegion.DungeonTypes.VampireHaunt:
-                    return EntranceArchetype.FortressGatehouse;
-
-                case DFRegion.DungeonTypes.NaturalCave:
-                case DFRegion.DungeonTypes.Mine:
-                case DFRegion.DungeonTypes.VolcanicCaves:
-                case DFRegion.DungeonTypes.DragonsDen:
-                case DFRegion.DungeonTypes.GiantStronghold:
-                case DFRegion.DungeonTypes.Coven:
-                case DFRegion.DungeonTypes.BarbarianStronghold:
-                    return EntranceArchetype.RockyCaveMouth;
-
-                case DFRegion.DungeonTypes.Crypt:
-                case DFRegion.DungeonTypes.Cemetery:
-                case DFRegion.DungeonTypes.DesecratedTemple:
-                    return EntranceArchetype.CryptSanctum;
-
-                case DFRegion.DungeonTypes.RuinedCastle:
-                case DFRegion.DungeonTypes.SpiderNest:
-                case DFRegion.DungeonTypes.ScorpionNest:
-                case DFRegion.DungeonTypes.HarpyNest:
-                case DFRegion.DungeonTypes.Laboratory:
-                    return EntranceArchetype.RuinedBastion;
-
-                default:
-                    // Prison / NoDungeon / unknown — mapId pick so every dungeon feels distinct.
-                    return (EntranceArchetype)(Mathf.Abs(mapId) % 4);
-            }
-        }
+        // Archetype selection lives in QuestEntranceAlignment.ResolveEntranceArchetype
+        // (quest theme → unique sites → name keywords → dungeon type → climate).
 
         /// <summary>
         /// Enclosed medieval stone gatehouse wrapping the vanilla mound (Privateer's Hold showcase).
@@ -703,7 +715,7 @@ namespace DaggerfallWorkshop.Game
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
                 forward: 1.85f, lateralOff: 2.05f, brazierHeight: 1.55f,
-                warmFire: true, mistAlong: 1.2f, mistThick: false);
+                fireStyle: EntranceFireStyle.Warm, mistAlong: 1.2f, mistThick: false);
         }
 
         void BuildGatehouseTurret(Transform parent, Vector3 doorPos, Vector3 doorNormal, Vector3 right,
@@ -782,7 +794,7 @@ namespace DaggerfallWorkshop.Game
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
                 forward: 1.85f, lateralOff: 2.15f, brazierHeight: 1.45f,
-                warmFire: true, mistAlong: 1.0f, mistThick: false);
+                fireStyle: EntranceFireStyle.Warm, mistAlong: 1.0f, mistThick: false);
         }
 
         /// <summary>
@@ -826,7 +838,7 @@ namespace DaggerfallWorkshop.Game
             // Twin stone fire bowls with eerie cold-blue soulfire & thick ground mist.
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
                 forward: 1.9f, lateralOff: 2.2f, brazierHeight: 1.35f,
-                warmFire: false, mistAlong: 0.9f, mistThick: true);
+                fireStyle: EntranceFireStyle.ColdBlue, mistAlong: 0.9f, mistThick: true);
         }
 
         /// <summary>
@@ -898,38 +910,321 @@ namespace DaggerfallWorkshop.Game
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
                 forward: 1.9f, lateralOff: 2.2f, brazierHeight: 1.5f,
-                warmFire: true, mistAlong: 1.1f, mistThick: false);
+                fireStyle: EntranceFireStyle.Warm, mistAlong: 1.1f, mistThick: false);
+        }
+
+        /// <summary>
+        /// Forest/woodland shrine — mossy ruin enclosure, curved stone arch, timber pillars,
+        /// flanking nature flats outside the approach corridor, soft emerald lantern glow.
+        /// </summary>
+        void BuildAncientForestShrine(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY,
+            System.Random rng, Transform parent, DFLocation location, Transform locationTransform)
+        {
+            Material stoneMat = FirstMat(matRuins, matCrypt, matCastle, matFallback, brazierStoneMat);
+            Material timberMat = FirstMat(matDoors, brazierIronMat, matFallback);
+            Material rockMat = FirstMat(matMines, matRuins, matFallback, brazierStoneMat);
+            float baseY = doorRefY - BaseSink;
+            int seed = rng.Next();
+
+            // Low mossy sanctuary enclosure wrapping the mound.
+            SpawnMeshBox(parent, "ShrineEnclosure",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.3f, lateral: 0f, y: baseY + 3.4f * 0.5f),
+                new Vector3(7.2f, 3.4f + BaseSink, 4.6f), doorNormal, stoneMat);
+
+            // Curved weathered stone archway.
+            SpawnMeshArch(parent, "ShrineArch",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 0f, y: 1.85f),
+                innerRadius: 1.4f, outerRadius: 1.85f, depth: 1.15f, doorNormal, stoneMat);
+
+            // 4 heavy dark-timber shrine pillars flanking the portal (outside corridor).
+            float[] pillarLat = { -2.35f, -1.75f, 1.75f, 2.35f };
+            for (int i = 0; i < pillarLat.Length; i++)
+            {
+                SpawnMeshBox(parent, "ShrinePillar" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.95f, lateral: pillarLat[i],
+                        y: baseY + 3.2f * 0.5f),
+                    new Vector3(0.34f, 3.2f + BaseSink, 0.34f), doorNormal, timberMat);
+            }
+
+            // Stepped stone altar-threshold (low — stays under walk height band).
+            SpawnMeshBox(parent, "AltarStep0",
+                DoorFramePos(doorPos, doorNormal, right, along: 1.05f, lateral: 0f, y: doorRefY - 0.18f),
+                new Vector3(2.5f, 0.2f, 0.75f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "AltarStep1",
+                DoorFramePos(doorPos, doorNormal, right, along: 1.45f, lateral: 0f, y: doorRefY - 0.32f),
+                new Vector3(2.9f, 0.18f, 0.55f), doorNormal, stoneMat);
+
+            // Natural framing boulders nestled into left/right flanks.
+            SpawnMeshRock(parent, "ShrineRockL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.2f, lateral: -3.6f, y: baseY + 0.9f),
+                new Vector3(1.5f, 1.2f, 1.3f), seed, doorNormal, rockMat);
+            SpawnMeshRock(parent, "ShrineRockR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: 3.7f, y: baseY + 0.85f),
+                new Vector3(1.6f, 1.15f, 1.4f), seed ^ 0x3F, doorNormal, rockMat);
+
+            // Climate-matched woodland trees/shrubs — outside |lateral| <= 2.4m clear approach.
+            ClimateNatureSets nature = ClimateSwaps.FromAPITextureSet(location.Climate.NatureSet);
+            int natureArchive = ClimateSwaps.GetNatureArchive(nature,
+                IsWinterSeason() ? ClimateSeason.Winter : ClimateSeason.Summer);
+            float[] treeLat = { -3.4f, -4.6f, 3.4f, 4.6f };
+            float[] treeAlong = { 2.2f, 3.6f, 2.2f, 3.6f };
+            for (int t = 0; t < treeLat.Length; t++)
+            {
+                Vector3 world = GroundWorldPosNear(
+                    doorPos + doorNormal * treeAlong[t] + right * treeLat[t], doorRefY);
+                Vector3 lp = locationTransform.InverseTransformPoint(world);
+                int record = (t % 2 == 0)
+                    ? NatureTreeRecords[rng.Next(0, NatureTreeRecords.Length)]
+                    : NatureShrubRecords[rng.Next(0, NatureShrubRecords.Length)];
+                SpawnFlat(natureArchive, record, lp, locationTransform, doorRefY);
+            }
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 1.95f, lateralOff: 2.35f, brazierHeight: 1.4f,
+                fireStyle: EntranceFireStyle.ForestEmerald, mistAlong: 1.0f, mistThick: true);
+        }
+
+        /// <summary>
+        /// Timber minehead — rocky hillside, dark-timber frame at ±1.55m, knee braces,
+        /// sloped plank canopy, ore piles, warm torch braziers.
+        /// </summary>
+        void BuildTimberMineShaft(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY,
+            System.Random rng, Transform parent)
+        {
+            Material rockMat = FirstMat(matMines, matRuins, matFallback, brazierStoneMat);
+            Material timberMat = FirstMat(matDoors, matRoofs, brazierIronMat, matFallback);
+            Material roofMat = FirstMat(matRoofs, timberMat, matFallback);
+            float baseY = doorRefY - BaseSink;
+            int seed = rng.Next();
+
+            // Sculpted rocky hillside enclosure behind the mound.
+            SpawnMeshRock(parent, "MineHill",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.5f, lateral: 0f, y: baseY + 1.5f),
+                new Vector3(4.2f, 2.8f, 3.2f), seed, doorNormal, rockMat);
+
+            // Heavy vertical timber posts at ±1.55m (straight — corridor clear).
+            SpawnMeshBox(parent, "MinePostL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.75f, lateral: -1.55f, y: baseY + 3.1f * 0.5f),
+                new Vector3(0.32f, 3.1f + BaseSink, 0.32f), doorNormal, timberMat);
+            SpawnMeshBox(parent, "MinePostR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.75f, lateral: 1.55f, y: baseY + 3.1f * 0.5f),
+                new Vector3(0.32f, 3.1f + BaseSink, 0.32f), doorNormal, timberMat);
+
+            // Header beam across posts.
+            SpawnMeshBox(parent, "MineHeader",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.75f, lateral: 0f, y: 3.05f),
+                new Vector3(3.3f, 0.3f, 0.3f), doorNormal, timberMat);
+
+            // Angled knee-braces (far enough laterally that the lean never clips the corridor).
+            SpawnMeshBox(parent, "KneeBraceL",
+                DoorFramePos(doorPos, doorNormal, right, along: 1.15f, lateral: -1.95f, y: baseY + 1.4f),
+                new Vector3(0.22f, 1.6f, 0.22f), doorNormal, timberMat);
+            SpawnMeshBox(parent, "KneeBraceR",
+                DoorFramePos(doorPos, doorNormal, right, along: 1.15f, lateral: 1.95f, y: baseY + 1.4f),
+                new Vector3(0.22f, 1.6f, 0.22f), doorNormal, timberMat);
+
+            // Sloped timber plank roof / mine shed canopy protecting the shaft mouth.
+            SpawnMeshPitchedRoof(parent, "MineCanopy",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 0f, y: 3.15f),
+                width: 4.6f, height: 1.35f, depth: 2.4f, doorNormal, roofMat);
+
+            // Stacked timber support beams beside the entrance.
+            for (int s = 0; s < 3; s++)
+            {
+                float y = doorRefY + 0.15f + s * 0.28f;
+                SpawnMeshBox(parent, "TimberStackL" + s,
+                    DoorFramePos(doorPos, doorNormal, right, along: 1.6f, lateral: -2.55f, y: y),
+                    new Vector3(1.1f, 0.22f, 0.22f), doorNormal, timberMat);
+                SpawnMeshBox(parent, "TimberStackR" + s,
+                    DoorFramePos(doorPos, doorNormal, right, along: 1.6f, lateral: 2.55f, y: y),
+                    new Vector3(1.1f, 0.22f, 0.22f), doorNormal, timberMat);
+            }
+
+            // Low faceted ore-rock piles on the flanks.
+            SpawnMeshRock(parent, "OrePileL",
+                DoorFramePos(doorPos, doorNormal, right, along: 1.9f, lateral: -3.3f, y: baseY + 0.45f),
+                new Vector3(1.1f, 0.7f, 0.95f), seed + 11, doorNormal, rockMat);
+            SpawnMeshRock(parent, "OrePileR",
+                DoorFramePos(doorPos, doorNormal, right, along: 2.0f, lateral: 3.4f, y: baseY + 0.4f),
+                new Vector3(1.15f, 0.65f, 1.0f), seed + 29, doorNormal, rockMat);
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 2.0f, lateralOff: 2.25f, brazierHeight: 1.35f,
+                fireStyle: EntranceFireStyle.Warm, mistAlong: 0.95f, mistThick: false);
+        }
+
+        /// <summary>
+        /// Wide low turf/earth-and-stone burial mound with recessed megalithic portal,
+        /// upright jambs at ±1.55m, stepped lintel, cold mist + twin low fire bowls.
+        /// </summary>
+        void BuildSunkenBarrowMound(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY,
+            System.Random rng, Transform parent)
+        {
+            Material earthMat = FirstMat(matRuins, matMines, matSnowCap, matFallback, brazierStoneMat);
+            Material stoneMat = FirstMat(matCrypt, matRuins, matCastle, matFallback, brazierStoneMat);
+            Material capMat = FirstMat(matSnowCap, matRoofs, earthMat);
+            float baseY = doorRefY - BaseSink;
+            int seed = rng.Next();
+            bool winter = IsWinterSeason();
+
+            // Broad low faceted hill dome enclosing the vanilla mound.
+            SpawnMeshRock(parent, "BarrowDome",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.2f, lateral: 0f, y: baseY + 1.1f),
+                new Vector3(5.5f, 2.2f, 4.2f), seed, doorNormal, earthMat);
+            if (winter)
+            {
+                SpawnMeshRock(parent, "BarrowSnowCap",
+                    DoorFramePos(doorPos, doorNormal, right, along: -2.2f, lateral: 0f, y: baseY + 2.6f),
+                    new Vector3(3.2f, 0.9f, 2.6f), seed ^ 0x91, doorNormal, capMat);
+            }
+
+            // Heavy recessed cut-stone megalithic portal — upright squared jambs at ±1.55m.
+            SpawnMeshBox(parent, "MegalithJambL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: -1.55f, y: baseY + 3.0f * 0.5f),
+                new Vector3(0.55f, 3.0f + BaseSink, 0.7f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "MegalithJambR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: 1.55f, y: baseY + 3.0f * 0.5f),
+                new Vector3(0.55f, 3.0f + BaseSink, 0.7f), doorNormal, stoneMat);
+
+            // Thick stepped stone lintel & carved cornice at z = 2.9m..3.7m.
+            SpawnMeshBox(parent, "MegalithLintel",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: 0f, y: 2.95f),
+                new Vector3(3.5f, 0.45f, 0.85f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "MegalithCornice",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.45f, lateral: 0f, y: 3.45f),
+                new Vector3(3.8f, 0.35f, 0.95f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "MegalithCrown",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.4f, lateral: 0f, y: 3.75f),
+                new Vector3(3.2f, 0.25f, 0.7f), doorNormal, stoneMat);
+
+            // Low flanking stone retaining walls curving outward into the hillside.
+            float[] wallLat = { -2.6f, -3.4f, -4.1f, 2.6f, 3.4f, 4.1f };
+            float[] wallH = { 1.8f, 1.35f, 0.9f, 1.8f, 1.35f, 0.9f };
+            float[] wallAlong = { 0.3f, 0.55f, 0.9f, 0.3f, 0.55f, 0.9f };
+            for (int i = 0; i < wallLat.Length; i++)
+            {
+                SpawnMeshBox(parent, "RetainWall" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: wallAlong[i], lateral: wallLat[i],
+                        y: baseY + wallH[i] * 0.5f),
+                    new Vector3(1.0f, wallH[i] + BaseSink, 0.55f), doorNormal, stoneMat);
+            }
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 1.85f, lateralOff: 2.3f, brazierHeight: 1.05f,
+                fireStyle: EntranceFireStyle.ColdBlue, mistAlong: 0.85f, mistThick: true);
+        }
+
+        /// <summary>
+        /// Tall narrow stepped dark-stone arcane gatehouse with twin slender octagonal spires,
+        /// high arched portal, and violet/indigo arcane flame braziers.
+        /// </summary>
+        void BuildArcaneSanctum(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY,
+            System.Random rng, Transform parent)
+        {
+            Material stoneMat = FirstMat(matCrypt, matCastle, matRuins, matFallback, brazierStoneMat);
+            Material roofMat = FirstMat(matRoofs, matCrypt, matFallback, brazierStoneMat);
+            float baseY = doorRefY - BaseSink;
+
+            // Tall narrow stepped dark-stone gatehouse wrapping the mound.
+            SpawnMeshBox(parent, "ArcaneKeep",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.35f, lateral: 0f, y: baseY + 5.2f * 0.5f),
+                new Vector3(6.4f, 5.2f + BaseSink, 4.0f), doorNormal, stoneMat);
+
+            // Stepped stone plinths under the facade.
+            SpawnMeshBox(parent, "ArcanePlinth",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: 0f, y: baseY + 0.55f),
+                new Vector3(6.8f, 1.1f + BaseSink, 1.6f), doorNormal, stoneMat);
+
+            // Twin slender octagonal spire pylons at ±2.6m, height 6.4m + pointed caps.
+            BuildArcaneSpire(parent, doorPos, doorNormal, right, baseY, -2.6f, stoneMat, roofMat);
+            BuildArcaneSpire(parent, doorPos, doorNormal, right, baseY, 2.6f, stoneMat, roofMat);
+
+            // High pointed/arched stone portal with recessed keystone.
+            SpawnMeshArch(parent, "ArcaneArch",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.6f, lateral: 0f, y: 2.05f),
+                innerRadius: 1.35f, outerRadius: 1.85f, depth: 1.25f, doorNormal, stoneMat);
+            SpawnMeshBox(parent, "ArcaneKeystone",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 0f, y: 3.55f),
+                new Vector3(0.55f, 0.55f, 1.15f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "ArcaneSpandrel",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.5f, lateral: 0f, y: 4.15f),
+                new Vector3(2.9f, 1.2f, 1.2f), doorNormal, stoneMat);
+
+            // Stepped side jambs (outside corridor).
+            SpawnMeshBox(parent, "ArcaneJambL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: -2.15f, y: baseY + 4.4f * 0.5f),
+                new Vector3(1.4f, 4.4f + BaseSink, 1.2f), doorNormal, stoneMat);
+            SpawnMeshBox(parent, "ArcaneJambR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 2.15f, y: baseY + 4.4f * 0.5f),
+                new Vector3(1.4f, 4.4f + BaseSink, 1.2f), doorNormal, stoneMat);
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 1.9f, lateralOff: 2.4f, brazierHeight: 1.55f,
+                fireStyle: EntranceFireStyle.ArcaneViolet, mistAlong: 1.05f, mistThick: true);
+        }
+
+        void BuildArcaneSpire(Transform parent, Vector3 doorPos, Vector3 doorNormal, Vector3 right,
+            float baseY, float lateral, Material stoneMat, Material roofMat)
+        {
+            const float spireH = 6.4f;
+            float totalH = spireH + BaseSink;
+            SpawnMeshCylinder(parent, "ArcaneSpire" + (lateral < 0 ? "L" : "R"),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.25f, lateral: lateral, y: baseY),
+                bottomRadius: 0.72f, topRadius: 0.58f, height: totalH, doorNormal, stoneMat);
+
+            // Steep pointed stone spire cap.
+            SpawnMeshConeRoof(parent, "ArcaneSpireCap" + (lateral < 0 ? "L" : "R"),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.25f, lateral: lateral, y: baseY + totalH),
+                radius: 0.85f, height: 2.4f, doorNormal, roofMat);
+        }
+
+        enum EntranceFireStyle
+        {
+            Warm,
+            ColdBlue,
+            ForestEmerald,
+            ArcaneViolet,
         }
 
         void PlaceTwinBraziers(
             Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, Transform parent,
             float forward, float lateralOff, float brazierHeight,
-            bool warmFire, float mistAlong, bool mistThick)
+            EntranceFireStyle fireStyle, float mistAlong, bool mistThick)
         {
             // Keep braziers outside the doorway walk corridor (|lateral| <= DoorCorridorHalfWidth).
             lateralOff = Mathf.Max(lateralOff, Mathf.Max(MinLateralClear, DoorCorridorHalfWidth + 0.7f));
             Vector3 leftWorld = GroundWorldPosNear(doorPos + doorNormal * forward - right * lateralOff, doorRefY);
             Vector3 rightWorld = GroundWorldPosNear(doorPos + doorNormal * forward + right * lateralOff, doorRefY);
 
-            GameObject leftBrazier = SpawnStandingBrazier(leftWorld, parent, brazierHeight, warmFire);
-            GameObject rightBrazier = SpawnStandingBrazier(rightWorld, parent, brazierHeight, warmFire);
+            bool warmCore = fireStyle == EntranceFireStyle.Warm || fireStyle == EntranceFireStyle.ForestEmerald;
+            GameObject leftBrazier = SpawnStandingBrazier(leftWorld, parent, brazierHeight, warmCore);
+            GameObject rightBrazier = SpawnStandingBrazier(rightWorld, parent, brazierHeight, warmCore);
             if (leftBrazier != null) leftWorld = leftBrazier.transform.position;
             if (rightBrazier != null) rightWorld = rightBrazier.transform.position;
 
             float lightY = brazierHeight + 0.2f;
             float emberY = brazierHeight - 0.2f;
-            Color lightColor = warmFire
-                ? new Color(1f, 0.55f, 0.22f)
-                : new Color(0.35f, 0.85f, 0.95f);
+            Color lightColor = FireStyleLightColor(fireStyle);
             EnsureDungeonTorch(ref dungeonTorchLeft, "DungeonEntranceTorchL", leftWorld + Vector3.up * lightY, lightColor);
             EnsureDungeonTorch(ref dungeonTorchRight, "DungeonEntranceTorchR", rightWorld + Vector3.up * lightY, lightColor);
-            EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * emberY, warmFire);
-            EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * emberY, warmFire);
+            EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * emberY, fireStyle);
+            EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * emberY, fireStyle);
 
             Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * mistAlong, doorRefY);
             mistWorld.y += mistThick ? 0.55f : 0.45f;
             if (activeDressingRoot != null)
                 EnsureDungeonMist(activeDressingRoot.transform.InverseTransformPoint(mistWorld), mistThick);
+        }
+
+        static Color FireStyleLightColor(EntranceFireStyle style)
+        {
+            switch (style)
+            {
+                case EntranceFireStyle.ColdBlue: return new Color(0.35f, 0.85f, 0.95f);
+                case EntranceFireStyle.ForestEmerald: return new Color(0.45f, 0.95f, 0.55f);
+                case EntranceFireStyle.ArcaneViolet: return new Color(0.55f, 0.28f, 0.95f);
+                default: return new Color(1f, 0.55f, 0.22f);
+            }
         }
 
         /// <summary>
@@ -1288,7 +1583,7 @@ namespace DaggerfallWorkshop.Game
             torch.enabled = true;
         }
 
-        void EnsureBrazierEmbers(ref ParticleSystem embers, string name, Vector3 worldPos, bool warmFire = true)
+        void EnsureBrazierEmbers(ref ParticleSystem embers, string name, Vector3 worldPos, EntranceFireStyle fireStyle)
         {
             if (activeDressingRoot == null)
                 return;
@@ -1336,51 +1631,65 @@ namespace DaggerfallWorkshop.Game
 
             {
                 var main = embers.main;
-                main.startColor = warmFire
-                    ? new Color(1f, 0.65f, 0.18f, 0.95f)
-                    : new Color(0.55f, 0.95f, 1f, 0.92f);
+                Color c0, c1, c2;
+                Color start;
+                FireStyleEmberColors(fireStyle, out start, out c0, out c1, out c2);
+                main.startColor = start;
 
                 var colorOverLifetime = embers.colorOverLifetime;
                 colorOverLifetime.enabled = true;
                 var grad = new Gradient();
-                if (warmFire)
-                {
-                    grad.SetKeys(
-                        new[]
-                        {
-                            new GradientColorKey(new Color(1f, 0.95f, 0.45f), 0f),
-                            new GradientColorKey(new Color(1f, 0.55f, 0.12f), 0.45f),
-                            new GradientColorKey(new Color(0.35f, 0.10f, 0.02f), 1f),
-                        },
-                        new[]
-                        {
-                            new GradientAlphaKey(1f, 0f),
-                            new GradientAlphaKey(0.85f, 0.35f),
-                            new GradientAlphaKey(0f, 1f),
-                        });
-                }
-                else
-                {
-                    grad.SetKeys(
-                        new[]
-                        {
-                            new GradientColorKey(new Color(0.85f, 1f, 1f), 0f),
-                            new GradientColorKey(new Color(0.25f, 0.75f, 0.95f), 0.45f),
-                            new GradientColorKey(new Color(0.05f, 0.2f, 0.35f), 1f),
-                        },
-                        new[]
-                        {
-                            new GradientAlphaKey(1f, 0f),
-                            new GradientAlphaKey(0.8f, 0.4f),
-                            new GradientAlphaKey(0f, 1f),
-                        });
-                }
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(c0, 0f),
+                        new GradientColorKey(c1, 0.45f),
+                        new GradientColorKey(c2, 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(1f, 0f),
+                        new GradientAlphaKey(0.85f, 0.35f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
                 colorOverLifetime.color = grad;
             }
 
             embers.transform.position = worldPos;
             if (!embers.isPlaying)
                 embers.Play(true);
+        }
+
+        static void FireStyleEmberColors(EntranceFireStyle style,
+            out Color start, out Color c0, out Color c1, out Color c2)
+        {
+            switch (style)
+            {
+                case EntranceFireStyle.ColdBlue:
+                    start = new Color(0.55f, 0.95f, 1f, 0.92f);
+                    c0 = new Color(0.85f, 1f, 1f);
+                    c1 = new Color(0.25f, 0.75f, 0.95f);
+                    c2 = new Color(0.05f, 0.2f, 0.35f);
+                    break;
+                case EntranceFireStyle.ForestEmerald:
+                    start = new Color(0.55f, 1f, 0.45f, 0.92f);
+                    c0 = new Color(0.85f, 1f, 0.55f);
+                    c1 = new Color(0.25f, 0.85f, 0.35f);
+                    c2 = new Color(0.05f, 0.25f, 0.08f);
+                    break;
+                case EntranceFireStyle.ArcaneViolet:
+                    start = new Color(0.75f, 0.45f, 1f, 0.95f);
+                    c0 = new Color(0.9f, 0.75f, 1f);
+                    c1 = new Color(0.45f, 0.2f, 0.95f);
+                    c2 = new Color(0.12f, 0.02f, 0.28f);
+                    break;
+                default:
+                    start = new Color(1f, 0.65f, 0.18f, 0.95f);
+                    c0 = new Color(1f, 0.95f, 0.45f);
+                    c1 = new Color(1f, 0.55f, 0.12f);
+                    c2 = new Color(0.35f, 0.10f, 0.02f);
+                    break;
+            }
         }
 
         void EnsureDungeonMist(Vector3 localPos, bool thick = false)

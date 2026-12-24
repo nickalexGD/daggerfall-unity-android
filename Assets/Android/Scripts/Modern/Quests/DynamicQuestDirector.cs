@@ -216,11 +216,15 @@ namespace DaggerfallWorkshop.Game
                 int foesProgress = Mathf.Max(0, slain - arcState.StageFoesBaseline);
                 if (stage.RequiresDungeon && stage.RequiredFoes > 0)
                 {
-                    string delve = arcState.StageDungeonMet ? "Dungeon ✓" : "Enter a dungeon";
+                    string delve = arcState.StageDungeonMet
+                        ? "Dungeon ✓"
+                        : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage));
                     parts.Add(string.Format("[Delve] {0} & {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
                 }
                 else if (stage.RequiresDungeon && !arcState.StageDungeonMet)
-                    parts.Add("[Delve] Enter a dungeon");
+                {
+                    parts.Add("[Delve] " + QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage)));
+                }
                 else if (stage.RequiredFoes > 0)
                     parts.Add(string.Format("[Hunt] {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
             }
@@ -286,7 +290,7 @@ namespace DaggerfallWorkshop.Game
                 if (!StageHasGameplayObjective(stage))
                     continue;
 
-                if (insideDungeon && !arcState.StageDungeonMet)
+                if (insideDungeon && !arcState.StageDungeonMet && CurrentDungeonMatchesStage(stage, def))
                 {
                     arcState.StageDungeonMet = true;
                     dirty = true;
@@ -342,8 +346,63 @@ namespace DaggerfallWorkshop.Game
             arcState.StageRestMet = false;
             arcState.StageNightMet = false;
             arcState.ObjectiveToastShown = false;
-            if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon)
+
+            ModernQuestStage stage = default(ModernQuestStage);
+            bool haveStage = false;
+            ModernQuestArc def;
+            if (ModernQuestCatalog.TryGetArc(arcState.ArcId, out def)
+                && ModernQuestCatalog.TryGetStage(def, arcState.StageId, out stage))
+                haveStage = true;
+
+            if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon
+                && (!haveStage || CurrentDungeonMatchesStage(stage, def)))
                 arcState.StageDungeonMet = true;
+        }
+
+        /// <summary>
+        /// Theme-aware dungeon gate: a crypt quest does not complete inside a random mine, etc.
+        /// Stages with no inferable theme still accept any dungeon (legacy behaviour).
+        /// </summary>
+        static bool CurrentDungeonMatchesStage(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!stage.RequiresDungeon && !stage.IsDungeonHint)
+                return true;
+
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return true;
+                if (!GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                    return true;
+
+                DFLocation location = GameManager.Instance.PlayerGPS.CurrentLocation;
+                var theme = InferStageDungeonTheme(stage, arc);
+                if (theme == QuestEntranceAlignment.EntranceTheme.None)
+                    return true;
+                return QuestEntranceAlignment.LocationMatchesQuestTheme(location, theme);
+            }
+            catch (System.Exception)
+            {
+                return true;
+            }
+        }
+
+        static QuestEntranceAlignment.EntranceTheme InferStageDungeonTheme(ModernQuestStage stage)
+        {
+            return InferStageDungeonTheme(stage, default(ModernQuestArc));
+        }
+
+        static QuestEntranceAlignment.EntranceTheme InferStageDungeonTheme(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            var theme = QuestEntranceAlignment.InferThemeFromStage(stage);
+            if (theme != QuestEntranceAlignment.EntranceTheme.None)
+                return theme;
+            if (!string.IsNullOrEmpty(arc.Title) || !string.IsNullOrEmpty(arc.HookToast))
+            {
+                theme = QuestEntranceAlignment.InferThemeFromText(
+                    (arc.Title ?? string.Empty) + " " + (arc.HookToast ?? string.Empty));
+            }
+            return theme;
         }
 
         public void ChooseOption(string arcId, ModernQuestChoice choice)
