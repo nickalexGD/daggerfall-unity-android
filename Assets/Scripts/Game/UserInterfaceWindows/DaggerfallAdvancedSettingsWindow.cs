@@ -134,6 +134,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableCustomWeaponVisuals;
         Checkbox enableModernChronicleQuests;
         Checkbox enableDungeonImmersion;
+        Checkbox enableHapticsVibration;
+        Checkbox enableModernUiAmbientAudio;
         Checkbox alternateMusic;
 
         // Interface
@@ -407,6 +409,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableModernChronicleQuests = AddCheckbox(rightPanel, "enableModernChronicleQuests", DaggerfallUnity.Settings.EnableModernChronicleQuests);
             enableDungeonImmersion = AddCheckbox(rightPanel, "enableDungeonImmersion", DaggerfallUnity.Settings.EnableDungeonImmersion);
 
+            AddSectionTitle(rightPanel, "modernFeel");
+            enableHapticsVibration = AddCheckbox(rightPanel, "enableHapticsVibration", ModernFeelSettings.EnableHaptics);
+            enableModernUiAmbientAudio = AddCheckbox(rightPanel, "enableModernUiAmbientAudio", ModernFeelSettings.EnableModernAudio);
+
             itemSpacing = defaultItemSpacing;
             sectionSpacing = defaultSectionSpacing;
         }
@@ -631,6 +637,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableCustomWeaponVisuals = enableCustomWeaponVisuals.IsChecked;
             DaggerfallUnity.Settings.EnableModernChronicleQuests = enableModernChronicleQuests.IsChecked;
             DaggerfallUnity.Settings.EnableDungeonImmersion = enableDungeonImmersion.IsChecked;
+            ModernFeelSettings.EnableHaptics = enableHapticsVibration.IsChecked;
+            ModernFeelSettings.EnableModernAudio = enableModernUiAmbientAudio.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -1170,6 +1178,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Dungeon Immersion (Fog, Audio, Waymarks)";
                 case "enableDungeonImmersionInfo":
                     return "Per-dungeon lighting/fog, stone reverb, floor waymarks, clearer 3D map, boss banner & notes";
+                case "modernFeel":
+                    return "Modern Feel";
+                case "enableHapticsVibration":
+                    return "Haptics / Vibration";
+                case "enableHapticsVibrationInfo":
+                    return "Subtle device vibration and controller rumble on hits, crits, spells, and damage";
+                case "enableModernUiAmbientAudio":
+                    return "Modern UI & Ambient Audio";
+                case "enableModernUiAmbientAudioInfo":
+                    return "Procedural menu ticks/chimes plus soft town breeze and dungeon cave-air beds";
                 case "enableWorldAtmosphere":
                     return "World Atmosphere (Fog & Particles)";
                 case "enableWorldAtmosphereInfo":

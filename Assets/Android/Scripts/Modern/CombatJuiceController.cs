@@ -53,6 +53,7 @@ namespace DaggerfallWorkshop.Game
             if (Instance == null || damage <= 0)
                 return;
             Instance.PlayOutgoingHit(damage, critical);
+            AndroidHapticsController.OnMeleeHit(critical);
         }
 
         public static void OnPlayerTookDamage(Vector3 worldHitSource, int damage)
@@ -60,6 +61,7 @@ namespace DaggerfallWorkshop.Game
             if (Instance == null || damage <= 0)
                 return;
             Instance.PlayIncomingDamage(worldHitSource, damage);
+            AndroidHapticsController.OnPlayerDamaged();
         }
 
         void PlayOutgoingHit(int damage, bool critical)
