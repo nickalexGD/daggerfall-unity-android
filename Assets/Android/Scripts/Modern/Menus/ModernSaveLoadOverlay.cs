@@ -1,0 +1,451 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using DaggerfallWorkshop.Game.Serialization;
+using DaggerfallWorkshop.Game.UserInterface;
+using DaggerfallWorkshop.Utility;
+
+namespace DaggerfallWorkshop.Game.UserInterfaceWindows
+{
+    /// <summary>
+    /// Visual 2-column save/load card grid for Android (Z Fold 8 4:3).
+    /// </summary>
+    public class ModernSaveLoadOverlay : DaggerfallUnitySaveGameWindow
+    {
+        struct SaveCard
+        {
+            public int Key;
+            public SaveInfo_v1 Info;
+        }
+
+        Panel card;
+        TextLabel headerLabel;
+        TextLabel promptHint;
+        readonly List<Button> cards = new List<Button>();
+        readonly List<SaveCard> saves = new List<SaveCard>();
+        readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
+        int focusIndex;
+        int page;
+        const int CardsPerPage = 6; // 2×3
+        bool confirmDelete;
+        bool modernBuilt;
+
+        public ModernSaveLoadOverlay(IUserInterfaceManager uiManager, Modes mode, DaggerfallBaseWindow previous = null, bool displayMostRecentChar = false)
+            : base(uiManager, mode, previous, displayMostRecentChar)
+        {
+        }
+
+        protected override void Setup()
+        {
+            AllowCancel = false;
+            ParentPanel.BackgroundColor = ScreenDimColor;
+            NativePanel.BackgroundColor = Color.clear;
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float width = unfolded ? 310f : 300f;
+            float height = unfolded ? 175f : 168f;
+
+            card = ModernMenuStyle.MakeCard(new Vector2(width, height));
+            NativePanel.Components.Add(card);
+
+            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
+            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+
+            float cardW = (width - 24) / 2f;
+            float cardH = 40f;
+            for (int i = 0; i < CardsPerPage; i++)
+            {
+                int col = i % 2;
+                int row = i / 2;
+                float x = 8 + col * (cardW + 8);
+                float y = 18 + row * (cardH + 4);
+                Button btn = DaggerfallUI.AddButton(new Rect(x, y, cardW, cardH), card);
+                btn.BackgroundColor = new Color(0.06f, 0.07f, 0.1f, 0.95f);
+                btn.Outline.Enabled = true;
+                btn.Outline.Color = ModernMenuStyle.Gold;
+                int captured = i;
+                btn.OnMouseClick += (s, p) =>
+                {
+                    focusIndex = page * CardsPerPage + captured;
+                    if (focusIndex < saves.Count)
+                        ActivateFocused(false);
+                    RefreshCards();
+                };
+                TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.65f);
+                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 12), string.Empty, ModernMenuStyle.BodyText, 0.55f);
+                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 22), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.55f);
+                btn.Tag = new TextLabel[] { line1, line2, line3, pill };
+                cards.Add(btn);
+            }
+
+            // Keep a hidden text box so protected helpers that touch saveNameTextBox stay safe
+            saveNameTextBox.Position = new Vector2(-1000, -1000);
+            saveNameTextBox.Size = new Vector2(1, 1);
+            NativePanel.Components.Add(saveNameTextBox);
+
+            modernBuilt = true;
+            currentPlayerName = GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
+                ? GameManager.Instance.PlayerEntity.Name
+                : string.Empty;
+            RebuildSaves();
+            RefreshHeader();
+            RefreshPrompt();
+        }
+
+        public override void OnPush()
+        {
+            // Skip classic OnPush UI refresh — run minimal state init
+            if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                currentPlayerName = GameManager.Instance.PlayerEntity.Name;
+
+            if (displayMostRecentChar && GameManager.Instance != null && GameManager.Instance.SaveLoadManager != null)
+            {
+                GameManager.Instance.SaveLoadManager.EnumerateSaves();
+                int recent = GameManager.Instance.SaveLoadManager.FindMostRecentSave();
+                if (recent != -1)
+                {
+                    SaveInfo_v1 info = GameManager.Instance.SaveLoadManager.GetSaveInfo(recent);
+                    if (!string.IsNullOrEmpty(info.characterName))
+                        currentPlayerName = info.characterName;
+                }
+            }
+
+            confirmDelete = false;
+            page = 0;
+            focusIndex = 0;
+            if (modernBuilt)
+            {
+                RebuildSaves();
+                RefreshHeader();
+                RefreshPrompt();
+            }
+        }
+
+        public override void Update()
+        {
+            if (!IsSetup)
+            {
+                // Trigger Setup via base machinery without classic Update side-effects
+                base.Update();
+                return;
+            }
+
+            // Avoid classic Enter-to-save / loading countdown path unless loading
+            if (loading)
+            {
+                base.Update();
+                return;
+            }
+
+            ParentPanel.Update();
+            RefreshPrompt();
+
+            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            {
+                if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
+                {
+                    if (confirmDelete)
+                    {
+                        confirmDelete = false;
+                        RefreshPrompt();
+                    }
+                    else
+                        CloseWindow();
+                }
+                return;
+            }
+
+            int dx, dy;
+            if (navigator.TryGetNavigationStep(out dx, out dy))
+            {
+                MoveFocus(dx, dy);
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB)
+                || AndroidXboxGamepadAdapter.LeftTriggerDown)
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxLB);
+                ChangePage(-1);
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB)
+                     || AndroidXboxGamepadAdapter.RightTriggerDown)
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxRB);
+                ChangePage(1);
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+            {
+                ModernMenuStyle.ConsumeA();
+                if (confirmDelete)
+                {
+                    DoDeleteFocused();
+                    confirmDelete = false;
+                    RefreshPrompt();
+                }
+                else
+                {
+                    ActivateFocused(false);
+                }
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY) && Mode == Modes.SaveGame)
+            {
+                ModernMenuStyle.ConsumeY();
+                QuickNewSave();
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+            {
+                ModernMenuStyle.ConsumeX();
+                if (!confirmDelete)
+                {
+                    confirmDelete = true;
+                    RefreshPrompt();
+                }
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                     || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))
+            {
+                ModernMenuStyle.ConsumeBAndBack();
+                if (confirmDelete)
+                {
+                    confirmDelete = false;
+                    RefreshPrompt();
+                }
+                else
+                {
+                    CloseWindow();
+                }
+            }
+        }
+
+        void RebuildSaves()
+        {
+            saves.Clear();
+            if (GameManager.Instance == null || GameManager.Instance.SaveLoadManager == null)
+                return;
+
+            SaveLoadManager mgr = GameManager.Instance.SaveLoadManager;
+            mgr.EnumerateSaves();
+            int[] keys = mgr.GetCharacterSaveKeys(currentPlayerName);
+            if (keys == null)
+                return;
+
+            var list = new List<SaveCard>();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                SaveInfo_v1 info = mgr.GetSaveInfo(keys[i]);
+                list.Add(new SaveCard { Key = keys[i], Info = info });
+            }
+            saves.AddRange(list.OrderByDescending(s => s.Info.dateAndTime != null ? s.Info.dateAndTime.realTime : 0L));
+
+            if (focusIndex >= saves.Count)
+                focusIndex = Mathf.Max(0, saves.Count - 1);
+            EnsurePage();
+            RefreshCards();
+        }
+
+        void EnsurePage()
+        {
+            int pageCount = Mathf.Max(1, (saves.Count + CardsPerPage - 1) / CardsPerPage);
+            page = Mathf.Clamp(page, 0, pageCount - 1);
+            if (focusIndex < page * CardsPerPage || focusIndex >= (page + 1) * CardsPerPage)
+                page = focusIndex / CardsPerPage;
+        }
+
+        void ChangePage(int delta)
+        {
+            int pageCount = Mathf.Max(1, (saves.Count + CardsPerPage - 1) / CardsPerPage);
+            int next = page + delta;
+            if (next < 0 || next >= pageCount)
+                return;
+            page = next;
+            focusIndex = page * CardsPerPage;
+            if (focusIndex >= saves.Count)
+                focusIndex = Mathf.Max(0, saves.Count - 1);
+            RefreshCards();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void MoveFocus(int dx, int dy)
+        {
+            if (saves.Count == 0)
+                return;
+            int local = focusIndex - page * CardsPerPage;
+            int col = local % 2;
+            int row = local / 2;
+            col = Mathf.Clamp(col + dx, 0, 1);
+            row = Mathf.Clamp(row + dy, 0, 2);
+            int nextLocal = row * 2 + col;
+            int next = page * CardsPerPage + nextLocal;
+            if (next >= saves.Count)
+                next = saves.Count - 1;
+            focusIndex = Mathf.Max(0, next);
+            RefreshCards();
+        }
+
+        void RefreshHeader()
+        {
+            if (headerLabel == null)
+                return;
+            string action = Mode == Modes.SaveGame ? "Save Game" : "Load Game";
+            int pageCount = Mathf.Max(1, (saves.Count + CardsPerPage - 1) / CardsPerPage);
+            headerLabel.Text = string.Format("{0} — {1}   p{2}/{3}", action, currentPlayerName, page + 1, pageCount);
+        }
+
+        void RefreshCards()
+        {
+            EnsurePage();
+            RefreshHeader();
+            for (int i = 0; i < cards.Count; i++)
+            {
+                int idx = page * CardsPerPage + i;
+                Button btn = cards[i];
+                TextLabel[] labels = btn.Tag as TextLabel[];
+                if (idx < 0 || idx >= saves.Count)
+                {
+                    btn.Enabled = false;
+                    continue;
+                }
+                btn.Enabled = true;
+                SaveCard sc = saves[idx];
+                SaveInfo_v1 info = sc.Info;
+                bool focused = idx == focusIndex;
+                btn.BackgroundColor = focused ? ModernMenuStyle.FocusFill : new Color(0.06f, 0.07f, 0.1f, 0.95f);
+                btn.Outline.Color = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+
+                string gameDate = "—";
+                try
+                {
+                    var dt = new DaggerfallDateTime();
+                    dt.FromClassicDaggerfallTime((uint)info.dateAndTime.gameTime);
+                    gameDate = dt.DateString();
+                }
+                catch { }
+
+                string realDate = "—";
+                try
+                {
+                    realDate = DateTime.FromBinary(info.dateAndTime.realTime).ToShortDateString();
+                }
+                catch { }
+
+                bool isAuto = IsAutoSaveName(info.saveName);
+                if (labels != null && labels.Length >= 4)
+                {
+                    labels[0].Text = string.IsNullOrEmpty(info.saveName) ? "(unnamed)" : info.saveName;
+                    labels[0].TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+                    labels[1].Text = string.Format("{0}  ·  {1}", info.characterName, gameDate);
+                    labels[2].Text = string.Format("Saved {0}", realDate);
+                    labels[3].Text = isAuto ? "AUTO" : "MANUAL";
+                    labels[3].TextColor = isAuto ? ModernMenuStyle.AutoPill : ModernMenuStyle.ManualPill;
+                }
+            }
+        }
+
+        static bool IsAutoSaveName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+            return string.Equals(name, "QuickSave", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "AutoSave", StringComparison.OrdinalIgnoreCase);
+        }
+
+        void RefreshPrompt()
+        {
+            if (promptHint == null)
+                return;
+            if (confirmDelete)
+            {
+                promptHint.Text = ModernMenuStyle.GamepadPrompt("A Confirm Delete  ·  B Cancel", "Confirm / Cancel");
+                return;
+            }
+            if (Mode == Modes.SaveGame)
+            {
+                promptHint.Text = ModernMenuStyle.GamepadPrompt(
+                    "A Save/Overwrite  ·  Y New Manual  ·  X Delete  ·  B Back",
+                    "Save  ·  New  ·  Delete  ·  Back");
+            }
+            else
+            {
+                promptHint.Text = ModernMenuStyle.GamepadPrompt(
+                    "A Load  ·  X Delete  ·  LB/RB Page  ·  B Back",
+                    "Load  ·  Delete  ·  Back");
+            }
+        }
+
+        void ActivateFocused(bool forceNew)
+        {
+            if (Mode == Modes.SaveGame)
+            {
+                if (forceNew || saves.Count == 0)
+                {
+                    QuickNewSave();
+                    return;
+                }
+                if (focusIndex < 0 || focusIndex >= saves.Count)
+                    return;
+                string name = saves[focusIndex].Info.saveName;
+                saveNameTextBox.Text = name;
+                // Overwrite confirm
+                DaggerfallMessageBox messageBox = new DaggerfallMessageBox(uiManager, this);
+                messageBox.SetText(new string[] { TextManager.Instance.GetLocalizedText("confirmOverwriteSave"), "" });
+                messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+                messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+                messageBox.OnButtonClick += (sender, button) =>
+                {
+                    sender.CloseWindow();
+                    if (button == DaggerfallMessageBox.MessageBoxButtons.Yes)
+                    {
+                        GameManager.Instance.SaveLoadManager.Save(currentPlayerName, name);
+                        if (ModernQuestToast.Instance != null)
+                            ModernQuestToast.Show("Game Saved", 3.2f);
+                        CloseWindow();
+                    }
+                };
+                uiManager.PushWindow(messageBox);
+            }
+            else
+            {
+                if (focusIndex < 0 || focusIndex >= saves.Count)
+                    return;
+                string name = saves[focusIndex].Info.saveName;
+                saveNameTextBox.Text = name;
+                GameManager.Instance.SaveLoadManager.PromptLoadGame(currentPlayerName, name, () =>
+                {
+                    loading = true;
+                    loadingCountdown = 2;
+                });
+            }
+        }
+
+        void QuickNewSave()
+        {
+            string name = string.Format("Manual {0}", DateTime.Now.ToString("MMM d HH:mm"));
+            if (name.Length > 26)
+                name = name.Substring(0, 26);
+            GameManager.Instance.SaveLoadManager.Save(currentPlayerName, name);
+            if (ModernQuestToast.Instance != null)
+                ModernQuestToast.Show("Game Saved", 3.2f);
+            else
+                DaggerfallUI.AddHUDText("Game Saved");
+            CloseWindow();
+        }
+
+        void DoDeleteFocused()
+        {
+            if (focusIndex < 0 || focusIndex >= saves.Count)
+                return;
+            int key = saves[focusIndex].Key;
+            GameManager.Instance.SaveLoadManager.DeleteSaveFolder(key);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            RebuildSaves();
+            RefreshPrompt();
+        }
+    }
+}

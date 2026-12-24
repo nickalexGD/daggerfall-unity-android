@@ -635,6 +635,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        /// <summary>Android modern Rest/Wait UI: start a timed rest for the given hours.</summary>
+        public void ModernBeginTimedRest(int hours, bool alreadyWarned = false)
+        {
+            hours = Mathf.Clamp(hours, 1, 99);
+            if (!CanRest(alreadyWarned))
+                return;
+
+            hoursRemaining = hours;
+            waitTimer = Time.realtimeSinceStartup;
+            currentRestMode = RestModes.TimedRest;
+            MoveToBed();
+        }
+
+        /// <summary>Android modern Rest/Wait UI: rest until fully healed.</summary>
+        public void ModernBeginRestUntilHealed(bool alreadyWarned = false)
+        {
+            DoRestUntilHealed(alreadyWarned);
+        }
+
+        /// <summary>Android modern Rest/Wait UI: loiter for the given hours (e.g. wait until shops open).</summary>
+        public void ModernBeginLoiter(int hours)
+        {
+            hours = Mathf.Clamp(hours, 1, Mathf.Max(1, DaggerfallUnity.Settings.LoiterLimitInHours));
+            hoursRemaining = hours;
+            waitTimer = Time.realtimeSinceStartup;
+            currentRestMode = RestModes.Loiter;
+            playerEntity.IsLoitering = true;
+        }
+
+        /// <summary>True while the player is choosing rest options (not mid-rest).</summary>
+        public bool ModernIsSelecting
+        {
+            get { return currentRestMode == RestModes.Selection; }
+        }
+
         #endregion
 
         #region Event Handlers
