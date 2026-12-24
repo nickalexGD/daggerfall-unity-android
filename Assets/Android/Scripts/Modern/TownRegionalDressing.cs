@@ -28,6 +28,13 @@ namespace DaggerfallWorkshop.Game
 
         readonly HashSet<int> dressedMapIds = new HashSet<int>();
         GameObject activeDressingRoot;
+        /// <summary>
+        /// Local-space door/plaza anchor under the location transform. Used by OnExitLocation
+        /// so distance checks compare against the dressed dungeon door — not the tile origin
+        /// (activeDressingRoot sits at locationTransform.position, which can be &gt;45m from the door).
+        /// </summary>
+        Vector3 dressedAnchorLocalPos;
+        bool hasDressedAnchor;
         ParticleSystem dungeonMist;
         ParticleSystem brazierEmbersLeft;
         ParticleSystem brazierEmbersRight;
@@ -108,12 +115,21 @@ namespace DaggerfallWorkshop.Game
 
         void OnExitLocation()
         {
-            // Standing 8–10m in front of a small 1x1 dungeon can sit right on the
-            // LocationRect edge — only wipe dressing when the player is truly gone.
+            // Standing ~11.5m in front of a dungeon door can sit on/near the LocationRect
+            // edge — only wipe dressing when the player is truly gone from the dressed site.
             if (activeDressingRoot == null)
             {
                 CleanupDressing();
                 return;
+            }
+
+            // Still parented under the streamed player location — keep dressing even if
+            // LocationRect flickered (common when standing just outside a small keep rect).
+            if (GameManager.Instance != null && GameManager.Instance.StreamingWorld != null)
+            {
+                DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+                if (current != null && activeDressingRoot.transform.parent == current.transform)
+                    return;
             }
 
             GameObject player = GameManager.Instance != null ? GameManager.Instance.PlayerObject : null;
@@ -123,8 +139,11 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            float dist = Vector3.Distance(player.transform.position, activeDressingRoot.transform.position);
-            if (dist > 45f)
+            // Compare against the dressed door/anchor world position — NOT the tile origin.
+            // On a 128m×128m tile the dungeon door is often >45m from locationTransform.position.
+            Vector3 anchorWorld = GetDressedAnchorWorldPos();
+            float dist = Vector3.Distance(player.transform.position, anchorWorld);
+            if (dist > 90f)
                 CleanupDressing();
         }
 
@@ -132,6 +151,13 @@ namespace DaggerfallWorkshop.Game
         {
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableTownRegionalDressing)
                 return;
+            // Ignore stale/neighbor enter events that don't match the streamed player location.
+            if (GameManager.Instance != null && GameManager.Instance.StreamingWorld != null)
+            {
+                DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+                if (current != null && current.Summary.MapID != location.MapTableData.MapId)
+                    return;
+            }
             TryDressLocation(location);
         }
 
@@ -216,21 +242,36 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            // Lazy retry: OnEnterLocationRect / transition can fire before StreamingWorld
-            // finishes instantiating DaggerfallStaticDoors children (Privateer's Hold exit).
+            // Lazy retry / self-heal: OnEnterLocationRect / transition can fire before
+            // StreamingWorld finishes instantiating DaggerfallStaticDoors children, and a
+            // neighbor OnUpdateLocationGameObject used to steal activeDressingRoot onto the
+            // wrong parent — detect missing, empty, inactive, or mis-parented roots and re-dress.
             if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableTownRegionalDressing
                 && GameManager.Instance != null
                 && GameManager.Instance.PlayerEnterExit != null
                 && !GameManager.Instance.PlayerEnterExit.IsPlayerInside
                 && GameManager.Instance.StreamingWorld != null
-                && GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject != null
-                && (activeDressingRoot == null || activeDressingRoot.transform.childCount == 0))
+                && GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject != null)
             {
-                lazyDressTimer += Time.unscaledDeltaTime;
-                if (lazyDressTimer >= LazyDressRetryInterval)
+                DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+                bool needsRedress = activeDressingRoot == null
+                    || activeDressingRoot.transform.childCount == 0
+                    || !activeDressingRoot.activeInHierarchy
+                    || activeDressingRoot.transform.parent != current.transform;
+
+                if (needsRedress)
+                {
+                    lazyDressTimer += Time.unscaledDeltaTime;
+                    if (lazyDressTimer >= LazyDressRetryInterval)
+                    {
+                        lazyDressTimer = 0f;
+                        dressedMapIds.Remove(current.Summary.MapID);
+                        TryDressLocation(current.Summary.LegacyLocation, current.transform, force: true);
+                    }
+                }
+                else
                 {
                     lazyDressTimer = 0f;
-                    TryDressCurrentExteriorLocation();
                 }
             }
             else
@@ -260,7 +301,16 @@ namespace DaggerfallWorkshop.Game
             DaggerfallLocation dfLoc = locationObject.GetComponent<DaggerfallLocation>();
             if (dfLoc == null)
                 return;
-            // Location GameObject was (re)built — always re-apply dressing under the new root
+            // Neighbor tiles also raise OnUpdateLocationGameObject while streaming. Blindly
+            // re-dressing them calls CleanupDressing() and destroys the player's entrance props.
+            if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
+                return;
+            DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+            if (current == null)
+                return;
+            if (locationObject != current.gameObject && dfLoc.Summary.MapID != current.Summary.MapID)
+                return;
+            // Current player location GameObject was (re)built — re-apply under the new root
             TryDressLocation(dfLoc.Summary.LegacyLocation, locationObject.transform, force: true);
         }
 
@@ -426,6 +476,11 @@ namespace DaggerfallWorkshop.Game
             // or empty root, or dressedMapIds would permanently lock out retries.
             if (!FindDungeonEntranceDoor(locationTransform, out doorPos, out doorNormal))
                 return false;
+
+            // Remember door in location-local space for OnExitLocation distance checks
+            // (survives floating-origin shifts; world pos of the tile origin is useless here).
+            dressedAnchorLocalPos = locationTransform.InverseTransformPoint(doorPos);
+            hasDressedAnchor = true;
 
             doorNormal = EnsureOutwardDoorNormal(doorPos, doorNormal, locationTransform);
             Vector3 right = Vector3.Cross(Vector3.up, doorNormal).normalized;
@@ -1438,6 +1493,15 @@ namespace DaggerfallWorkshop.Game
                    type == DFRegion.LocationTypes.DungeonLabyrinth;
         }
 
+        Vector3 GetDressedAnchorWorldPos()
+        {
+            if (hasDressedAnchor && activeDressingRoot != null && activeDressingRoot.transform.parent != null)
+                return activeDressingRoot.transform.parent.TransformPoint(dressedAnchorLocalPos);
+            if (activeDressingRoot != null)
+                return activeDressingRoot.transform.position;
+            return Vector3.zero;
+        }
+
         void CleanupDressing()
         {
             if (activeDressingRoot != null)
@@ -1445,6 +1509,8 @@ namespace DaggerfallWorkshop.Game
                 Destroy(activeDressingRoot);
                 activeDressingRoot = null;
             }
+            hasDressedAnchor = false;
+            dressedAnchorLocalPos = Vector3.zero;
             dungeonMist = null;
             brazierEmbersLeft = null;
             brazierEmbersRight = null;
