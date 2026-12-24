@@ -42,10 +42,20 @@ namespace DaggerfallWorkshop.Game
         float ambientBaseScale = 1f;
 
         // Flicker pool (existing dungeon lights — never invents new permanent lights)
+        // Base = toned-down working values for modern immersion; Original = vanilla prefab values for clean restore.
+        const float FireIntensityScale = 0.68f;
+        const float FireRangeScale = 0.65f;
+        const float FireIntensityMax = 0.75f;
+        const float FireRangeMax = 4.2f;
+        const float FireIntensityFallback = 0.55f;
+        const float FireRangeFallback = 3.5f;
+
         readonly List<Light> dungeonLights = new List<Light>(64);
         readonly List<Light> flickerActive = new List<Light>(MaxFlickerLights);
         readonly List<float> flickerBaseIntensity = new List<float>(MaxFlickerLights);
         readonly List<float> flickerBaseRange = new List<float>(MaxFlickerLights);
+        readonly List<float> flickerOriginalIntensity = new List<float>(MaxFlickerLights);
+        readonly List<float> flickerOriginalRange = new List<float>(MaxFlickerLights);
         float lightRefreshTimer;
 
         // Player torch
@@ -209,11 +219,12 @@ namespace DaggerfallWorkshop.Game
             // OLED floor — never pitch black
             Color baseAmbient = new Color(0.12f, 0.12f, 0.12f) * scale;
             RenderSettings.ambientLight = Color.Lerp(baseAmbient, baseAmbient * currentAmbientTint, 0.65f);
-            // Lift absolute floor so OLED stays readable
+            // Lift absolute floor so OLED stays readable — high enough that small rooms
+            // stay atmospheric without swinging bright ↔ near-black with fire flicker.
             Color a = RenderSettings.ambientLight;
-            a.r = Mathf.Max(a.r, 0.06f);
-            a.g = Mathf.Max(a.g, 0.06f);
-            a.b = Mathf.Max(a.b, 0.07f);
+            a.r = Mathf.Max(a.r, 0.095f);
+            a.g = Mathf.Max(a.g, 0.095f);
+            a.b = Mathf.Max(a.b, 0.105f);
             RenderSettings.ambientLight = a;
         }
 
@@ -344,28 +355,39 @@ namespace DaggerfallWorkshop.Game
 
         void ClearFlickerLists()
         {
-            // Restore base intensity/range on previously flickered lights
+            RestoreFlickerLightsToOriginal();
+            dungeonLights.Clear();
+        }
+
+        void RestoreFlickerLightsToOriginal()
+        {
+            // Restore true vanilla intensity/range so Retro/Classic and teardown leave prefabs untouched.
             for (int i = 0; i < flickerActive.Count; i++)
             {
                 Light L = flickerActive[i];
                 if (L == null)
                     continue;
-                if (i < flickerBaseIntensity.Count)
-                    L.intensity = flickerBaseIntensity[i];
-                if (i < flickerBaseRange.Count)
-                    L.range = flickerBaseRange[i];
+                if (i < flickerOriginalIntensity.Count)
+                    L.intensity = flickerOriginalIntensity[i];
+                if (i < flickerOriginalRange.Count)
+                    L.range = flickerOriginalRange[i];
             }
             flickerActive.Clear();
             flickerBaseIntensity.Clear();
             flickerBaseRange.Clear();
-            dungeonLights.Clear();
+            flickerOriginalIntensity.Clear();
+            flickerOriginalRange.Clear();
         }
 
         void UpdateBrazierFlicker()
         {
-            // Classic preset — skip brazier flicker for vanilla feel
+            // Classic / Retro — skip brazier flicker and restore vanilla light values
             if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.RetroRenderingMode > 0)
+            {
+                if (flickerActive.Count > 0)
+                    RestoreFlickerLightsToOriginal();
                 return;
+            }
 
             lightRefreshTimer -= Time.deltaTime;
             if (lightRefreshTimer <= 0f)
@@ -374,7 +396,7 @@ namespace DaggerfallWorkshop.Game
                 RefreshClosestLights();
             }
 
-            float time = Time.time;
+            float t = Time.time;
             for (int i = 0; i < flickerActive.Count; i++)
             {
                 Light L = flickerActive[i];
@@ -382,30 +404,21 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 float baseI = flickerBaseIntensity[i];
                 float baseR = flickerBaseRange[i];
+                float phase = i * 1.9f;
+                // Calm cozy glow (~±7%) — no fast strobe, no breathing range
                 float flicker = 1f
-                    + 0.08f * Mathf.Sin(time * 5.8f + i * 1.9f)
-                    + 0.045f * Mathf.Sin(time * 11.2f + i * 2.7f)
-                    + 0.02f * Mathf.Sin(time * 17.5f + i);
+                    + 0.045f * Mathf.Sin(t * 3.8f + phase)
+                    + 0.025f * Mathf.Sin(t * 7.1f + phase * 1.7f);
                 L.intensity = baseI * flicker;
-                L.range = baseR * (1f + 0.04f * Mathf.Sin(time * 3.3f + i));
+                L.range = baseR;
                 L.color = Color.Lerp(L.color, theme.TorchWarmth, 0.2f);
             }
         }
 
         void RefreshClosestLights()
         {
-            // Restore previous
-            for (int i = 0; i < flickerActive.Count; i++)
-            {
-                Light L = flickerActive[i];
-                if (L == null)
-                    continue;
-                L.intensity = flickerBaseIntensity[i];
-                L.range = flickerBaseRange[i];
-            }
-            flickerActive.Clear();
-            flickerBaseIntensity.Clear();
-            flickerBaseRange.Clear();
+            // Restore previous lights to true vanilla before re-selecting
+            RestoreFlickerLightsToOriginal();
 
             if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
                 return;
@@ -432,9 +445,28 @@ namespace DaggerfallWorkshop.Game
                 }
                 if (best == null)
                     break;
+
+                // Preserve vanilla so Retro/disable can restore cleanly
+                float originalI = best.intensity > 0.01f ? best.intensity : 1f;
+                float originalR = best.range > 0.01f ? best.range : 8f;
+                flickerOriginalIntensity.Add(originalI);
+                flickerOriginalRange.Add(originalR);
+
+                // Tone down for localized warm pools (vanilla 0.8/5 → ~0.54/3.25)
+                float baseI = best.intensity > 0.01f
+                    ? Mathf.Min(best.intensity * FireIntensityScale, FireIntensityMax)
+                    : FireIntensityFallback;
+                float baseR = best.range > 0.01f
+                    ? Mathf.Min(best.range * FireRangeScale, FireRangeMax)
+                    : FireRangeFallback;
+
                 flickerActive.Add(best);
-                flickerBaseIntensity.Add(best.intensity > 0.01f ? best.intensity : 1f);
-                flickerBaseRange.Add(best.range > 0.01f ? best.range : 8f);
+                flickerBaseIntensity.Add(baseI);
+                flickerBaseRange.Add(baseR);
+
+                // Shrink immediately — don't wait for the next flicker tick
+                best.intensity = baseI;
+                best.range = baseR;
             }
         }
 
