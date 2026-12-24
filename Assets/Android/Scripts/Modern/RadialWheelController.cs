@@ -29,12 +29,15 @@ namespace DaggerfallWorkshop.Game
 
     /// <summary>
     /// Hold-LB radial quick-slot wheel with soft time-slow.
+    /// Short-tap LB instant-casts the D-pad / equipped spell instead of activating wheel slot 0.
     /// </summary>
     public class RadialWheelController : MonoBehaviour
     {
         public const int SlotCount = 8;
         public const float SlowScale = 0.25f;
         public const float StickSelectThreshold = 0.45f;
+        /// <summary>Hold LB at least this long before the radial opens; shorter releases cast the equipped spell.</summary>
+        public const float HoldOpenSeconds = 0.28f;
 
         public static RadialWheelController Instance { get; private set; }
         public static bool IsOpen { get; private set; }
@@ -44,6 +47,10 @@ namespace DaggerfallWorkshop.Game
         float savedTimeScale = 1f;
         bool slowed;
         bool populated;
+        bool lbWasDown;
+        bool openedThisHold;
+        bool selectionMovedThisOpen;
+        float lbHeldSeconds;
 
         void Awake()
         {
@@ -74,12 +81,18 @@ namespace DaggerfallWorkshop.Game
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableRadialWheel)
             {
                 CloseWheel(activate: false);
+                lbWasDown = false;
+                openedThisHold = false;
+                lbHeldSeconds = 0f;
                 return;
             }
 
             if (GameManager.IsGamePaused)
             {
                 CloseWheel(activate: false);
+                lbWasDown = false;
+                openedThisHold = false;
+                lbHeldSeconds = 0f;
                 return;
             }
 
@@ -90,20 +103,68 @@ namespace DaggerfallWorkshop.Game
             }
 
             bool lb = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxLB);
-            if (lb && !IsOpen)
-                OpenWheel();
-            else if (!lb && IsOpen)
-                CloseWheel(activate: true);
+            if (lb)
+            {
+                if (!lbWasDown)
+                {
+                    lbWasDown = true;
+                    lbHeldSeconds = 0f;
+                    openedThisHold = false;
+                }
 
-            if (!IsOpen)
+                lbHeldSeconds += Time.unscaledDeltaTime;
+                if (!IsOpen && !openedThisHold && lbHeldSeconds >= HoldOpenSeconds)
+                {
+                    OpenWheel();
+                    openedThisHold = true;
+                }
+
+                if (IsOpen)
+                    UpdateSelectionFromStick();
+            }
+            else
+            {
+                if (lbWasDown)
+                {
+                    if (IsOpen)
+                    {
+                        // Only activate if the stick actually moved onto a slice this hold;
+                        // releasing without selecting cancels (avoids stale Chameleon / slot 0).
+                        CloseWheel(activate: selectionMovedThisOpen);
+                    }
+                    else if (!openedThisHold)
+                    {
+                        // Short tap: cast the D-pad / equipped spellbook entry, never wheel slot 0.
+                        CastEquippedSpellFromTap();
+                    }
+                }
+
+                lbWasDown = false;
+                openedThisHold = false;
+                lbHeldSeconds = 0f;
+            }
+        }
+
+        void CastEquippedSpellFromTap()
+        {
+            if (GameManager.Instance == null)
                 return;
 
-            UpdateSelectionFromStick();
+            EntityEffectManager effects = GameManager.Instance.PlayerEffectManager;
+            if (effects == null)
+                return;
+
+            if (GameManager.Instance.PlayerSpellCasting != null
+                && GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
+                return;
+
+            effects.TryInstantCastEquippedSpell();
         }
 
         void OpenWheel()
         {
             IsOpen = true;
+            selectionMovedThisOpen = false;
             if (!slowed && !GameManager.IsGamePaused)
             {
                 savedTimeScale = Time.timeScale > 0.001f ? Time.timeScale : 1f;
@@ -139,7 +200,17 @@ namespace DaggerfallWorkshop.Game
             if (angle < 0f) angle += Mathf.PI * 2f;
             // Map to 8 slices (0 at top, clockwise)
             int index = Mathf.FloorToInt((angle / (Mathf.PI * 2f)) * SlotCount + 0.5f) % SlotCount;
-            SelectedIndex = index;
+            if (index != SelectedIndex)
+            {
+                SelectedIndex = index;
+                selectionMovedThisOpen = true;
+            }
+            else
+            {
+                // Stick is actively pointing at a slice — count as a deliberate selection
+                // even if SelectedIndex already matched from a previous open.
+                selectionMovedThisOpen = true;
+            }
         }
 
         void ActivateSelected()
@@ -174,10 +245,18 @@ namespace DaggerfallWorkshop.Game
                         EffectBundleSettings[] spells = player.GetSpells();
                         if (spells != null && slot.SpellIndex >= 0 && slot.SpellIndex < spells.Length && effects != null)
                         {
+                            // Sync equipped index to the wheel selection, then cast that exact spell
+                            // (same path as short-tap LB / D-pad selection).
                             effects.SetEquippedSpellFromSettings(spells[slot.SpellIndex]);
-                            var bundle = new EntityEffectBundle(spells[slot.SpellIndex], GameManager.Instance.PlayerEntityBehaviour);
-                            effects.SetReadySpell(bundle);
-                            DaggerfallUI.AddHUDText(spells[slot.SpellIndex].Name);
+                            if (GameManager.Instance.PlayerSpellCasting == null
+                                || !GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
+                            {
+                                effects.TryInstantCastEquippedSpell();
+                            }
+                            else
+                            {
+                                DaggerfallUI.AddHUDText(spells[slot.SpellIndex].Name);
+                            }
                         }
                         break;
                     }

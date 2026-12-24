@@ -15,6 +15,17 @@ namespace DaggerfallWorkshop.Game
     {
         float accumulator;
 
+        /// <summary>
+        /// Magicka points granted by the most recent passive tick, consumed by HUDVitals
+        /// so the normal blue bar fills without the rest-style dual gain overlay.
+        /// </summary>
+        public static int PendingPassiveGain { get; private set; }
+
+        public static void ConsumePendingPassiveGain()
+        {
+            PendingPassiveGain = 0;
+        }
+
         void Update()
         {
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.PassiveMagickaRegen)
@@ -57,7 +68,15 @@ namespace DaggerfallWorkshop.Game
             {
                 int grant = Mathf.FloorToInt(accumulator);
                 accumulator -= grant;
-                player.IncreaseMagicka(grant);
+                // Direct CurrentMagicka write (not IncreaseMagicka) + HUD flag so HUDVitals
+                // fills the single regular magicka bar instead of the rest/potion gain overlay.
+                int next = Mathf.Min(max, player.CurrentMagicka + grant);
+                int actual = next - player.CurrentMagicka;
+                if (actual > 0)
+                {
+                    player.CurrentMagicka = next;
+                    PendingPassiveGain += actual;
+                }
             }
         }
     }
