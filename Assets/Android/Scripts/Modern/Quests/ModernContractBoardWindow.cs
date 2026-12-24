@@ -136,7 +136,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 SelectContract(focusIndex);
+            }
 
             // X = spare twist turn-in, Y = full bounty
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))

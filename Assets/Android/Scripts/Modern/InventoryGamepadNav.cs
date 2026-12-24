@@ -33,20 +33,23 @@ namespace DaggerfallWorkshop.Game
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
-            SuppressVirtualCursor = false;
-
             if (window == null || DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableInventoryGridNav)
+            {
+                SuppressVirtualCursor = false;
                 return;
+            }
 
             // Touch mode: let direct taps scroll/click without gamepad focus fighting
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
+                SuppressVirtualCursor = false;
                 HideCompare(window);
                 return;
             }
 
             if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
             {
+                SuppressVirtualCursor = false;
                 HideCompare(window);
                 return;
             }
@@ -54,7 +57,10 @@ namespace DaggerfallWorkshop.Game
             ItemListScroller local = window.ModernLocalScroller;
             ItemListScroller remote = window.ModernRemoteScroller;
             if (local == null)
+            {
+                SuppressVirtualCursor = false;
                 return;
+            }
 
             SuppressVirtualCursor = true;
             local.SelectionHighlightEnabled = true;
@@ -139,35 +145,43 @@ namespace DaggerfallWorkshop.Game
             int dx = 0;
             int dy = 0;
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft)) dx = -1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight)) dx = 1;
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
+            // D-pad and stick share the same initial-delay + repeat-rate hold-to-repeat path.
+            // ItemListScroller.Navigate: positive dy moves down a row — stick up must be dy = -1.
+            int rawDx = 0;
+            int rawDy = 0;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft)) rawDx = -1;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight)) rawDx = 1;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp)) rawDy = -1;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown)) rawDy = 1;
 
             Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
-            int sdx = 0;
-            int sdy = 0;
-            if (stick.x <= -StickDeadzone) sdx = -1;
-            else if (stick.x >= StickDeadzone) sdx = 1;
-            if (stick.y <= -StickDeadzone) sdy = -1;
-            else if (stick.y >= StickDeadzone) sdy = 1;
+            if (rawDx == 0)
+            {
+                if (stick.x <= -StickDeadzone) rawDx = -1;
+                else if (stick.x >= StickDeadzone) rawDx = 1;
+            }
+            if (rawDy == 0)
+            {
+                if (stick.y >= StickDeadzone) rawDy = -1;
+                else if (stick.y <= -StickDeadzone) rawDy = 1;
+            }
 
             float now = Time.unscaledTime;
-            if (sdx != 0 || sdy != 0)
+            if (rawDx != 0 || rawDy != 0)
             {
-                if (sdx != heldDx || sdy != heldDy)
+                if (rawDx != heldDx || rawDy != heldDy)
                 {
-                    heldDx = sdx;
-                    heldDy = sdy;
+                    heldDx = rawDx;
+                    heldDy = rawDy;
                     nextNavTime = now + StickRepeatDelay;
-                    if (dx == 0) dx = sdx;
-                    if (dy == 0) dy = sdy;
+                    dx = rawDx;
+                    dy = rawDy;
                 }
                 else if (now >= nextNavTime)
                 {
                     nextNavTime = now + StickRepeatRate;
-                    if (dx == 0) dx = sdx;
-                    if (dy == 0) dy = sdy;
+                    dx = rawDx;
+                    dy = rawDy;
                 }
             }
             else
@@ -187,6 +201,9 @@ namespace DaggerfallWorkshop.Game
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
                 window.ModernCloseWindow();
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
                 return;
             }
 

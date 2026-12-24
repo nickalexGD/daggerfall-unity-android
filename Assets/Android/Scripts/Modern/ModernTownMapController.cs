@@ -81,8 +81,23 @@ namespace DaggerfallWorkshop.Game
                 Bind(window);
             }
 
-            if (!GamepadMapInput.IsActive && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+            // Sticky Touch/Gamepad: only show the directory overlay while actively in controller mode.
+            // Touch mode keeps the full map clear of the left-side panel.
+            bool controllerUi = AndroidXboxGamepadAdapter.IsGamepadMode
+                && (GamepadMapInput.IsActive || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+                && !AndroidXboxGamepadAdapter.IsTouchMode
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+
+            if (directoryPanel != null)
+                directoryPanel.Enabled = controllerUi;
+            if (statusLabel != null)
+                statusLabel.Enabled = controllerUi;
+            if (!controllerUi)
+            {
+                if (highlightMarker != null)
+                    highlightMarker.Enabled = false;
                 return;
+            }
 
             // Existing pan/zoom already handled in window.Update for left stick / LT-RT.
             // Override: left stick / D-Pad → directory; right stick → pan; LT/RT → zoom (already).
@@ -313,12 +328,13 @@ namespace DaggerfallWorkshop.Game
             if (entries.Count == 0)
                 directoryList.AddItem("(none in category)");
 
-            selectedIndex = 0;
-            if (entries.Count > 0)
-            {
-                directoryList.SelectIndex(0);
-                CenterOnSelected();
-            }
+            // Keep the map centered on the player when first opened / category rebuilt.
+            // Only pan to a directory entry when the user actually navigates (HandleDirectoryNav).
+            selectedIndex = -1;
+            if (directoryList != null)
+                directoryList.SelectNone();
+            if (highlightMarker != null)
+                highlightMarker.Enabled = false;
         }
 
         static void PinSelected()
@@ -349,8 +365,42 @@ namespace DaggerfallWorkshop.Game
             if (boundWindow == null || selectedIndex < 0 || selectedIndex >= entries.Count)
                 return;
             boundWindow.ModernCenterOnWorldPosition(entries[selectedIndex].WorldPos);
-            if (highlightMarker != null)
+            UpdateHighlightMarker();
+        }
+
+        static void UpdateHighlightMarker()
+        {
+            if (highlightMarker == null || boundWindow == null)
+                return;
+            if (selectedIndex < 0 || selectedIndex >= entries.Count)
+            {
+                highlightMarker.Enabled = false;
+                return;
+            }
+
+            // Position the gold box over the selected directory row (not a stray 10×10 at origin).
+            if (directoryPanel != null && directoryList != null)
+            {
+                float rowH = directoryList.Size.y / Mathf.Max(1, directoryList.RowsDisplayed);
+                int visualIndex = selectedIndex;
+                if (directoryList.ScrollIndex > 0)
+                    visualIndex = selectedIndex - directoryList.ScrollIndex;
+                if (visualIndex < 0 || visualIndex >= directoryList.RowsDisplayed)
+                {
+                    highlightMarker.Enabled = false;
+                    return;
+                }
+
                 highlightMarker.Enabled = true;
+                highlightMarker.Position = new Vector2(
+                    directoryPanel.Position.x + 1f,
+                    directoryPanel.Position.y + 14f + visualIndex * rowH);
+                highlightMarker.Size = new Vector2(directoryPanel.Size.x - 2f, Mathf.Max(8f, rowH));
+            }
+            else
+            {
+                highlightMarker.Enabled = false;
+            }
         }
 
         static void RefreshStatus()

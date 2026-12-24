@@ -385,9 +385,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Update();
 
-            // Toggle window closed with same hotkey used to open it
-            if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp()
-                || (GamepadMapInput.IsActive && GamepadMapInput.BackPressed))
+            // Back / B: step out of a region first; only close the whole map from the world view.
+            // ConsumeBackButton after a region step-back so the matching B release does not also CloseWindow.
+            if (GamepadMapInput.IsActive && GamepadMapInput.BackPressed)
+            {
+                if (RegionSelected)
+                {
+                    CloseRegionPanel();
+                    InputManager.Instance.ConsumeBackButton();
+                }
+                else
+                {
+                    CloseWindow();
+                    InputManager.Instance.ConsumeBackButton();
+                }
+            }
+            else if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp())
             {
                 if (RegionSelected)
                     CloseRegionPanel();

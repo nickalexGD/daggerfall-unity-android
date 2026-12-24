@@ -211,6 +211,10 @@ namespace DaggerfallWorkshop.Game
 
         bool isPaused;
         bool wasPaused;
+        // When a gamepad menu handler consumes B to pop/step-back, swallow the matching
+        // GetBackButtonUp and suppress Jump until B is fully released (then pressed fresh).
+        bool suppressBackButtonUp;
+        bool suppressJumpUntilBackRelease;
         float inputWaitTimer;
         float horizontal;
         float vertical;
@@ -769,6 +773,7 @@ namespace DaggerfallWorkshop.Game
             FindInputAxisActions();
             AndroidXboxGamepadAdapter.InjectSpecialActions(currentActions);
             AndroidXboxGamepadAdapter.FilterConflictingActions(currentActions);
+            ApplyBackButtonJumpSuppression();
 
             // Update look impulse
             UpdateLook();
@@ -1274,17 +1279,87 @@ namespace DaggerfallWorkshop.Game
 
         public bool GetMouseButtonDown(int button)
         {
-            return CapturedInput.GetMouseButtonDown(button) || (EnableController && GetKeyDown(joystickUICache[button], false));
+            if (CapturedInput.GetMouseButtonDown(button))
+                return true;
+            if (!EnableController)
+                return false;
+            // Focus-nav / map gamepad handlers own A — do not also synthesize a click under the hidden cursor.
+            // Real touch / mouse clicks still arrive via CapturedInput above.
+            if (button == 0 && ShouldBlockControllerMouseClick())
+                return false;
+            return GetKeyDown(joystickUICache[button], false);
         }
 
         public bool GetMouseButtonUp(int button)
         {
-            return CapturedInput.GetMouseButtonUp(button) || (EnableController && GetKeyUp(joystickUICache[button], false));
+            if (CapturedInput.GetMouseButtonUp(button))
+                return true;
+            if (!EnableController)
+                return false;
+            if (button == 0 && ShouldBlockControllerMouseClick())
+                return false;
+            return GetKeyUp(joystickUICache[button], false);
         }
 
         public bool GetMouseButton(int button)
         {
-            return CapturedInput.GetMouseButton(button) || (EnableController && GetKey(joystickUICache[button], false));
+            if (CapturedInput.GetMouseButton(button))
+                return true;
+            if (!EnableController)
+                return false;
+            if (button == 0 && ShouldBlockControllerMouseClick())
+                return false;
+            return GetKey(joystickUICache[button], false);
+        }
+
+        /// <summary>
+        /// Call when a gamepad UI handler consumes B to close or step back a menu layer.
+        /// Suppresses the matching GetBackButtonUp (so the window underneath does not also close)
+        /// and suppresses Jump until B is fully released.
+        /// </summary>
+        public void ConsumeBackButton()
+        {
+            suppressBackButtonUp = true;
+            suppressJumpUntilBackRelease = true;
+        }
+
+        static bool ShouldBlockControllerMouseClick()
+        {
+            if (UniversalMenuGamepadNav.SuppressVirtualCursor
+                || InventoryGamepadNav.SuppressVirtualCursor
+                || GamepadTalkNavigator.SuppressVirtualCursor)
+                return true;
+
+            // Cursor-free map nav also owns A (travel / automap gamepad handlers)
+            if (GamepadMapInput.IsActive && !AndroidXboxGamepadAdapter.IsTouchMode)
+                return true;
+
+            return false;
+        }
+
+        void ApplyBackButtonJumpSuppression()
+        {
+            bool backHeld = GetBackButton()
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxB);
+
+            if (suppressJumpUntilBackRelease)
+            {
+                // Cleared once B / Back is fully released — next press can Jump again
+                if (!backHeld)
+                    suppressJumpUntilBackRelease = false;
+                else
+                    currentActions.RemoveAll(a => a == Actions.Jump);
+            }
+
+            // Safety-clear the Up latch only after release when there is no Up edge this frame.
+            // On the release frame upEdge is true — keep the latch so GetBackButtonUp can swallow it.
+            if (suppressBackButtonUp && !backHeld)
+            {
+                bool upEdge = Input.GetKeyUp(KeyCode.Escape)
+                    || (EnableController && GetKeyUp(joystickUICache[3], false));
+                if (!upEdge)
+                    suppressBackButtonUp = false;
+            }
         }
 
         public bool GetBackButtonDown()
@@ -1294,7 +1369,15 @@ namespace DaggerfallWorkshop.Game
 
         public bool GetBackButtonUp()
         {
-            return Input.GetKeyUp(KeyCode.Escape) || (EnableController && GetKeyUp(joystickUICache[3], false));
+            bool up = Input.GetKeyUp(KeyCode.Escape) || (EnableController && GetKeyUp(joystickUICache[3], false));
+            if (suppressBackButtonUp)
+            {
+                // Swallow the matching release
+                if (up)
+                    suppressBackButtonUp = false;
+                return false;
+            }
+            return up;
         }
 
         public bool GetBackButton()

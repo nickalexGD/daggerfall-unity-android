@@ -289,11 +289,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             if (acceptNav)
             {
-                bool dpadUp = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp);
-                bool dpadDown = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown);
-                bool dpadLeft = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft);
-                bool dpadRight = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight);
-                bool aSelect = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                // External gamepad navigators own D-Pad/A — ListBox must not also step/activate.
+                bool externalNav = UniversalMenuGamepadNav.SuppressVirtualCursor
+                    || GamepadTalkNavigator.SuppressVirtualCursor;
+
+                bool dpadUp = !externalNav && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp);
+                bool dpadDown = !externalNav && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown);
+                bool dpadLeft = !externalNav && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft);
+                bool dpadRight = !externalNav && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight);
+                bool aSelect = !externalNav && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA);
 
                 if (DaggerfallUI.Instance.LastKeyCode == KeyCode.UpArrow || dpadUp)
                     SelectPrevious();

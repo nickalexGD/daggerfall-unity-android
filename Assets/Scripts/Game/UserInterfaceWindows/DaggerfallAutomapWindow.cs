@@ -777,6 +777,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (GamepadMapInput.BackPressed)
                 {
                     CloseWindow();
+                    InputManager.Instance.ConsumeBackButton();
                     return;
                 }
 

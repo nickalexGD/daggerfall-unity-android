@@ -514,11 +514,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             screenOrientationMode = AddSlider(rightPanel, "screenOrientationMode",
                 DaggerfallUnity.Settings.ScreenOrientationMode, TextManager.Instance.GetLocalizedTextList("screenOrientationModes", TextCollections.TextSettings));
-            screenOrientationMode.OnMouseUp += ScreenOrientation_OnScroll;
+            // OnScroll covers mouse drag and controller LT/RT (HorizontalSlider.Value)
+            screenOrientationMode.OnScroll += ScreenOrientation_OnScrollChanged;
 
             androidThermalMode = AddSlider(rightPanel, "androidThermalMode",
                 DaggerfallUnity.Settings.AndroidThermalMode, VisualPresetApplier.ThermalModeLabels);
-            androidThermalMode.OnMouseUp += AndroidThermalMode_OnScroll;
+            androidThermalMode.OnScroll += AndroidThermalMode_OnScrollChanged;
 
             dungeonLightShadows = AddCheckbox(rightPanel, "dungeonLightShadows", DaggerfallUnity.Settings.DungeonLightShadows);
             interiorLightShadows = AddCheckbox(rightPanel, "interiorLightShadows", DaggerfallUnity.Settings.InteriorLightShadows);
@@ -703,6 +704,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             DaggerfallUnity.Settings.ScreenOrientationMode = screenOrientationMode.ScrollIndex;
             DaggerfallUnity.Settings.AndroidThermalMode = androidThermalMode.ScrollIndex;
+            // Apply live on save as well (controller LT/RT already applied via OnScroll)
+            GameManager.UpdateScreenOrientation();
+            VisualPresetApplier.ApplyThermalProfile(DaggerfallUnity.Settings.AndroidThermalMode);
 
             DaggerfallUnity.Settings.DungeonLightShadows = dungeonLightShadows.IsChecked;
             DaggerfallUnity.Settings.InteriorLightShadows = interiorLightShadows.IsChecked;
@@ -1247,14 +1251,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             applyScreenChanges = true;
         }
-        private void ScreenOrientation_OnScroll(BaseScreenComponent sender, Vector2 position)
+        private void ScreenOrientation_OnScrollChanged()
         {
+            ApplyScreenOrientationLive();
+        }
+
+        private void AndroidThermalMode_OnScrollChanged()
+        {
+            ApplyAndroidThermalModeLive();
+        }
+
+        void ApplyScreenOrientationLive()
+        {
+            if (screenOrientationMode == null)
+                return;
             DaggerfallUnity.Settings.ScreenOrientationMode = screenOrientationMode.Value;
             GameManager.UpdateScreenOrientation();
         }
 
-        private void AndroidThermalMode_OnScroll(BaseScreenComponent sender, Vector2 position)
+        void ApplyAndroidThermalModeLive()
         {
+            if (androidThermalMode == null)
+                return;
+
             int mode = androidThermalMode.ScrollIndex;
             VisualPresetApplier.ApplyThermalProfile(mode);
 

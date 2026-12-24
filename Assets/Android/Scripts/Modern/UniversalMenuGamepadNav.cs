@@ -58,10 +58,13 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            SuppressVirtualCursor = false;
+            // Keep SuppressVirtualCursor sticky for the whole time we own a window so ListBox /
+            // BaseScreenComponent (which may Update before this MonoBehaviour) do not also
+            // consume the same D-Pad / A edges. Only clear when we actually release.
 
             if (DaggerfallUI.UIManager == null)
             {
+                ReleaseWindow();
                 TearDownOverlay();
                 return;
             }
@@ -69,8 +72,7 @@ namespace DaggerfallWorkshop.Game
             IUserInterfaceWindow top = DaggerfallUI.UIManager.TopWindow;
             if (!ShouldHandle(top))
             {
-                if (boundWindow != null)
-                    ReleaseWindow();
+                ReleaseWindow();
                 return;
             }
 
@@ -100,7 +102,10 @@ namespace DaggerfallWorkshop.Game
 
             UserInterfaceWindow window = top as UserInterfaceWindow;
             if (window == null)
+            {
+                ReleaseWindow();
                 return;
+            }
 
             if (boundWindow != top)
                 BindWindow(window);
@@ -128,9 +133,18 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is DaggerfallExteriorAutomapWindow)
                 return false;
+            if (top is DaggerfallTravelMapWindow)
+                return false;
             if (top is DaggerfallTalkWindow)
                 return false;
             if (top is ModernLocalLeadsWindow)
+                return false;
+            // Custom quest / dialogue windows own their own A/B / D-Pad handlers
+            if (top is ModernChronicleWindow)
+                return false;
+            if (top is ModernBranchingChoiceWindow)
+                return false;
+            if (top is ModernContractBoardWindow)
                 return false;
             // Visual Showcase owns its own deterministic grid navigator
             if (top is VisualShowcaseWindow)
@@ -297,6 +311,7 @@ namespace DaggerfallWorkshop.Game
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 ActivateFocused();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 return;
             }
 
@@ -307,6 +322,9 @@ namespace DaggerfallWorkshop.Game
                 if (popup != null && popup.AllowCancel)
                     return;
                 TryClose(window);
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
             }
         }
 
@@ -382,6 +400,7 @@ namespace DaggerfallWorkshop.Game
             HorizontalSlider slider = focused as HorizontalSlider;
             if (slider != null)
             {
+                // HorizontalSlider.Value fires OnScroll — Advanced Settings hooks apply thermal/orientation live
                 slider.Value = slider.Value + dir;
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 return;

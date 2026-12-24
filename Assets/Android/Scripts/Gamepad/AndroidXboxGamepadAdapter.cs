@@ -346,6 +346,16 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Clear a button-down edge for the rest of this frame so an underlying UI window
+        /// does not also see the same A/B press after a menu closes or confirms.
+        /// </summary>
+        public static void ConsumeButtonDown(int index)
+        {
+            if (index >= 0 && index < buttonDown.Length)
+                buttonDown[index] = false;
+        }
+
+        /// <summary>
         /// Whether a KeyCode is an Android phantom keyboard event that should be ignored while a gamepad is active.
         /// Only filters when the corresponding gamepad control is (or was just) pressed, so a real keyboard still works.
         /// </summary>

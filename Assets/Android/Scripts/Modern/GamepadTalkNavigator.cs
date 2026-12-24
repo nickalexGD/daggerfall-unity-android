@@ -41,11 +41,12 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            SuppressVirtualCursor = false;
+            // Keep SuppressVirtualCursor sticky while bound so ListBox does not also step D-Pad.
 
             if (DaggerfallUI.UIManager == null)
             {
                 bound = false;
+                SuppressVirtualCursor = false;
                 return;
             }
 
@@ -53,18 +54,21 @@ namespace DaggerfallWorkshop.Game
             if (talk == null)
             {
                 bound = false;
+                SuppressVirtualCursor = false;
                 return;
             }
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
                 bound = false;
+                SuppressVirtualCursor = false;
                 return;
             }
 
             if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
             {
                 bound = false;
+                SuppressVirtualCursor = false;
                 return;
             }
 
@@ -73,6 +77,7 @@ namespace DaggerfallWorkshop.Game
             if (rightStick.sqrMagnitude > 0.35f * 0.35f)
             {
                 bound = false;
+                SuppressVirtualCursor = false;
                 return;
             }
 
@@ -168,6 +173,9 @@ namespace DaggerfallWorkshop.Game
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
                 talk.GamepadLeaveOrBack();
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
             }
         }
 
@@ -380,6 +388,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
                 || Input.GetKeyDown(KeyCode.Return))
             {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 Confirm(focusIndex);
             }
         }

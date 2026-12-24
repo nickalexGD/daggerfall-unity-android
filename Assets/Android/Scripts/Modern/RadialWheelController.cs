@@ -51,6 +51,7 @@ namespace DaggerfallWorkshop.Game
         bool lbWasDown;
         bool openedThisHold;
         bool selectionMovedThisOpen;
+        bool stickWasNeutralThisOpen;
         float lbHeldSeconds;
 
         void Awake()
@@ -166,6 +167,12 @@ namespace DaggerfallWorkshop.Game
         {
             IsOpen = true;
             selectionMovedThisOpen = false;
+            // Require stick to pass through neutral after open so walking (tilted left stick)
+            // does not immediately lock a slot when LB is held.
+            float threshSq = StickSelectThreshold * StickSelectThreshold;
+            stickWasNeutralThisOpen =
+                AndroidXboxGamepadAdapter.RightStick.sqrMagnitude < threshSq
+                && AndroidXboxGamepadAdapter.LeftStick.sqrMagnitude < threshSq;
             if (!slowed && !GameManager.IsGamePaused)
             {
                 savedTimeScale = Time.timeScale > 0.001f ? Time.timeScale : 1f;
@@ -191,11 +198,35 @@ namespace DaggerfallWorkshop.Game
 
         void UpdateSelectionFromStick()
         {
-            Vector2 stick = AndroidXboxGamepadAdapter.RightStick;
-            if (stick.sqrMagnitude < StickSelectThreshold * StickSelectThreshold)
-                stick = AndroidXboxGamepadAdapter.LeftStick;
-            if (stick.sqrMagnitude < StickSelectThreshold * StickSelectThreshold)
+            float threshSq = StickSelectThreshold * StickSelectThreshold;
+
+            // Prefer right stick for radial selection; left stick is a fallback only.
+            Vector2 right = AndroidXboxGamepadAdapter.RightStick;
+            Vector2 left = AndroidXboxGamepadAdapter.LeftStick;
+            bool rightActive = right.sqrMagnitude >= threshSq;
+            bool leftActive = left.sqrMagnitude >= threshSq;
+
+            if (!rightActive && !leftActive)
+            {
+                stickWasNeutralThisOpen = true;
                 return;
+            }
+
+            // Left-stick fallback: ignore until stick has been neutral since the wheel opened,
+            // so movement while tapping/holding LB never fires an unintended slot.
+            Vector2 stick;
+            if (rightActive)
+            {
+                stick = right;
+            }
+            else if (stickWasNeutralThisOpen)
+            {
+                stick = left;
+            }
+            else
+            {
+                return;
+            }
 
             float angle = Mathf.Atan2(stick.x, stick.y); // 0 = up
             if (angle < 0f) angle += Mathf.PI * 2f;

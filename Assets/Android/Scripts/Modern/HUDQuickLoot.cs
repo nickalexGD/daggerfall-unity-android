@@ -23,8 +23,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
         readonly List<TextLabel> rowLabels = new List<TextLabel>(12);
         readonly TextLabel hintLabel = new TextLabel();
 
+        const int VisibleRows = 8;
+
         DaggerfallLoot activeLoot;
         int highlight;
+        int scrollOffset;
         readonly List<DaggerfallUnityItem> cachedItems = new List<DaggerfallUnityItem>(16);
 
         public HUDQuickLoot()
@@ -48,7 +51,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             titleLabel.ShadowColor = Color.clear;
             Components.Add(titleLabel);
 
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < VisibleRows; i++)
             {
                 var row = new TextLabel();
                 row.Position = new Vector2(6, 14 + i * 8);
@@ -108,6 +111,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 activeLoot = loot;
                 highlight = 0;
+                scrollOffset = 0;
             }
 
             RebuildCache();
@@ -122,20 +126,47 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (highlight >= cachedItems.Count)
                 highlight = cachedItems.Count - 1;
             if (highlight < 0) highlight = 0;
+            EnsureHighlightVisible();
 
             for (int i = 0; i < rowLabels.Count; i++)
             {
-                if (i >= cachedItems.Count)
+                int itemIndex = scrollOffset + i;
+                if (itemIndex >= cachedItems.Count)
                 {
                     rowLabels[i].Text = string.Empty;
                     continue;
                 }
-                bool sel = i == highlight;
+                bool sel = itemIndex == highlight;
+                string prefix = sel ? "> " : "  ";
+                // Subtle scroll indicators when more items exist above/below the window
+                if (i == 0 && scrollOffset > 0)
+                    prefix = sel ? ">↑" : " ↑";
+                else if (i == VisibleRows - 1 && scrollOffset + VisibleRows < cachedItems.Count)
+                    prefix = sel ? ">↓" : " ↓";
+
                 rowLabels[i].TextColor = sel ? new Color(1f, 0.92f, 0.55f) : new Color(0.88f, 0.88f, 0.86f);
-                rowLabels[i].Text = (sel ? "> " : "  ") + Truncate(cachedItems[i].LongName, 18);
+                rowLabels[i].Text = prefix + Truncate(cachedItems[itemIndex].LongName, 17);
             }
 
             HandleInput();
+        }
+
+        void EnsureHighlightVisible()
+        {
+            if (cachedItems.Count <= VisibleRows)
+            {
+                scrollOffset = 0;
+                return;
+            }
+
+            if (highlight < scrollOffset)
+                scrollOffset = highlight;
+            else if (highlight >= scrollOffset + VisibleRows)
+                scrollOffset = highlight - VisibleRows + 1;
+
+            int maxOffset = Mathf.Max(0, cachedItems.Count - VisibleRows);
+            if (scrollOffset < 0) scrollOffset = 0;
+            if (scrollOffset > maxOffset) scrollOffset = maxOffset;
         }
 
         void HandleInput()
@@ -143,11 +174,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp))
             {
                 highlight = (highlight - 1 + cachedItems.Count) % cachedItems.Count;
+                EnsureHighlightVisible();
                 SuppressMapRest();
             }
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown))
             {
                 highlight = (highlight + 1) % cachedItems.Count;
+                EnsureHighlightVisible();
                 SuppressMapRest();
             }
 
@@ -217,6 +250,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             activeLoot = null;
             Enabled = false;
             highlight = 0;
+            scrollOffset = 0;
             cachedItems.Clear();
         }
 
