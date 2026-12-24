@@ -144,6 +144,8 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernBranchingChoiceWindow)
                 return false;
+            if (top is DragonParleyChoiceWindow)
+                return false;
             if (top is ModernContractBoardWindow)
                 return false;
             // Modern Android menu overlays own their own A/B / D-Pad handlers

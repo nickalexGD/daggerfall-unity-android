@@ -196,12 +196,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
                 || Input.GetKeyDown(KeyCode.Return))
             {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 ConfirmChoice(focusIndex);
             }
         }
 
         public override void CancelWindow()
         {
+            if (InputManager.Instance != null)
+                InputManager.Instance.ConsumeBackButton();
             if (DragonParleyController.Instance != null)
                 DragonParleyController.Instance.OnParleyCancelled();
             base.CancelWindow();
