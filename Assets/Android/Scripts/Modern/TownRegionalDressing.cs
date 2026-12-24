@@ -27,11 +27,14 @@ namespace DaggerfallWorkshop.Game
         readonly HashSet<int> dressedMapIds = new HashSet<int>();
         GameObject activeDressingRoot;
         ParticleSystem dungeonMist;
+        ParticleSystem brazierEmbersLeft;
+        ParticleSystem brazierEmbersRight;
         Light dungeonTorchLeft;
         Light dungeonTorchRight;
         float torchFlickerPhase;
         Material mistMat;
         Texture2D softCircle;
+        const float BrazierLightIntensity = 2.2f;
 
         // Conservative native flat records (nature archives vary by climate — record indices are typical shrubs/trees/rocks)
         static readonly int[] NatureTreeRecords = { 0, 1, 2, 3, 4, 5 };
@@ -105,9 +108,9 @@ namespace DaggerfallWorkshop.Game
             float flicker = 1f + 0.12f * Mathf.Sin(torchFlickerPhase * 7.3f)
                 + 0.08f * Mathf.Sin(torchFlickerPhase * 13.1f + 1.7f);
             if (dungeonTorchLeft != null && dungeonTorchLeft.enabled)
-                dungeonTorchLeft.intensity = 1.6f * flicker;
+                dungeonTorchLeft.intensity = BrazierLightIntensity * flicker;
             if (dungeonTorchRight != null && dungeonTorchRight.enabled)
-                dungeonTorchRight.intensity = 1.6f * (1f + 0.12f * Mathf.Sin(torchFlickerPhase * 7.3f + 0.9f)
+                dungeonTorchRight.intensity = BrazierLightIntensity * (1f + 0.12f * Mathf.Sin(torchFlickerPhase * 7.3f + 0.9f)
                     + 0.08f * Mathf.Sin(torchFlickerPhase * 13.1f + 2.4f));
         }
 
@@ -148,7 +151,11 @@ namespace DaggerfallWorkshop.Game
             activeDressingRoot.transform.SetParent(locationTransform, false);
 
             var type = location.MapTableData.LocationType;
-            if (IsDungeonExterior(type) || type == DFRegion.LocationTypes.Graveyard || type == DFRegion.LocationTypes.Coven)
+            bool dungeonDressing = IsDungeonExterior(type)
+                || (location.HasDungeon && !TownTopographyController.IsTerraceEligible(type))
+                || type == DFRegion.LocationTypes.Graveyard
+                || type == DFRegion.LocationTypes.Coven;
+            if (dungeonDressing)
             {
                 DressDungeonEntrance(location, locationTransform);
             }
@@ -281,36 +288,40 @@ namespace DaggerfallWorkshop.Game
                 doorNormal = Vector3.forward;
             doorNormal.Normalize();
             Vector3 right = Vector3.Cross(Vector3.up, doorNormal).normalized;
+            float doorRefY = doorPos.y;
 
             List<Vector3> doorLocals = CollectDoorPositions(locationTransform);
 
-            // Twin flanking braziers / standing torches — grounded, clear of the doorway path
-            Vector3 leftBrazierWorld = GroundWorldPos(doorPos + doorNormal * 2.2f - right * 2.5f);
-            Vector3 rightBrazierWorld = GroundWorldPos(doorPos + doorNormal * 2.2f + right * 2.5f);
+            // Twin flanking standing braziers — grounded near doorway height (not keep roof).
+            Vector3 leftBrazierWorld = GroundWorldPosNear(doorPos + doorNormal * 2.4f - right * 2.2f, doorRefY);
+            Vector3 rightBrazierWorld = GroundWorldPosNear(doorPos + doorNormal * 2.4f + right * 2.2f, doorRefY);
             Vector3 leftBrazierLocal = locationTransform.InverseTransformPoint(leftBrazierWorld);
             Vector3 rightBrazierLocal = locationTransform.InverseTransformPoint(rightBrazierWorld);
 
             var leftFlat = SpawnFlat(
                 TextureReader.LightsTextureArchive,
                 LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)],
-                leftBrazierLocal, locationTransform);
+                leftBrazierLocal, locationTransform, doorRefY);
             var rightFlat = SpawnFlat(
                 TextureReader.LightsTextureArchive,
                 LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)],
-                rightBrazierLocal, locationTransform);
+                rightBrazierLocal, locationTransform, doorRefY);
 
-            EnsureDungeonTorch(ref dungeonTorchLeft, "DungeonEntranceTorchL",
-                (leftFlat != null ? leftFlat.transform.position : leftBrazierWorld) + Vector3.up * 1.5f);
-            EnsureDungeonTorch(ref dungeonTorchRight, "DungeonEntranceTorchR",
-                (rightFlat != null ? rightFlat.transform.position : rightBrazierWorld) + Vector3.up * 1.5f);
+            Vector3 leftWorld = leftFlat != null ? leftFlat.transform.position : leftBrazierWorld;
+            Vector3 rightWorld = rightFlat != null ? rightFlat.transform.position : rightBrazierWorld;
 
-            // Weathered framing trees, dead trunks, and boulders flanking the approach
+            EnsureDungeonTorch(ref dungeonTorchLeft, "DungeonEntranceTorchL", leftWorld + Vector3.up * 1.55f);
+            EnsureDungeonTorch(ref dungeonTorchRight, "DungeonEntranceTorchR", rightWorld + Vector3.up * 1.55f);
+            EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * 1.35f);
+            EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * 1.35f);
+
+            // Weathered framing trees / rocks flanking the approach — same doorway height band
             for (int i = 0; i < 8; i++)
             {
                 float side = (i % 2 == 0) ? -1f : 1f;
                 float along = 4.5f + (i / 2) * 1.5f + (float)rng.NextDouble() * 0.8f;
                 float lateral = 4f + (float)rng.NextDouble() * 3.5f;
-                Vector3 world = GroundWorldPos(doorPos + doorNormal * along + right * (side * lateral));
+                Vector3 world = GroundWorldPosNear(doorPos + doorNormal * along + right * (side * lateral), doorRefY);
                 Vector3 lp = locationTransform.InverseTransformPoint(world);
                 if (IsNearDoor(lp, doorLocals, DoorClearRadius + 1f))
                     continue;
@@ -319,12 +330,12 @@ namespace DaggerfallWorkshop.Game
                 int record = rock
                     ? NatureRockRecords[rng.Next(0, NatureRockRecords.Length)]
                     : NatureTreeRecords[rng.Next(0, NatureTreeRecords.Length)];
-                SpawnFlat(natureArchive, record, lp, locationTransform);
+                SpawnFlat(natureArchive, record, lp, locationTransform, doorRefY);
             }
 
-            // Clearly visible rolling ground mist at the dungeon mouth
-            Vector3 mistWorld = GroundWorldPos(doorPos + doorNormal * 1.5f);
-            mistWorld.y += 0.5f;
+            // Rolling low ground mist right across the dungeon mouth
+            Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * 1.8f, doorRefY);
+            mistWorld.y += 0.45f;
             EnsureDungeonMist(locationTransform.InverseTransformPoint(mistWorld));
         }
 
@@ -336,13 +347,83 @@ namespace DaggerfallWorkshop.Game
                 go.transform.SetParent(activeDressingRoot != null ? activeDressingRoot.transform : transform, false);
                 torch = go.AddComponent<Light>();
                 torch.type = LightType.Point;
-                torch.color = new Color(1f, 0.62f, 0.282f); // #FF9E48 warm amber-orange
-                torch.range = 12f;
-                torch.intensity = 1.6f;
+                torch.color = new Color(1f, 0.55f, 0.22f); // warm amber-orange
+                torch.range = 14f;
+                torch.intensity = BrazierLightIntensity;
                 torch.shadows = LightShadows.None;
             }
             torch.transform.position = worldPos;
             torch.enabled = true;
+        }
+
+        void EnsureBrazierEmbers(ref ParticleSystem embers, string name, Vector3 worldPos)
+        {
+            if (activeDressingRoot == null)
+                return;
+
+            EnsureSoftParticleMaterial();
+            if (mistMat == null)
+                return;
+
+            if (embers == null)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(activeDressingRoot.transform, false);
+                embers = go.AddComponent<ParticleSystem>();
+                var rend = go.GetComponent<ParticleSystemRenderer>();
+                if (rend != null)
+                {
+                    rend.sharedMaterial = mistMat;
+                    rend.renderMode = ParticleSystemRenderMode.Billboard;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                }
+
+                var main = embers.main;
+                main.loop = true;
+                main.playOnAwake = true;
+                main.maxParticles = 18;
+                main.startLifetime = 0.85f;
+                main.startSize = 0.22f;
+                main.startSpeed = 0.55f;
+                main.startColor = new Color(1f, 0.55f, 0.18f, 0.85f);
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.gravityModifier = -0.15f;
+
+                var emission = embers.emission;
+                emission.rateOverTime = 10f;
+
+                var shape = embers.shape;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 12f;
+                shape.radius = 0.08f;
+
+                var colorOverLifetime = embers.colorOverLifetime;
+                colorOverLifetime.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(1f, 0.85f, 0.35f), 0f),
+                        new GradientColorKey(new Color(1f, 0.35f, 0.08f), 0.55f),
+                        new GradientColorKey(new Color(0.25f, 0.08f, 0.02f), 1f),
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0.9f, 0f),
+                        new GradientAlphaKey(0.65f, 0.4f),
+                        new GradientAlphaKey(0f, 1f),
+                    });
+                colorOverLifetime.color = grad;
+
+                var sizeOverLifetime = embers.sizeOverLifetime;
+                sizeOverLifetime.enabled = true;
+                sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.15f));
+            }
+
+            embers.transform.position = worldPos;
+            if (!embers.isPlaying)
+                embers.Play(true);
         }
 
         void EnsureDungeonMist(Vector3 localPos)
@@ -350,16 +431,9 @@ namespace DaggerfallWorkshop.Game
             if (activeDressingRoot == null)
                 return;
 
-            if (softCircle == null)
-                softCircle = CreateSoftCircle(48);
+            EnsureSoftParticleMaterial();
             if (mistMat == null)
-            {
-                Shader shader = Shader.Find("Particles/Standard Unlit");
-                if (shader == null) shader = Shader.Find("Legacy Shaders/Particles/Additive");
-                if (shader == null) shader = Shader.Find("Sprites/Default");
-                mistMat = new Material(shader);
-                mistMat.mainTexture = softCircle;
-            }
+                return;
 
             if (dungeonMist == null)
             {
@@ -369,9 +443,10 @@ namespace DaggerfallWorkshop.Game
                 var rend = go.GetComponent<ParticleSystemRenderer>();
                 if (rend != null)
                 {
-                    rend.material = mistMat;
+                    rend.sharedMaterial = mistMat;
                     rend.renderMode = ParticleSystemRenderMode.Billboard;
                     rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
                 }
                 var main = dungeonMist.main;
                 main.loop = true;
@@ -392,6 +467,34 @@ namespace DaggerfallWorkshop.Game
             dungeonMist.transform.localPosition = localPos;
             if (!dungeonMist.isPlaying)
                 dungeonMist.Play(true);
+        }
+
+        void EnsureSoftParticleMaterial()
+        {
+            if (softCircle == null)
+                softCircle = CreateSoftCircle(48);
+            if (mistMat != null)
+                return;
+
+            // Prefer shaders always present in Android IL2CPP builds (see GraphicsSettings
+            // m_AlwaysIncludedShaders). Particles/Standard Unlit is stripped otherwise.
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("UI/Default");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Transparent");
+            if (shader == null)
+            {
+                Debug.LogWarning("TownRegionalDressing: no soft particle shader available.");
+                return;
+            }
+
+            mistMat = new Material(shader);
+            mistMat.mainTexture = softCircle;
+            if (mistMat.HasProperty("_Color"))
+                mistMat.SetColor("_Color", Color.white);
+            if (mistMat.HasProperty("_TintColor"))
+                mistMat.SetColor("_TintColor", new Color(1f, 1f, 1f, 0.5f));
         }
 
         void PickSettlementProp(System.Random rng, bool desert, bool mountain, bool swamp, bool wealthy, int natureArchive, out int archive, out int record)
@@ -430,14 +533,19 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        GameObject SpawnFlat(int archive, int record, Vector3 localPos, Transform locationTransform)
+        GameObject SpawnFlat(int archive, int record, Vector3 localPos, Transform locationTransform, float groundRefY = float.NaN)
         {
             if (activeDressingRoot == null || locationTransform == null)
                 return null;
             try
             {
-                // Snap to terrain so props are not buried on sloped dungeon mounds
-                Vector3 world = GroundWorldPos(locationTransform.TransformPoint(localPos));
+                // Snap to terrain. When groundRefY is supplied (dungeon entrances), stay in the
+                // doorway height band so fortress roofs/walls are never chosen.
+                Vector3 world = locationTransform.TransformPoint(localPos);
+                if (!float.IsNaN(groundRefY))
+                    world = GroundWorldPosNear(world, groundRefY);
+                else
+                    world = GroundWorldPos(world);
                 localPos = locationTransform.InverseTransformPoint(world);
 
                 GameObject go = GameObjectHelper.CreateDaggerfallBillboardGameObject(archive, record, activeDressingRoot.transform);
@@ -464,6 +572,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Raycast down onto terrain/collision so props sit flush on the surface.
+        /// Prefer GroundWorldPosNear near tall dungeon keeps — a high cast hits roofs.
         /// </summary>
         static Vector3 GroundWorldPos(Vector3 worldPos)
         {
@@ -472,6 +581,45 @@ namespace DaggerfallWorkshop.Game
             if (Physics.Raycast(origin, Vector3.down, out hit, 200f))
                 return hit.point;
             return worldPos;
+        }
+
+        /// <summary>
+        /// Ground near a reference doorway height. Casts from refY + 3.5f and picks the
+        /// highest hit within [refY - 5, refY + 2.5], falling back to refY. Avoids
+        /// fortress/keep roofs that a +60f cast would hit on DungeonKeep exteriors.
+        /// </summary>
+        static Vector3 GroundWorldPosNear(Vector3 worldPos, float refY)
+        {
+            Vector3 origin = new Vector3(worldPos.x, refY + 3.5f, worldPos.z);
+            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 12f);
+            float bestY = float.NegativeInfinity;
+            Vector3 bestPoint = new Vector3(worldPos.x, refY, worldPos.z);
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                float y = hits[i].point.y;
+                if (y < refY - 5f || y > refY + 2.5f)
+                    continue;
+                if (y > bestY)
+                {
+                    bestY = y;
+                    bestPoint = hits[i].point;
+                    found = true;
+                }
+            }
+
+            if (found)
+                return bestPoint;
+
+            RaycastHit hit;
+            if (Physics.Raycast(origin, Vector3.down, out hit, 12f)
+                && hit.point.y >= refY - 5f
+                && hit.point.y <= refY + 2.5f)
+            {
+                return hit.point;
+            }
+
+            return new Vector3(worldPos.x, refY, worldPos.z);
         }
 
         /// <summary>
@@ -564,6 +712,8 @@ namespace DaggerfallWorkshop.Game
                 activeDressingRoot = null;
             }
             dungeonMist = null;
+            brazierEmbersLeft = null;
+            brazierEmbersRight = null;
             dungeonTorchLeft = null;
             dungeonTorchRight = null;
         }
