@@ -62,8 +62,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddActionButton(10, 30, 135, 14, "Large City — Daggerfall", () => TeleportToLocation("Daggerfall", "Daggerfall", false));
             AddActionButton(152, 30, 135, 14, "Town — Gothway Garden", () => TeleportToLocation("Daggerfall", "Gothway Garden", false));
             AddActionButton(10, 46, 78, 14, "Dungeon Entrance", () => TeleportToDungeonEntrance());
-            AddActionButton(90, 46, 55, 14, "Enter Dungeon", () => TeleportToLocation("Daggerfall", "Privateer's Hold", true));
-            AddActionButton(152, 46, 135, 14, "Interior — City Tavern", () => TeleportToTavernInterior());
+            AddActionButton(90, 46, 72, 14, "Cycle Entrance", () => CycleDungeonEntranceStyle());
+            AddActionButton(164, 46, 58, 14, "Enter Dungeon", () => TeleportToLocation("Daggerfall", "Privateer's Hold", true));
+            AddActionButton(224, 46, 63, 14, "City Tavern", () => TeleportToTavernInterior());
 
             // Section B — Time of Day
             AddSectionHeader(8, 66, "B — Live Time of Day");
@@ -260,9 +261,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (GameManager.Instance == null)
                 return;
 
+            // Fresh teleport always starts on the authentic Privateer's Hold gatehouse.
+            TownRegionalDressing.ClearShowcaseArchetypeOverride();
+
             var host = new GameObject("VisualShowcaseDungeonEntrance");
             Object.DontDestroyOnLoad(host);
             host.AddComponent<TeleportRunner>().Begin(TeleportToDungeonEntranceRoutine(host));
+        }
+
+        /// <summary>
+        /// Live-cycles all 8 dungeon entrance archetypes on the current exterior (Privateer's Hold
+        /// after a Dungeon Entrance teleport) with a HUD toast — no extra travel required.
+        /// </summary>
+        void CycleDungeonEntranceStyle()
+        {
+            if (GameManager.Instance == null)
+                return;
+
+            if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableTownRegionalDressing)
+            {
+                DaggerfallUI.AddHUDText("Enable Town Regional Dressing in settings to preview entrances.");
+                return;
+            }
+
+            TownRegionalDressing dressing = TownRegionalDressing.EnsureInstance();
+            if (dressing == null)
+            {
+                DaggerfallUI.AddHUDText("Entrance dressing unavailable.");
+                return;
+            }
+
+            // If we're not already at a dungeon exterior, teleport first then cycle.
+            if (GameManager.Instance.StreamingWorld == null
+                || GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject == null
+                || GameManager.Instance.PlayerEnterExit == null
+                || GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+            {
+                DaggerfallUI.AddHUDText("Use Dungeon Entrance first, then Cycle Entrance Style.");
+                TeleportToDungeonEntrance();
+                return;
+            }
+
+            string style = dressing.CycleShowcaseEntranceStyle();
+            DaggerfallUI.AddHUDText("Entrance style: " + style);
+            if (statusLabel != null)
+                statusLabel.Text = "Cycling entrance → " + style;
         }
 
         /// <summary>
