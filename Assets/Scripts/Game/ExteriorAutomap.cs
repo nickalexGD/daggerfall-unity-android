@@ -258,6 +258,62 @@ namespace DaggerfallWorkshop.Game
         #region Public Methods
 
         /// <summary>
+        /// Locates the scene ExteriorAutomap even when inactive (GameObject.Find cannot),
+        /// activates it when the player is outdoors, and performs the same reactivation/
+        /// location load as OnTransitionToExterior. Used after Showcase teleports and
+        /// before opening the exterior automap window so Automap/ExteriorAutomap is never left inactive outdoors.
+        /// </summary>
+        /// <returns>The scene ExteriorAutomap instance, or null if none exists.</returns>
+        public static ExteriorAutomap EnsureExteriorAutomapActive()
+        {
+            ExteriorAutomap found = _instance;
+            if (found == null || found.gameObject == null || !found.gameObject.scene.IsValid())
+            {
+                found = null;
+                ExteriorAutomap[] all = Resources.FindObjectsOfTypeAll<ExteriorAutomap>();
+                for (int i = 0; i < all.Length; i++)
+                {
+                    ExteriorAutomap candidate = all[i];
+                    if (candidate == null || candidate.gameObject == null)
+                        continue;
+                    // Skip prefabs / assets — only use a live scene instance
+                    if (!candidate.gameObject.scene.IsValid())
+                        continue;
+                    found = candidate;
+                    break;
+                }
+            }
+
+            if (found == null)
+                return null;
+
+            instance = found;
+
+            // Keep gameobjectExteriorAutomap field in sync (Awake set it while active)
+            if (found.gameobjectExteriorAutomap == null)
+                found.gameobjectExteriorAutomap = found.gameObject;
+
+            if (GameManager.Instance != null && !GameManager.Instance.IsPlayerInside)
+            {
+                // Same reactivation/reset as OnTransitionToExterior / OnTransitionToDungeonExterior
+                if (!found.gameObject.activeSelf)
+                    found.gameObject.SetActive(true);
+
+                if (GameManager.Instance.PlayerGPS != null)
+                {
+                    DFPosition mapPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                    ContentReader.MapSummary mapSummary;
+                    if (DaggerfallUnity.Instance.ContentReader.HasLocation(mapPixel.X, mapPixel.Y, out mapSummary))
+                    {
+                        found.LoadAndCreateLocationExteriorAutomap();
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// DaggerfallExteriorAutomapWindow script will use this to signal this script to update when automap window was pushed - TODO: check if this can done with an event (if events work with gui windows)
         /// </summary>
         public void UpdateAutomapStateOnWindowPush()
