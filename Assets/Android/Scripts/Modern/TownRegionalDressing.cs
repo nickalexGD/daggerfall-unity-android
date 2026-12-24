@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
+using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Utility;
 using UnityEngine;
 
@@ -23,6 +24,7 @@ namespace DaggerfallWorkshop.Game
         const string DressingRootName = "TownRegionalDressing";
         const float DoorClearRadius = 2.4f;
         const float PropSpacing = 3.2f;
+        const float LazyDressRetryInterval = 0.5f;
 
         readonly HashSet<int> dressedMapIds = new HashSet<int>();
         GameObject activeDressingRoot;
@@ -32,6 +34,7 @@ namespace DaggerfallWorkshop.Game
         Light dungeonTorchLeft;
         Light dungeonTorchRight;
         float torchFlickerPhase;
+        float lazyDressTimer;
         Material mistMat;
         Material brazierIronMat;
         Material brazierStoneMat;
@@ -68,6 +71,9 @@ namespace DaggerfallWorkshop.Game
             StreamingWorld.OnInitWorld += OnInitWorld;
             PlayerGPS.OnEnterLocationRect += OnEnterLocation;
             PlayerGPS.OnExitLocationRect += OnExitLocation;
+            PlayerEnterExit.OnTransitionExterior += OnTransitionExterior;
+            PlayerEnterExit.OnTransitionDungeonExterior += OnTransitionExterior;
+            SaveLoadManager.OnLoad += OnSaveLoad;
         }
 
         void OnDestroy()
@@ -78,6 +84,9 @@ namespace DaggerfallWorkshop.Game
             StreamingWorld.OnInitWorld -= OnInitWorld;
             PlayerGPS.OnEnterLocationRect -= OnEnterLocation;
             PlayerGPS.OnExitLocationRect -= OnExitLocation;
+            PlayerEnterExit.OnTransitionExterior -= OnTransitionExterior;
+            PlayerEnterExit.OnTransitionDungeonExterior -= OnTransitionExterior;
+            SaveLoadManager.OnLoad -= OnSaveLoad;
             CleanupDressing();
             if (mistMat != null) Destroy(mistMat);
             if (brazierIronMat != null) Destroy(brazierIronMat);
@@ -125,6 +134,36 @@ namespace DaggerfallWorkshop.Game
             TryDressLocation(location);
         }
 
+        void OnTransitionExterior(PlayerEnterExit.TransitionEventArgs args)
+        {
+            TryDressCurrentExteriorLocation();
+        }
+
+        void OnSaveLoad(SaveData_v1 saveData)
+        {
+            // Clear stale map locks so exterior loads after dungeon exits can retry once doors stream in.
+            dressedMapIds.Clear();
+            CleanupDressing();
+            lazyDressTimer = 0f;
+            TryDressCurrentExteriorLocation();
+        }
+
+        void TryDressCurrentExteriorLocation()
+        {
+            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableTownRegionalDressing)
+                return;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerEnterExit == null)
+                return;
+            if (GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+                return;
+            if (GameManager.Instance.StreamingWorld == null)
+                return;
+            DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+            if (current == null)
+                return;
+            TryDressLocation(current.Summary.LegacyLocation, current.transform);
+        }
+
         /// <summary>
         /// Re-apply dressing for the current streamed location (used by Visual Showcase).
         /// </summary>
@@ -142,6 +181,28 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
+            // Lazy retry: OnEnterLocationRect / transition can fire before StreamingWorld
+            // finishes instantiating DaggerfallStaticDoors children (Privateer's Hold exit).
+            if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableTownRegionalDressing
+                && GameManager.Instance != null
+                && GameManager.Instance.PlayerEnterExit != null
+                && !GameManager.Instance.PlayerEnterExit.IsPlayerInside
+                && GameManager.Instance.StreamingWorld != null
+                && GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject != null
+                && (activeDressingRoot == null || activeDressingRoot.transform.childCount == 0))
+            {
+                lazyDressTimer += Time.unscaledDeltaTime;
+                if (lazyDressTimer >= LazyDressRetryInterval)
+                {
+                    lazyDressTimer = 0f;
+                    TryDressCurrentExteriorLocation();
+                }
+            }
+            else
+            {
+                lazyDressTimer = 0f;
+            }
+
             if (dungeonTorchLeft == null && dungeonTorchRight == null)
                 return;
 
@@ -198,14 +259,24 @@ namespace DaggerfallWorkshop.Game
                 || type == DFRegion.LocationTypes.Coven;
             if (dungeonDressing)
             {
-                DressDungeonEntrance(location, locationTransform);
+                // Doors may not be instantiated yet — fail soft so lazy Update() can retry.
+                if (!DressDungeonEntrance(location, locationTransform))
+                {
+                    CleanupDressing();
+                    return;
+                }
             }
             else if (TownTopographyController.IsTerraceEligible(type))
             {
                 DressSettlement(location, locationTransform);
             }
 
-            dressedMapIds.Add(mapId);
+            // Only lock the mapId once geometry actually exists. An empty root must not
+            // permanently block retries when DaggerfallStaticDoors spawn a moment later.
+            if (activeDressingRoot != null && activeDressingRoot.transform.childCount > 0)
+                dressedMapIds.Add(mapId);
+            else
+                CleanupDressing();
         }
 
         void DressSettlement(DFLocation location, Transform locationTransform)
@@ -305,26 +376,23 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        void DressDungeonEntrance(DFLocation location, Transform locationTransform)
+        /// <summary>
+        /// Spawns monumental dungeon-entrance dressing. Returns true only when a real
+        /// DungeonEntrance door was found and geometry was parented under the dressing root.
+        /// </summary>
+        bool DressDungeonEntrance(DFLocation location, Transform locationTransform)
         {
             int seed = location.MapTableData.MapId ^ 0x5f3759df;
             var rng = new System.Random(seed);
 
             Vector3 doorPos;
             Vector3 doorNormal;
+            // Require a true DungeonEntrance door — never fall back to an arbitrary door
+            // or empty root, or dressedMapIds would permanently lock out retries.
             if (!FindDungeonEntranceDoor(locationTransform, out doorPos, out doorNormal))
-            {
-                List<Vector3> doorPositions = CollectDoorPositions(locationTransform);
-                if (doorPositions.Count == 0)
-                    return;
-                doorPos = locationTransform.TransformPoint(doorPositions[0]);
-                doorNormal = locationTransform.forward;
-            }
+                return false;
 
-            doorNormal.y = 0f;
-            if (doorNormal.sqrMagnitude < 0.0001f)
-                doorNormal = Vector3.forward;
-            doorNormal.Normalize();
+            doorNormal = EnsureOutwardDoorNormal(doorPos, doorNormal, locationTransform);
             Vector3 right = Vector3.Cross(Vector3.up, doorNormal).normalized;
             float doorRefY = doorPos.y;
 
@@ -367,6 +435,58 @@ namespace DaggerfallWorkshop.Game
                     : NatureTreeRecords[rng.Next(0, NatureTreeRecords.Length)];
                 SpawnFlat(natureArchive, record, lp, locationTransform, doorRefY);
             }
+
+            return activeDressingRoot != null && activeDressingRoot.transform.childCount > 0;
+        }
+
+        /// <summary>
+        /// DFU's GetDoorNormal points away from the door into open ground (StreamingWorld /
+        /// VisualShowcase place the player at door + normal). Still flip if a bad matrix
+        /// orients it into the mound/structure so towers spawn in the yard, not inside.
+        /// </summary>
+        static Vector3 EnsureOutwardDoorNormal(Vector3 doorPos, Vector3 doorNormal, Transform locationTransform)
+        {
+            doorNormal.y = 0f;
+            if (doorNormal.sqrMagnitude < 0.0001f)
+                doorNormal = Vector3.forward;
+            doorNormal.Normalize();
+
+            // Prefer direction from location/block center toward the door (= into the yard).
+            Vector3 structureCenter = locationTransform != null ? locationTransform.position : doorPos;
+            Renderer[] renderers = locationTransform != null
+                ? locationTransform.GetComponentsInChildren<Renderer>(true)
+                : null;
+            if (renderers != null && renderers.Length > 0)
+            {
+                Bounds combined = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++)
+                {
+                    if (renderers[i] != null)
+                        combined.Encapsulate(renderers[i].bounds);
+                }
+                structureCenter = combined.center;
+            }
+
+            Vector3 awayFromStructure = doorPos - structureCenter;
+            awayFromStructure.y = 0f;
+            if (awayFromStructure.sqrMagnitude > 0.25f)
+            {
+                // Outward = into the yard = away from the mound/keep center.
+                if (Vector3.Dot(doorNormal, awayFromStructure) < 0f)
+                    doorNormal = -doorNormal;
+            }
+            else if (GameManager.Instance != null && GameManager.Instance.PlayerObject != null
+                && GameManager.Instance.PlayerEnterExit != null
+                && !GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+            {
+                // Degenerate bounds — prefer the side the exterior player is standing on.
+                Vector3 toPlayer = GameManager.Instance.PlayerObject.transform.position - doorPos;
+                toPlayer.y = 0f;
+                if (toPlayer.sqrMagnitude > 0.25f && Vector3.Dot(doorNormal, toPlayer) < 0f)
+                    doorNormal = -doorNormal;
+            }
+
+            return doorNormal.normalized;
         }
 
         static EntranceArchetype PickEntranceArchetype(DFLocation location)
@@ -729,45 +849,36 @@ namespace DaggerfallWorkshop.Game
             if (ironPixelTex == null)
                 ironPixelTex = CreatePixelIronTexture(64);
 
-            Shader texShader = Shader.Find("Unlit/Texture");
+            // Prefer shaders guaranteed in DFU Android builds. "Standard" is stripped by
+            // GraphicsSettings / IL2CPP and makes every mesh invisible/magenta on device.
+            Shader texShader = FindAndroidSafeTextureShader();
             if (texShader == null)
-                texShader = Shader.Find("Sprites/Default");
-            if (texShader == null)
-                texShader = Shader.Find("Standard");
+            {
+                Debug.LogWarning("TownRegionalDressing: no Android-safe texture shader for entrance meshes.");
+            }
 
             if (brazierStoneMat == null && texShader != null)
             {
                 brazierStoneMat = new Material(texShader);
-                brazierStoneMat.mainTexture = stonePixelTex;
-                brazierStoneMat.color = Color.white;
-                if (brazierStoneMat.HasProperty("_Color"))
-                    brazierStoneMat.SetColor("_Color", Color.white);
+                ApplyMainTexture(brazierStoneMat, stonePixelTex, Color.white);
                 brazierStoneMat.mainTextureScale = new Vector2(2f, 3f);
             }
 
             if (brazierIronMat == null && texShader != null)
             {
                 brazierIronMat = new Material(texShader);
-                brazierIronMat.mainTexture = ironPixelTex;
-                brazierIronMat.color = Color.white;
-                if (brazierIronMat.HasProperty("_Color"))
-                    brazierIronMat.SetColor("_Color", Color.white);
+                ApplyMainTexture(brazierIronMat, ironPixelTex, Color.white);
                 brazierIronMat.mainTextureScale = new Vector2(2f, 2f);
             }
 
             if (bannerMat == null && texShader != null)
             {
                 bannerMat = new Material(texShader);
-                bannerMat.mainTexture = ironPixelTex;
                 Color banner = new Color(0.22f, 0.05f, 0.06f);
-                bannerMat.color = banner;
-                if (bannerMat.HasProperty("_Color"))
-                    bannerMat.SetColor("_Color", banner);
+                ApplyMainTexture(bannerMat, ironPixelTex, banner);
             }
 
-            Shader emberShader = Shader.Find("Unlit/Color");
-            if (emberShader == null)
-                emberShader = Shader.Find("Sprites/Default");
+            Shader emberShader = FindAndroidSafeColorShader();
             if (brazierEmberMat == null && emberShader != null)
             {
                 brazierEmberMat = new Material(emberShader);
@@ -784,6 +895,49 @@ namespace DaggerfallWorkshop.Game
                 if (brazierColdEmberMat.HasProperty("_Color"))
                     brazierColdEmberMat.SetColor("_Color", cold);
             }
+        }
+
+        /// <summary>
+        /// Texture shaders known to survive Android stripping in this project.
+        /// Daggerfall/Default ships in Assets/Shaders; Sprites/Default is in AlwaysIncludedShaders.
+        /// </summary>
+        static Shader FindAndroidSafeTextureShader()
+        {
+            Shader shader = Shader.Find(MaterialReader._DaggerfallDefaultShaderName);
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Texture");
+            if (shader == null)
+                shader = Shader.Find("Legacy Shaders/Diffuse");
+            // Last-resort only — never preferred; Standard is often stripped on Android.
+            if (shader == null)
+                shader = Shader.Find("UI/Default");
+            return shader;
+        }
+
+        static Shader FindAndroidSafeColorShader()
+        {
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Color");
+            if (shader == null)
+                shader = Shader.Find("UI/Default");
+            if (shader == null)
+                shader = Shader.Find(MaterialReader._DaggerfallDefaultShaderName);
+            return shader;
+        }
+
+        static void ApplyMainTexture(Material mat, Texture2D tex, Color tint)
+        {
+            if (mat == null)
+                return;
+            mat.mainTexture = tex;
+            if (mat.HasProperty("_MainTex"))
+                mat.SetTexture("_MainTex", tex);
+            mat.color = tint;
+            if (mat.HasProperty("_Color"))
+                mat.SetColor("_Color", tint);
         }
 
         void EnsureDungeonTorch(ref Light torch, string name, Vector3 worldPos, Color color)

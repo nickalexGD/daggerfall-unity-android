@@ -67,17 +67,33 @@ namespace DaggerfallWorkshop.Game
         float bobWeight;          // 0 idle … 1 full walk bob
         float sprintBlend;        // 0 walk … 1 sprint
         float airDamp;            // 1 grounded … 0 airborne
-        float landingDip;         // brief downward dip on landing
         float swingBobAtten;      // 1 normal … 0 during swing
         float bobOffsetX, bobOffsetY, bobAngle;
         bool wasGrounded = true;
 
+        // Jump / mid-air / landing weapon inertia (smooth damped springs — zero snap).
+        float smoothedVy;
+        float prevPlayerY;
+        bool hasPrevPlayerY;
+        float peakFallSpeed;      // most-negative vy while airborne
+        float jumpOffsetY;        // spring position (down on takeoff / landing thump)
+        float jumpSpringVel;      // spring velocity for jumpOffsetY
+        float jumpOffsetX;        // subtle inward shift on heavy landings
+        float jumpOffsetXVel;
+        float jumpAngle;          // wrist tilt spring
+        float jumpAngleVel;
+        float airInertiaY;        // mid-air float tied to -vy
+        float airInertiaAng;
+
         const float BobSmoothK = 8f;
         const float SprintSmoothK = 6f;
         const float AirSmoothK = 7f;
-        const float LandingDecayK = 5f;
         const float SwingAttenK = 10f;
         const float PoseSmoothK = 12f;
+        const float VySmoothK = 14f;
+        const float JumpSpringK = 42f;
+        const float JumpSpringDamp = 9.5f;
+        const float AirInertiaSmoothK = 6.5f;
 
         void Awake()
         {
@@ -359,43 +375,61 @@ namespace DaggerfallWorkshop.Game
                 currentSwingScale = Mathf.Lerp(currentSwingScale, 1f, recoverK);
             }
 
-            // Idle breath (very subtle) + locomotion bob + landing dip.
+            // Idle breath (very subtle) + locomotion bob + jump/landing inertia.
             float breathY = Mathf.Sin(breathPhase * 1.55f) * 2.2f;
             float breathX = Mathf.Sin(breathPhase * 1.1f) * 0.9f;
             float breathAng = Mathf.Sin(breathPhase * 1.25f) * 0.4f;
 
             Vector2 offset = new Vector2(
-                (breathX + bobOffsetX) * resScale,
-                (breathY + bobOffsetY + landingDip) * resScale);
+                (breathX + bobOffsetX + jumpOffsetX) * resScale,
+                (breathY + bobOffsetY + jumpOffsetY + airInertiaY) * resScale);
             offset += currentSwingOffset;
             offset.y += punch * resScale;
 
             lastOffset = offset;
-            lastAngle = IdleRestAngle + currentSwingAngle + breathAng + bobAngle;
+            lastAngle = IdleRestAngle + currentSwingAngle + breathAng + bobAngle + jumpAngle + airInertiaAng;
             lastScale = currentSwingScale * GetFoldScale();
         }
 
         /// <summary>
         /// Continuous-phase gait oscillator. bobPhase is never reset — stopping mid-stride
         /// glides to idle via exponential smoothing of bobWeight / offsets.
+        /// Jump takeoff, mid-air float, and landing thump use damped springs (zero snap).
         /// </summary>
         void UpdateLocomotionBob(float dt)
         {
             PlayerMotor motor = GameManager.Instance != null ? GameManager.Instance.PlayerMotor : null;
             CharacterController cc = motor != null ? motor.controller : null;
+            Transform playerTf = GameManager.Instance != null && GameManager.Instance.PlayerObject != null
+                ? GameManager.Instance.PlayerObject.transform
+                : null;
 
             bool grounded = motor != null && motor.IsGrounded;
             Vector3 horizVel = Vector3.zero;
+            float rawVy = 0f;
             if (cc != null)
             {
                 Vector3 v = cc.velocity;
                 horizVel = new Vector3(v.x, 0f, v.z);
+                rawVy = v.y;
             }
             else if (motor != null)
             {
                 Vector3 md = motor.MoveDirection;
                 horizVel = new Vector3(md.x, 0f, md.z);
             }
+
+            // Fallback when CharacterController reports 0 vertical (common mid-transition).
+            if (Mathf.Abs(rawVy) < 0.001f && playerTf != null && hasPrevPlayerY && dt > 1e-5f)
+                rawVy = (playerTf.position.y - prevPlayerY) / dt;
+            if (playerTf != null)
+            {
+                prevPlayerY = playerTf.position.y;
+                hasPrevPlayerY = true;
+            }
+
+            float vyK = 1f - Mathf.Exp(-VySmoothK * dt);
+            smoothedVy = Mathf.Lerp(smoothedVy, rawVy, vyK);
 
             float speed = horizVel.magnitude;
             float walkRef = 3.2f;
@@ -404,11 +438,52 @@ namespace DaggerfallWorkshop.Game
             bool running = motor != null && motor.IsRunning && speedNorm > 0.15f;
             bool moving = grounded && speedNorm > 0.04f && motor != null && !motor.IsStandingStill;
 
-            // Landing detection
-            if (grounded && !wasGrounded)
-                landingDip = -10f;
+            // --- Jump takeoff: crisp downward lag + slight backward wrist tilt ---
+            if (wasGrounded && !grounded && smoothedVy > 0.5f)
+            {
+                jumpSpringVel += -95f;
+                jumpAngleVel += 28f;
+                peakFallSpeed = 0f;
+            }
+
+            // --- Mid-air: track peak fall speed; float blade with -vy ---
+            float targetAirInertiaY = 0f;
+            float targetAirInertiaAng = 0f;
+            if (!grounded)
+            {
+                if (smoothedVy < peakFallSpeed)
+                    peakFallSpeed = smoothedVy;
+
+                // Rising (vy>0): blade pulls gently down. Near apex: light. Falling: floats up.
+                targetAirInertiaY = Mathf.Clamp(-smoothedVy * 3.2f, -14f, 18f);
+                targetAirInertiaAng = Mathf.Clamp(-smoothedVy * 1.1f, -6f, 8f);
+            }
+            else
+            {
+                targetAirInertiaY = 0f;
+                targetAirInertiaAng = 0f;
+            }
+
+            float airK = 1f - Mathf.Exp(-AirInertiaSmoothK * dt);
+            airInertiaY = Mathf.Lerp(airInertiaY, targetAirInertiaY, airK);
+            airInertiaAng = Mathf.Lerp(airInertiaAng, targetAirInertiaAng, airK);
+
+            // --- Landing impact: fall-speed-scaled springy thump ---
+            if (!wasGrounded && grounded)
+            {
+                float impact = Mathf.Clamp01((-peakFallSpeed - 0.8f) / 8f); // 0 gentle hop … 1 hard drop
+                float thump = Mathf.Lerp(-8f, -22f, impact);
+                jumpSpringVel += thump * 6.5f;
+                jumpOffsetXVel += Mathf.Lerp(-4f, -18f, impact); // subtle inward on bigger drops
+                jumpAngleVel += Mathf.Lerp(6f, 18f, impact);     // wrist dip
+                peakFallSpeed = 0f;
+            }
             wasGrounded = grounded;
-            landingDip = Mathf.Lerp(landingDip, 0f, 1f - Mathf.Exp(-LandingDecayK * dt));
+
+            // Damped springs settle organically back to idle (no snap).
+            IntegrateSpring(ref jumpOffsetY, ref jumpSpringVel, 0f, JumpSpringK, JumpSpringDamp, dt);
+            IntegrateSpring(ref jumpOffsetX, ref jumpOffsetXVel, 0f, JumpSpringK * 0.85f, JumpSpringDamp, dt);
+            IntegrateSpring(ref jumpAngle, ref jumpAngleVel, 0f, JumpSpringK * 0.9f, JumpSpringDamp, dt);
 
             float targetBobWeight = moving ? Mathf.Lerp(0.35f, 1f, speedNorm) : 0f;
             float targetSprint = running ? 1f : 0f;
@@ -453,6 +528,13 @@ namespace DaggerfallWorkshop.Game
             bobOffsetX = Mathf.Lerp(bobOffsetX, targetX, poseK);
             bobOffsetY = Mathf.Lerp(bobOffsetY, targetY, poseK);
             bobAngle = Mathf.Lerp(bobAngle, targetA, poseK);
+        }
+
+        static void IntegrateSpring(ref float pos, ref float vel, float target, float stiffness, float damping, float dt)
+        {
+            float accel = (target - pos) * stiffness - vel * damping;
+            vel += accel * dt;
+            pos += vel * dt;
         }
 
         /// <summary>
@@ -512,6 +594,11 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Every strike aims through the center crosshair. Negative offset.x / angle pull the
+        /// diagonal retro sprite (hilt BR → tip TL) left toward screen center; positive values
+        /// push it off the right edge and must be avoided on peak/follow-through.
+        /// </summary>
         static void GetSwingKeyframes(
             WeaponStates style,
             out float windAng, out Vector2 windOff,
@@ -523,29 +610,33 @@ namespace DaggerfallWorkshop.Game
                 case WeaponStates.StrikeDown:
                 case WeaponStates.StrikeDownLeft:
                 case WeaponStates.StrikeDownRight:
-                    windAng = 25f; windOff = new Vector2(40f, 30f);
-                    peakAng = -55f; peakOff = new Vector2(-10f, -90f); peakScale = 0.88f;
-                    followAng = -62f; followOff = new Vector2(-14f, -102f); followScale = 0.86f;
+                    // Overhead / diagonal cleave straight down through center.
+                    windAng = 6f; windOff = new Vector2(-45f, -75f);
+                    peakAng = -54f; peakOff = new Vector2(-140f, 25f); peakScale = 1.08f;
+                    followAng = -60f; followOff = new Vector2(-150f, 38f); followScale = 1.04f;
                     break;
                 case WeaponStates.StrikeLeft:
-                    windAng = -15f; windOff = new Vector2(60f, 10f);
-                    peakAng = 50f; peakOff = new Vector2(-70f, -40f); peakScale = 0.92f;
-                    followAng = 56f; followOff = new Vector2(-78f, -48f); followScale = 0.90f;
+                    // Primary right-to-left slash: compact wind-up, whip across center.
+                    windAng = 8f; windOff = new Vector2(8f, -15f);
+                    peakAng = -58f; peakOff = new Vector2(-195f, -45f); peakScale = 1.06f;
+                    followAng = -64f; followOff = new Vector2(-215f, -35f); followScale = 1.02f;
                     break;
                 case WeaponStates.StrikeRight:
-                    windAng = 20f; windOff = new Vector2(-50f, 5f);
-                    peakAng = -60f; peakOff = new Vector2(55f, -35f); peakScale = 0.92f;
-                    followAng = -66f; followOff = new Vector2(62f, -42f); followScale = 0.90f;
+                    // Left-to-right backhand: wind up left of center, slash back across — never +55 off-screen.
+                    windAng = -62f; windOff = new Vector2(-235f, -25f);
+                    peakAng = -10f; peakOff = new Vector2(-35f, -40f); peakScale = 1.06f;
+                    followAng = -4f; followOff = new Vector2(-15f, -32f); followScale = 1.02f;
                     break;
                 case WeaponStates.StrikeUp:
-                    windAng = -10f; windOff = new Vector2(10f, 20f);
-                    peakAng = 8f; peakOff = new Vector2(0f, -110f); peakScale = 0.80f;
-                    followAng = 6f; followOff = new Vector2(2f, -118f); followScale = 0.82f;
+                    // Forward center thrust / lunge into the reticle.
+                    windAng = -12f; windOff = new Vector2(-30f, 25f);
+                    peakAng = -32f; peakOff = new Vector2(-145f, -95f); peakScale = 1.15f;
+                    followAng = -28f; followOff = new Vector2(-155f, -105f); followScale = 1.08f;
                     break;
                 default:
-                    windAng = 10f; windOff = new Vector2(30f, 15f);
-                    peakAng = -40f; peakOff = new Vector2(-20f, -70f); peakScale = 0.90f;
-                    followAng = -46f; followOff = new Vector2(-24f, -80f); followScale = 0.88f;
+                    windAng = 6f; windOff = new Vector2(-20f, -20f);
+                    peakAng = -48f; peakOff = new Vector2(-160f, -30f); peakScale = 1.05f;
+                    followAng = -54f; followOff = new Vector2(-175f, -25f); followScale = 1.02f;
                     break;
             }
         }
@@ -575,8 +666,21 @@ namespace DaggerfallWorkshop.Game
             float w = activeTex.width * lastScale * (Screen.height / 200f) * WeaponBaseSizeMul;
             float h = activeTex.height * lastScale * (Screen.height / 200f) * WeaponBaseSizeMul;
             Vector2 anchor = GetAnchor(h);
-            lastDrawOrigin = new Vector2(anchor.x + lastOffset.x, anchor.y + lastOffset.y);
-            Rect rect = new Rect(lastDrawOrigin.x, lastDrawOrigin.y, w, h);
+            Vector2 origin = new Vector2(anchor.x + lastOffset.x, anchor.y + lastOffset.y);
+
+            // Keep the draw rect on-screen on both 4:3 (Z Fold unfolded) and 16:10 (folded).
+            // Clamp so wind-up / follow-through never shove the weapon past the right edge.
+            const float rightPad = 4f;
+            float maxOriginX = Screen.width - rightPad - w * 0.35f;
+            if (origin.x > maxOriginX)
+                origin.x = maxOriginX;
+            // Soft left floor so StrikeRight wind-up stays visible without clipping the hilt off-frame.
+            float minOriginX = -w * 0.55f;
+            if (origin.x < minOriginX)
+                origin.x = minOriginX;
+
+            lastDrawOrigin = origin;
+            Rect rect = new Rect(origin.x, origin.y, w, h);
 
             Matrix4x4 prev = GUI.matrix;
             Color prevColor = GUI.color;
