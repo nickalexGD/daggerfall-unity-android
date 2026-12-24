@@ -33,6 +33,8 @@ namespace DaggerfallWorkshop.Game
         GlassCut,
         KingsRequiem,
         Moonclaw,
+        // Dragon-Speaker Lineage climax blade
+        Oathscale,
     }
 
     public enum UniqueArmorBonus
@@ -152,6 +154,11 @@ namespace DaggerfallWorkshop.Game
             W("khajiit_moonclaw", "Khajiiti Moonclaw",
                 "Moonclaw: at night +15% damage and hits restore 3 Fatigue.",
                 ItemWeapons.Saber, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.Moonclaw, 0.95f, 0.75f, 0.4f),
+
+            // Dragon-Speaker Lineage climax — one-handed Long Blade only
+            W("oathscale_edge", "Oathscale Edge",
+                "Oathscale: hits restore 2-4 Magicka; +15% damage vs Dragonlings; brief cinder DoT.",
+                ItemWeapons.Longsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.Oathscale, 0.95f, 0.55f, 0.2f),
         };
 
         /// <summary>Ids that must only come from quests or fixed dungeons — never the 4% random pool.</summary>
@@ -161,6 +168,7 @@ namespace DaggerfallWorkshop.Game
             "shrinebreakers_broadsword", "heirs_legacy",
             "direnni_thorn", "sentinel_of_the_blades", "glass_court_fang",
             "requiem_of_lysandus", "khajiit_moonclaw",
+            "oathscale_edge",
         };
 
         public static bool IsExclusiveSourceWeapon(string id)
