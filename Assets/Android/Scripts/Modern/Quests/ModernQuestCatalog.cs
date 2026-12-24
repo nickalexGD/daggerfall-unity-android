@@ -131,6 +131,8 @@ namespace DaggerfallWorkshop.Game
             AppendHighFantasyArcs(list);
             AppendExpandedArcs(list);
             AppendWave2Arcs(list);
+            // Dragon-Speaker Lineage (DragonLore/) — Jacari Vincent epic arc
+            list.Add(DragonLineageQuestCatalog.BuildArc());
             return list.ToArray();
         }
 

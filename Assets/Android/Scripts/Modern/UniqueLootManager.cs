@@ -360,6 +360,12 @@ namespace DaggerfallWorkshop.Game
                         player.IncreaseFatigue(3, true);
                     }
                     break;
+                case UniqueWeaponEffect.Oathscale:
+                    player.IncreaseMagicka(Random.Range(2, 5));
+                    ApplyDot(enemy, 2.8f, 2, new Color(0.95f, 0.45f, 0.15f));
+                    if (IsDragonlingTarget(enemy))
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 7)); // ~+15%
+                    break;
             }
 
             if (CustomWeaponVisualController.Instance != null)
@@ -682,6 +688,15 @@ namespace DaggerfallWorkshop.Game
                     dots[i] = d;
                 }
             }
+        }
+
+        static bool IsDragonlingTarget(EnemyEntity enemy)
+        {
+            if (enemy == null)
+                return false;
+            int id = enemy.MobileEnemy.ID;
+            return id == (int)MobileTypes.Dragonling
+                || id == (int)MobileTypes.Dragonling_Alternate;
         }
 
         static bool IsUndead(EnemyEntity enemy)

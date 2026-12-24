@@ -31,7 +31,8 @@ namespace DaggerfallWorkshop.Game
             doc.backStory = new List<string>
             {
                 "Jacari Vincent was born of Breton sorcerer blood, tempered by the steel of a long blade.",
-                "He walks the path of the Spellsword — one hand for fire, the other for the killing edge."
+                "He walks the path of the Spellsword — one hand for fire, the other for the killing edge.",
+                "An older hush lives in his lineage: the Vincent blood once spoke with dragons, and the tongue still answers."
             };
 
             DFCareer career = BuildSpellswordCareer();
@@ -71,6 +72,10 @@ namespace DaggerfallWorkshop.Game
             SetSkill(starting, working, DFCareer.Skills.Illusion, 14, 15);
             SetSkill(starting, working, DFCareer.Skills.Mercantile, 13, 14);
             SetSkill(starting, working, DFCareer.Skills.Medical, 13, 14);
+
+            // Dragon-Speaker lineage — subtle starting Dragonish affinity (not a class skill).
+            // Keeps Spellsword primaries/majors/minors and forbidden gear intact.
+            SetSkill(starting, working, DFCareer.Skills.Dragonish, 12, 15);
 
             doc.startingSkills.Copy(starting);
             doc.workingSkills.Copy(working);
