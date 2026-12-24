@@ -134,6 +134,10 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is DaggerfallExteriorAutomapWindow)
                 return false;
+            if (top is DaggerfallTalkWindow)
+                return false;
+            if (top is ModernLocalLeadsWindow)
+                return false;
             // Title / wizard screens still benefit from focus nav
             if (top is DaggerfallBaseWindow || top is DaggerfallPopupWindow)
                 return true;

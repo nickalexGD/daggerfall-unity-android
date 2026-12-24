@@ -26,6 +26,7 @@ namespace DaggerfallWorkshop.Game
             Ensure<FoldableLayoutAdapter>("FoldableLayoutAdapter");
             // Phase 1 — console-grade menu nav
             Ensure<UniversalMenuGamepadNav>("UniversalMenuGamepadNav");
+            Ensure<GamepadTalkNavigator>("GamepadTalkNavigator");
             // Phase 2 — world atmosphere, town topography, regional dressing, interior dressing
             Ensure<TownTopographyController>("TownTopographyController");
             Ensure<WorldAtmosphereController>("WorldAtmosphereController");
