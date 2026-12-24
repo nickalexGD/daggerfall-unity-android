@@ -45,6 +45,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDEquippedSpell equippedSpellHud = new HUDEquippedSpell();
         HUDContextPrompt contextPrompt = new HUDContextPrompt();
         HUDTargetHealthBar targetHealthBar = new HUDTargetHealthBar();
+        HUDBossHealthBanner bossHealthBanner = new HUDBossHealthBanner();
         HUDCompassBar compassBar = new HUDCompassBar();
         HUDRadialWheel radialWheel = new HUDRadialWheel();
         HUDQuickLoot quickLoot = new HUDQuickLoot();
@@ -137,6 +138,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return targetHealthBar; }
         }
 
+        public HUDBossHealthBanner BossHealthBanner
+        {
+            get { return bossHealthBanner; }
+        }
+
         public HUDCompassBar CompassBar
         {
             get { return compassBar; }
@@ -225,6 +231,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             targetHealthBar.Size = new Vector2(160, 22);
             NativePanel.Components.Add(targetHealthBar);
+
+            bossHealthBanner.Size = new Vector2(200, 28);
+            NativePanel.Components.Add(bossHealthBanner);
 
             NativePanel.Components.Add(radialWheel);
 

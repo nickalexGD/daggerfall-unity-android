@@ -167,6 +167,7 @@ EnableTownRegionalDressing=True
 EnableInteriorDressing=True
 EnableCustomWeaponVisuals=True
 EnableModernChronicleQuests=True
+EnableDungeonImmersion=True
 HeadBobbing=True
 Handedness=0
 WeaponAttackThreshold=0.005

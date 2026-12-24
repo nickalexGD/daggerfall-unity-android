@@ -60,6 +60,16 @@ Shader "Daggerfall/Automap"
 			uniform float _SclicingPositionY;
 			uniform float _WaterLevel;
 			uniform half4 _WaterColor;
+			// Android dungeon-map immersion (set by DungeonAutomapEnhancer; 0 = vanilla)
+			uniform float _DFAutomapEnhance;
+			uniform float _DFFloorBandCenterY;
+			uniform float _DFFloorBandHalfHeight;
+			uniform float _DFFloorBandBoost;
+			uniform float _DFFloorFalloffMeters;
+			uniform float _DFFloorDimAmount;
+			uniform float _DFFloorMinBrightness;
+			uniform half4 _DFAutomapUnvisitedTint;
+			uniform half4 _DFAutomapVisitedTint;
 		
 			struct v2f
 			{
@@ -89,39 +99,39 @@ Shader "Daggerfall/Automap"
 
 				float4 outColor;
                 half4 albedo = tex2D(_MainTex, IN.uv) *_Color;
-				//half4 albedo = tex2Dlod(_MainTex, float4(0.0f, 0.0f, 0.0f, 7.0f));
-				//half4 albedo = tex2Dlod(_MainTex, float4(IN.uv.x, IN.uv.y, 0.0f, 7.0f));
-				                
-				//half3 emission = tex2D(_EmissionMap, IN.uv).rgb * _EmissionColor;
-                outColor.rgb = albedo.rgb; // -emission; // Emission cancels out other lights
+                outColor.rgb = albedo.rgb;
 				outColor.a = albedo.a;
 				if (IN.worldPos.y <= _WaterLevel)
 				{
 					outColor.rgb = lerp(outColor.rgb, _WaterColor.rgb, _WaterColor.a);
 				}
 
-			    float dist = distance(IN.worldPos.y, _SclicingPositionY);
-				//float dist = 40.0f / distance(IN.worldPos.y, 20.0f); // _SclicingPositionY);
-				outColor.rgb *= 1.0f - max(0.0f, min(0.6f, dist/20.0f));
+				float dist = distance(IN.worldPos.y, _SclicingPositionY);
+				float sliceDim = 1.0f - max(0.0f, min(0.6f, dist/20.0f));
+				if (_DFAutomapEnhance > 0.5f)
+				{
+					float dy = abs(IN.worldPos.y - _DFFloorBandCenterY);
+					float fall = max(_DFFloorFalloffMeters, 0.001f);
+					float inBand = 1.0f - saturate((dy - _DFFloorBandHalfHeight) / fall);
+					float brightness = lerp(_DFFloorMinBrightness, _DFFloorBandBoost, inBand);
+					outColor.rgb *= brightness * sliceDim;
+				}
+				else
+				{
+					outColor.rgb *= sliceDim;
+				}
 
 				#if defined(RENDER_IN_GRAYSCALE)
 					half3 color = outColor;
 					float grayValue = dot(color.rgb, float3(0.3, 0.59, 0.11));
-					outColor.rgb = half3(grayValue, grayValue, grayValue);
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb = grayValue * _DFAutomapUnvisitedTint.rgb;
+					else
+						outColor.rgb = half3(grayValue, grayValue, grayValue);
+				#else
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb *= _DFAutomapVisitedTint.rgb;
 				#endif
-					
-				//float3 surfaceNormal = IN.normal;
-				//const float3 upVec = float3(0.0f, 1.0f, 0.0f);
-				//float dotResult = dot(normalize(surfaceNormal), upVec);
-				//if (dotResult == 0.0f)
-				//	discard;
-
-				//float3 surfaceNormal = IN.normal;
-				//const float3 downVec = float3(0.0f, -1.0f, 0.0f);
-				//float dotResult = dot(normalize(surfaceNormal), downVec);
-				//float angle = abs(acos(dotResult));
-				//if (angle < 90.0f * PI / 180.0f)
-				//	discard;
 
 				return outColor;
 
@@ -182,6 +192,15 @@ Shader "Daggerfall/Automap"
 			uniform float _SclicingPositionY;
 			uniform float _WaterLevel;
 			uniform half4 _WaterColor;
+			uniform float _DFAutomapEnhance;
+			uniform float _DFFloorBandCenterY;
+			uniform float _DFFloorBandHalfHeight;
+			uniform float _DFFloorBandBoost;
+			uniform float _DFFloorFalloffMeters;
+			uniform float _DFFloorDimAmount;
+			uniform float _DFFloorMinBrightness;
+			uniform half4 _DFAutomapUnvisitedTint;
+			uniform half4 _DFAutomapVisitedTint;
 
 			struct v2g
 			{
@@ -295,27 +314,31 @@ Shader "Daggerfall/Automap"
 				}
 
 				float dist = distance(min(IN.worldPos.y, _SclicingPositionY), _SclicingPositionY);
-
-				outColor.rgb *= 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+				float sliceDim = 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+				if (_DFAutomapEnhance > 0.5f)
+				{
+					float dy = abs(IN.worldPos.y - _DFFloorBandCenterY);
+					float fall = max(_DFFloorFalloffMeters, 0.001f);
+					float inBand = 1.0f - saturate((dy - _DFFloorBandHalfHeight) / fall);
+					float brightness = lerp(_DFFloorMinBrightness, _DFFloorBandBoost, inBand);
+					outColor.rgb *= brightness * sliceDim;
+				}
+				else
+				{
+					outColor.rgb *= sliceDim;
+				}
 
 				#if defined(RENDER_IN_GRAYSCALE)
 					half3 color = outColor;
 					float grayValue = dot(color.rgb, float3(0.3, 0.59, 0.11));
-					outColor.rgb = half3(grayValue, grayValue, grayValue);
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb = grayValue * _DFAutomapUnvisitedTint.rgb;
+					else
+						outColor.rgb = half3(grayValue, grayValue, grayValue);
+				#else
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb *= _DFAutomapVisitedTint.rgb;
 				#endif
-
-				//float3 surfaceNormal = IN.normal;
-				//const float3 upVec = float3(0.0f, 1.0f, 0.0f);
-				//float dotResult = dot(normalize(surfaceNormal), upVec);
-				//if (dotResult == 0.0f)
-				//	discard;
-
-				//float3 surfaceNormal = IN.normal;
-				//const float3 downVec = float3(0.0f, -1.0f, 0.0f);
-				//float dotResult = dot(normalize(surfaceNormal), downVec);
-				//float angle = abs(acos(dotResult));
-				//if (angle < 90.0f * PI / 180.0f)
-				//	discard;
 
 				return outColor;
 
@@ -351,6 +374,15 @@ Shader "Daggerfall/Automap"
 			uniform float _SclicingPositionY;
 			uniform float _WaterLevel;
 			uniform half4 _WaterColor;
+			uniform float _DFAutomapEnhance;
+			uniform float _DFFloorBandCenterY;
+			uniform float _DFFloorBandHalfHeight;
+			uniform float _DFFloorBandBoost;
+			uniform float _DFFloorFalloffMeters;
+			uniform float _DFFloorDimAmount;
+			uniform float _DFFloorMinBrightness;
+			uniform half4 _DFAutomapUnvisitedTint;
+			uniform half4 _DFAutomapVisitedTint;
 
 			struct v2f
 			{
@@ -371,8 +403,7 @@ Shader "Daggerfall/Automap"
 			{
 				float4 outColor;
 			half4 albedo = tex2D(_MainTex, IN.uv) * _Color;
-			//half3 emission = tex2D(_EmissionMap, IN.uv).rgb * _EmissionColor;
-			outColor.rgb = albedo.rgb; // - emission; // Emission cancels out other lights
+			outColor.rgb = albedo.rgb;
 			outColor.a = albedo.a;
 			if (IN.worldPos.y > _SclicingPositionY)
 			{
@@ -384,12 +415,30 @@ Shader "Daggerfall/Automap"
 			}
 
 			float dist = distance(IN.worldPos.y, _SclicingPositionY);
-			outColor.rgb *= 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+			float sliceDim = 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+			if (_DFAutomapEnhance > 0.5f)
+			{
+				float dy = abs(IN.worldPos.y - _DFFloorBandCenterY);
+				float fall = max(_DFFloorFalloffMeters, 0.001f);
+				float inBand = 1.0f - saturate((dy - _DFFloorBandHalfHeight) / fall);
+				float brightness = lerp(_DFFloorMinBrightness, _DFFloorBandBoost, inBand);
+				outColor.rgb *= brightness * sliceDim;
+			}
+			else
+			{
+				outColor.rgb *= sliceDim;
+			}
 
 			#if defined(RENDER_IN_GRAYSCALE)
 				half3 color = outColor;
 				float grayValue = dot(color.rgb, float3(0.3, 0.59, 0.11));
-				outColor.rgb = half3(grayValue, grayValue, grayValue);
+				if (_DFAutomapEnhance > 0.5f)
+					outColor.rgb = grayValue * _DFAutomapUnvisitedTint.rgb;
+				else
+					outColor.rgb = half3(grayValue, grayValue, grayValue);
+			#else
+				if (_DFAutomapEnhance > 0.5f)
+					outColor.rgb *= _DFAutomapVisitedTint.rgb;
 			#endif
 
 			return outColor;
@@ -429,6 +478,15 @@ Shader "Daggerfall/Automap"
 			uniform float _SclicingPositionY;
 			uniform float _WaterLevel;
 			uniform half4 _WaterColor;
+			uniform float _DFAutomapEnhance;
+			uniform float _DFFloorBandCenterY;
+			uniform float _DFFloorBandHalfHeight;
+			uniform float _DFFloorBandBoost;
+			uniform float _DFFloorFalloffMeters;
+			uniform float _DFFloorDimAmount;
+			uniform float _DFFloorMinBrightness;
+			uniform half4 _DFAutomapUnvisitedTint;
+			uniform half4 _DFAutomapVisitedTint;
 
 			struct appdata
 			{
@@ -503,13 +561,30 @@ Shader "Daggerfall/Automap"
 				}
 
 				float dist = distance(min(IN.worldPos.y, _SclicingPositionY), _SclicingPositionY);
-
-				outColor.rgb *= 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+				float sliceDim = 1.0f - max(0.0f, min(0.6f, dist / 20.0f));
+				if (_DFAutomapEnhance > 0.5f)
+				{
+					float dy = abs(IN.worldPos.y - _DFFloorBandCenterY);
+					float fall = max(_DFFloorFalloffMeters, 0.001f);
+					float inBand = 1.0f - saturate((dy - _DFFloorBandHalfHeight) / fall);
+					float brightness = lerp(_DFFloorMinBrightness, _DFFloorBandBoost, inBand);
+					outColor.rgb *= brightness * sliceDim;
+				}
+				else
+				{
+					outColor.rgb *= sliceDim;
+				}
 
 				#if defined(RENDER_IN_GRAYSCALE)
 					half3 color = outColor;
 					float grayValue = dot(color.rgb, float3(0.3, 0.59, 0.11));
-					outColor.rgb = half3(grayValue, grayValue, grayValue);
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb = grayValue * _DFAutomapUnvisitedTint.rgb;
+					else
+						outColor.rgb = half3(grayValue, grayValue, grayValue);
+				#else
+					if (_DFAutomapEnhance > 0.5f)
+						outColor.rgb *= _DFAutomapVisitedTint.rgb;
 				#endif
 
 				return outColor;

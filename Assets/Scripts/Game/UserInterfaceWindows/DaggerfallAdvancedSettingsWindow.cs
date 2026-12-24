@@ -134,6 +134,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableInteriorDressing;
         Checkbox enableCustomWeaponVisuals;
         Checkbox enableModernChronicleQuests;
+        Checkbox enableDungeonImmersion;
         Checkbox alternateMusic;
 
         // Interface
@@ -406,6 +407,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "modernUXPhase3");
             enableCustomWeaponVisuals = AddCheckbox(rightPanel, "enableCustomWeaponVisuals", DaggerfallUnity.Settings.EnableCustomWeaponVisuals);
             enableModernChronicleQuests = AddCheckbox(rightPanel, "enableModernChronicleQuests", DaggerfallUnity.Settings.EnableModernChronicleQuests);
+            enableDungeonImmersion = AddCheckbox(rightPanel, "enableDungeonImmersion", DaggerfallUnity.Settings.EnableDungeonImmersion);
 
             itemSpacing = defaultItemSpacing;
             sectionSpacing = defaultSectionSpacing;
@@ -630,6 +632,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableInteriorDressing = enableInteriorDressing.IsChecked;
             DaggerfallUnity.Settings.EnableCustomWeaponVisuals = enableCustomWeaponVisuals.IsChecked;
             DaggerfallUnity.Settings.EnableModernChronicleQuests = enableModernChronicleQuests.IsChecked;
+            DaggerfallUnity.Settings.EnableDungeonImmersion = enableDungeonImmersion.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -1162,6 +1165,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Chronicle Quests & Tavern Contracts";
                 case "enableModernChronicleQuestsInfo":
                     return "Branching story hooks, chronicle UI, and endless tavern contract board";
+                case "enableDungeonImmersion":
+                    return "Dungeon Immersion (Fog, Audio, Waymarks)";
+                case "enableDungeonImmersionInfo":
+                    return "Per-dungeon lighting/fog, stone reverb, floor waymarks, clearer 3D map, boss banner & notes";
                 case "enableWorldAtmosphere":
                     return "World Atmosphere (Fog & Particles)";
                 case "enableWorldAtmosphereInfo":

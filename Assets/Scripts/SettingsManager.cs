@@ -332,6 +332,9 @@ namespace DaggerfallWorkshop
         public bool EnableCustomWeaponVisuals { get; set; }
         public bool EnableModernChronicleQuests { get; set; }
 
+        // Phase 4 — Dungeon immersion (lighting/fog/acoustics/waymarks/map/boss) (default ON)
+        public bool EnableDungeonImmersion { get; set; }
+
         public bool HeadBobbing { get; set; }
         public int Handedness { get; set; }
         public float WeaponAttackThreshold { get; set; }
@@ -637,6 +640,7 @@ namespace DaggerfallWorkshop
             EnableInteriorDressing = GetBool(sectionControls, "EnableInteriorDressing");
             EnableCustomWeaponVisuals = GetBool(sectionControls, "EnableCustomWeaponVisuals");
             EnableModernChronicleQuests = GetBool(sectionControls, "EnableModernChronicleQuests");
+            EnableDungeonImmersion = GetBool(sectionControls, "EnableDungeonImmersion");
             ToggleSneak = GetBool(sectionControls, "ToggleSneak");
             HeadBobbing = GetBool(sectionControls, "HeadBobbing");
             Handedness = GetInt(sectionControls, "Handedness", 0, 3);
@@ -869,6 +873,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "EnableInteriorDressing", EnableInteriorDressing);
             SetBool(sectionControls, "EnableCustomWeaponVisuals", EnableCustomWeaponVisuals);
             SetBool(sectionControls, "EnableModernChronicleQuests", EnableModernChronicleQuests);
+            SetBool(sectionControls, "EnableDungeonImmersion", EnableDungeonImmersion);
             SetBool(sectionControls, "ToggleSneak", ToggleSneak);
             SetBool(sectionControls, "HeadBobbing", HeadBobbing);
             SetInt(sectionControls, "Handedness", Handedness);
