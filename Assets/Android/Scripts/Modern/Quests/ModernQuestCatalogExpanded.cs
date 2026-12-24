@@ -178,7 +178,7 @@ namespace DaggerfallWorkshop.Game
                         new[]
                         {
                             C("end_true", "Restore the true heir", "Mercy", "done",
-                                ending: "fh_true", title: "Deed-Mender", rep: 8),
+                                ending: "fh_true", weapon: "heirs_legacy", title: "Deed-Mender", rep: 8),
                             C("end_sell", "Sell the proof to the highest bidder", "Pragmatic", "done",
                                 ending: "fh_sell", title: "Ink Broker", rep: -6),
                             C("end_ghost", "Let the spirit choose the living", "Press for Truth", "done",

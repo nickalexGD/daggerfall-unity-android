@@ -35,6 +35,7 @@ namespace DaggerfallWorkshop.Game
         public string Tone; // Mercy / Defiance / Pragmatic / Press for Truth
         public string NextStage;
         public string RewardWeaponId; // optional, granted when reaching this choice's ending
+        public string RewardWeaponId2; // optional second blade (epic endings that already grant one)
         public string RewardArmorId;
         public string WorldTitle;
         public int RepDelta;
@@ -144,7 +145,7 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0)
+        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0, string weapon2 = null)
         {
             return new ModernQuestChoice
             {
@@ -154,6 +155,7 @@ namespace DaggerfallWorkshop.Game
                 NextStage = next,
                 EndingId = ending,
                 RewardWeaponId = weapon,
+                RewardWeaponId2 = weapon2,
                 RewardArmorId = armor,
                 WorldTitle = title,
                 RepDelta = rep,
