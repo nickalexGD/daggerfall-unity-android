@@ -54,6 +54,10 @@ namespace DaggerfallWorkshop.Game
         float currentSwingScale = 1f;
         const float SwingRecoverSeconds = 0.14f;
         const float WeaponBaseSizeMul = 0.78f;
+        // Clockwise OnGUI rotation tilts diagonal retro sprites (~bottom-right hilt to
+        // top-left tip) so the blade stands upright on the right instead of pointing
+        // across the center crosshair.
+        const float IdleRestAngle = 26f;
 
         void Awake()
         {
@@ -283,8 +287,10 @@ namespace DaggerfallWorkshop.Game
             offset += currentSwingOffset;
             offset.y += punch * resScale;
 
+            // Tiny idle sway on top of the upright rest angle — swings are relative to idle.
+            float idleSway = breath * 0.08f;
             lastOffset = offset;
-            lastAngle = currentSwingAngle;
+            lastAngle = IdleRestAngle + currentSwingAngle + idleSway;
             lastScale = currentSwingScale * GetFoldScale();
         }
 
@@ -391,14 +397,14 @@ namespace DaggerfallWorkshop.Game
 
         Vector2 GetAnchor(float weaponHeight)
         {
-            // Hilt sits near the bottom edge; blade rises tall into lower-right / center-right.
+            // Shift further right so the upright blade frames the right side cleanly.
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-            float x = Screen.width * 0.56f;
+            float x = Screen.width * 0.66f;
             if (aspect > 1.7f)
-                x = Screen.width * 0.58f;
+                x = Screen.width * 0.68f;
             else if (aspect < 1.45f)
-                x = Screen.width * 0.52f;
-            float y = Screen.height - weaponHeight * 0.88f;
+                x = Screen.width * 0.62f;
+            float y = Screen.height - weaponHeight * 0.86f;
             return new Vector2(x, y);
         }
 
@@ -420,8 +426,8 @@ namespace DaggerfallWorkshop.Game
             Rect rect = new Rect(lastDrawOrigin.x, lastDrawOrigin.y, w, h);
 
             Matrix4x4 prev = GUI.matrix;
-            // Pivot near the hilt (bottom of handless art) for natural swing follow-through.
-            Vector2 pivot = new Vector2(rect.x + rect.width * 0.48f, rect.y + rect.height * 0.92f);
+            // Pivot near the actual hilt/pommel so clockwise IdleRestAngle lifts the blade upright.
+            Vector2 pivot = new Vector2(rect.x + rect.width * 0.82f, rect.y + rect.height * 0.88f);
             GUIUtility.RotateAroundPivot(lastAngle, pivot);
             GUI.DrawTexture(rect, activeTex, ScaleMode.StretchToFill, true);
             GUI.matrix = prev;
