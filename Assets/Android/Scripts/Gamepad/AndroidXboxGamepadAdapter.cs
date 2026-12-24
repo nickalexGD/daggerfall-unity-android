@@ -242,6 +242,7 @@ namespace DaggerfallWorkshop.Game
                     // Drop stale virtual-joystick axes so phantom values never fight the pad
                     TouchscreenInputManager.ClearAllAxesAndKeys();
                     VirtualJoystick.CancelAllTouches();
+                    StaticTouchscreenJoystickOrDPad.CancelAllTouches();
                 }
             }
         }

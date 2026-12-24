@@ -16,10 +16,11 @@ namespace DaggerfallWorkshop.Game
             Vector3[] corners = new Vector3[4];
             rtf.GetWorldCorners(corners);
 
-            // Convert world space to screen space in pixel values and round to integers
+            // Convert world space to screen space in pixel values and round to integers.
+            // RectTransformUtility.WorldToScreenPoint handles cam == null (Overlay canvases).
             for (int i = 0; i < corners.Length; i++)
             {
-                corners[i] = cam.WorldToScreenPoint(corners[i]);
+                corners[i] = RectTransformUtility.WorldToScreenPoint(cam, corners[i]);
                 corners[i] = new Vector3(Mathf.RoundToInt(corners[i].x), Mathf.RoundToInt(corners[i].y), corners[i].z);
             }
 
