@@ -151,6 +151,8 @@ namespace DaggerfallWorkshop.Game
             // Modern Android menu overlays own their own A/B / D-Pad handlers
             if (top is ModernSpellbookOverlay)
                 return false;
+            if (top is ModernSpellmakerOverlay)
+                return false;
             if (top is ModernRestWaitOverlay)
                 return false;
             if (top is ModernCharacterStatusWindow)

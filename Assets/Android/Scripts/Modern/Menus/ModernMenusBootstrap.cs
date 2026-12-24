@@ -36,6 +36,7 @@ namespace DaggerfallWorkshop.Game
                     // Replace persistent + factory-created windows with modern Android variants.
                     // Buy-mode spellbook / leveling character sheet fall back to classic Setup.
                     UIWindowFactory.RegisterCustomUIWindow(UIWindowType.SpellBook, typeof(ModernSpellbookOverlay));
+                    UIWindowFactory.RegisterCustomUIWindow(UIWindowType.SpellMaker, typeof(ModernSpellmakerOverlay));
                     UIWindowFactory.RegisterCustomUIWindow(UIWindowType.Rest, typeof(ModernRestWaitOverlay));
                     UIWindowFactory.RegisterCustomUIWindow(UIWindowType.CharacterSheet, typeof(ModernCharacterStatusWindow));
                     UIWindowFactory.RegisterCustomUIWindow(UIWindowType.UnitySaveGame, typeof(ModernSaveLoadOverlay));
