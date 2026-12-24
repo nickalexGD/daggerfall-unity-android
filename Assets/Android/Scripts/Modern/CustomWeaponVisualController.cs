@@ -38,6 +38,8 @@ namespace DaggerfallWorkshop.Game
         float swingT = 1f;
         float swingDuration = 0.28f;
         WeaponStates swingStyle = WeaponStates.Idle;
+        WeaponStates lastWeaponState = WeaponStates.Idle;
+        bool swingConsumedForState;
         float hitStopPunch;
         float breathPhase;
         Vector2 lastOffset;
@@ -200,7 +202,12 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             WeaponStates state = fps.WeaponState;
-            if (state != WeaponStates.Idle && swingT >= 1f)
+
+            // Rising-edge only: vanilla WeaponState stays non-Idle longer than our swingDuration,
+            // so restarting whenever swingT >= 1f caused the same attack to animate 2–3 times.
+            bool risingEdge = state != WeaponStates.Idle
+                && (lastWeaponState == WeaponStates.Idle || state != lastWeaponState);
+            if (risingEdge)
             {
                 swingStyle = state;
                 float speedMul = UniqueLootManager.Instance != null
@@ -208,11 +215,25 @@ namespace DaggerfallWorkshop.Game
                     : 1f;
                 swingDuration = Mathf.Clamp(0.32f / Mathf.Max(0.75f, speedMul), 0.18f, 0.38f);
                 swingT = 0f;
+                swingConsumedForState = false;
             }
-            else if (state == WeaponStates.Idle && swingT < 1f && swingT > 0.85f)
+            else if (state == WeaponStates.Idle)
             {
-                swingT = 1f;
+                if (swingT < 1f && swingT > 0.85f)
+                    swingT = 1f;
+                swingConsumedForState = false;
             }
+            else if (swingT >= 1f)
+            {
+                // Stay idle/returned until WeaponState returns to Idle or a new attack state begins.
+                swingConsumedForState = true;
+            }
+
+            // While consumed for this non-Idle state, keep pose at rest (do not re-trigger).
+            if (swingConsumedForState && state != WeaponStates.Idle && swingT >= 1f)
+                swingT = 1f;
+
+            lastWeaponState = state;
         }
 
         void AnimatePose(float dt)
@@ -285,9 +306,9 @@ namespace DaggerfallWorkshop.Game
 
         Vector2 GetAnchor()
         {
-            // Bottom-right native-ish anchor in screen pixels
-            float x = Screen.width * 0.62f;
-            float y = Screen.height * 0.55f;
+            // Handless sprites: park the hilt at the lower-right edge (no floating gap).
+            float x = Screen.width * 0.66f;
+            float y = Screen.height * 0.60f;
             return new Vector2(x, y);
         }
 
@@ -307,7 +328,8 @@ namespace DaggerfallWorkshop.Game
             Rect rect = new Rect(lastOffset.x, lastOffset.y, w, h);
 
             Matrix4x4 prev = GUI.matrix;
-            Vector2 pivot = new Vector2(rect.x + rect.width * 0.55f, rect.y + rect.height * 0.85f);
+            // Pivot near the hilt (bottom of handless art) for natural swing follow-through.
+            Vector2 pivot = new Vector2(rect.x + rect.width * 0.48f, rect.y + rect.height * 0.92f);
             GUIUtility.RotateAroundPivot(lastAngle, pivot);
             GUI.DrawTexture(rect, activeTex, ScaleMode.StretchToFill, true);
             GUI.matrix = prev;

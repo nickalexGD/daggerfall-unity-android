@@ -386,6 +386,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (WorldAtmosphereController.Instance != null)
                 WorldAtmosphereController.Instance.ForceRefresh();
 
+            // Guarantee twin braziers / mist appear for the showcase preview.
+            if (TownRegionalDressing.Instance != null)
+                TownRegionalDressing.Instance.ForceRefreshCurrentLocation();
+
             DaggerfallUI.AddHUDText("At Privateer's Hold dungeon entrance.");
             Object.Destroy(host);
         }

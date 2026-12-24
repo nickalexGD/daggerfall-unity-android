@@ -44,11 +44,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly Vector2 offset = new Vector2(10, 20);
         const float columnHeight = 140;
 
-        const int topBarButtonsLength = 60;
+        // 6 tabs (incl. Modern) must fit in topBarSize.x (318); 53*6=318
+        const int topBarButtonsLength = 53;
 
         const float itemTextScale = 0.9f;
-        const float sectionSpacing = 12f;
-        const float itemSpacing = 10f;
+        const float defaultSectionSpacing = 12f;
+        const float defaultItemSpacing = 10f;
+        // Mutable so the dense Modern tab can tighten spacing without overflowing columnHeight.
+        float sectionSpacing = defaultSectionSpacing;
+        float itemSpacing = defaultItemSpacing;
 
         // Panels
         List<Panel> pages = new List<Panel>();
@@ -294,6 +298,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddPage("enhancements", Enhancements);
             AddPage("video", Video);
             AddPage("accessibility", Accessibility);
+            AddPage("modern", Modern);
         }
 
         private void Gameplay(Panel leftPanel, Panel rightPanel)
@@ -316,23 +321,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bowDrawback = AddCheckbox(leftPanel, "bowDrawback", DaggerfallUnity.Settings.BowDrawback);
             toggleSneak = AddCheckbox(leftPanel, "toggleSneak", DaggerfallUnity.Settings.ToggleSneak);
             forceControllerLookSmoothing = AddCheckbox(leftPanel, "forceControllerLookSmoothing", DaggerfallUnity.Settings.ForceControllerLookSmoothing);
-            contextualInteract = AddCheckbox(leftPanel, "contextualInteract", DaggerfallUnity.Settings.ContextualInteract);
-            autoHideTouchControlsWithGamepad = AddCheckbox(leftPanel, "autoHideTouchControlsWithGamepad", DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad);
-            gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
-            showEnemyHealthBars = AddCheckbox(leftPanel, "showEnemyHealthBars", DaggerfallUnity.Settings.ShowEnemyHealthBars);
-            showFloatingCombatText = AddCheckbox(leftPanel, "showFloatingCombatText", DaggerfallUnity.Settings.ShowFloatingCombatText);
-
-            AddSectionTitle(leftPanel, "modernUX");
-            enableRadialWheel = AddCheckbox(leftPanel, "enableRadialWheel", DaggerfallUnity.Settings.EnableRadialWheel);
-            enableModernMelee = AddCheckbox(leftPanel, "enableModernMelee", DaggerfallUnity.Settings.EnableModernMelee);
-            enableCombatHitStop = AddCheckbox(leftPanel, "enableCombatHitStop", DaggerfallUnity.Settings.EnableCombatHitStop);
-            enableCombatScreenShake = AddCheckbox(leftPanel, "enableCombatScreenShake", DaggerfallUnity.Settings.EnableCombatScreenShake);
-            enableDamageDirectionIndicators = AddCheckbox(leftPanel, "enableDamageDirectionIndicators", DaggerfallUnity.Settings.EnableDamageDirectionIndicators);
-            enableSoftLockOn = AddCheckbox(leftPanel, "enableSoftLockOn", DaggerfallUnity.Settings.EnableSoftLockOn);
-            enableCompassBar = AddCheckbox(leftPanel, "enableCompassBar", DaggerfallUnity.Settings.EnableCompassBar);
-            enableQuickLoot = AddCheckbox(leftPanel, "enableQuickLoot", DaggerfallUnity.Settings.EnableQuickLoot);
-            enableQuestTracker = AddCheckbox(leftPanel, "enableQuestTracker", DaggerfallUnity.Settings.EnableQuestTracker);
-            enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
 
             // Check for Updates (same flow as title screen)
             checkUpdatesButton = DaggerfallUI.AddButton(new Vector2(0, y), new Vector2(200, 12), leftPanel);
@@ -368,8 +356,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "spells");
             spellLighting = AddCheckbox(rightPanel, "spellLighting", DaggerfallUnity.Settings.EnableSpellLighting);
             spellShadows = AddCheckbox(rightPanel, "spellShadows", DaggerfallUnity.Settings.EnableSpellShadows);
+        }
 
-            // Pass 2 — Menus / QoL / Presets / Foldable
+        /// <summary>
+        /// Dedicated Modern UX tab — keeps Gameplay from overflowing the panel / Close button.
+        /// AddPage invokes this during LoadSettings, so all fields are initialized before SaveSettings.
+        /// </summary>
+        private void Modern(Panel leftPanel, Panel rightPanel)
+        {
+            // Dense packing so controls stay inside columnHeight on both 4:3 unfolded and 16:10 folded.
+            itemSpacing = 7f;
+            sectionSpacing = 9f;
+
+            AddSectionTitle(leftPanel, "modernUX");
+            contextualInteract = AddCheckbox(leftPanel, "contextualInteract", DaggerfallUnity.Settings.ContextualInteract);
+            autoHideTouchControlsWithGamepad = AddCheckbox(leftPanel, "autoHideTouchControlsWithGamepad", DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad);
+            gamepadButtonTester = AddCheckbox(leftPanel, "gamepadButtonTester", DaggerfallUnity.Settings.GamepadButtonTester);
+            showEnemyHealthBars = AddCheckbox(leftPanel, "showEnemyHealthBars", DaggerfallUnity.Settings.ShowEnemyHealthBars);
+            showFloatingCombatText = AddCheckbox(leftPanel, "showFloatingCombatText", DaggerfallUnity.Settings.ShowFloatingCombatText);
+            enableRadialWheel = AddCheckbox(leftPanel, "enableRadialWheel", DaggerfallUnity.Settings.EnableRadialWheel);
+            enableModernMelee = AddCheckbox(leftPanel, "enableModernMelee", DaggerfallUnity.Settings.EnableModernMelee);
+            enableCombatHitStop = AddCheckbox(leftPanel, "enableCombatHitStop", DaggerfallUnity.Settings.EnableCombatHitStop);
+            enableCombatScreenShake = AddCheckbox(leftPanel, "enableCombatScreenShake", DaggerfallUnity.Settings.EnableCombatScreenShake);
+            enableDamageDirectionIndicators = AddCheckbox(leftPanel, "enableDamageDirectionIndicators", DaggerfallUnity.Settings.EnableDamageDirectionIndicators);
+            enableSoftLockOn = AddCheckbox(leftPanel, "enableSoftLockOn", DaggerfallUnity.Settings.EnableSoftLockOn);
+            enableCompassBar = AddCheckbox(leftPanel, "enableCompassBar", DaggerfallUnity.Settings.EnableCompassBar);
+            enableQuickLoot = AddCheckbox(leftPanel, "enableQuickLoot", DaggerfallUnity.Settings.EnableQuickLoot);
+            enableQuestTracker = AddCheckbox(leftPanel, "enableQuestTracker", DaggerfallUnity.Settings.EnableQuestTracker);
+            enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
+
+            y = 0;
+
             AddSectionTitle(rightPanel, "modernUXPass2");
             enableInventoryGridNav = AddCheckbox(rightPanel, "enableInventoryGridNav", DaggerfallUnity.Settings.EnableInventoryGridNav);
             enableGearStatCompare = AddCheckbox(rightPanel, "enableGearStatCompare", DaggerfallUnity.Settings.EnableGearStatCompare);
@@ -379,7 +396,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableVisualPresets = AddCheckbox(rightPanel, "enableVisualPresets", DaggerfallUnity.Settings.EnableVisualPresets);
             enableFoldableLayoutAdapter = AddCheckbox(rightPanel, "enableFoldableLayoutAdapter", DaggerfallUnity.Settings.EnableFoldableLayoutAdapter);
 
-            // Phase 2 — World Atmosphere / Town Topography / Interiors
             AddSectionTitle(rightPanel, "modernUXPhase2");
             enableWorldAtmosphere = AddCheckbox(rightPanel, "enableWorldAtmosphere", DaggerfallUnity.Settings.EnableWorldAtmosphere);
             enableNightTownLighting = AddCheckbox(rightPanel, "enableNightTownLighting", DaggerfallUnity.Settings.EnableNightTownLighting);
@@ -387,10 +403,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableTownRegionalDressing = AddCheckbox(rightPanel, "enableTownRegionalDressing", DaggerfallUnity.Settings.EnableTownRegionalDressing);
             enableInteriorDressing = AddCheckbox(rightPanel, "enableInteriorDressing", DaggerfallUnity.Settings.EnableInteriorDressing);
 
-            // Phase 3 — Custom weapons & chronicle
             AddSectionTitle(rightPanel, "modernUXPhase3");
             enableCustomWeaponVisuals = AddCheckbox(rightPanel, "enableCustomWeaponVisuals", DaggerfallUnity.Settings.EnableCustomWeaponVisuals);
             enableModernChronicleQuests = AddCheckbox(rightPanel, "enableModernChronicleQuests", DaggerfallUnity.Settings.EnableModernChronicleQuests);
+
+            itemSpacing = defaultItemSpacing;
+            sectionSpacing = defaultSectionSpacing;
         }
 
         private void Interface(Panel leftPanel, Panel rightPanel)
@@ -1044,6 +1062,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Force controller look smoothing";
                 case "forceControllerLookSmoothingInfo":
                     return "Always smooth right-stick look even when mouse look smoothing is off";
+                case "modern":
+                    return "Modern";
                 case "contextualInteract":
                     return "Contextual Interact";
                 case "contextualInteractInfo":
