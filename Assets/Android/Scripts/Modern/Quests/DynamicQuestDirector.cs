@@ -965,6 +965,8 @@ namespace DaggerfallWorkshop.Game
             {
                 if (!string.IsNullOrEmpty(choice.RewardWeaponId) && UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.GrantWeaponToPlayer(choice.RewardWeaponId);
+                if (!string.IsNullOrEmpty(choice.RewardWeaponId2) && UniqueLootManager.Instance != null)
+                    UniqueLootManager.Instance.GrantWeaponToPlayer(choice.RewardWeaponId2);
                 if (!string.IsNullOrEmpty(choice.RewardArmorId) && UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.GrantArmorToPlayer(choice.RewardArmorId);
                 if (!string.IsNullOrEmpty(choice.WorldTitle))

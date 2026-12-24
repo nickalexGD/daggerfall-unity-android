@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using System.Collections.Generic;
+using UnityEngine;
 using DaggerfallWorkshop.Game.Items;
 using ItemWeapons = DaggerfallWorkshop.Game.Items.Weapons;
 
@@ -21,6 +22,17 @@ namespace DaggerfallWorkshop.Game
         BloodDebt,
         NoblesWhisper,
         StormArc,
+        // Wave 2 — 10 new unique blades
+        HollowLament,
+        Wyrmdream,
+        Starfall,
+        Shrinebreaker,
+        HeirsLegacy,
+        DirenniArcana,
+        BladesDiscipline,
+        GlassCut,
+        KingsRequiem,
+        Moonclaw,
     }
 
     public enum UniqueArmorBonus
@@ -106,7 +118,103 @@ namespace DaggerfallWorkshop.Game
                 ItemWeapons.Longsword, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.NoblesWhisper, 0.45f, 0.9f, 0.35f),
             W("tempests_reckoning", "Tempest's Reckoning", "Storm Arc: charged swings shock nearby foes.",
                 ItemWeapons.Broadsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.StormArc, 0.35f, 0.85f, 1f),
+
+            // Quest rewards (5)
+            W("lament_of_the_hollow_king", "Lament of the Hollow King",
+                "Hollow Lament: +25% damage vs undead; killing an undead restores 4 Magicka.",
+                ItemWeapons.Longsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.HollowLament, 0.55f, 0.45f, 0.7f),
+            W("wyrmdream_fang", "Wyrmdream Fang",
+                "Wyrmdream: frost DoT 2/tick for 3 s and 20% chance to stagger.",
+                ItemWeapons.Katana, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.Wyrmdream, 0.55f, 0.82f, 1f),
+            W("starfall_saber", "Starfall Saber",
+                "Starfall: 15% chance on hit to release a star burst (5-10 shock).",
+                ItemWeapons.Saber, WeaponMaterialTypes.Elven, UniqueWeaponEffect.Starfall, 0.85f, 0.95f, 0.55f),
+            W("shrinebreakers_broadsword", "Shrinebreaker's Broadsword",
+                "Shrinebreaker: +20% damage vs Daedra/cult casters; kills restore 6 Fatigue.",
+                ItemWeapons.Broadsword, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.Shrinebreaker, 0.95f, 0.78f, 0.52f),
+            W("heirs_legacy", "Heir's Legacy",
+                "Heir's Legacy: +5% crit chance; +1 damage per 3 player levels (cap +6).",
+                ItemWeapons.Longsword, WeaponMaterialTypes.Steel, UniqueWeaponEffect.HeirsLegacy, 0.9f, 0.9f, 0.92f),
+
+            // Fixed dungeon finds (5) — excluded from random drop pool
+            W("direnni_thorn", "Direnni Thorn",
+                "Direnni Arcana: hits restore 2-5 Magicka; +5% spell absorption while equipped.",
+                ItemWeapons.Longsword, WeaponMaterialTypes.Elven, UniqueWeaponEffect.DirenniArcana, 0.72f, 0.9f, 0.55f),
+            W("sentinel_of_the_blades", "Sentinel of the Blades",
+                "Blades' Discipline: +10% swing speed; +8% crit chance.",
+                ItemWeapons.Katana, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.BladesDiscipline, 0.9f, 0.95f, 0.78f),
+            W("glass_court_fang", "Glass Court Fang",
+                "Glass Cut: ignores a portion of armour; 10% chance to cause bleeding.",
+                ItemWeapons.Katana, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.GlassCut, 0.75f, 0.9f, 1f),
+            W("requiem_of_lysandus", "Requiem of Lysandus",
+                "King's Requiem: +20% damage vs undead; on kill, 25% chance to fear nearby undead.",
+                ItemWeapons.Broadsword, WeaponMaterialTypes.Adamantium, UniqueWeaponEffect.KingsRequiem, 0.85f, 0.9f, 0.7f),
+            W("khajiit_moonclaw", "Khajiiti Moonclaw",
+                "Moonclaw: at night +15% damage and hits restore 3 Fatigue.",
+                ItemWeapons.Saber, WeaponMaterialTypes.Dwarven, UniqueWeaponEffect.Moonclaw, 0.95f, 0.75f, 0.4f),
         };
+
+        /// <summary>Ids that must only come from quests or fixed dungeons — never the 4% random pool.</summary>
+        public static readonly string[] ExclusiveSourceWeaponIds = new string[]
+        {
+            "lament_of_the_hollow_king", "wyrmdream_fang", "starfall_saber",
+            "shrinebreakers_broadsword", "heirs_legacy",
+            "direnni_thorn", "sentinel_of_the_blades", "glass_court_fang",
+            "requiem_of_lysandus", "khajiit_moonclaw",
+        };
+
+        public static bool IsExclusiveSourceWeapon(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+                return false;
+            for (int i = 0; i < ExclusiveSourceWeaponIds.Length; i++)
+            {
+                if (ExclusiveSourceWeaponIds[i] == id)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Resources path for animated base-class long blades (non-unique).</summary>
+        public static bool TryGetBaseWeaponSprite(Weapons template, out string resourcePath)
+        {
+            switch (template)
+            {
+                case ItemWeapons.Broadsword:
+                    resourcePath = "CustomWeapons/base_broadsword";
+                    return true;
+                case ItemWeapons.Longsword:
+                    resourcePath = "CustomWeapons/base_longsword";
+                    return true;
+                case ItemWeapons.Saber:
+                    resourcePath = "CustomWeapons/base_saber";
+                    return true;
+                case ItemWeapons.Katana:
+                    resourcePath = "CustomWeapons/base_katana";
+                    return true;
+                default:
+                    resourcePath = null;
+                    return false;
+            }
+        }
+
+        public static Color GetMaterialTint(WeaponMaterialTypes material)
+        {
+            switch (material)
+            {
+                case WeaponMaterialTypes.Iron: return new Color(0.70f, 0.68f, 0.66f, 1f);
+                case WeaponMaterialTypes.Steel: return Color.white;
+                case WeaponMaterialTypes.Silver: return new Color(0.93f, 0.97f, 1.00f, 1f);
+                case WeaponMaterialTypes.Elven: return new Color(0.80f, 0.92f, 0.74f, 1f);
+                case WeaponMaterialTypes.Dwarven: return new Color(0.95f, 0.78f, 0.52f, 1f);
+                case WeaponMaterialTypes.Mithril: return new Color(0.72f, 0.84f, 1.00f, 1f);
+                case WeaponMaterialTypes.Adamantium: return new Color(0.90f, 0.95f, 0.78f, 1f);
+                case WeaponMaterialTypes.Ebony: return new Color(0.42f, 0.40f, 0.48f, 1f);
+                case WeaponMaterialTypes.Orcish: return new Color(0.62f, 0.72f, 0.56f, 1f);
+                case WeaponMaterialTypes.Daedric: return new Color(0.85f, 0.42f, 0.38f, 1f);
+                default: return Color.white;
+            }
+        }
 
         public static readonly UniqueArmorDef[] Armors = new UniqueArmorDef[]
         {

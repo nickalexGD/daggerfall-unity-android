@@ -36,6 +36,41 @@ namespace DaggerfallWorkshop.Game
         float stormArcCooldown;
         int previewWeaponIndex;
 
+        // Fixed-dungeon unique finds — granted on first enemy kill or container loot inside the dungeon.
+        struct DungeonFind
+        {
+            public string WeaponId;
+            public string LocationSubstring; // null = match by dungeon type instead
+            public DFRegion.DungeonTypes DungeonType;
+            public bool MatchByType;
+            public string DiscoverToast;
+        }
+
+        static readonly DungeonFind[] FixedDungeonFinds = new DungeonFind[]
+        {
+            new DungeonFind {
+                WeaponId = "direnni_thorn", LocationSubstring = "Direnni Tower",
+                DiscoverToast = "Among Direnni ruins you claim the Direnni Thorn."
+            },
+            new DungeonFind {
+                WeaponId = "sentinel_of_the_blades", LocationSubstring = "Llugwych",
+                DiscoverToast = "In the Blades' hall you uncover Sentinel of the Blades."
+            },
+            new DungeonFind {
+                WeaponId = "glass_court_fang", LocationSubstring = "Shedungent",
+                DiscoverToast = "Shedungent yields the Glass Court Fang."
+            },
+            new DungeonFind {
+                WeaponId = "requiem_of_lysandus", LocationSubstring = "Lysandus",
+                DiscoverToast = "From Lysandus' Tomb you raise the Requiem of Lysandus."
+            },
+            new DungeonFind {
+                WeaponId = "khajiit_moonclaw", MatchByType = true,
+                DungeonType = DFRegion.DungeonTypes.DragonsDen,
+                DiscoverToast = "In a Dragon's Den cache you find the Khajiiti Moonclaw."
+            },
+        };
+
         void Awake()
         {
             Instance = this;
@@ -66,7 +101,11 @@ namespace DaggerfallWorkshop.Game
             {
                 nextPassiveTick = Time.unscaledTime + 1.5f;
                 ApplyPassiveArmorBonuses();
+                ApplyDirenniSpellAbsorptionTick();
             }
+
+            // Container / pile looting inside a fixed dungeon discovers its blade once.
+            TryDiscoverFromOpenLootContainer();
         }
 
         #region Item factory
@@ -209,7 +248,20 @@ namespace DaggerfallWorkshop.Game
         {
             string id = UniqueLootCatalog.GetWeaponId(weapon);
             if (string.IsNullOrEmpty(id))
+            {
+                // Base-class custom blades still get material-tinted hit sparks.
+                string basePath;
+                if (CustomWeaponVisualController.Instance != null
+                    && UniqueLootCatalog.TryGetBaseWeaponSprite((Weapons)weapon.TemplateIndex, out basePath))
+                {
+                    WeaponMaterialTypes mat = (WeaponMaterialTypes)weapon.nativeMaterialValue;
+                    Color spark = mat == WeaponMaterialTypes.Steel
+                        ? Color.white
+                        : UniqueLootCatalog.GetMaterialTint(mat);
+                    CustomWeaponVisualController.Instance.OnConfirmedHitBase(spark);
+                }
                 return;
+            }
 
             UniqueWeaponDef def;
             if (!UniqueLootCatalog.TryGetWeapon(id, out def))
@@ -259,6 +311,55 @@ namespace DaggerfallWorkshop.Game
                         DischargeStormArc(enemy, Mathf.Max(4, damage / 3));
                     }
                     break;
+                case UniqueWeaponEffect.HollowLament:
+                    if (undead)
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 4)); // ~+25%
+                    break;
+                case UniqueWeaponEffect.Wyrmdream:
+                    ApplyDot(enemy, 3f, 2, new Color(0.55f, 0.82f, 1f));
+                    if (Random.value < 0.20f)
+                        SlowEnemyBriefly(enemy, 0.65f, 1.2f);
+                    break;
+                case UniqueWeaponEffect.Starfall:
+                    if (Random.value < 0.15f)
+                        enemy.DecreaseHealth(Random.Range(5, 11));
+                    break;
+                case UniqueWeaponEffect.Shrinebreaker:
+                    if (IsDaedraOrCultCaster(enemy))
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 5)); // ~+20%
+                    break;
+                case UniqueWeaponEffect.HeirsLegacy:
+                    {
+                        int bonus = Mathf.Min(6, player.Level / 3);
+                        if (bonus > 0)
+                            enemy.DecreaseHealth(bonus);
+                        if (Random.value < 0.05f)
+                            enemy.DecreaseHealth(Mathf.Max(3, damage / 5)); // crit proxy
+                    }
+                    break;
+                case UniqueWeaponEffect.DirenniArcana:
+                    player.IncreaseMagicka(Random.Range(2, 6));
+                    break;
+                case UniqueWeaponEffect.BladesDiscipline:
+                    if (Random.value < 0.08f)
+                        enemy.DecreaseHealth(Mathf.Max(3, damage / 5));
+                    break;
+                case UniqueWeaponEffect.GlassCut:
+                    enemy.DecreaseHealth(Mathf.Clamp(2 + damage / 10, 2, 8)); // armour pierce proxy
+                    if (Random.value < 0.10f)
+                        ApplyDot(enemy, 3.5f, 2, new Color(0.85f, 0.25f, 0.3f));
+                    break;
+                case UniqueWeaponEffect.KingsRequiem:
+                    if (undead)
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 5));
+                    break;
+                case UniqueWeaponEffect.Moonclaw:
+                    if (IsNight())
+                    {
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 7)); // ~+15%
+                        player.IncreaseFatigue(3, true);
+                    }
+                    break;
             }
 
             if (CustomWeaponVisualController.Instance != null)
@@ -271,6 +372,9 @@ namespace DaggerfallWorkshop.Game
             if (death == null || GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
                 return;
 
+            // Fixed-dungeon blade: first enemy defeated inside the matching dungeon.
+            TryDiscoverFixedDungeonBlade(fromEnemyKill: true);
+
             DaggerfallUnityItem weapon = GameManager.Instance.PlayerEntity.ItemEquipTable.GetItem(EquipSlots.RightHand);
             string id = UniqueLootCatalog.GetWeaponId(weapon);
             if (string.IsNullOrEmpty(id))
@@ -280,8 +384,49 @@ namespace DaggerfallWorkshop.Game
             if (!UniqueLootCatalog.TryGetWeapon(id, out def))
                 return;
 
-            if (def.Effect == UniqueWeaponEffect.DawnsMercy)
-                GameManager.Instance.PlayerEntity.IncreaseHealth(8);
+            PlayerEntity player = GameManager.Instance.PlayerEntity;
+            EnemyEntity slain = null;
+            if (death.gameObject != null)
+            {
+                var beh = death.GetComponent<DaggerfallEntityBehaviour>();
+                if (beh != null)
+                    slain = beh.Entity as EnemyEntity;
+            }
+
+            switch (def.Effect)
+            {
+                case UniqueWeaponEffect.DawnsMercy:
+                    player.IncreaseHealth(8);
+                    break;
+                case UniqueWeaponEffect.HollowLament:
+                    if (IsUndead(slain))
+                        player.IncreaseMagicka(4);
+                    break;
+                case UniqueWeaponEffect.Shrinebreaker:
+                    player.IncreaseFatigue(6, true);
+                    break;
+                case UniqueWeaponEffect.KingsRequiem:
+                    if (IsUndead(slain) && Random.value < 0.25f)
+                    {
+                        Vector3 origin = death.transform != null
+                            ? death.transform.position
+                            : GameManager.Instance.PlayerObject.transform.position;
+                        FearNearbyUndead(origin);
+                    }
+                    break;
+            }
+        }
+
+        void TryDiscoverFromOpenLootContainer()
+        {
+            if (!GameManager.Instance.IsPlayerInsideDungeon)
+                return;
+            if (DaggerfallUI.Instance == null || DaggerfallUI.Instance.InventoryWindow == null)
+                return;
+            if (DaggerfallUI.Instance.InventoryWindow.LootTarget == null
+                && (DaggerfallWorkshop.Game.UserInterface.HUDQuickLoot.ActiveLoot == null))
+                return;
+            TryDiscoverFixedDungeonBlade(fromEnemyKill: false);
         }
 
         #endregion
@@ -360,6 +505,8 @@ namespace DaggerfallWorkshop.Game
             string id = UniqueLootCatalog.GetWeaponId(weapon);
             if (id == "siroccos_bite" || id == "court_of_venom")
                 return 1.12f;
+            if (id == "sentinel_of_the_blades")
+                return 1.10f;
             return 1f;
         }
 
@@ -387,12 +534,86 @@ namespace DaggerfallWorkshop.Game
             for (int i = 0; i < UniqueLootCatalog.Weapons.Length; i++)
             {
                 string id = UniqueLootCatalog.Weapons[i].Id;
-                if (!PlayerOwnsLootId(id))
+                // Exclude the 10 new blades so each has exactly one dedicated source.
+                if (UniqueLootCatalog.IsExclusiveSourceWeapon(id))
+                    continue;
+                if (!PlayerOwnsLootId(id) && !HasDiscovered(id))
                     pool.Add(id);
             }
             if (pool.Count == 0)
                 return null;
             return pool[Random.Range(0, pool.Count)];
+        }
+
+        /// <summary>
+        /// Grant a fixed-dungeon unique blade once per character when the player first
+        /// defeats an enemy or loots a container inside the matching dungeon.
+        /// </summary>
+        public bool TryDiscoverFixedDungeonBlade(bool fromEnemyKill)
+        {
+            if (!GameManager.Instance.IsPlayerInsideDungeon)
+                return false;
+            if (ModernQuestStateStore.Instance == null)
+                return false;
+
+            for (int i = 0; i < FixedDungeonFinds.Length; i++)
+            {
+                DungeonFind find = FixedDungeonFinds[i];
+                if (HasDiscovered(find.WeaponId) || PlayerOwnsLootId(find.WeaponId))
+                    continue;
+                if (!MatchesFixedDungeon(find))
+                    continue;
+
+                if (GrantWeaponToPlayer(find.WeaponId))
+                {
+                    string toast = string.IsNullOrEmpty(find.DiscoverToast)
+                        ? ("A legendary blade reveals itself: " + find.WeaponId)
+                        : find.DiscoverToast;
+                    if (fromEnemyKill)
+                        toast = "The fallen guardian yields a relic — " + toast;
+                    else
+                        toast = "A hidden cache sings with steel — " + toast;
+                    ModernQuestToast.Show(toast, 6f);
+                    if (DaggerfallUI.Instance != null)
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.EquipLongBlade);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool MatchesFixedDungeon(DungeonFind find)
+        {
+            try
+            {
+                var pee = GameManager.Instance.PlayerEnterExit;
+                if (pee == null || !pee.IsPlayerInsideDungeon || pee.Dungeon == null)
+                    return false;
+
+                if (find.MatchByType)
+                    return pee.Dungeon.Summary.DungeonType == find.DungeonType;
+
+                string n = pee.Dungeon.Summary.LocationName;
+                if (!string.IsNullOrEmpty(n) && !string.IsNullOrEmpty(find.LocationSubstring)
+                    && n.IndexOf(find.LocationSubstring, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+
+                if (GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                {
+                    string loc = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
+                    if (!string.IsNullOrEmpty(loc) && !string.IsNullOrEmpty(find.LocationSubstring)
+                        && loc.IndexOf(find.LocationSubstring, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            catch { /* dungeon summary may be mid-transition */ }
+            return false;
+        }
+
+        static bool HasDiscovered(string id)
+        {
+            return ModernQuestStateStore.Instance != null
+                && ModernQuestStateStore.Instance.HasDiscoveredLoot(id);
         }
 
         public void TryInjectDungeonLoot(ItemCollection container, float chance = 0.08f)
@@ -475,6 +696,65 @@ namespace DaggerfallWorkshop.Game
             catch { /* career may be unset briefly */ }
             return enemy.MobileEnemy.Affinity == MobileAffinity.Undead
                 || enemy.MobileEnemy.Team == MobileTeams.Undead;
+        }
+
+        static bool IsDaedraOrCultCaster(EnemyEntity enemy)
+        {
+            if (enemy == null)
+                return false;
+            try
+            {
+                if (enemy.GetEnemyGroup() == DFCareer.EnemyGroups.Daedra)
+                    return true;
+            }
+            catch { }
+            if (enemy.MobileEnemy.Affinity == MobileAffinity.Daedra
+                || enemy.MobileEnemy.Team == MobileTeams.Daedra)
+                return true;
+            // Cult casters / spellcasters — mage-line enemy classes
+            MobileTypes t = (MobileTypes)enemy.MobileEnemy.ID;
+            return t == MobileTypes.Mage || t == MobileTypes.Sorcerer
+                || t == MobileTypes.Battlemage || t == MobileTypes.Healer
+                || t == MobileTypes.Nightblade || t == MobileTypes.Spellsword;
+        }
+
+        static bool IsNight()
+        {
+            try
+            {
+                return DaggerfallUnity.Instance != null
+                    && DaggerfallUnity.Instance.WorldTime != null
+                    && DaggerfallUnity.Instance.WorldTime.Now.IsNight;
+            }
+            catch { return false; }
+        }
+
+        void FearNearbyUndead(Vector3 origin)
+        {
+            Collider[] hits = Physics.OverlapSphere(origin, 5f, DFULayerMasks.CorporealMaskWithPlayerExcluded);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                DaggerfallEntityBehaviour beh = hits[i].GetComponent<DaggerfallEntityBehaviour>();
+                if (beh == null || (beh.EntityType != EntityTypes.EnemyMonster && beh.EntityType != EntityTypes.EnemyClass))
+                    continue;
+                EnemyEntity other = beh.Entity as EnemyEntity;
+                if (other == null || other.CurrentHealth <= 0 || !IsUndead(other))
+                    continue;
+                Knockback(other, 3.5f);
+                SlowEnemyBriefly(other, 0.5f, 2f);
+            }
+        }
+
+        void ApplyDirenniSpellAbsorptionTick()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
+                return;
+            DaggerfallUnityItem weapon = GameManager.Instance.PlayerEntity.ItemEquipTable.GetItem(EquipSlots.RightHand);
+            if (UniqueLootCatalog.GetWeaponId(weapon) != "direnni_thorn")
+                return;
+            // Soft +5% spell absorption: occasional Magicka trickle while equipped.
+            if (Random.value < 0.05f)
+                GameManager.Instance.PlayerEntity.IncreaseMagicka(1);
         }
 
         static void SlowEnemyBriefly(EnemyEntity enemy, float factor, float seconds)

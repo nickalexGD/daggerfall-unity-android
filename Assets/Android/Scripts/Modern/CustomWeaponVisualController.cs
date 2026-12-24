@@ -12,9 +12,9 @@ using DaggerfallWorkshop.Game.UserInterfaceWindows;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// 60fps first-person custom retro weapon renderer. When a Phase 3 legendary long blade
-    /// is equipped, hides the vanilla FPSWeapon sprite and draws a Point-filtered PNG with
-    /// smooth idle sway, locomotion bob, and swing arcs locked to FPSWeapon's attack clock.
+    /// 60fps first-person custom retro weapon renderer. Draws unique legendary blades and
+    /// animated base-class long blades (Broadsword / Longsword / Saber / Katana) with material
+    /// tinting and continuous-phase locomotion bob — zero snap when stopping or changing gait.
     /// </summary>
     public class CustomWeaponVisualController : MonoBehaviour
     {
@@ -34,6 +34,9 @@ namespace DaggerfallWorkshop.Game
         string activeWeaponId;
         UniqueWeaponDef activeDef;
         Texture2D activeTex;
+        bool activeIsUnique;
+        Color activeTint = Color.white;
+        Color activeSparkColor = Color.white;
 
         float swingT = 1f;
         float swingHitT = 0.4f;
@@ -41,7 +44,6 @@ namespace DaggerfallWorkshop.Game
         WeaponStates swingStyle = WeaponStates.Idle;
         WeaponStates lastWeaponState = WeaponStates.Idle;
         float hitStopPunch;
-        float breathPhase;
         Vector2 lastOffset;
         Vector2 lastDrawOrigin;
         float lastAngle;
@@ -58,6 +60,24 @@ namespace DaggerfallWorkshop.Game
         // top-left tip) so the blade stands upright on the right instead of pointing
         // across the center crosshair.
         const float IdleRestAngle = 26f;
+
+        // Continuous-phase gait bob — NEVER reset bobPhase when stopping.
+        float bobPhase;
+        float breathPhase;
+        float bobWeight;          // 0 idle … 1 full walk bob
+        float sprintBlend;        // 0 walk … 1 sprint
+        float airDamp;            // 1 grounded … 0 airborne
+        float landingDip;         // brief downward dip on landing
+        float swingBobAtten;      // 1 normal … 0 during swing
+        float bobOffsetX, bobOffsetY, bobAngle;
+        bool wasGrounded = true;
+
+        const float BobSmoothK = 8f;
+        const float SprintSmoothK = 6f;
+        const float AirSmoothK = 7f;
+        const float LandingDecayK = 5f;
+        const float SwingAttenK = 10f;
+        const float PoseSmoothK = 12f;
 
         void Awake()
         {
@@ -116,7 +136,14 @@ namespace DaggerfallWorkshop.Game
         public void OnConfirmedHit(UniqueWeaponDef def)
         {
             hitStopPunch = 1f;
-            SpawnSparks(def, 10);
+            Color c = new Color(def.ParticleR, def.ParticleG, def.ParticleB, 1f);
+            SpawnSparks(c, 10);
+        }
+
+        public void OnConfirmedHitBase(Color sparkColor)
+        {
+            hitStopPunch = 1f;
+            SpawnSparks(sparkColor, 8);
         }
 
         static bool IsFeatureEnabled()
@@ -145,20 +172,80 @@ namespace DaggerfallWorkshop.Game
             DaggerfallUnityItem item = GameManager.Instance.PlayerEntity != null
                 ? GameManager.Instance.PlayerEntity.ItemEquipTable.GetItem(EquipSlots.RightHand)
                 : null;
-            string id = UniqueLootCatalog.GetWeaponId(item);
-            if (id == activeWeaponId && activeTex != null)
+
+            // Unique blades take priority over base-class sprites.
+            string uniqueId = UniqueLootCatalog.GetWeaponId(item);
+            string id;
+            bool isUnique;
+            string resourcePath;
+            Color tint;
+            Color spark;
+
+            if (!string.IsNullOrEmpty(uniqueId))
+            {
+                UniqueWeaponDef def;
+                if (!UniqueLootCatalog.TryGetWeapon(uniqueId, out def))
+                {
+                    ClearActive();
+                    return;
+                }
+                id = uniqueId;
+                isUnique = true;
+                resourcePath = def.SpriteResource;
+                tint = Color.white;
+                spark = new Color(def.ParticleR, def.ParticleG, def.ParticleB, 1f);
+                activeDef = def;
+            }
+            else if (item != null && item.ItemGroup == ItemGroups.Weapons && TryResolveBaseWeapon(item, out resourcePath, out tint, out spark))
+            {
+                id = "base:" + ((Weapons)item.TemplateIndex).ToString().ToLowerInvariant()
+                    + ":" + item.nativeMaterialValue;
+                isUnique = false;
+                activeDef = default(UniqueWeaponDef);
+            }
+            else
+            {
+                ClearActive();
                 return;
+            }
+
+            if (id == activeWeaponId && activeTex != null)
+            {
+                activeTint = tint;
+                activeSparkColor = spark;
+                return;
+            }
 
             activeWeaponId = id;
-            activeTex = null;
-            if (string.IsNullOrEmpty(id))
-                return;
+            activeIsUnique = isUnique;
+            activeTint = tint;
+            activeSparkColor = spark;
+            activeTex = LoadPointTexture(resourcePath);
+        }
 
-            UniqueWeaponDef def;
-            if (!UniqueLootCatalog.TryGetWeapon(id, out def))
-                return;
-            activeDef = def;
-            activeTex = LoadPointTexture(def.SpriteResource);
+        void ClearActive()
+        {
+            activeWeaponId = null;
+            activeTex = null;
+            activeIsUnique = false;
+        }
+
+        static bool TryResolveBaseWeapon(DaggerfallUnityItem item, out string resourcePath, out Color tint, out Color spark)
+        {
+            resourcePath = null;
+            tint = Color.white;
+            spark = Color.white;
+            if (item == null)
+                return false;
+
+            Weapons template = (Weapons)item.TemplateIndex;
+            if (!UniqueLootCatalog.TryGetBaseWeaponSprite(template, out resourcePath))
+                return false;
+
+            WeaponMaterialTypes mat = (WeaponMaterialTypes)item.nativeMaterialValue;
+            tint = UniqueLootCatalog.GetMaterialTint(mat);
+            spark = mat == WeaponMaterialTypes.Steel ? Color.white : tint;
+            return true;
         }
 
         Texture2D LoadPointTexture(string resourcePath)
@@ -201,7 +288,6 @@ namespace DaggerfallWorkshop.Game
                 && GameManager.Instance.WeaponManager.ScreenWeapon != null
                 && !GameManager.Instance.WeaponManager.Sheathed)
             {
-                // Only restore if we no longer override
                 if (string.IsNullOrEmpty(activeWeaponId) || !IsFeatureEnabled())
                     GameManager.Instance.WeaponManager.ScreenWeapon.ShowWeapon = true;
             }
@@ -220,7 +306,6 @@ namespace DaggerfallWorkshop.Game
 
             WeaponStates state = fps.WeaponState;
 
-            // Rising-edge: latch swing style when leaving Idle (or changing strike direction).
             bool risingEdge = state != WeaponStates.Idle
                 && (lastWeaponState == WeaponStates.Idle || state != lastWeaponState);
             if (risingEdge)
@@ -245,19 +330,11 @@ namespace DaggerfallWorkshop.Game
 
         void AnimatePose(float dt)
         {
+            dt = Mathf.Max(dt, 0.0001f);
             breathPhase += dt;
 
-            float bob = 0f;
-            if (GameManager.Instance.PlayerMotor != null && InputManager.Instance != null)
-            {
-                Vector2 move = new Vector2(InputManager.Instance.Horizontal, InputManager.Instance.Vertical);
-                float speed = Mathf.Clamp01(move.magnitude);
-                if (!GameManager.Instance.PlayerMotor.IsStandingStill && GameManager.Instance.PlayerMotor.IsRunning)
-                    speed = Mathf.Max(speed, 0.85f) * 1.35f;
-                bob = Mathf.Sin(breathPhase * (6f + speed * 6f)) * (2.5f + speed * 5f);
-            }
+            UpdateLocomotionBob(dt);
 
-            float breath = Mathf.Sin(breathPhase * 1.7f) * 3f;
             float punch = hitStopPunch * 6f;
             hitStopPunch = Mathf.MoveTowards(hitStopPunch, 0f, dt * 4.5f);
 
@@ -276,28 +353,110 @@ namespace DaggerfallWorkshop.Game
             }
             else
             {
-                // Exponential recovery so interrupted / early-exit attacks never snap to idle.
                 float recoverK = 1f - Mathf.Exp(-dt / Mathf.Max(0.001f, SwingRecoverSeconds));
                 currentSwingAngle = Mathf.Lerp(currentSwingAngle, 0f, recoverK);
                 currentSwingOffset = Vector2.Lerp(currentSwingOffset, Vector2.zero, recoverK);
                 currentSwingScale = Mathf.Lerp(currentSwingScale, 1f, recoverK);
             }
 
-            Vector2 offset = new Vector2(breath * 0.35f, breath + bob) * resScale;
+            // Idle breath (very subtle) + locomotion bob + landing dip.
+            float breathY = Mathf.Sin(breathPhase * 1.55f) * 2.2f;
+            float breathX = Mathf.Sin(breathPhase * 1.1f) * 0.9f;
+            float breathAng = Mathf.Sin(breathPhase * 1.25f) * 0.4f;
+
+            Vector2 offset = new Vector2(
+                (breathX + bobOffsetX) * resScale,
+                (breathY + bobOffsetY + landingDip) * resScale);
             offset += currentSwingOffset;
             offset.y += punch * resScale;
 
-            // Tiny idle sway on top of the upright rest angle — swings are relative to idle.
-            float idleSway = breath * 0.08f;
             lastOffset = offset;
-            lastAngle = IdleRestAngle + currentSwingAngle + idleSway;
+            lastAngle = IdleRestAngle + currentSwingAngle + breathAng + bobAngle;
             lastScale = currentSwingScale * GetFoldScale();
         }
 
         /// <summary>
+        /// Continuous-phase gait oscillator. bobPhase is never reset — stopping mid-stride
+        /// glides to idle via exponential smoothing of bobWeight / offsets.
+        /// </summary>
+        void UpdateLocomotionBob(float dt)
+        {
+            PlayerMotor motor = GameManager.Instance != null ? GameManager.Instance.PlayerMotor : null;
+            CharacterController cc = motor != null ? motor.controller : null;
+
+            bool grounded = motor != null && motor.IsGrounded;
+            Vector3 horizVel = Vector3.zero;
+            if (cc != null)
+            {
+                Vector3 v = cc.velocity;
+                horizVel = new Vector3(v.x, 0f, v.z);
+            }
+            else if (motor != null)
+            {
+                Vector3 md = motor.MoveDirection;
+                horizVel = new Vector3(md.x, 0f, md.z);
+            }
+
+            float speed = horizVel.magnitude;
+            float walkRef = 3.2f;
+            float speedNorm = Mathf.Clamp01(speed / walkRef);
+
+            bool running = motor != null && motor.IsRunning && speedNorm > 0.15f;
+            bool moving = grounded && speedNorm > 0.04f && motor != null && !motor.IsStandingStill;
+
+            // Landing detection
+            if (grounded && !wasGrounded)
+                landingDip = -10f;
+            wasGrounded = grounded;
+            landingDip = Mathf.Lerp(landingDip, 0f, 1f - Mathf.Exp(-LandingDecayK * dt));
+
+            float targetBobWeight = moving ? Mathf.Lerp(0.35f, 1f, speedNorm) : 0f;
+            float targetSprint = running ? 1f : 0f;
+            float targetAir = grounded ? 1f : 0f;
+            float targetSwingAtten = swinging ? 0.12f : 1f;
+
+            bobWeight = Mathf.Lerp(bobWeight, targetBobWeight, 1f - Mathf.Exp(-BobSmoothK * dt));
+            sprintBlend = Mathf.Lerp(sprintBlend, targetSprint, 1f - Mathf.Exp(-SprintSmoothK * dt));
+            airDamp = Mathf.Lerp(airDamp, targetAir, 1f - Mathf.Exp(-AirSmoothK * dt));
+            swingBobAtten = Mathf.Lerp(swingBobAtten, targetSwingAtten, 1f - Mathf.Exp(-SwingAttenK * dt));
+
+            // Continuous phase — never snap to 0.
+            float walkFreq = 5.5f;
+            float sprintFreq = 7.8f;
+            float currentFreq = Mathf.Lerp(walkFreq, sprintFreq, sprintBlend);
+            // Idle breath uses a separate slow phase already; keep bobPhase advancing slowly at rest
+            // so resume mid-cycle stays continuous (tiny advance when idle).
+            float phaseAdvance = moving ? currentFreq : 0.35f;
+            bobPhase += dt * phaseAdvance;
+
+            float ampScale = bobWeight * airDamp * swingBobAtten;
+            float sprintAmp = Mathf.Lerp(1f, 1.35f, sprintBlend);
+
+            // Figure-8: horizontal sin, vertical double-frequency footstep dip, wrist roll.
+            float rawX = Mathf.Sin(bobPhase) * 5.5f * sprintAmp;
+            float rawY = -Mathf.Abs(Mathf.Cos(bobPhase)) * 6.5f * sprintAmp;
+            // Alternate: also mix a sin(2p) component for smoother rise
+            rawY += Mathf.Sin(bobPhase * 2f) * 1.5f * sprintAmp;
+            float rawAng = Mathf.Cos(bobPhase) * 1.8f * sprintAmp;
+
+            // Sprint carry tuck — slight inward/downward + gentle angle tilt.
+            float tuckX = -3.5f * sprintBlend;
+            float tuckY = 2.5f * sprintBlend;
+            float tuckAng = -2.2f * sprintBlend;
+
+            float targetX = (rawX + tuckX) * ampScale;
+            float targetY = (rawY + tuckY) * ampScale;
+            float targetA = (rawAng + tuckAng) * ampScale;
+
+            // When fully idle, still allow tiny residual from breath path (ampScale→0).
+            float poseK = 1f - Mathf.Exp(-PoseSmoothK * dt);
+            bobOffsetX = Mathf.Lerp(bobOffsetX, targetX, poseK);
+            bobOffsetY = Mathf.Lerp(bobOffsetY, targetY, poseK);
+            bobAngle = Mathf.Lerp(bobAngle, targetA, poseK);
+        }
+
+        /// <summary>
         /// Swing pose keyed so t==0 and t==1 are exact idle (angle 0, offset 0, scale 1).
-        /// Wind-up eases in, peak lands at hitT (MeleeDamage), then follow-through eases
-        /// all the way back to idle — no discontinuous snap when swinging ends.
         /// </summary>
         static void EvaluateSwingPose(
             WeaponStates style, float t, float hitT,
@@ -321,7 +480,6 @@ namespace DaggerfallWorkshop.Game
 
             if (t <= windEnd)
             {
-                // Idle → wind-up
                 float u = windEnd > 0f ? EaseOutCubic(t / windEnd) : 1f;
                 angle = Mathf.Lerp(idleAng, windAng, u);
                 offset = Vector2.Lerp(idleOff, windOff, u);
@@ -329,7 +487,6 @@ namespace DaggerfallWorkshop.Game
             }
             else if (t <= hitT)
             {
-                // Wind-up → peak (hit frame)
                 float u = EaseOutCubic((t - windEnd) / Mathf.Max(1e-4f, hitT - windEnd));
                 angle = Mathf.Lerp(windAng, peakAng, u);
                 offset = Vector2.Lerp(windOff, peakOff, u);
@@ -340,7 +497,6 @@ namespace DaggerfallWorkshop.Game
                 float u = (t - hitT) / Mathf.Max(1e-4f, 1f - hitT);
                 if (u < 0.18f)
                 {
-                    // Peak → brief follow-through
                     float f = u / 0.18f;
                     angle = Mathf.Lerp(peakAng, followAng, f);
                     offset = Vector2.Lerp(peakOff, followOff, f);
@@ -348,7 +504,6 @@ namespace DaggerfallWorkshop.Game
                 }
                 else
                 {
-                    // Follow-through → exact idle at t == 1
                     float f = EaseOutCubic((u - 0.18f) / 0.82f);
                     angle = Mathf.Lerp(followAng, idleAng, f);
                     offset = Vector2.Lerp(followOff, idleOff, f);
@@ -397,7 +552,6 @@ namespace DaggerfallWorkshop.Game
 
         Vector2 GetAnchor(float weaponHeight)
         {
-            // Shift further right so the upright blade frames the right side cleanly.
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
             float x = Screen.width * 0.66f;
             if (aspect > 1.7f)
@@ -411,9 +565,8 @@ namespace DaggerfallWorkshop.Game
         float GetFoldScale()
         {
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-            // Folded ~16:10 ≈ 1.6; unfolded ~4:3 ≈ 1.33
             if (aspect < 1.45f)
-                return 1.04f; // unfolded
+                return 1.04f;
             return 1.14f;
         }
 
@@ -426,16 +579,17 @@ namespace DaggerfallWorkshop.Game
             Rect rect = new Rect(lastDrawOrigin.x, lastDrawOrigin.y, w, h);
 
             Matrix4x4 prev = GUI.matrix;
-            // Pivot near the actual hilt/pommel so clockwise IdleRestAngle lifts the blade upright.
+            Color prevColor = GUI.color;
             Vector2 pivot = new Vector2(rect.x + rect.width * 0.82f, rect.y + rect.height * 0.88f);
             GUIUtility.RotateAroundPivot(lastAngle, pivot);
+            GUI.color = activeIsUnique ? Color.white : activeTint;
             GUI.DrawTexture(rect, activeTex, ScaleMode.StretchToFill, true);
+            GUI.color = prevColor;
             GUI.matrix = prev;
         }
 
-        void SpawnSparks(UniqueWeaponDef def, int count)
+        void SpawnSparks(Color c, int count)
         {
-            Color c = new Color(def.ParticleR, def.ParticleG, def.ParticleB, 1f);
             for (int i = 0; i < count; i++)
             {
                 sparks.Add(new Spark

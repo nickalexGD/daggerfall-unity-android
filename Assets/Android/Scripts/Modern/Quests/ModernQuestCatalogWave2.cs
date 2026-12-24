@@ -120,7 +120,7 @@ namespace DaggerfallWorkshop.Game
                                 title: "Ice-Reaver", rep: -6),
                             C("end_relent", "Relent — reseal with Temple rites", "Mercy", "done",
                                 ending: "frost_reseal", weapon: "vigil_of_saint_pelin", armor: "round_of_saint_pelin",
-                                title: "Salt Warden", rep: 7),
+                                title: "Salt Warden", rep: 7, weapon2: "wyrmdream_fang"),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 3,
                         objectiveReadyToast: "The dream-heart cracks under your threat — steel or mercy must finish it."),
@@ -827,7 +827,8 @@ namespace DaggerfallWorkshop.Game
                         new[]
                         {
                             C("end_break", "Break the shrine — free the named", "Mercy", "done",
-                                ending: "pc_break", title: "Name-Breaker", rep: 8),
+                                ending: "pc_break", weapon: "shrinebreakers_broadsword",
+                                title: "Name-Breaker", rep: 8),
                             C("end_weapon", "Weaponize the prophecy for hire", "Pragmatic", "done",
                                 ending: "pc_weapon", armor: "ring_of_vesper_ink", title: "Fever Broker", rep: -7),
                             C("end_bind", "Bind the crow as familiar", "Defiance", "done",
