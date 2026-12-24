@@ -37,6 +37,12 @@ namespace DaggerfallWorkshop.Game
         public ModernQuestChoice[] Choices;
         public bool IsCombatHint;
         public bool IsDungeonHint;
+        /// <summary>Player must enter a dungeon while on this stage before choices unlock.</summary>
+        public bool RequiresDungeon;
+        /// <summary>Player must slay this many additional foes since reaching the stage.</summary>
+        public int RequiredFoes;
+        /// <summary>Toast shown the first time the stage objective is completed.</summary>
+        public string ObjectiveReadyToast;
     }
 
     public struct ModernQuestArc
@@ -50,10 +56,11 @@ namespace DaggerfallWorkshop.Game
     }
 
     /// <summary>
-    /// Punchy, phone-readable branching quest content for five signature arcs.
+    /// Punchy, phone-readable branching quest content for signature arcs.
     /// Spoilers kept structural — twists live in stage text.
+    /// High-fantasy arcs 6–15 live in ModernQuestCatalogHighFantasy.cs (partial).
     /// </summary>
-    public static class ModernQuestCatalog
+    public static partial class ModernQuestCatalog
     {
         public static readonly ModernQuestArc[] Arcs = BuildArcs();
 
@@ -90,14 +97,14 @@ namespace DaggerfallWorkshop.Game
 
         static ModernQuestArc[] BuildArcs()
         {
-            return new ModernQuestArc[]
-            {
-                BuildAshCrowned(),
-                BuildHollowVigil(),
-                BuildPaleSovereign(),
-                BuildSilentSpire(),
-                BuildRedPact(),
-            };
+            var list = new List<ModernQuestArc>(15);
+            list.Add(BuildAshCrowned());
+            list.Add(BuildHollowVigil());
+            list.Add(BuildPaleSovereign());
+            list.Add(BuildSilentSpire());
+            list.Add(BuildRedPact());
+            AppendHighFantasyArcs(list);
+            return list.ToArray();
         }
 
         static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0)
@@ -116,7 +123,17 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
-        static ModernQuestStage S(string id, string title, string body, string pin, ModernQuestChoice[] choices, bool combat = false, bool dungeon = false)
+        static ModernQuestStage S(
+            string id,
+            string title,
+            string body,
+            string pin,
+            ModernQuestChoice[] choices,
+            bool combat = false,
+            bool dungeon = false,
+            bool requiresDungeon = false,
+            int requiredFoes = 0,
+            string objectiveReadyToast = null)
         {
             return new ModernQuestStage
             {
@@ -126,7 +143,10 @@ namespace DaggerfallWorkshop.Game
                 PinText = pin,
                 Choices = choices,
                 IsCombatHint = combat,
-                IsDungeonHint = dungeon,
+                IsDungeonHint = dungeon || requiresDungeon,
+                RequiresDungeon = requiresDungeon,
+                RequiredFoes = requiredFoes,
+                ObjectiveReadyToast = objectiveReadyToast,
             };
         }
 

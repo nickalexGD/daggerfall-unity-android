@@ -10,20 +10,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
     /// Chronicle hub: Active Stories / World Status / shortcut to Tavern Contracts.
-    /// LB/RB switch tabs; A opens beat or contracts; B closes.
+    /// LB/RB switch tabs; LT/RT page stories; A opens beat or contracts; B closes.
     /// </summary>
     public class ModernChronicleWindow : DaggerfallPopupWindow
     {
+        const int StoriesPerPage = 5;
+
         enum Tab { Stories, Status, Contracts }
+
+        struct StoryRow
+        {
+            public string ArcId;
+            public string Label;
+            public bool Completed;
+            public bool ObjectiveReady;
+            public bool ObjectiveBlocked;
+            public string Progress;
+            public string StageTitle;
+            public string StageBody;
+            public string PinText;
+        }
 
         Panel panel;
         TextLabel titleLabel;
         TextLabel bodyLabel;
         TextLabel tabLabel;
+        TextLabel pageLabel;
         readonly List<Button> rowButtons = new List<Button>();
         readonly List<System.Action> rowActions = new List<System.Action>();
+        readonly List<StoryRow> storyRows = new List<StoryRow>();
         Tab tab = Tab.Stories;
         int focusIndex;
+        int storyPage;
 
         public ModernChronicleWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -58,6 +76,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             tabLabel.ShadowColor = Color.clear;
             tabLabel.TextScale = 0.7f;
 
+            pageLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(width - 72, 16), string.Empty, panel);
+            pageLabel.TextColor = new Color(0.85f, 0.78f, 0.45f);
+            pageLabel.ShadowColor = Color.clear;
+            pageLabel.TextScale = 0.65f;
+
             bodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 28), string.Empty, panel);
             bodyLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
             bodyLabel.ShadowColor = Color.clear;
@@ -67,7 +90,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bodyLabel.MaxWidth = (int)(width - 16);
 
             TextLabel hint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12),
-                "LB/RB Tabs   A Open   B Back   D-Pad Navigate", panel);
+                "LB/RB Tabs   LT/RT Page   A Open   B Back   D-Pad Navigate", panel);
             hint.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hint.ShadowColor = Color.clear;
             hint.TextScale = 0.65f;
@@ -82,12 +105,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
                 tab = (Tab)(((int)tab + 2) % 3);
+                storyPage = 0;
                 RebuildTab();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
             {
                 tab = (Tab)(((int)tab + 1) % 3);
+                storyPage = 0;
                 RebuildTab();
+            }
+
+            if (tab == Tab.Stories)
+            {
+                if (AndroidXboxGamepadAdapter.LeftTriggerDown)
+                    ChangeStoryPage(-1);
+                else if (AndroidXboxGamepadAdapter.RightTriggerDown)
+                    ChangeStoryPage(1);
             }
 
             int dy = 0;
@@ -95,7 +128,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
             if (dy != 0 && rowButtons.Count > 0)
             {
-                focusIndex = (focusIndex + dy + rowButtons.Count) % rowButtons.Count;
+                int next = focusIndex + dy;
+                if (tab == Tab.Stories && storyRows.Count > StoriesPerPage)
+                {
+                    if (next < 0)
+                    {
+                        ChangeStoryPage(-1);
+                        focusIndex = rowButtons.Count > 0 ? rowButtons.Count - 1 : 0;
+                        RefreshFocus();
+                        return;
+                    }
+                    if (next >= rowButtons.Count)
+                    {
+                        ChangeStoryPage(1);
+                        focusIndex = 0;
+                        RefreshFocus();
+                        return;
+                    }
+                }
+                focusIndex = (next + rowButtons.Count) % rowButtons.Count;
                 RefreshFocus();
             }
 
@@ -106,6 +157,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        void ChangeStoryPage(int delta)
+        {
+            int pageCount = Mathf.Max(1, (storyRows.Count + StoriesPerPage - 1) / StoriesPerPage);
+            int next = storyPage + delta;
+            if (next < 0 || next >= pageCount)
+                return;
+            storyPage = next;
+            RebuildTab();
+        }
+
         void RebuildTab()
         {
             for (int i = 0; i < rowButtons.Count; i++)
@@ -113,13 +174,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             rowButtons.Clear();
             rowActions.Clear();
             focusIndex = 0;
+            if (pageLabel != null)
+                pageLabel.Text = string.Empty;
 
             float width = panel.Size.x;
             switch (tab)
             {
                 case Tab.Stories:
                     tabLabel.Text = "Active Stories";
-                    bodyLabel.Text = "Choose a tale to continue. Keep answers short — the Bay hates lectures.";
+                    bodyLabel.Text = "Delve to unlock story beats. Gold [Ready] means A opens the choice.";
                     BuildStoryRows(width);
                     break;
                 case Tab.Status:
@@ -146,16 +209,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshFocus();
         }
 
-        void BuildStoryRows(float width)
+        void CollectStoryRows()
         {
-            float y = 48f;
+            storyRows.Clear();
             if (ModernQuestStateStore.Instance == null)
-            {
-                bodyLabel.Text = "No chronicle data yet.";
                 return;
-            }
 
-            int shown = 0;
             for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
             {
                 ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
@@ -163,29 +222,109 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (state.StageId == "locked")
                     continue;
 
-                string suffix = state.Completed ? " (Closed)" : " — continue";
-                string label = arc.Title + suffix;
-                string capturedId = arc.Id;
-                bool done = state.Completed;
-                AddRow(10, y, width - 20, label, () =>
+                StoryRow row = new StoryRow
                 {
-                    if (done)
+                    ArcId = arc.Id,
+                    Completed = state.Completed,
+                };
+
+                if (state.Completed)
+                {
+                    row.Label = arc.Title + " (Closed)";
+                }
+                else
+                {
+                    ModernQuestStage stage;
+                    if (ModernQuestCatalog.TryGetStage(arc, state.StageId, out stage))
                     {
-                        DaggerfallUI.AddHUDText("This chronicle page is finished.");
-                        return;
+                        row.StageTitle = stage.Title;
+                        row.StageBody = stage.Body;
+                        row.PinText = stage.PinText;
+                        if (DynamicQuestDirector.StageHasGameplayObjective(stage))
+                        {
+                            row.Progress = DynamicQuestDirector.FormatStageObjectiveProgress(state, stage);
+                            row.ObjectiveReady = DynamicQuestDirector.IsStageObjectiveMet(state, stage);
+                            row.ObjectiveBlocked = !row.ObjectiveReady;
+                        }
                     }
-                    CloseWindow();
-                    if (DynamicQuestDirector.Instance != null)
-                        DynamicQuestDirector.Instance.OpenCurrentBeat(capturedId);
-                });
-                y += 20f;
-                shown++;
-                if (shown >= 5)
-                    break;
+
+                    if (row.ObjectiveBlocked)
+                        row.Label = Truncate(arc.Title + "  " + row.Progress, 42);
+                    else if (row.ObjectiveReady)
+                        row.Label = Truncate(arc.Title + "  [Ready]", 42);
+                    else
+                        row.Label = Truncate(arc.Title + " — continue", 42);
+                }
+
+                storyRows.Add(row);
+            }
+        }
+
+        static string Truncate(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s) || s.Length <= max)
+                return s;
+            return s.Substring(0, max - 1) + "…";
+        }
+
+        void BuildStoryRows(float width)
+        {
+            CollectStoryRows();
+            if (storyRows.Count == 0)
+            {
+                bodyLabel.Text = "No active stories yet. Play naturally — hooks find you.";
+                return;
             }
 
-            if (shown == 0)
-                bodyLabel.Text = "No active stories yet. Play naturally — hooks find you.";
+            int pageCount = Mathf.Max(1, (storyRows.Count + StoriesPerPage - 1) / StoriesPerPage);
+            if (storyPage >= pageCount)
+                storyPage = pageCount - 1;
+            if (storyPage < 0)
+                storyPage = 0;
+
+            if (pageLabel != null)
+                pageLabel.Text = string.Format("Page {0}/{1}", storyPage + 1, pageCount);
+
+            int start = storyPage * StoriesPerPage;
+            float y = 48f;
+            int shown = 0;
+            for (int i = start; i < storyRows.Count && shown < StoriesPerPage; i++, shown++)
+            {
+                StoryRow row = storyRows[i];
+                StoryRow captured = row;
+                Color? labelColor = null;
+                if (captured.ObjectiveReady && !captured.Completed)
+                    labelColor = new Color(1f, 0.84f, 0.28f);
+                else if (captured.ObjectiveBlocked)
+                    labelColor = new Color(0.72f, 0.82f, 0.95f);
+
+                AddRow(10, y, width - 20, captured.Label, () => OnStorySelected(captured), labelColor);
+                y += 20f;
+            }
+        }
+
+        void OnStorySelected(StoryRow row)
+        {
+            if (row.Completed)
+            {
+                DaggerfallUI.AddHUDText("This chronicle page is finished.");
+                return;
+            }
+
+            if (row.ObjectiveBlocked)
+            {
+                string beat = !string.IsNullOrEmpty(row.StageTitle) ? row.StageTitle : "Current beat";
+                string reminder = !string.IsNullOrEmpty(row.PinText) ? row.PinText : row.StageBody;
+                string msg = beat + ": " + Truncate(reminder, 90);
+                DaggerfallUI.AddHUDText(msg);
+                if (!string.IsNullOrEmpty(row.Progress))
+                    ModernQuestToast.Show(row.Progress + " — then return to the Chronicle.");
+                return;
+            }
+
+            CloseWindow();
+            if (DynamicQuestDirector.Instance != null)
+                DynamicQuestDirector.Instance.OpenCurrentBeat(row.ArcId);
         }
 
         void BuildStatus(float width)
@@ -217,12 +356,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             });
         }
 
-        void AddRow(float x, float y, float w, string label, System.Action action)
+        void AddRow(float x, float y, float w, string label, System.Action action, Color? labelColor = null)
         {
             Button b = DaggerfallUI.AddButton(new Vector2(x, y), new Vector2(w, 16), panel);
             b.Label.Text = label;
             b.Label.TextScale = 0.68f;
-            b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
+            b.Label.TextColor = labelColor.HasValue ? labelColor.Value : new Color(0.95f, 0.93f, 0.85f);
             b.Label.ShadowColor = Color.clear;
             b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.92f);
             b.Outline.Enabled = true;

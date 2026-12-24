@@ -17,6 +17,12 @@ namespace DaggerfallWorkshop.Game
         public List<string> Choices = new List<string>();
         public bool Completed;
         public string EndingId;
+        /// <summary>EnemiesSlain snapshot when the current stage began (objective gating).</summary>
+        public int StageFoesBaseline;
+        /// <summary>True once the player entered a dungeon while on the current stage.</summary>
+        public bool StageDungeonMet;
+        /// <summary>True once the objective-ready toast was shown for this stage.</summary>
+        public bool ObjectiveToastShown;
     }
 
     [Serializable]

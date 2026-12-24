@@ -148,7 +148,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             if (DynamicQuestDirector.Instance != null)
-                DynamicQuestDirector.Instance.ApplyChoice(arcId, stage.Choices[index]);
+                DynamicQuestDirector.Instance.ChooseOption(arcId, stage.Choices[index]);
             CloseWindow();
         }
     }
