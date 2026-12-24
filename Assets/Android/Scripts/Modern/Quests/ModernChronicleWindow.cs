@@ -152,6 +152,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && rowActions.Count > 0)
             {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 if (focusIndex >= 0 && focusIndex < rowActions.Count && rowActions[focusIndex] != null)
                     rowActions[focusIndex]();
             }
