@@ -14,7 +14,6 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using System.Collections.Generic;
 using System.Collections;
-using System.Linq;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -75,6 +74,44 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        Camera ResolveCamera(PointerEventData eventData = null)
+        {
+            if (eventData != null)
+            {
+                if (eventData.pressEventCamera != null)
+                    return eventData.pressEventCamera;
+                if (eventData.enterEventCamera != null)
+                    return eventData.enterEventCamera;
+            }
+            if (TouchscreenInputManager.Instance != null && TouchscreenInputManager.Instance.RenderCamera != null)
+                return TouchscreenInputManager.Instance.RenderCamera;
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+            {
+                if (canvas.rootCanvas != null && canvas.rootCanvas.worldCamera != null)
+                    return canvas.rootCanvas.worldCamera;
+                if (canvas.worldCamera != null)
+                    return canvas.worldCamera;
+            }
+            return myCam;
+        }
+
+        void EnsureJoystickRadius()
+        {
+            if (joystickRadius > 1f)
+                return;
+            myCam = ResolveCamera();
+            if (background != null && knob != null)
+            {
+                Rect joystickRect = UnityUIUtils.GetScreenspaceRect(background, myCam);
+                Rect knobRect = UnityUIUtils.GetScreenspaceRect(knob, myCam);
+                joystickRadius = joystickRect.width / 2f - knobRect.width / 2f;
+            }
+            if (joystickRadius <= 1f)
+                joystickRadius = Mathf.Max(40f, Screen.height * 0.08f);
+        }
+
         void OnEnable()
         {
             if (!liveJoysticks.Contains(this))
@@ -91,7 +128,7 @@ namespace DaggerfallWorkshop.Game
         void Start()
         {
             // get refs
-            myCam = GetComponentInParent<Canvas>().worldCamera;
+            myCam = ResolveCamera();
             rootRectTF = transform as RectTransform;
             while (rootRectTF.parent is RectTransform)
                 rootRectTF = rootRectTF.parent as RectTransform;
@@ -100,9 +137,7 @@ namespace DaggerfallWorkshop.Game
             UpdateSizeOfRectTF(rootRectTF.rect.width);
 
             // set vars
-            Rect joystickRect = UnityUIUtils.GetScreenspaceRect(background, myCam);
-            Rect knobRect = UnityUIUtils.GetScreenspaceRect(knob, myCam);
-            joystickRadius = joystickRect.width / 2f - knobRect.width/2f;
+            EnsureJoystickRadius();
 
             // Initially invisible
             SetJoystickVisibility(false);
@@ -122,15 +157,26 @@ namespace DaggerfallWorkshop.Game
         }
         private void LateUpdate()
         {
-            if (isTouching && myTouchFingerID >= 0)
+            if (!isTouching || myTouchFingerID < 0)
+                return;
+            if (!Application.isMobilePlatform || !Input.touchSupported)
+                return;
+
+            bool stillTouching = false;
+            for (int i = 0; i < Input.touchCount; i++)
             {
-                Touch myTouch = Input.touches.FirstOrDefault(p => p.fingerId == myTouchFingerID);
-                if (myTouch.fingerId != myTouchFingerID || myTouch.phase == TouchPhase.Ended || myTouch.phase == TouchPhase.Canceled)
+                Touch t = Input.GetTouch(i);
+                if (t.fingerId == myTouchFingerID)
                 {
-                    Debug.Log("Touch ended");
-                    OnPointerUp(null);
+                    if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                        stillTouching = false;
+                    else
+                        stillTouching = true;
+                    break;
                 }
             }
+            if (!stillTouching)
+                OnPointerUp(null);
         }
         public void OnPointerDown(PointerEventData eventData)
         {
@@ -139,8 +185,22 @@ namespace DaggerfallWorkshop.Game
             if (Cursor.visible && !Application.isMobilePlatform)
                 return;
             CurrentPointerEventData = eventData;
+            myCam = ResolveCamera(eventData);
+            EnsureJoystickRadius();
             TouchStartPos = eventData.position;
             TouchStartTime = Time.time;
+            myTouchFingerID = eventData.pointerId >= 0 ? eventData.pointerId : -1;
+            if (myTouchFingerID < 0)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    if (Vector2.Distance(Input.GetTouch(i).position, TouchStartPos) < 30f)
+                    {
+                        myTouchFingerID = Input.GetTouch(i).fingerId;
+                        break;
+                    }
+                }
+            }
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(background.parent as RectTransform, TouchStartPos, myCam, out Vector2 backgroundPos))
             {
                 background.localPosition = backgroundPos;
@@ -149,14 +209,6 @@ namespace DaggerfallWorkshop.Game
             SetJoystickVisibility(true);
             isTouching = true;
             OnDrag(eventData);
-            for (int i = 0; i < Input.touchCount; i++)
-            {
-                if (Vector2.Distance(Input.GetTouch(i).position, TouchStartPos) < 3f)
-                {
-                    myTouchFingerID = Input.GetTouch(i).fingerId;
-                    break;
-                }
-            }
             if (isInMouseLookMode && !JoystickThatIsCurrentlyMouseLooking)
                 JoystickThatIsCurrentlyMouseLooking = this;
         }
@@ -177,8 +229,15 @@ namespace DaggerfallWorkshop.Game
             if (!isTouching)
                 return;
 
+            myCam = ResolveCamera(eventData);
+            EnsureJoystickRadius();
+
             Vector2 direction = eventData.position - TouchStartPos;
             inputVector = Vector2.ClampMagnitude(direction / joystickRadius, 1f);
+            if (float.IsNaN(inputVector.x) || float.IsInfinity(inputVector.x))
+                inputVector.x = 0f;
+            if (float.IsNaN(inputVector.y) || float.IsInfinity(inputVector.y))
+                inputVector.y = 0f;
             Vector2 knobPosScreenSpace = TouchStartPos + inputVector * joystickRadius;
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(knob.parent as RectTransform, knobPosScreenSpace, myCam, out Vector2 knobPos))
                 knob.localPosition = knobPos;
@@ -236,6 +295,9 @@ namespace DaggerfallWorkshop.Game
                 UpdateSizeOfRectTF(rootRectTF.rect.width);
                 yield return new WaitForEndOfFrame();
             }
+            // Force radius recompute after fold/unfold resize settles
+            joystickRadius = 0f;
+            EnsureJoystickRadius();
         }
     }
 }

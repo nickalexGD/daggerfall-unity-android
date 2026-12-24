@@ -14,14 +14,13 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using System.Collections.Generic;
 using System.Collections;
-using System.Linq;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// A joystick (or dpad) that can be added to the screen similarly to other buttons
     /// </summary>
-    public class StaticTouchscreenJoystickOrDPad : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler
+    public class StaticTouchscreenJoystickOrDPad : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler, IBeginDragHandler
     {
         public RectTransform background;
         public RectTransform knob;
@@ -43,62 +42,157 @@ namespace DaggerfallWorkshop.Game
         
         private int myTouchFingerID = -1;
 
+        static readonly List<StaticTouchscreenJoystickOrDPad> liveJoysticks = new List<StaticTouchscreenJoystickOrDPad>(4);
+
+        /// <summary>True while any movement StaticTouchscreenJoystickOrDPad is being dragged.</summary>
+        public static bool IsMovementJoystickTouching
+        {
+            get
+            {
+                for (int i = 0; i < liveJoysticks.Count; i++)
+                {
+                    StaticTouchscreenJoystickOrDPad j = liveJoysticks[i];
+                    if (j != null && j.enabled && j.isTouching
+                        && j.verticalAxisAction == InputManager.AxisActions.MovementVertical)
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        public static void CancelAllTouches()
+        {
+            for (int i = 0; i < liveJoysticks.Count; i++)
+            {
+                StaticTouchscreenJoystickOrDPad j = liveJoysticks[i];
+                if (j != null && j.isTouching)
+                    j.OnPointerUp(null);
+            }
+        }
+
+        Camera ResolveCamera(PointerEventData eventData = null)
+        {
+            if (eventData != null)
+            {
+                if (eventData.pressEventCamera != null)
+                    return eventData.pressEventCamera;
+                if (eventData.enterEventCamera != null)
+                    return eventData.enterEventCamera;
+            }
+            if (TouchscreenInputManager.Instance != null && TouchscreenInputManager.Instance.RenderCamera != null)
+                return TouchscreenInputManager.Instance.RenderCamera;
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+            {
+                if (canvas.rootCanvas != null && canvas.rootCanvas.worldCamera != null)
+                    return canvas.rootCanvas.worldCamera;
+                if (canvas.worldCamera != null)
+                    return canvas.worldCamera;
+            }
+            return myCam;
+        }
+
+        void OnEnable()
+        {
+            if (!liveJoysticks.Contains(this))
+                liveJoysticks.Add(this);
+        }
+
+        void OnDisable()
+        {
+            liveJoysticks.Remove(this);
+            if (isTouching)
+                OnPointerUp(null);
+        }
+
         private void Start()
         {
             // get refs
-            myCam = GetComponentInParent<Canvas>().worldCamera;
+            myCam = ResolveCamera();
             myButton = GetComponent<TouchscreenButton>();
-            myButton.Resized += SetJoystickRadius;
+            if (myButton != null)
+                myButton.Resized += SetJoystickRadius;
             
             // set vars
             SetJoystickRadius();
             if(hideKnobWhenUntouched)
                 knob.gameObject.SetActive(false);
 
-            knob.GetComponent<RectTransform>().anchoredPosition = Vector2.zero;
+            ResetKnobToCenter();
+
+            AndroidScreenManager.ScreenResolutionChanged += AndroidScreenManager_ScreenResolutionChanged;
         }
         void OnDestroy()
         {
+            liveJoysticks.Remove(this);
             if(myButton)
                 myButton.Resized -= SetJoystickRadius;
+            AndroidScreenManager.ScreenResolutionChanged -= AndroidScreenManager_ScreenResolutionChanged;
         }
         private void LateUpdate()
         {
-            if (isTouching && myTouchFingerID >= 0)
-            {
-                Touch myTouch = Input.touches.FirstOrDefault(p => p.fingerId == myTouchFingerID);
-                if (myTouch.fingerId != myTouchFingerID || myTouch.phase == TouchPhase.Ended || myTouch.phase == TouchPhase.Canceled)
-                {
-                    Debug.Log("Touch ended");
-                    OnPointerUp(null);
-                }
-            }
-        }
-        public void OnPointerDown(PointerEventData eventData)
-        {
-            // Never block touch controls on mobile based on software cursor visibility.
-            if (Cursor.visible && !Application.isMobilePlatform)
+            if (!isTouching || myTouchFingerID < 0)
                 return;
-            knob.gameObject.SetActive(true);
-            TouchStartPos = eventData.position;
-            knob.position = background.position;
-            isTouching = true;
-            OnDrag(eventData);
+            if (!Application.isMobilePlatform || !Input.touchSupported)
+                return;
+
+            bool stillTouching = false;
             for (int i = 0; i < Input.touchCount; i++)
             {
-                if (Vector2.Distance(Input.GetTouch(i).position, TouchStartPos) < 3f)
+                Touch t = Input.GetTouch(i);
+                if (t.fingerId == myTouchFingerID)
                 {
-                    myTouchFingerID = Input.GetTouch(i).fingerId;
+                    if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                        stillTouching = false;
+                    else
+                        stillTouching = true;
                     break;
                 }
             }
+            if (!stillTouching)
+                OnPointerUp(null);
+        }
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (TouchscreenInputManager.Instance != null && TouchscreenInputManager.Instance.IsEditingControls)
+                return;
+            // Never block touch controls on mobile based on software cursor visibility.
+            if (Cursor.visible && !Application.isMobilePlatform)
+                return;
+
+            myCam = ResolveCamera(eventData);
+            TouchStartPos = eventData.position;
+            myTouchFingerID = eventData.pointerId >= 0 ? eventData.pointerId : -1;
+            if (myTouchFingerID < 0)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    if (Vector2.Distance(Input.GetTouch(i).position, TouchStartPos) < 30f)
+                    {
+                        myTouchFingerID = Input.GetTouch(i).fingerId;
+                        break;
+                    }
+                }
+            }
+
+            knob.gameObject.SetActive(true);
+            ResetKnobToCenter();
+            isTouching = true;
+            OnDrag(eventData);
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            if (isTouching)
+                OnDrag(eventData);
         }
         
         public void OnPointerUp(PointerEventData eventData)
         {
-            if(hideKnobWhenUntouched)
+            if(hideKnobWhenUntouched && knob != null)
                 knob.gameObject.SetActive(false);
-            knob.transform.localPosition = Vector2.Scale(new Vector2(background.rect.width, background.rect.height), new Vector2(0.5f, 0.5f) - background.pivot);
+            ResetKnobToCenter();
             inputVector = Vector2.zero;
             UpdateVirtualAxes(Vector2.zero);
             isTouching = false;
@@ -107,24 +201,44 @@ namespace DaggerfallWorkshop.Game
 
         public void OnDrag(PointerEventData eventData)
         {
-            if (!isTouching)
+            if (!isTouching || background == null || knob == null)
                 return;
-            Vector2 backgroundPosScreenSpace = 
-                RectTransformUtility.WorldToScreenPoint(myCam, background.position + background.transform.parent.TransformVector(
-                    Vector2.Scale(new Vector2(background.rect.width, background.rect.height), new Vector2(0.5f, 0.5f) - background.pivot)));
-            Vector2 direction = eventData.position - backgroundPosScreenSpace;
-            Vector2 touchVector = Vector2.ClampMagnitude(direction / joystickRadius, 1f);
+            if (TouchscreenInputManager.Instance != null && TouchscreenInputManager.Instance.IsEditingControls)
+                return;
+
+            Camera cam = ResolveCamera(eventData);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(background, eventData.position, cam, out Vector2 localPoint))
+                return;
+
+            Vector2 center = background.rect.center;
+            float bgMin = Mathf.Min(background.rect.width, background.rect.height);
+            float knobMin = Mathf.Min(knob.rect.width, knob.rect.height);
+            float localRadius = (bgMin - knobMin) * 0.5f;
+            if (localRadius < 1f)
+                localRadius = Mathf.Max(1f, bgMin * 0.35f);
+
+            Vector2 direction = localPoint - center;
+            Vector2 touchVector = Vector2.ClampMagnitude(direction / localRadius, 1f);
             inputVector = isDPad ? SnapTo8Directions(touchVector) : SnapSoftlyTo8Directions(touchVector);
-            Vector2 knobPosScreenSpace =  backgroundPosScreenSpace + (isDPad ? inputVector : touchVector) * joystickRadius;
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(knob.parent as RectTransform, knobPosScreenSpace, myCam, out Vector2 knobPos))
-                knob.localPosition = knobPos;
+
+            if (float.IsNaN(inputVector.x) || float.IsInfinity(inputVector.x))
+                inputVector.x = 0f;
+            if (float.IsNaN(inputVector.y) || float.IsInfinity(inputVector.y))
+                inputVector.y = 0f;
+
+            Vector2 knobLocal = center + (isDPad ? inputVector : touchVector) * localRadius;
+            if (knob.parent == background)
+                knob.localPosition = new Vector3(knobLocal.x, knobLocal.y, knob.localPosition.z);
+            else
+                knob.position = background.TransformPoint(new Vector3(knobLocal.x, knobLocal.y, 0f));
+
             UpdateVirtualAxes(inputVector);
         }
         private Vector2 SnapSoftlyTo8Directions(Vector2 input)
         {
-            if (Mathf.Abs(input.x) / Mathf.Abs(input.y) > 2.4142f)
+            if (Mathf.Abs(input.y) > 0.0001f && Mathf.Abs(input.x) / Mathf.Abs(input.y) > 2.4142f)
                 input.y = 0;
-            else if (Mathf.Abs(input.y) / Mathf.Abs(input.x) > 2.4142f)
+            else if (Mathf.Abs(input.x) > 0.0001f && Mathf.Abs(input.y) / Mathf.Abs(input.x) > 2.4142f)
                 input.x = 0;
             return input;
         }
@@ -144,11 +258,27 @@ namespace DaggerfallWorkshop.Game
 
             return snappedInput;
         }
-        private void SetJoystickRadius(){
+        private void SetJoystickRadius()
+        {
+            if (background == null || knob == null)
+                return;
+            myCam = ResolveCamera();
             knob.sizeDelta = background.sizeDelta * 0.6f;
             Rect joystickRect = UnityUIUtils.GetScreenspaceRect(background, myCam);
             Rect knobRect = UnityUIUtils.GetScreenspaceRect(knob, myCam);
-            joystickRadius = joystickRect.width / 2f - knobRect.width/2f;
+            joystickRadius = joystickRect.width / 2f - knobRect.width / 2f;
+            if (joystickRadius <= 1f)
+                joystickRadius = Mathf.Max(40f, Screen.height * 0.08f);
+        }
+        private void ResetKnobToCenter()
+        {
+            if (background == null || knob == null)
+                return;
+            Vector2 center = background.rect.center;
+            if (knob.parent == background)
+                knob.localPosition = new Vector3(center.x, center.y, knob.localPosition.z);
+            else
+                knob.position = background.TransformPoint(new Vector3(center.x, center.y, 0f));
         }
         private void UpdateVirtualAxes(Vector2 inputVec)
         {
@@ -156,6 +286,10 @@ namespace DaggerfallWorkshop.Game
             float sensitivityV = myButton ? myButton.JoystickSensitivityVertical : 1f;
             TouchscreenInputManager.SetAxis(horizontalAxisAction, inputVec.x * sensitivityH);
             TouchscreenInputManager.SetAxis(verticalAxisAction, inputVec.y * sensitivityV);
+        }
+        void AndroidScreenManager_ScreenResolutionChanged(Resolution newResolution)
+        {
+            SetJoystickRadius();
         }
     }
 }

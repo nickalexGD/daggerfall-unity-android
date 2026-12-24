@@ -2172,7 +2172,9 @@ namespace DaggerfallWorkshop.Game
 
             // Always read touch movement when the touchscreen path is live — do not gate on EnableController
             Vector2 touchMovement = Vector2.zero;
-            if (TouchscreenInputManager.IsTouchscreenActive || VirtualJoystick.IsMovementJoystickTouching)
+            if (TouchscreenInputManager.IsTouchscreenActive
+                || VirtualJoystick.IsMovementJoystickTouching
+                || StaticTouchscreenJoystickOrDPad.IsMovementJoystickTouching)
             {
                 touchMovement = new Vector2(
                     TouchscreenInputManager.GetAxis(AxisActions.MovementHorizontal),
@@ -2182,6 +2184,7 @@ namespace DaggerfallWorkshop.Game
             // Prefer active touch joystick so idle/phantom gamepad drift never blocks touch movement
             Vector2 combined;
             bool touchDriving = VirtualJoystick.IsMovementJoystickTouching
+                || StaticTouchscreenJoystickOrDPad.IsMovementJoystickTouching
                 || (touchMovement.sqrMagnitude > 0.0001f && AndroidXboxGamepadAdapter.IsTouchMode);
             if (touchDriving)
                 combined = touchMovement;
