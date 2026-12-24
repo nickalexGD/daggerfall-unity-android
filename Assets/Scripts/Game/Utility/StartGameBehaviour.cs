@@ -464,7 +464,13 @@ namespace DaggerfallWorkshop.Game.Utility
             lastStartMethod = StartMethods.NewCharacter;
 
             // Start main quest
+            // Android uses ModernDungeonTutorialController (gamepad HUD guide) instead of the
+            // 1996 DOS/mouse _TUTOR__ popup chain — especially for Jacari Vincent Quick Start.
+#if UNITY_ANDROID || UNITY_IOS
+            // Suppressed: QuestMachine.Instance.StartQuest("_TUTOR__");
+#else
             QuestMachine.Instance.StartQuest("_TUTOR__");
+#endif
             QuestMachine.Instance.StartQuest("_BRISIEN");
 
             // Launch startup optional quest

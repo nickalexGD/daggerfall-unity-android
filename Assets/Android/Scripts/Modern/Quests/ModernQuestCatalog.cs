@@ -121,7 +121,7 @@ namespace DaggerfallWorkshop.Game
 
         static ModernQuestArc[] BuildArcs()
         {
-            var list = new List<ModernQuestArc>(30);
+            var list = new List<ModernQuestArc>(60);
             list.Add(BuildAshCrowned());
             list.Add(BuildHollowVigil());
             list.Add(BuildPaleSovereign());
@@ -129,6 +129,7 @@ namespace DaggerfallWorkshop.Game
             list.Add(BuildRedPact());
             AppendHighFantasyArcs(list);
             AppendExpandedArcs(list);
+            AppendWave2Arcs(list);
             return list.ToArray();
         }
 

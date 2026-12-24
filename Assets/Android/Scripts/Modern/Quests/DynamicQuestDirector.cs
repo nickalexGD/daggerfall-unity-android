@@ -52,6 +52,12 @@ namespace DaggerfallWorkshop.Game
             new RelicHook { ArcId = "clockwork_bird", RelicName = "Brass Songbird" },
             new RelicHook { ArcId = "singing_anvil", RelicName = "Soul-Iron Sliver" },
             new RelicHook { ArcId = "forged_heir", RelicName = "Ghost-Signed Deed Fragment" },
+            // Wave 2
+            new RelicHook { ArcId = "frost_wyrm", RelicName = "Salt-Rimed Wyrm Scale" },
+            new RelicHook { ArcId = "blind_seers", RelicName = "Silk-Bound Blind Prophecy" },
+            new RelicHook { ArcId = "spirit_forge", RelicName = "Humming Soul-Die" },
+            new RelicHook { ArcId = "mimic_chest", RelicName = "Grinning Chest Key" },
+            new RelicHook { ArcId = "herald_war", RelicName = "Twin-Throne Chess Shard" },
         };
 
         void Awake()
@@ -401,7 +407,38 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
             if (!IsArcStartedOrDone("silent_spire") && Random.value < 0.05f)
+            {
                 BeginArc("silent_spire");
+                return;
+            }
+            // Wave 2 night hooks
+            if (!IsArcStartedOrDone("herald_war") && Random.value < 0.07f)
+            {
+                BeginArc("herald_war");
+                return;
+            }
+            if (!IsArcStartedOrDone("vampire_boutique") && Random.value < 0.08f)
+            {
+                BeginArc("vampire_boutique");
+                return;
+            }
+            if (!IsArcStartedOrDone("werewolf_judge") && Random.value < 0.06f)
+            {
+                BeginArc("werewolf_judge");
+                return;
+            }
+            if (!IsArcStartedOrDone("fairy_ring") && Random.value < 0.09f)
+            {
+                BeginArc("fairy_ring");
+                return;
+            }
+            if (!IsArcStartedOrDone("frost_courier") && Random.value < 0.07f)
+            {
+                BeginArc("frost_courier");
+                return;
+            }
+            if (!IsArcStartedOrDone("midnight_duel") && Random.value < 0.06f)
+                BeginArc("midnight_duel");
         }
 
         void TryBuildingDiscovery(DFLocation.BuildingTypes buildingType)
@@ -419,12 +456,20 @@ namespace DaggerfallWorkshop.Game
                     { BeginArc("rigged_brawl"); return; }
                     if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
                     { BeginArc("moonlit_pack"); return; }
+                    if (!IsArcStartedOrDone("haunted_lighthouse") && Random.value < 0.22f)
+                    { BeginArc("haunted_lighthouse"); return; }
+                    if (!IsArcStartedOrDone("runaway_noble") && Random.value < 0.2f)
+                    { BeginArc("runaway_noble"); return; }
+                    if (!IsArcStartedOrDone("frost_courier") && IsNightNow() && Random.value < 0.25f)
+                    { BeginArc("frost_courier"); return; }
                     break;
                 case DFLocation.BuildingTypes.Alchemist:
                     if (!IsArcStartedOrDone("alchemist_feud"))
                     { BeginArc("alchemist_feud"); return; }
                     if (!IsArcStartedOrDone("poisoned_well") && Random.value < 0.4f)
                     { BeginArc("poisoned_well"); return; }
+                    if (!IsArcStartedOrDone("escaped_slime") && Random.value < 0.3f)
+                    { BeginArc("escaped_slime"); return; }
                     break;
                 case DFLocation.BuildingTypes.Temple:
                     if (!IsArcStartedOrDone("hollow_vigil") && Random.value < 0.25f)
@@ -433,6 +478,12 @@ namespace DaggerfallWorkshop.Game
                     { BeginArc("singing_anvil"); return; }
                     if (!IsArcStartedOrDone("sleepwalker_bell") && IsNightNow())
                     { BeginArc("sleepwalker_bell"); return; }
+                    if (!IsArcStartedOrDone("frost_wyrm") && Random.value < 0.18f)
+                    { BeginArc("frost_wyrm"); return; }
+                    if (!IsArcStartedOrDone("mute_oracle") && Random.value < 0.28f)
+                    { BeginArc("mute_oracle"); return; }
+                    if (!IsArcStartedOrDone("herald_war") && Random.value < 0.15f)
+                    { BeginArc("herald_war"); return; }
                     break;
                 case DFLocation.BuildingTypes.Library:
                 case DFLocation.BuildingTypes.Bookseller:
@@ -442,6 +493,14 @@ namespace DaggerfallWorkshop.Game
                     { BeginArc("forged_heir"); return; }
                     if (!IsArcStartedOrDone("clockwork_bird") && ModernQuestStateStore.Instance.HasTriggeredHook("relic_clockwork_bird"))
                     { BeginArc("clockwork_bird"); return; }
+                    if (!IsArcStartedOrDone("blind_seers") && Random.value < 0.22f)
+                    { BeginArc("blind_seers"); return; }
+                    if (!IsArcStartedOrDone("memory_thief") && Random.value < 0.25f)
+                    { BeginArc("memory_thief"); return; }
+                    if (!IsArcStartedOrDone("ghost_love_letter") && Random.value < 0.22f)
+                    { BeginArc("ghost_love_letter"); return; }
+                    if (!IsArcStartedOrDone("frost_wyrm") && Random.value < 0.15f)
+                    { BeginArc("frost_wyrm"); return; }
                     break;
                 case DFLocation.BuildingTypes.GuildHall:
                     if (!IsArcStartedOrDone("stray_familiar"))
@@ -450,6 +509,10 @@ namespace DaggerfallWorkshop.Game
                     { BeginArc("stolen_grimoire"); return; }
                     if (!IsArcStartedOrDone("glass_conspiracy") && Random.value < 0.25f)
                     { BeginArc("glass_conspiracy"); return; }
+                    if (!IsArcStartedOrDone("blind_seers") && Random.value < 0.2f)
+                    { BeginArc("blind_seers"); return; }
+                    if (!IsArcStartedOrDone("midnight_duel") && IsNightNow() && Random.value < 0.3f)
+                    { BeginArc("midnight_duel"); return; }
                     break;
                 case DFLocation.BuildingTypes.Bank:
                 case DFLocation.BuildingTypes.Palace:
@@ -459,26 +522,73 @@ namespace DaggerfallWorkshop.Game
                     { BeginArc("cursed_ledger"); return; }
                     if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.3f)
                     { BeginArc("pale_sovereign"); return; }
+                    if (!IsArcStartedOrDone("doppel_magistrate") && Random.value < 0.28f)
+                    { BeginArc("doppel_magistrate"); return; }
+                    if (!IsArcStartedOrDone("bank_gargoyle") && buildingType == DFLocation.BuildingTypes.Bank)
+                    { BeginArc("bank_gargoyle"); return; }
+                    if (!IsArcStartedOrDone("haunted_strongbox") && buildingType == DFLocation.BuildingTypes.Bank && Random.value < 0.3f)
+                    { BeginArc("haunted_strongbox"); return; }
+                    if (!IsArcStartedOrDone("werewolf_judge") && buildingType == DFLocation.BuildingTypes.Palace && IsNightNow())
+                    { BeginArc("werewolf_judge"); return; }
                     break;
                 case DFLocation.BuildingTypes.PawnShop:
                     if (!IsArcStartedOrDone("lost_locket"))
                     { BeginArc("lost_locket"); return; }
                     if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.35f)
                     { BeginArc("smugglers_cellar"); return; }
+                    if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.2f)
+                    { BeginArc("spirit_forge"); return; }
+                    if (!IsArcStartedOrDone("talking_skull") && Random.value < 0.28f)
+                    { BeginArc("talking_skull"); return; }
+                    break;
+                case DFLocation.BuildingTypes.GemStore:
+                    if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.3f)
+                    { BeginArc("spirit_forge"); return; }
+                    if (!IsArcStartedOrDone("cursed_wedding_ring"))
+                    { BeginArc("cursed_wedding_ring"); return; }
+                    break;
+                case DFLocation.BuildingTypes.ClothingStore:
+                    if (!IsArcStartedOrDone("vampire_boutique") && IsNightNow())
+                    { BeginArc("vampire_boutique"); return; }
+                    if (!IsArcStartedOrDone("cursed_mirror") && Random.value < 0.35f)
+                    { BeginArc("cursed_mirror"); return; }
                     break;
                 case DFLocation.BuildingTypes.WeaponSmith:
                 case DFLocation.BuildingTypes.Armorer:
                     if (!IsArcStartedOrDone("singing_anvil"))
                     { BeginArc("singing_anvil"); return; }
+                    if (!IsArcStartedOrDone("singing_sword") && buildingType == DFLocation.BuildingTypes.WeaponSmith)
+                    { BeginArc("singing_sword"); return; }
+                    if (!IsArcStartedOrDone("dwemer_spider") && Random.value < 0.3f)
+                    { BeginArc("dwemer_spider"); return; }
+                    if (!IsArcStartedOrDone("orc_banner") && buildingType == DFLocation.BuildingTypes.Armorer && Random.value < 0.28f)
+                    { BeginArc("orc_banner"); return; }
                     break;
                 case DFLocation.BuildingTypes.GeneralStore:
                     if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.25f)
                     { BeginArc("smugglers_cellar"); return; }
+                    if (!IsArcStartedOrDone("plague_crow") && Random.value < 0.28f)
+                    { BeginArc("plague_crow"); return; }
+                    if (!IsArcStartedOrDone("giant_heirloom") && Random.value < 0.22f)
+                    { BeginArc("giant_heirloom"); return; }
                     break;
             }
 
-            if (IsHouseBuilding(buildingType) && !IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.15f)
-                BeginArc("stolen_grimoire");
+            if (IsHouseBuilding(buildingType))
+            {
+                if (!IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.15f)
+                { BeginArc("stolen_grimoire"); return; }
+                if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.12f)
+                { BeginArc("spirit_forge"); return; }
+                if (!IsArcStartedOrDone("underground_pit") && Random.value < 0.1f)
+                { BeginArc("underground_pit"); return; }
+                if (!IsArcStartedOrDone("cursed_portrait") && Random.value < 0.12f)
+                { BeginArc("cursed_portrait"); return; }
+                if (!IsArcStartedOrDone("counterfeit_press") && Random.value < 0.1f)
+                { BeginArc("counterfeit_press"); return; }
+                if (!IsArcStartedOrDone("escaped_slime") && Random.value < 0.1f)
+                    BeginArc("escaped_slime");
+            }
         }
 
         void TryTalkDiscovery()
@@ -508,7 +618,28 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
             if (!IsArcStartedOrDone("red_pact") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 4 && Random.value < 0.12f)
+            {
                 BeginArc("red_pact");
+                return;
+            }
+            // Wave 2 talk hooks
+            if (!IsArcStartedOrDone("doppel_magistrate") && Random.value < 0.1f)
+            {
+                BeginArc("doppel_magistrate");
+                return;
+            }
+            if (!IsArcStartedOrDone("haunted_lighthouse") && Random.value < 0.12f)
+            {
+                BeginArc("haunted_lighthouse");
+                return;
+            }
+            if (!IsArcStartedOrDone("orc_banner") && Random.value < 0.1f)
+            {
+                BeginArc("orc_banner");
+                return;
+            }
+            if (!IsArcStartedOrDone("runaway_noble") && Random.value < 0.14f)
+                BeginArc("runaway_noble");
         }
 
         void TryRestDiscovery()
@@ -931,19 +1062,36 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null)
                 return;
 
-            var list = new List<ModernContractState>(3);
-            list.Add(MakeContract("hunt", "Monster in the Outer Walls",
-                "A beast took a watchman past the east gate. Bring proof — or a better story.",
-                "Search wilderness / dungeon near town", 180, 3));
-            list.Add(MakeContract("investigate", "Missing Caravan",
-                "Silk and salt vanished on the coast road. Find the wagons — and who paid for silence.",
-                "Ask around docks / check nearby dungeon", 220, 4));
-            list.Add(MakeContract("bounty", "Rogue Mage Bounty",
-                "A hedge wizard sells storms to bandits. Alive preferred. Quiet preferred more.",
-                "Track magical residue into a lair", 260, 5));
+            string region = "the Bay";
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
+                    && GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                {
+                    string rn = GameManager.Instance.PlayerGPS.CurrentLocation.RegionName;
+                    if (!string.IsNullOrEmpty(rn))
+                        region = rn;
+                }
+            }
+            catch { /* GPS may be mid-transition */ }
 
-            int armored = Random.Range(0, 3);
-            if (UniqueLootManager.Instance != null)
+            // Combinatorial board: pick 3 distinct templates from a richer pool each refresh.
+            var pool = BuildContractPool(region);
+            var list = new List<ModernContractState>(3);
+            var used = new HashSet<int>();
+            for (int n = 0; n < 3 && used.Count < pool.Count; n++)
+            {
+                int idx = Random.Range(0, pool.Count);
+                int guard = 0;
+                while (used.Contains(idx) && guard++ < 24)
+                    idx = Random.Range(0, pool.Count);
+                used.Add(idx);
+                ContractTemplate t = pool[idx];
+                list.Add(MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep));
+            }
+
+            int armored = Random.Range(0, list.Count);
+            if (UniqueLootManager.Instance != null && list.Count > 0)
             {
                 string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
                 if (!string.IsNullOrEmpty(aid))
@@ -951,11 +1099,88 @@ namespace DaggerfallWorkshop.Game
             }
 
             ModernQuestStateStore.Instance.UpsertContracts(list);
-            if (!tavernHintShown && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
+            if (!tavernHintShown && GameManager.Instance.PlayerEnterExit != null
+                && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
             {
                 tavernHintShown = true;
                 ModernQuestToast.Show("Tavern board updated — open Chronicle & Contracts (Pause).");
             }
+        }
+
+        struct ContractTemplate
+        {
+            public string Type;
+            public string Title;
+            public string Body;
+            public string Objective;
+            public int Gold;
+            public int Rep;
+        }
+
+        List<ContractTemplate> BuildContractPool(string region)
+        {
+            string r = string.IsNullOrEmpty(region) ? "the Bay" : region;
+            return new List<ContractTemplate>
+            {
+                T("hunt", "Monster in the Outer Walls",
+                    "A beast took a watchman past the east gate of " + r + ". Bring proof — or a better story.",
+                    "Search wilderness / dungeon near town", 180, 3),
+                T("investigate", "Missing Caravan",
+                    "Silk and salt vanished on the " + r + " coast road. Find the wagons — and who paid for silence.",
+                    "Ask around docks / check nearby dungeon", 220, 4),
+                T("bounty", "Rogue Mage Bounty",
+                    "A hedge wizard sells storms to bandits in " + r + ". Alive preferred. Quiet preferred more.",
+                    "Track magical residue into a lair", 260, 5),
+                T("hunt", "Crypt Scuttlers",
+                    "Something with too many legs nested under the old temple in " + r + ". Clear the crypt before pilgrims return.",
+                    "Delve a nearby dungeon / temple crypt", 200, 4),
+                T("investigate", "Poisoned Market Well",
+                    "Livestock sickened after drinking from the square cistern. Someone upstream in " + r + " is feeding the water lies.",
+                    "Visit Alchemist / trace source to a cave", 190, 5),
+                T("bounty", "Debt-Skipper with a Blade",
+                    "A charming debtor skipped three banks and left a clerk bleeding. Bring them in — or bring proof they can't.",
+                    "Ask Bank / Palace, then hunt their bolt-hole", 240, 3),
+                T("hunt", "Harbor Draugr Tide",
+                    "Night tide leaves claw marks on " + r + " piers. Dockhands want steel between them and the fog.",
+                    "Patrol docks at night / clear a sea-cave", 210, 4),
+                T("investigate", "Forged Guild Seal",
+                    "Apprentices swear a forged GuildHall seal is buying quiet favors. Find the press — and who holds the die.",
+                    "Search GuildHall leads / unsuspecting house", 230, 5),
+                T("bounty", "Moonlit Highwayman",
+                    "A masked rider taxes the " + r + " roads after dusk. Some say werewolf. Some say tax collector. Either way, coin talks.",
+                    "Night road / wilderness ambush site", 250, 4),
+                T("investigate", "Whispering Relic Lot",
+                    "An illegal auction sold a humming idol. Buyers dream of drowning. Recover it before " + r + " priests notice.",
+                    "PawnShop / GemStore trail into a dungeon", 270, 6),
+                T("hunt", "Armorer's Cellar Pest",
+                    "A brass construct — or something wearing brass — steals plate from the Armorer. Scrap it, or learn what it wants.",
+                    "Armorer / WeaponSmith cellar → dungeon nest", 185, 3),
+                T("bounty", "Gray Mercy Contract",
+                    "A noble wants a rival 'removed from politics.' The board also posts a quieter option: expose both and walk.",
+                    "Palace rumor → morally gray choice on turn-in", 280, 2),
+                T("investigate", "Bookseller's Blank Days",
+                    "Customers leave the Bookseller smiling and unsure why they came. Journals are missing hours. Someone edits memory for coin.",
+                    "Bookseller / Library → Archive house at night", 215, 5),
+                T("hunt", "Pit Under the Floorboards",
+                    "Cheers rise from under an ordinary house. Illegal monster fights bleed into the street. Shut it down — or take a cut.",
+                    "Unsuspecting house cellar → breeding den", 225, 3),
+                T("bounty", "Twin-Face Warrant",
+                    "Two warrants name the same magistrate in " + r + ". One face is flesh. Bring either — or prove the doppel.",
+                    "Palace / Bank dual-signature trail", 300, 6),
+            };
+        }
+
+        static ContractTemplate T(string type, string title, string body, string objective, int gold, int rep)
+        {
+            return new ContractTemplate
+            {
+                Type = type,
+                Title = title,
+                Body = body,
+                Objective = objective,
+                Gold = gold,
+                Rep = rep,
+            };
         }
 
         ModernContractState MakeContract(string type, string title, string body, string objective, int gold, int rep)
