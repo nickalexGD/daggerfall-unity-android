@@ -83,6 +83,7 @@ namespace DaggerfallWorkshop.Game
     /// Punchy, phone-readable branching quest content for signature arcs.
     /// Spoilers kept structural — twists live in stage text.
     /// High-fantasy arcs 6–15 live in ModernQuestCatalogHighFantasy.cs (partial).
+    /// Sequel Epic arcs live in ModernQuestCatalogEpicSequel.cs (partial).
     /// </summary>
     public static partial class ModernQuestCatalog
     {
@@ -129,6 +130,7 @@ namespace DaggerfallWorkshop.Game
             list.Add(BuildRedPact());
             AppendHighFantasyArcs(list);
             AppendExpandedArcs(list);
+            AppendEpicSequelArcs(list);
             return list.ToArray();
         }
 
