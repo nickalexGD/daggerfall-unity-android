@@ -1461,6 +1461,10 @@ namespace DaggerfallWorkshop.Game
             if (parent == null)
                 return null;
 
+            // Negative scale flips triangle winding in Unity and inverts backface culling.
+            // Entrance dressing must never mirror via scale — use absolute extents only.
+            localScale = new Vector3(Mathf.Abs(localScale.x), Mathf.Abs(localScale.y), Mathf.Abs(localScale.z));
+
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = name;
             // Match location layer so exterior culling / cameras see the dressing.

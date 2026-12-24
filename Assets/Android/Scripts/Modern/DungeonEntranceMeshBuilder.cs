@@ -11,6 +11,11 @@ namespace DaggerfallWorkshop.Game
     /// Procedural mesh primitives for dungeon-entrance architecture.
     /// All meshes use world-scale box / perimeter / triplanar UVs so ARENA2
     /// masonry tiles crisply regardless of dimensions (no stretched textures).
+    ///
+    /// Winding invariant (Unity left-handed): triangle (v0, v1, v2) is
+    /// front-facing in the direction of Cross(v1-v0, v2-v0). Every primitive
+    /// triangle is orientation-checked against an expected outward direction
+    /// and (i1, i2) are swapped when the geometric normal points inward.
     /// </summary>
     public static class DungeonEntranceMeshBuilder
     {
@@ -26,47 +31,41 @@ namespace DaggerfallWorkshop.Game
             if (uvScale < 0.001f)
                 uvScale = 0.35f;
 
-            // 24 verts (unique normals + UVs per face)
-            var verts = new Vector3[24];
-            var norms = new Vector3[24];
-            var uvs = new Vector2[24];
-            var tris = new int[36];
+            var verts = new List<Vector3>(24);
+            var norms = new List<Vector3>(24);
+            var uvs = new List<Vector2>(24);
+            var tris = new List<int>(36);
 
             // +Z front
-            verts[0] = new Vector3(-hx, -hy, hz); verts[1] = new Vector3(hx, -hy, hz);
-            verts[2] = new Vector3(hx, hy, hz); verts[3] = new Vector3(-hx, hy, hz);
-            for (int i = 0; i < 4; i++) norms[i] = Vector3.forward;
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(-hx, -hy, hz), new Vector3(hx, -hy, hz),
+                new Vector3(hx, hy, hz), new Vector3(-hx, hy, hz),
+                Vector3.forward, uvScale, planar: true);
             // -Z back
-            verts[4] = new Vector3(hx, -hy, -hz); verts[5] = new Vector3(-hx, -hy, -hz);
-            verts[6] = new Vector3(-hx, hy, -hz); verts[7] = new Vector3(hx, hy, -hz);
-            for (int i = 4; i < 8; i++) norms[i] = Vector3.back;
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(hx, -hy, -hz), new Vector3(-hx, -hy, -hz),
+                new Vector3(-hx, hy, -hz), new Vector3(hx, hy, -hz),
+                Vector3.back, uvScale, planar: true);
             // +X right
-            verts[8] = new Vector3(hx, -hy, hz); verts[9] = new Vector3(hx, -hy, -hz);
-            verts[10] = new Vector3(hx, hy, -hz); verts[11] = new Vector3(hx, hy, hz);
-            for (int i = 8; i < 12; i++) norms[i] = Vector3.right;
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(hx, -hy, hz), new Vector3(hx, -hy, -hz),
+                new Vector3(hx, hy, -hz), new Vector3(hx, hy, hz),
+                Vector3.right, uvScale, planar: true);
             // -X left
-            verts[12] = new Vector3(-hx, -hy, -hz); verts[13] = new Vector3(-hx, -hy, hz);
-            verts[14] = new Vector3(-hx, hy, hz); verts[15] = new Vector3(-hx, hy, -hz);
-            for (int i = 12; i < 16; i++) norms[i] = Vector3.left;
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(-hx, -hy, -hz), new Vector3(-hx, -hy, hz),
+                new Vector3(-hx, hy, hz), new Vector3(-hx, hy, -hz),
+                Vector3.left, uvScale, planar: true);
             // +Y top
-            verts[16] = new Vector3(-hx, hy, hz); verts[17] = new Vector3(hx, hy, hz);
-            verts[18] = new Vector3(hx, hy, -hz); verts[19] = new Vector3(-hx, hy, -hz);
-            for (int i = 16; i < 20; i++) norms[i] = Vector3.up;
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(-hx, hy, hz), new Vector3(hx, hy, hz),
+                new Vector3(hx, hy, -hz), new Vector3(-hx, hy, -hz),
+                Vector3.up, uvScale, planar: true);
             // -Y bottom
-            verts[20] = new Vector3(-hx, -hy, -hz); verts[21] = new Vector3(hx, -hy, -hz);
-            verts[22] = new Vector3(hx, -hy, hz); verts[23] = new Vector3(-hx, -hy, hz);
-            for (int i = 20; i < 24; i++) norms[i] = Vector3.down;
-
-            for (int i = 0; i < 24; i++)
-                uvs[i] = PlanarUV(verts[i], norms[i], uvScale);
-
-            int t = 0;
-            for (int f = 0; f < 6; f++)
-            {
-                int b = f * 4;
-                tris[t++] = b; tris[t++] = b + 1; tris[t++] = b + 2;
-                tris[t++] = b; tris[t++] = b + 2; tris[t++] = b + 3;
-            }
+            AddQuadOriented(verts, norms, uvs, tris,
+                new Vector3(-hx, -hy, -hz), new Vector3(hx, -hy, -hz),
+                new Vector3(hx, -hy, hz), new Vector3(-hx, -hy, hz),
+                Vector3.down, uvScale, planar: true);
 
             return BuildMesh("DFEntranceBox", verts, norms, uvs, tris);
         }
@@ -84,13 +83,10 @@ namespace DaggerfallWorkshop.Game
             float perimeter = Mathf.PI * (bottomRadius + topRadius);
             float vMax = height / uvScale;
 
-            // Flat-shaded sides (4 verts/face) + top fan + bottom fan
-            int flatVertCount = sides * 4 + 2 + sides * 2;
-            var verts = new Vector3[flatVertCount];
-            var norms = new Vector3[flatVertCount];
-            var uvs = new Vector2[flatVertCount];
+            var verts = new List<Vector3>(sides * 4 + 2 + sides * 2);
+            var norms = new List<Vector3>(sides * 4 + 2 + sides * 2);
+            var uvs = new List<Vector2>(sides * 4 + 2 + sides * 2);
             var tris = new List<int>(sides * 12);
-            int vi = 0;
 
             for (int i = 0; i < sides; i++)
             {
@@ -100,74 +96,53 @@ namespace DaggerfallWorkshop.Game
                 Vector3 b1 = new Vector3(Mathf.Cos(a1) * bottomRadius, 0f, Mathf.Sin(a1) * bottomRadius);
                 Vector3 t0 = new Vector3(Mathf.Cos(a0) * topRadius, height, Mathf.Sin(a0) * topRadius);
                 Vector3 t1 = new Vector3(Mathf.Cos(a1) * topRadius, height, Mathf.Sin(a1) * topRadius);
-                Vector3 n = Vector3.Cross(b1 - b0, t0 - b0).normalized;
-                if (Vector3.Dot(n, (b0 + b1) * 0.5f) < 0f)
-                    n = -n;
+                Vector3 outward = (b0 + b1) * 0.5f;
+                if (outward.sqrMagnitude < 1e-8f)
+                    outward = (t0 + t1) * 0.5f;
+                outward.y = 0f;
 
                 float u0 = (i / (float)sides) * (perimeter / uvScale);
                 float u1 = ((i + 1) / (float)sides) * (perimeter / uvScale);
-
-                verts[vi] = b0; norms[vi] = n; uvs[vi] = new Vector2(u0, 0f); vi++;
-                verts[vi] = b1; norms[vi] = n; uvs[vi] = new Vector2(u1, 0f); vi++;
-                verts[vi] = t1; norms[vi] = n; uvs[vi] = new Vector2(u1, vMax); vi++;
-                verts[vi] = t0; norms[vi] = n; uvs[vi] = new Vector2(u0, vMax); vi++;
-
-                int b = i * 4;
-                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
-                tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+                // Explicit perimeter UVs (not planar) — preserve unwrap when winding flips.
+                AddQuadOrientedExplicitUV(verts, norms, uvs, tris,
+                    b0, b1, t1, t0,
+                    new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, vMax), new Vector2(u0, vMax),
+                    outward);
             }
 
-            int topC = vi;
-            verts[vi] = new Vector3(0f, height, 0f);
-            norms[vi] = Vector3.up;
-            uvs[vi] = new Vector2(0.5f, 0.5f);
-            vi++;
-            int topRing = vi;
+            // Top cap (+Y)
+            Vector3 topCenter = new Vector3(0f, height, 0f);
             for (int i = 0; i < sides; i++)
             {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                verts[vi] = new Vector3(Mathf.Cos(a) * topRadius, height, Mathf.Sin(a) * topRadius);
-                norms[vi] = Vector3.up;
-                uvs[vi] = new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f);
-                vi++;
-            }
-            for (int i = 0; i < sides; i++)
-            {
-                tris.Add(topC);
-                tris.Add(topRing + i);
-                tris.Add(topRing + ((i + 1) % sides));
-            }
-
-            int botC = vi;
-            verts[vi] = new Vector3(0f, 0f, 0f);
-            norms[vi] = Vector3.down;
-            uvs[vi] = new Vector2(0.5f, 0.5f);
-            vi++;
-            int botRing = vi;
-            for (int i = 0; i < sides; i++)
-            {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                verts[vi] = new Vector3(Mathf.Cos(a) * bottomRadius, 0f, Mathf.Sin(a) * bottomRadius);
-                norms[vi] = Vector3.down;
-                uvs[vi] = new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f);
-                vi++;
-            }
-            for (int i = 0; i < sides; i++)
-            {
-                tris.Add(botC);
-                tris.Add(botRing + ((i + 1) % sides));
-                tris.Add(botRing + i);
+                float a0 = (i / (float)sides) * Mathf.PI * 2f;
+                float a1 = ((i + 1) / (float)sides) * Mathf.PI * 2f;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * topRadius, height, Mathf.Sin(a0) * topRadius);
+                Vector3 p1 = new Vector3(Mathf.Cos(a1) * topRadius, height, Mathf.Sin(a1) * topRadius);
+                AddTriOrientedExplicitUV(verts, norms, uvs, tris,
+                    topCenter, p0, p1,
+                    new Vector2(0.5f, 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a0) * 0.5f, 0.5f + Mathf.Sin(a0) * 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a1) * 0.5f, 0.5f + Mathf.Sin(a1) * 0.5f),
+                    Vector3.up);
             }
 
-            // Trim arrays if we over-allocated
-            if (vi < verts.Length)
+            // Bottom cap (-Y)
+            Vector3 botCenter = Vector3.zero;
+            for (int i = 0; i < sides; i++)
             {
-                System.Array.Resize(ref verts, vi);
-                System.Array.Resize(ref norms, vi);
-                System.Array.Resize(ref uvs, vi);
+                float a0 = (i / (float)sides) * Mathf.PI * 2f;
+                float a1 = ((i + 1) / (float)sides) * Mathf.PI * 2f;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * bottomRadius, 0f, Mathf.Sin(a0) * bottomRadius);
+                Vector3 p1 = new Vector3(Mathf.Cos(a1) * bottomRadius, 0f, Mathf.Sin(a1) * bottomRadius);
+                AddTriOrientedExplicitUV(verts, norms, uvs, tris,
+                    botCenter, p0, p1,
+                    new Vector2(0.5f, 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a0) * 0.5f, 0.5f + Mathf.Sin(a0) * 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a1) * 0.5f, 0.5f + Mathf.Sin(a1) * 0.5f),
+                    Vector3.down);
             }
 
-            return BuildMesh("DFEntranceOctCylinder", verts, norms, uvs, tris.ToArray());
+            return BuildMesh("DFEntranceOctCylinder", verts, norms, uvs, tris);
         }
 
         /// <summary>
@@ -179,10 +154,9 @@ namespace DaggerfallWorkshop.Game
             if (uvScale < 0.001f)
                 uvScale = 0.45f;
 
-            int vertCount = sides * 3 + sides + 1; // side tris (3 each) + bottom ring + center
-            var verts = new List<Vector3>(vertCount);
-            var norms = new List<Vector3>(vertCount);
-            var uvs = new List<Vector2>(vertCount);
+            var verts = new List<Vector3>(sides * 3 + sides + 1);
+            var norms = new List<Vector3>(sides * 3 + sides + 1);
+            var uvs = new List<Vector2>(sides * 3 + sides + 1);
             var tris = new List<int>(sides * 6);
 
             Vector3 apex = new Vector3(0f, height, 0f);
@@ -196,43 +170,47 @@ namespace DaggerfallWorkshop.Game
                 float a1 = ((i + 1) / (float)sides) * Mathf.PI * 2f;
                 Vector3 p0 = new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
                 Vector3 p1 = new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
-                Vector3 n = Vector3.Cross(p1 - p0, apex - p0).normalized;
-                if (n.y < 0f) n = -n;
+                // Outward for cone flank: radial of base midpoint, with upward bias so the
+                // exterior slope faces away from the axis (not into the hollow cone).
+                Vector3 outward = (p0 + p1) * 0.5f;
+                outward.y = 0f;
+                if (outward.sqrMagnitude < 1e-8f)
+                    outward = Vector3.up;
+                else
+                    outward = (outward.normalized + Vector3.up * 0.35f).normalized;
 
                 float u0 = (i / (float)sides) * (perimeter / uvScale);
                 float u1 = ((i + 1) / (float)sides) * (perimeter / uvScale);
-                int b = verts.Count;
-                verts.Add(p0); norms.Add(n); uvs.Add(new Vector2(u0, 0f));
-                verts.Add(p1); norms.Add(n); uvs.Add(new Vector2(u1, 0f));
-                verts.Add(apex); norms.Add(n); uvs.Add(new Vector2((u0 + u1) * 0.5f, vMax));
-                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                AddTriOrientedExplicitUV(verts, norms, uvs, tris,
+                    p0, p1, apex,
+                    new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2((u0 + u1) * 0.5f, vMax),
+                    outward);
             }
 
-            // Underside
-            int botC = verts.Count;
-            verts.Add(Vector3.zero); norms.Add(Vector3.down); uvs.Add(new Vector2(0.5f, 0.5f));
-            int ring = verts.Count;
+            // Underside (-Y)
+            Vector3 botCenter = Vector3.zero;
             for (int i = 0; i < sides; i++)
             {
-                float a = (i / (float)sides) * Mathf.PI * 2f;
-                verts.Add(new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
-                norms.Add(Vector3.down);
-                uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f));
-            }
-            for (int i = 0; i < sides; i++)
-            {
-                tris.Add(botC);
-                tris.Add(ring + ((i + 1) % sides));
-                tris.Add(ring + i);
+                float a0 = (i / (float)sides) * Mathf.PI * 2f;
+                float a1 = ((i + 1) / (float)sides) * Mathf.PI * 2f;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * radius, 0f, Mathf.Sin(a0) * radius);
+                Vector3 p1 = new Vector3(Mathf.Cos(a1) * radius, 0f, Mathf.Sin(a1) * radius);
+                AddTriOrientedExplicitUV(verts, norms, uvs, tris,
+                    botCenter, p0, p1,
+                    new Vector2(0.5f, 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a0) * 0.5f, 0.5f + Mathf.Sin(a0) * 0.5f),
+                    new Vector2(0.5f + Mathf.Cos(a1) * 0.5f, 0.5f + Mathf.Sin(a1) * 0.5f),
+                    Vector3.down);
             }
 
-            return BuildMesh("DFEntranceConeRoof", verts.ToArray(), norms.ToArray(), uvs.ToArray(), tris.ToArray());
+            return BuildMesh("DFEntranceConeRoof", verts, norms, uvs, tris);
         }
 
         /// <summary>
         /// Continuous semicircular stone archway in the X/Y plane, extruded along Z.
         /// Inner opening half-width = innerRadius; crown at y = innerRadius.
         /// Place so springing line sits at the desired world height (local y=0 at springers).
+        /// Inner soffit faces point into the doorway passage so the tunnel roof is visible.
         /// </summary>
         public static Mesh CreateCurvedArchMesh(float innerRadius, float outerRadius, float depth, int segments = 9, float uvScale = 0.35f)
         {
@@ -244,13 +222,11 @@ namespace DaggerfallWorkshop.Game
 
             float hz = depth * 0.5f;
             int ringVerts = segments + 1;
-            // Front/back faces + inner/outer extrusions + ends
             var verts = new List<Vector3>();
             var norms = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            // Build angle samples from 0 (right springer) to PI (left springer)
             var inner = new Vector3[ringVerts];
             var outer = new Vector3[ringVerts];
             for (int i = 0; i < ringVerts; i++)
@@ -263,19 +239,6 @@ namespace DaggerfallWorkshop.Game
                 outer[i] = new Vector3(c * outerRadius, s * outerRadius, 0f);
             }
 
-            // Helper to add a quad (flat-shaded)
-            System.Action<Vector3, Vector3, Vector3, Vector3> addQuad = (a, b, c, d) =>
-            {
-                Vector3 n = Vector3.Cross(b - a, d - a).normalized;
-                int baseIdx = verts.Count;
-                verts.Add(a); norms.Add(n); uvs.Add(PlanarUV(a, n, uvScale));
-                verts.Add(b); norms.Add(n); uvs.Add(PlanarUV(b, n, uvScale));
-                verts.Add(c); norms.Add(n); uvs.Add(PlanarUV(c, n, uvScale));
-                verts.Add(d); norms.Add(n); uvs.Add(PlanarUV(d, n, uvScale));
-                tris.Add(baseIdx); tris.Add(baseIdx + 1); tris.Add(baseIdx + 2);
-                tris.Add(baseIdx); tris.Add(baseIdx + 2); tris.Add(baseIdx + 3);
-            };
-
             for (int i = 0; i < segments; i++)
             {
                 Vector3 i0 = inner[i];
@@ -284,45 +247,55 @@ namespace DaggerfallWorkshop.Game
                 Vector3 o1 = outer[i + 1];
 
                 // Front (+Z)
-                addQuad(
+                AddQuadOriented(verts, norms, uvs, tris,
                     new Vector3(o0.x, o0.y, hz),
                     new Vector3(o1.x, o1.y, hz),
                     new Vector3(i1.x, i1.y, hz),
-                    new Vector3(i0.x, i0.y, hz));
+                    new Vector3(i0.x, i0.y, hz),
+                    Vector3.forward, uvScale, planar: true);
                 // Back (-Z)
-                addQuad(
+                AddQuadOriented(verts, norms, uvs, tris,
                     new Vector3(o1.x, o1.y, -hz),
                     new Vector3(o0.x, o0.y, -hz),
                     new Vector3(i0.x, i0.y, -hz),
-                    new Vector3(i1.x, i1.y, -hz));
-                // Outer extrude
-                addQuad(
+                    new Vector3(i1.x, i1.y, -hz),
+                    Vector3.back, uvScale, planar: true);
+                // Outer extrude — away from arch center
+                Vector3 outerOut = ((o0 + o1) * 0.5f);
+                outerOut.z = 0f;
+                AddQuadOriented(verts, norms, uvs, tris,
                     new Vector3(o0.x, o0.y, -hz),
                     new Vector3(o1.x, o1.y, -hz),
                     new Vector3(o1.x, o1.y, hz),
-                    new Vector3(o0.x, o0.y, hz));
-                // Inner extrude (opening)
-                addQuad(
+                    new Vector3(o0.x, o0.y, hz),
+                    outerOut, uvScale, planar: true);
+                // Inner soffit — into the doorway passage (toward arch center / -radial)
+                Vector3 innerOut = -((i0 + i1) * 0.5f);
+                innerOut.z = 0f;
+                AddQuadOriented(verts, norms, uvs, tris,
                     new Vector3(i1.x, i1.y, -hz),
                     new Vector3(i0.x, i0.y, -hz),
                     new Vector3(i0.x, i0.y, hz),
-                    new Vector3(i1.x, i1.y, hz));
+                    new Vector3(i1.x, i1.y, hz),
+                    innerOut, uvScale, planar: true);
             }
 
-            // Springer end caps (right at ang=0, left at ang=PI)
-            addQuad(
+            // Springer end caps (right at ang=0 → +X, left at ang=PI → -X)
+            AddQuadOriented(verts, norms, uvs, tris,
                 new Vector3(outer[0].x, outer[0].y, -hz),
                 new Vector3(outer[0].x, outer[0].y, hz),
                 new Vector3(inner[0].x, inner[0].y, hz),
-                new Vector3(inner[0].x, inner[0].y, -hz));
+                new Vector3(inner[0].x, inner[0].y, -hz),
+                Vector3.right, uvScale, planar: true);
             int last = ringVerts - 1;
-            addQuad(
+            AddQuadOriented(verts, norms, uvs, tris,
                 new Vector3(outer[last].x, outer[last].y, hz),
                 new Vector3(outer[last].x, outer[last].y, -hz),
                 new Vector3(inner[last].x, inner[last].y, -hz),
-                new Vector3(inner[last].x, inner[last].y, hz));
+                new Vector3(inner[last].x, inner[last].y, hz),
+                Vector3.left, uvScale, planar: true);
 
-            return BuildMesh("DFEntranceArch", verts.ToArray(), norms.ToArray(), uvs.ToArray(), tris.ToArray());
+            return BuildMesh("DFEntranceArch", verts, norms, uvs, tris);
         }
 
         /// <summary>
@@ -338,7 +311,6 @@ namespace DaggerfallWorkshop.Game
             int lonSegs = 8;
             var rng = new System.Random(seed);
 
-            // Generate displaced sphere points, then flatten bottom
             var points = new List<Vector3>();
             points.Add(new Vector3(0f, radii.y, 0f)); // north pole
             for (int lat = 1; lat < latSegs; lat++)
@@ -353,49 +325,48 @@ namespace DaggerfallWorkshop.Game
                     float ny = Mathf.Cos(phi);
                     float nz = Mathf.Sin(phi) * Mathf.Sin(theta);
                     float jitter = 0.72f + (float)rng.NextDouble() * 0.45f;
-                    // Stronger displacement on mid-latitudes for craggy look
                     float crag = 1f + ((float)rng.NextDouble() - 0.5f) * 0.35f * Mathf.Sin(phi);
                     Vector3 p = new Vector3(nx * radii.x * jitter * crag, ny * radii.y * jitter, nz * radii.z * jitter * crag);
                     points.Add(p);
                 }
             }
-            // South pole — pull below origin so bottom is flat/sunken
             points.Add(new Vector3(0f, -radii.y * 0.15f, 0f));
 
-            // Flatten anything below y=0 down to a sunken base plane
             const float baseY = -0.35f;
             for (int i = 0; i < points.Count; i++)
             {
                 Vector3 p = points[i];
                 if (p.y < baseY)
                     p.y = baseY;
-                // Soft flatten lower hemisphere toward base
                 if (p.y < 0f)
                     p.y = Mathf.Lerp(p.y, baseY, 0.55f);
                 points[i] = p;
             }
 
-            // Build triangles with flat normals (UV sphere topology)
+            // Centroid for robust outward reference after bottom flattening.
+            Vector3 centroid = Vector3.zero;
+            for (int i = 0; i < points.Count; i++)
+                centroid += points[i];
+            centroid /= points.Count;
+
             var verts = new List<Vector3>();
             var norms = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            System.Action<int, int, int> addTri = (ia, ib, ic) =>
+            System.Action<int, int, int> addOriented = (ia, ib, ic) =>
             {
                 Vector3 a = points[ia];
                 Vector3 b = points[ib];
                 Vector3 c = points[ic];
-                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-                // Keep outward-facing
                 Vector3 mid = (a + b + c) / 3f;
-                if (Vector3.Dot(n, mid) < 0f)
-                    n = -n;
-                int baseIdx = verts.Count;
-                verts.Add(a); norms.Add(n); uvs.Add(TriplanarUV(a, n, uvScale));
-                verts.Add(b); norms.Add(n); uvs.Add(TriplanarUV(b, n, uvScale));
-                verts.Add(c); norms.Add(n); uvs.Add(TriplanarUV(c, n, uvScale));
-                tris.Add(baseIdx); tris.Add(baseIdx + 1); tris.Add(baseIdx + 2);
+                Vector3 outward = mid - centroid;
+                // Sunken base facets: prefer -Y so the underside is not inverted.
+                if (mid.y <= baseY + 0.05f && outward.y > -0.05f)
+                    outward = Vector3.down;
+                else if (outward.sqrMagnitude < 1e-8f)
+                    outward = mid.sqrMagnitude > 1e-8f ? mid : Vector3.up;
+                AddTriOriented(verts, norms, uvs, tris, a, b, c, outward, uvScale, triplanar: true);
             };
 
             // Top cap
@@ -403,7 +374,7 @@ namespace DaggerfallWorkshop.Game
             {
                 int cur = 1 + lon;
                 int next = 1 + ((lon + 1) % lonSegs);
-                addTri(0, cur, next);
+                addOriented(0, cur, next);
             }
 
             // Middle quads as two tris
@@ -417,8 +388,8 @@ namespace DaggerfallWorkshop.Game
                     int b = row + ((lon + 1) % lonSegs);
                     int c = nextRow + ((lon + 1) % lonSegs);
                     int d = nextRow + lon;
-                    addTri(a, b, c);
-                    addTri(a, c, d);
+                    addOriented(a, b, c);
+                    addOriented(a, c, d);
                 }
             }
 
@@ -429,10 +400,10 @@ namespace DaggerfallWorkshop.Game
             {
                 int cur = lastRow + lon;
                 int next = lastRow + ((lon + 1) % lonSegs);
-                addTri(south, next, cur);
+                addOriented(south, next, cur);
             }
 
-            return BuildMesh("DFEntranceRock", verts.ToArray(), norms.ToArray(), uvs.ToArray(), tris.ToArray());
+            return BuildMesh("DFEntranceRock", verts, norms, uvs, tris);
         }
 
         /// <summary>
@@ -447,7 +418,6 @@ namespace DaggerfallWorkshop.Game
             float hx = width * 0.5f;
             float hz = depth * 0.5f;
 
-            // Roof planes + pediment triangles + underside
             Vector3 eavesFL = new Vector3(-hx, 0f, hz);
             Vector3 eavesFR = new Vector3(hx, 0f, hz);
             Vector3 eavesBL = new Vector3(-hx, 0f, -hz);
@@ -460,40 +430,170 @@ namespace DaggerfallWorkshop.Game
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            System.Action<Vector3, Vector3, Vector3, Vector3> addQuad = (a, b, c, d) =>
+            // Left slope (−X / +Y)
+            AddQuadOriented(verts, norms, uvs, tris,
+                eavesFL, ridgeF, ridgeB, eavesBL,
+                new Vector3(-1f, 0.5f, 0f), uvScale, planar: true);
+            // Right slope (+X / +Y)
+            AddQuadOriented(verts, norms, uvs, tris,
+                eavesBR, ridgeB, ridgeF, eavesFR,
+                new Vector3(1f, 0.5f, 0f), uvScale, planar: true);
+            // Front pediment (+Z)
+            AddTriOriented(verts, norms, uvs, tris,
+                eavesFL, eavesFR, ridgeF, Vector3.forward, uvScale, planar: true);
+            // Back pediment (−Z)
+            AddTriOriented(verts, norms, uvs, tris,
+                eavesBR, eavesBL, ridgeB, Vector3.back, uvScale, planar: true);
+            // Underside (−Y)
+            AddQuadOriented(verts, norms, uvs, tris,
+                eavesFR, eavesFL, eavesBL, eavesBR,
+                Vector3.down, uvScale, planar: true);
+
+            return BuildMesh("DFEntrancePitchedRoof", verts, norms, uvs, tris);
+        }
+
+        // ---------------------------------------------------------------------
+        // Orientation-checked triangle / quad helpers
+        // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Append a triangle, swapping (v1, v2) — and their UVs — whenever
+        /// Cross(v1-v0, v2-v0) points against <paramref name="expectedOutward"/>.
+        /// </summary>
+        static void AddTriOriented(
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 v0, Vector3 v1, Vector3 v2, Vector3 expectedOutward, float uvScale,
+            bool planar = false, bool triplanar = false)
+        {
+            Vector3 n = Vector3.Cross(v1 - v0, v2 - v0);
+            if (Vector3.Dot(n, expectedOutward) < 0f)
             {
-                Vector3 n = Vector3.Cross(b - a, d - a).normalized;
-                int bi = verts.Count;
-                verts.Add(a); norms.Add(n); uvs.Add(PlanarUV(a, n, uvScale));
-                verts.Add(b); norms.Add(n); uvs.Add(PlanarUV(b, n, uvScale));
-                verts.Add(c); norms.Add(n); uvs.Add(PlanarUV(c, n, uvScale));
-                verts.Add(d); norms.Add(n); uvs.Add(PlanarUV(d, n, uvScale));
-                tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
-                tris.Add(bi); tris.Add(bi + 2); tris.Add(bi + 3);
-            };
+                Vector3 tmp = v1;
+                v1 = v2;
+                v2 = tmp;
+                n = -n;
+            }
 
-            System.Action<Vector3, Vector3, Vector3> addTri = (a, b, c) =>
+            if (n.sqrMagnitude < 1e-12f)
+                n = expectedOutward.sqrMagnitude > 1e-8f ? expectedOutward.normalized : Vector3.up;
+            else
+                n.Normalize();
+
+            Vector2 uv0, uv1, uv2;
+            if (triplanar || planar)
             {
-                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-                int bi = verts.Count;
-                verts.Add(a); norms.Add(n); uvs.Add(PlanarUV(a, n, uvScale));
-                verts.Add(b); norms.Add(n); uvs.Add(PlanarUV(b, n, uvScale));
-                verts.Add(c); norms.Add(n); uvs.Add(PlanarUV(c, n, uvScale));
-                tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
-            };
+                uv0 = PlanarUV(v0, n, uvScale);
+                uv1 = PlanarUV(v1, n, uvScale);
+                uv2 = PlanarUV(v2, n, uvScale);
+            }
+            else
+            {
+                uv0 = PlanarUV(v0, n, uvScale);
+                uv1 = PlanarUV(v1, n, uvScale);
+                uv2 = PlanarUV(v2, n, uvScale);
+            }
 
-            // Left slope
-            addQuad(eavesFL, ridgeF, ridgeB, eavesBL);
-            // Right slope
-            addQuad(eavesBR, ridgeB, ridgeF, eavesFR);
-            // Front pediment
-            addTri(eavesFL, eavesFR, ridgeF);
-            // Back pediment
-            addTri(eavesBR, eavesBL, ridgeB);
-            // Underside (eaves rectangle)
-            addQuad(eavesFR, eavesFL, eavesBL, eavesBR);
+            int bi = verts.Count;
+            verts.Add(v0); norms.Add(n); uvs.Add(uv0);
+            verts.Add(v1); norms.Add(n); uvs.Add(uv1);
+            verts.Add(v2); norms.Add(n); uvs.Add(uv2);
+            tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
+        }
 
-            return BuildMesh("DFEntrancePitchedRoof", verts.ToArray(), norms.ToArray(), uvs.ToArray(), tris.ToArray());
+        /// <summary>
+        /// Same as AddTriOriented but with caller-supplied UVs that travel with
+        /// the swapped vertices (keeps perimeter unwraps from mirroring).
+        /// </summary>
+        static void AddTriOrientedExplicitUV(
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 v0, Vector3 v1, Vector3 v2,
+            Vector2 uv0, Vector2 uv1, Vector2 uv2,
+            Vector3 expectedOutward)
+        {
+            Vector3 n = Vector3.Cross(v1 - v0, v2 - v0);
+            if (Vector3.Dot(n, expectedOutward) < 0f)
+            {
+                Vector3 tmpV = v1; v1 = v2; v2 = tmpV;
+                Vector2 tmpU = uv1; uv1 = uv2; uv2 = tmpU;
+                n = -n;
+            }
+
+            if (n.sqrMagnitude < 1e-12f)
+                n = expectedOutward.sqrMagnitude > 1e-8f ? expectedOutward.normalized : Vector3.up;
+            else
+                n.Normalize();
+
+            int bi = verts.Count;
+            verts.Add(v0); norms.Add(n); uvs.Add(uv0);
+            verts.Add(v1); norms.Add(n); uvs.Add(uv1);
+            verts.Add(v2); norms.Add(n); uvs.Add(uv2);
+            tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
+        }
+
+        /// <summary>
+        /// Append a flat-shaded quad (two tris) with orientation check on the
+        /// first triangle; the second triangle inherits the same vertex order.
+        /// Quad winding a→b→c→d; if Cross(b-a, d-a) fights expectedOutward,
+        /// vertices become a→d→c→b (and UVs follow).
+        /// </summary>
+        static void AddQuadOriented(
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 expectedOutward, float uvScale,
+            bool planar = false)
+        {
+            Vector3 n = Vector3.Cross(b - a, d - a);
+            if (Vector3.Dot(n, expectedOutward) < 0f)
+            {
+                // Reverse perimeter: a,b,c,d → a,d,c,b
+                Vector3 tmp = b; b = d; d = tmp;
+                n = -n;
+            }
+
+            if (n.sqrMagnitude < 1e-12f)
+                n = expectedOutward.sqrMagnitude > 1e-8f ? expectedOutward.normalized : Vector3.up;
+            else
+                n.Normalize();
+
+            Vector2 uva = PlanarUV(a, n, uvScale);
+            Vector2 uvb = PlanarUV(b, n, uvScale);
+            Vector2 uvc = PlanarUV(c, n, uvScale);
+            Vector2 uvd = PlanarUV(d, n, uvScale);
+
+            int bi = verts.Count;
+            verts.Add(a); norms.Add(n); uvs.Add(uva);
+            verts.Add(b); norms.Add(n); uvs.Add(uvb);
+            verts.Add(c); norms.Add(n); uvs.Add(uvc);
+            verts.Add(d); norms.Add(n); uvs.Add(uvd);
+            tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
+            tris.Add(bi); tris.Add(bi + 2); tris.Add(bi + 3);
+        }
+
+        static void AddQuadOrientedExplicitUV(
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+            Vector2 uva, Vector2 uvb, Vector2 uvc, Vector2 uvd,
+            Vector3 expectedOutward)
+        {
+            Vector3 n = Vector3.Cross(b - a, d - a);
+            if (Vector3.Dot(n, expectedOutward) < 0f)
+            {
+                Vector3 tmpV = b; b = d; d = tmpV;
+                Vector2 tmpU = uvb; uvb = uvd; uvd = tmpU;
+                n = -n;
+            }
+
+            if (n.sqrMagnitude < 1e-12f)
+                n = expectedOutward.sqrMagnitude > 1e-8f ? expectedOutward.normalized : Vector3.up;
+            else
+                n.Normalize();
+
+            int bi = verts.Count;
+            verts.Add(a); norms.Add(n); uvs.Add(uva);
+            verts.Add(b); norms.Add(n); uvs.Add(uvb);
+            verts.Add(c); norms.Add(n); uvs.Add(uvc);
+            verts.Add(d); norms.Add(n); uvs.Add(uvd);
+            tris.Add(bi); tris.Add(bi + 1); tris.Add(bi + 2);
+            tris.Add(bi); tris.Add(bi + 2); tris.Add(bi + 3);
         }
 
         static Vector2 PlanarUV(Vector3 pos, Vector3 normal, float uvScale)
@@ -509,10 +609,9 @@ namespace DaggerfallWorkshop.Game
             return new Vector2(pos.x / uvScale, pos.y / uvScale);
         }
 
-        static Vector2 TriplanarUV(Vector3 pos, Vector3 normal, float uvScale)
+        static Mesh BuildMesh(string name, List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris)
         {
-            // Weighted blend pick of dominant axis — same as planar for flat-shaded facets
-            return PlanarUV(pos, normal, uvScale);
+            return BuildMesh(name, verts.ToArray(), norms.ToArray(), uvs.ToArray(), tris.ToArray());
         }
 
         static Mesh BuildMesh(string name, Vector3[] verts, Vector3[] norms, Vector2[] uvs, int[] tris)
@@ -523,6 +622,9 @@ namespace DaggerfallWorkshop.Game
             mesh.normals = norms;
             mesh.uv = uvs;
             mesh.triangles = tris;
+            // Flat-shaded meshes use unique verts per face, so recalculated normals
+            // match the winding-derived face normals and stay consistent with culling.
+            mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }
