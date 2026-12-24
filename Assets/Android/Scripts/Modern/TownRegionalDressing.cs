@@ -35,6 +35,7 @@ namespace DaggerfallWorkshop.Game
         Light dungeonTorchRight;
         float torchFlickerPhase;
         float lazyDressTimer;
+        string lastDressResult;
         Material mistMat;
         Material brazierIronMat;
         Material brazierStoneMat;
@@ -48,7 +49,7 @@ namespace DaggerfallWorkshop.Game
         const float MinArchClearance = 4.6f;
         const float MinLateralClear = 3.4f;
 
-        enum EntranceArchetype
+        public enum EntranceArchetype
         {
             FortressBastion,
             AncientBarrow,
@@ -166,17 +167,35 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Re-apply dressing for the current streamed location (used by Visual Showcase).
+        /// Returns a short status string for HUD feedback (archetype name on success).
         /// </summary>
-        public void ForceRefreshCurrentLocation()
+        public string ForceRefreshCurrentLocation()
         {
+            lastDressResult = null;
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableTownRegionalDressing)
-                return;
+                return null;
             if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
-                return;
+                return "no streaming world";
             DaggerfallLocation current = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
             if (current == null)
-                return;
+                return "no location object";
             TryDressLocation(current.Summary.LegacyLocation, current.transform, force: true);
+            if (!string.IsNullOrEmpty(lastDressResult))
+                return lastDressResult;
+            if (activeDressingRoot != null && activeDressingRoot.transform.childCount > 0)
+                return "dressed";
+            return "no entrance door yet";
+        }
+
+        public static string GetArchetypeDisplayName(EntranceArchetype archetype)
+        {
+            switch (archetype)
+            {
+                case EntranceArchetype.FortressBastion: return "Fortress Bastion";
+                case EntranceArchetype.AncientBarrow: return "Ancient Barrow";
+                case EntranceArchetype.RuinedCitadel: return "Ruined Citadel";
+                default: return "Cursed Maw";
+            }
         }
 
         void Update()
@@ -398,6 +417,7 @@ namespace DaggerfallWorkshop.Game
 
             EnsureEntranceMaterials();
             EntranceArchetype archetype = PickEntranceArchetype(location);
+            lastDressResult = GetArchetypeDisplayName(archetype);
             Transform parent = activeDressingRoot.transform;
 
             switch (archetype)
@@ -451,10 +471,11 @@ namespace DaggerfallWorkshop.Game
                 doorNormal = Vector3.forward;
             doorNormal.Normalize();
 
-            // Prefer direction from location/block center toward the door (= into the yard).
+            // Prefer direction from keep mesh center toward the door (= into the yard).
+            // MeshRenderer only — billboards/particles would skew the combined bounds.
             Vector3 structureCenter = locationTransform != null ? locationTransform.position : doorPos;
-            Renderer[] renderers = locationTransform != null
-                ? locationTransform.GetComponentsInChildren<Renderer>(true)
+            MeshRenderer[] renderers = locationTransform != null
+                ? locationTransform.GetComponentsInChildren<MeshRenderer>(true)
                 : null;
             if (renderers != null && renderers.Length > 0)
             {
@@ -744,17 +765,21 @@ namespace DaggerfallWorkshop.Game
 
             var root = new GameObject("StandingBrazier");
             root.transform.SetParent(parent, false);
-            root.transform.position = worldPos;
+            root.transform.localPosition = parent.InverseTransformPoint(worldPos);
 
-            CreateDressingPart(root.transform, PrimitiveType.Cube, "Plinth",
-                new Vector3(0f, plinthH * 0.5f, 0f), new Vector3(0.78f, plinthH, 0.78f), brazierStoneMat);
-            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Stand",
-                new Vector3(0f, plinthH + standH * 0.5f, 0f), new Vector3(0.24f, standH * 0.5f, 0.24f), brazierIronMat);
-            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Bowl",
-                new Vector3(0f, bowlY, 0f), new Vector3(0.82f, bowlH * 0.5f, 0.82f), brazierIronMat);
+            var plinth = CreateDressingPart(root.transform, PrimitiveType.Cube, "Plinth",
+                new Vector3(0.78f, plinthH, 0.78f), brazierStoneMat);
+            if (plinth != null) plinth.transform.localPosition = new Vector3(0f, plinthH * 0.5f, 0f);
+            var stand = CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Stand",
+                new Vector3(0.24f, standH * 0.5f, 0.24f), brazierIronMat);
+            if (stand != null) stand.transform.localPosition = new Vector3(0f, plinthH + standH * 0.5f, 0f);
+            var bowl = CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Bowl",
+                new Vector3(0.82f, bowlH * 0.5f, 0.82f), brazierIronMat);
+            if (bowl != null) bowl.transform.localPosition = new Vector3(0f, bowlY, 0f);
             Material emberMat = warmFire ? brazierEmberMat : brazierColdEmberMat;
-            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "EmberCore",
-                new Vector3(0f, bowlY + 0.04f, 0f), new Vector3(0.56f, 0.09f, 0.56f), emberMat);
+            var ember = CreateDressingPart(root.transform, PrimitiveType.Cylinder, "EmberCore",
+                new Vector3(0.56f, 0.09f, 0.56f), emberMat);
+            if (ember != null) ember.transform.localPosition = new Vector3(0f, bowlY + 0.04f, 0f);
 
             return root;
         }
@@ -762,29 +787,23 @@ namespace DaggerfallWorkshop.Game
         void SpawnStoneBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
         {
             EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierStoneMat);
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierStoneMat);
             if (go == null) return;
-            go.transform.position = worldCenter;
-            faceDir.y = 0f;
-            if (faceDir.sqrMagnitude > 0.0001f)
-                go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            PlaceDressingPartWorld(go.transform, parent, worldCenter, faceDir);
         }
 
         void SpawnIronBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
         {
             EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierIronMat);
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierIronMat);
             if (go == null) return;
-            go.transform.position = worldCenter;
-            faceDir.y = 0f;
-            if (faceDir.sqrMagnitude > 0.0001f)
-                go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            PlaceDressingPartWorld(go.transform, parent, worldCenter, faceDir);
         }
 
         void SpawnLeaningStone(Transform parent, string name, Vector3 basePos, Vector3 size, Vector3 faceDir, float leanDeg, bool inwardRight)
         {
             EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierStoneMat);
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierStoneMat);
             if (go == null) return;
 
             faceDir.y = 0f;
@@ -795,36 +814,50 @@ namespace DaggerfallWorkshop.Game
             // Lean inward over the doorway mouth
             float sign = inwardRight ? 1f : -1f;
             Quaternion lean = Quaternion.AngleAxis(sign * leanDeg, faceDir);
-            go.transform.position = basePos + Vector3.up * (size.y * 0.5f);
+            Vector3 worldCenter = basePos + lean * (Vector3.up * (size.y * 0.5f)) + right * (sign * -0.15f);
+            // localPosition via InverseTransformPoint — avoids double-applying parent transform.
+            go.transform.localPosition = parent.InverseTransformPoint(worldCenter);
             go.transform.rotation = lean * Quaternion.LookRotation(faceDir, Vector3.up);
-            // Nudge base so lean pivots near ground
-            go.transform.position = basePos + lean * (Vector3.up * (size.y * 0.5f)) + right * (sign * -0.15f);
         }
 
         void SpawnBanner(Transform parent, string name, Vector3 worldPos, Vector3 faceDir, float sideSign)
         {
             EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero,
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name,
                 new Vector3(0.08f, 1.6f, 0.85f), bannerMat != null ? bannerMat : brazierIronMat);
             if (go == null) return;
             faceDir.y = 0f;
             if (faceDir.sqrMagnitude < 0.0001f)
                 faceDir = Vector3.forward;
-            go.transform.position = worldPos;
+            Vector3 hang = worldPos + faceDir.normalized * 0.05f;
+            go.transform.localPosition = parent.InverseTransformPoint(hang);
             go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
-            // Slight outward hang
-            go.transform.position += faceDir.normalized * 0.05f;
         }
 
-        static GameObject CreateDressingPart(Transform parent, PrimitiveType type, string name, Vector3 localPos, Vector3 localScale, Material mat)
+        /// <summary>
+        /// Parent is activeDressingRoot under the location transform. Convert world door-yard
+        /// coordinates to localPosition so we never double-apply locationTransform.
+        /// </summary>
+        static void PlaceDressingPartWorld(Transform part, Transform parent, Vector3 worldCenter, Vector3 faceDir)
+        {
+            if (part == null || parent == null)
+                return;
+            part.localPosition = parent.InverseTransformPoint(worldCenter);
+            faceDir.y = 0f;
+            if (faceDir.sqrMagnitude > 0.0001f)
+                part.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+        }
+
+        static GameObject CreateDressingPart(Transform parent, PrimitiveType type, string name, Vector3 localScale, Material mat)
         {
             if (parent == null)
                 return null;
 
             GameObject part = GameObject.CreatePrimitive(type);
             part.name = name;
+            // worldPositionStays=false: start at parent origin in local space; callers set localPosition.
             part.transform.SetParent(parent, false);
-            part.transform.localPosition = localPos;
+            part.transform.localPosition = Vector3.zero;
             part.transform.localScale = localScale;
             part.transform.localRotation = Quaternion.identity;
 
@@ -849,95 +882,74 @@ namespace DaggerfallWorkshop.Game
             if (ironPixelTex == null)
                 ironPixelTex = CreatePixelIronTexture(64);
 
-            // Prefer shaders guaranteed in DFU Android builds. "Standard" is stripped by
-            // GraphicsSettings / IL2CPP and makes every mesh invisible/magenta on device.
-            Shader texShader = FindAndroidSafeTextureShader();
-            if (texShader == null)
+            // Exterior buildings use MaterialReader.CreateDefaultMaterial() → Daggerfall/Default.
+            // That shader ships in Assets/Shaders and is never stripped on Android. Do NOT use
+            // Shader.Find("Unlit/Texture") / "Standard" — they are absent from AlwaysIncludedShaders.
+            if (brazierStoneMat == null)
             {
-                Debug.LogWarning("TownRegionalDressing: no Android-safe texture shader for entrance meshes.");
+                brazierStoneMat = CreateEntranceMaterial(stonePixelTex, Color.white);
+                if (brazierStoneMat != null)
+                    brazierStoneMat.mainTextureScale = new Vector2(2f, 3f);
             }
 
-            if (brazierStoneMat == null && texShader != null)
+            if (brazierIronMat == null)
             {
-                brazierStoneMat = new Material(texShader);
-                ApplyMainTexture(brazierStoneMat, stonePixelTex, Color.white);
-                brazierStoneMat.mainTextureScale = new Vector2(2f, 3f);
+                brazierIronMat = CreateEntranceMaterial(ironPixelTex, Color.white);
+                if (brazierIronMat != null)
+                    brazierIronMat.mainTextureScale = new Vector2(2f, 2f);
             }
 
-            if (brazierIronMat == null && texShader != null)
-            {
-                brazierIronMat = new Material(texShader);
-                ApplyMainTexture(brazierIronMat, ironPixelTex, Color.white);
-                brazierIronMat.mainTextureScale = new Vector2(2f, 2f);
-            }
+            if (bannerMat == null)
+                bannerMat = CreateEntranceMaterial(ironPixelTex, new Color(0.22f, 0.05f, 0.06f));
 
-            if (bannerMat == null && texShader != null)
-            {
-                bannerMat = new Material(texShader);
-                Color banner = new Color(0.22f, 0.05f, 0.06f);
-                ApplyMainTexture(bannerMat, ironPixelTex, banner);
-            }
-
-            Shader emberShader = FindAndroidSafeColorShader();
-            if (brazierEmberMat == null && emberShader != null)
-            {
-                brazierEmberMat = new Material(emberShader);
-                Color ember = new Color(1f, 0.44f, 0.08f);
-                brazierEmberMat.color = ember;
-                if (brazierEmberMat.HasProperty("_Color"))
-                    brazierEmberMat.SetColor("_Color", ember);
-            }
-            if (brazierColdEmberMat == null && emberShader != null)
-            {
-                brazierColdEmberMat = new Material(emberShader);
-                Color cold = new Color(0.45f, 0.95f, 1f);
-                brazierColdEmberMat.color = cold;
-                if (brazierColdEmberMat.HasProperty("_Color"))
-                    brazierColdEmberMat.SetColor("_Color", cold);
-            }
+            if (brazierEmberMat == null)
+                brazierEmberMat = CreateEntranceMaterial(null, new Color(1f, 0.44f, 0.08f));
+            if (brazierColdEmberMat == null)
+                brazierColdEmberMat = CreateEntranceMaterial(null, new Color(0.45f, 0.95f, 1f));
         }
 
         /// <summary>
-        /// Texture shaders known to survive Android stripping in this project.
-        /// Daggerfall/Default ships in Assets/Shaders; Sprites/Default is in AlwaysIncludedShaders.
+        /// Same material path as every exterior RMB building (Daggerfall/Default + Point filter).
         /// </summary>
-        static Shader FindAndroidSafeTextureShader()
+        static Material CreateEntranceMaterial(Texture2D tex, Color tint)
         {
-            Shader shader = Shader.Find(MaterialReader._DaggerfallDefaultShaderName);
-            if (shader == null)
-                shader = Shader.Find("Sprites/Default");
-            if (shader == null)
-                shader = Shader.Find("Unlit/Texture");
-            if (shader == null)
-                shader = Shader.Find("Legacy Shaders/Diffuse");
-            // Last-resort only — never preferred; Standard is often stripped on Android.
-            if (shader == null)
-                shader = Shader.Find("UI/Default");
-            return shader;
-        }
+            Material mat = null;
+            try
+            {
+                mat = MaterialReader.CreateDefaultMaterial();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("TownRegionalDressing: CreateDefaultMaterial failed — " + ex.Message);
+            }
 
-        static Shader FindAndroidSafeColorShader()
-        {
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader == null)
-                shader = Shader.Find("Unlit/Color");
-            if (shader == null)
-                shader = Shader.Find("UI/Default");
-            if (shader == null)
-                shader = Shader.Find(MaterialReader._DaggerfallDefaultShaderName);
-            return shader;
-        }
-
-        static void ApplyMainTexture(Material mat, Texture2D tex, Color tint)
-        {
             if (mat == null)
-                return;
-            mat.mainTexture = tex;
-            if (mat.HasProperty("_MainTex"))
-                mat.SetTexture("_MainTex", tex);
+            {
+                Shader fallback = Shader.Find(MaterialReader._DaggerfallDefaultShaderName);
+                if (fallback == null)
+                    fallback = Shader.Find("Sprites/Default");
+                if (fallback == null)
+                {
+                    Debug.LogWarning("TownRegionalDressing: Daggerfall/Default unavailable — entrance meshes will not render.");
+                    return null;
+                }
+                mat = new Material(fallback);
+            }
+
+            if (tex != null)
+            {
+                tex.filterMode = FilterMode.Point;
+                mat.mainTexture = tex;
+                if (mat.HasProperty("_MainTex"))
+                    mat.SetTexture("_MainTex", tex);
+                if (mat.mainTexture != null)
+                    mat.mainTexture.filterMode = FilterMode.Point;
+            }
+
             mat.color = tint;
             if (mat.HasProperty("_Color"))
                 mat.SetColor("_Color", tint);
+            return mat;
         }
 
         void EnsureDungeonTorch(ref Light torch, string name, Vector3 worldPos, Color color)
@@ -1282,22 +1294,23 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Ground near a reference doorway height. Casts from refY + 3.5f and picks the
-        /// highest hit within [refY - 5, refY + 2.5], falling back to refY. Avoids
-        /// fortress/keep roofs that a +60f cast would hit on DungeonKeep exteriors.
+        /// lowest hit within [refY - 5, refY + 1.0] (true yard ground — not keep ledges).
+        /// Falls back to door-height Y so pylons never sink underground at Privateer's Hold.
         /// </summary>
         static Vector3 GroundWorldPosNear(Vector3 worldPos, float refY)
         {
             Vector3 origin = new Vector3(worldPos.x, refY + 3.5f, worldPos.z);
             RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 12f);
-            float bestY = float.NegativeInfinity;
+            // Prefer lowest valid hit so keep walls/ledges above the yard aren't chosen.
+            float bestY = float.PositiveInfinity;
             Vector3 bestPoint = new Vector3(worldPos.x, refY, worldPos.z);
             bool found = false;
             for (int i = 0; i < hits.Length; i++)
             {
                 float y = hits[i].point.y;
-                if (y < refY - 5f || y > refY + 2.5f)
+                if (y < refY - 5f || y > refY + 1.0f)
                     continue;
-                if (y > bestY)
+                if (y < bestY)
                 {
                     bestY = y;
                     bestPoint = hits[i].point;
@@ -1311,16 +1324,19 @@ namespace DaggerfallWorkshop.Game
             RaycastHit hit;
             if (Physics.Raycast(origin, Vector3.down, out hit, 12f)
                 && hit.point.y >= refY - 5f
-                && hit.point.y <= refY + 2.5f)
+                && hit.point.y <= refY + 1.0f)
             {
                 return hit.point;
             }
 
+            // No collider under the yard sample — pin to door height (never sink / float away).
             return new Vector3(worldPos.x, refY, worldPos.z);
         }
 
         /// <summary>
         /// Lowest ground-level dungeon entrance — same heuristic as VisualShowcase / StreamingWorld.
+        /// Prefer DaggerfallLocation.StaticDoorCollections (exact collection Visual Showcase uses),
+        /// then fall back to GetComponentsInChildren including inactive.
         /// </summary>
         static bool FindDungeonEntranceDoor(Transform locationTransform, out Vector3 worldPos, out Vector3 worldNormal)
         {
@@ -1329,25 +1345,34 @@ namespace DaggerfallWorkshop.Game
             if (locationTransform == null)
                 return false;
 
+            DaggerfallStaticDoors[] doors = null;
+            DaggerfallLocation dfLoc = locationTransform.GetComponent<DaggerfallLocation>();
+            if (dfLoc != null)
+                doors = dfLoc.StaticDoorCollections;
+            if (doors == null || doors.Length == 0)
+                doors = locationTransform.GetComponentsInChildren<DaggerfallStaticDoors>(true);
+
             int foundIndex = -1;
             float lowestHeight = float.MaxValue;
             DaggerfallStaticDoors foundCollection = null;
-            DaggerfallStaticDoors[] doors = locationTransform.GetComponentsInChildren<DaggerfallStaticDoors>(true);
-            for (int s = 0; s < doors.Length; s++)
+            if (doors != null)
             {
-                DaggerfallStaticDoors collection = doors[s];
-                if (collection == null || collection.Doors == null)
-                    continue;
-                for (int i = 0; i < collection.Doors.Length; i++)
+                for (int s = 0; s < doors.Length; s++)
                 {
-                    if (collection.Doors[i].doorType != DoorTypes.DungeonEntrance)
+                    DaggerfallStaticDoors collection = doors[s];
+                    if (collection == null || collection.Doors == null)
                         continue;
-                    Vector3 pos = collection.GetDoorPosition(i);
-                    if (pos.y < lowestHeight)
+                    for (int i = 0; i < collection.Doors.Length; i++)
                     {
-                        lowestHeight = pos.y;
-                        foundCollection = collection;
-                        foundIndex = i;
+                        if (collection.Doors[i].doorType != DoorTypes.DungeonEntrance)
+                            continue;
+                        Vector3 pos = collection.GetDoorPosition(i);
+                        if (pos.y < lowestHeight)
+                        {
+                            lowestHeight = pos.y;
+                            foundCollection = collection;
+                            foundIndex = i;
+                        }
                     }
                 }
             }

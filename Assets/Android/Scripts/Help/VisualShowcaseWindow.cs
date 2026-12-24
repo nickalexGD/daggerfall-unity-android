@@ -390,13 +390,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             yield return null;
 
             // Guarantee twin braziers / mist appear for the showcase preview.
+            string dressStatus = null;
             if (TownRegionalDressing.Instance != null)
-                TownRegionalDressing.Instance.ForceRefreshCurrentLocation();
+                dressStatus = TownRegionalDressing.Instance.ForceRefreshCurrentLocation();
 
             if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableTownRegionalDressing)
+            {
                 DaggerfallUI.AddHUDText("Enable Town Regional Dressing in settings to see entrance props.");
-
-            DaggerfallUI.AddHUDText("At Privateer's Hold dungeon entrance.");
+                DaggerfallUI.AddHUDText("At Privateer's Hold dungeon entrance.");
+            }
+            else if (!string.IsNullOrEmpty(dressStatus)
+                && dressStatus != "no streaming world"
+                && dressStatus != "no location object"
+                && dressStatus != "no entrance door yet"
+                && dressStatus != "dressed")
+            {
+                // Archetype name from TownRegionalDressing (e.g. "Fortress Bastion").
+                DaggerfallUI.AddHUDText(string.Format("At Privateer's Hold — {0}", dressStatus));
+            }
+            else if (dressStatus == "dressed")
+            {
+                DaggerfallUI.AddHUDText("At Privateer's Hold — entrance dressed.");
+            }
+            else
+            {
+                DaggerfallUI.AddHUDText(string.Format("At Privateer's Hold dungeon entrance ({0}).",
+                    string.IsNullOrEmpty(dressStatus) ? "dressing unavailable" : dressStatus));
+            }
             Object.Destroy(host);
         }
 
