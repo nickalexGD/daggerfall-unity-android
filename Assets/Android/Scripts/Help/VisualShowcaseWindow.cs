@@ -386,6 +386,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (WorldAtmosphereController.Instance != null)
                 WorldAtmosphereController.Instance.ForceRefresh();
 
+            // One frame after positioning so streaming/collision settle, then dress.
+            yield return null;
+
             // Guarantee twin braziers / mist appear for the showcase preview.
             if (TownRegionalDressing.Instance != null)
                 TownRegionalDressing.Instance.ForceRefreshCurrentLocation();

@@ -43,9 +43,17 @@ namespace DaggerfallWorkshop.Game
         float hitStopPunch;
         float breathPhase;
         Vector2 lastOffset;
+        Vector2 lastDrawOrigin;
         float lastAngle;
         float lastScale = 1f;
         bool hidVanilla;
+
+        // Smooth recovery toward idle when FPSWeapon exits attacking early / is interrupted.
+        float currentSwingAngle;
+        Vector2 currentSwingOffset;
+        float currentSwingScale = 1f;
+        const float SwingRecoverSeconds = 0.14f;
+        const float WeaponBaseSizeMul = 0.78f;
 
         void Awake()
         {
@@ -249,104 +257,148 @@ namespace DaggerfallWorkshop.Game
             float punch = hitStopPunch * 6f;
             hitStopPunch = Mathf.MoveTowards(hitStopPunch, 0f, dt * 4.5f);
 
-            Vector2 baseAnchor = GetAnchor();
-            float angle = 0f;
-            Vector2 offset = new Vector2(breath * 0.35f, breath + bob);
-            float scale = 1f;
+            float resScale = Mathf.Clamp(Screen.height / 1080f, 0.55f, 2.0f);
+            float targetAngle = 0f;
+            Vector2 targetOffset = Vector2.zero;
+            float targetScale = 1f;
 
             if (swinging)
             {
-                float e;
-                float peak;
-                EvaluateSwingEnvelope(swingT, swingHitT, out e, out peak);
-
-                switch (swingStyle)
-                {
-                    case WeaponStates.StrikeDown:
-                    case WeaponStates.StrikeDownLeft:
-                    case WeaponStates.StrikeDownRight:
-                        angle = Mathf.LerpUnclamped(25f, -55f, e);
-                        offset += new Vector2(Mathf.LerpUnclamped(40f, -10f, e), Mathf.LerpUnclamped(30f, -90f, peak));
-                        scale = Mathf.Lerp(1f, 0.88f, Mathf.Clamp01(peak));
-                        break;
-                    case WeaponStates.StrikeLeft:
-                        angle = Mathf.LerpUnclamped(-15f, 50f, e);
-                        offset += new Vector2(Mathf.LerpUnclamped(60f, -70f, e), Mathf.LerpUnclamped(10f, -40f, peak));
-                        scale = Mathf.Lerp(1f, 0.92f, Mathf.Clamp01(peak));
-                        break;
-                    case WeaponStates.StrikeRight:
-                        angle = Mathf.LerpUnclamped(20f, -60f, e);
-                        offset += new Vector2(Mathf.LerpUnclamped(-50f, 55f, e), Mathf.LerpUnclamped(5f, -35f, peak));
-                        scale = Mathf.Lerp(1f, 0.92f, Mathf.Clamp01(peak));
-                        break;
-                    case WeaponStates.StrikeUp:
-                        angle = Mathf.LerpUnclamped(-10f, 8f, e);
-                        offset += new Vector2(Mathf.LerpUnclamped(10f, 0f, e), Mathf.LerpUnclamped(20f, -110f, peak));
-                        scale = Mathf.Lerp(1f, 0.8f, Mathf.Clamp01(peak)); // foreshortened thrust
-                        break;
-                    default:
-                        angle = Mathf.LerpUnclamped(10f, -40f, e);
-                        offset += new Vector2(Mathf.LerpUnclamped(30f, -20f, e), Mathf.LerpUnclamped(15f, -70f, peak));
-                        scale = Mathf.Lerp(1f, 0.9f, Mathf.Clamp01(peak));
-                        break;
-                }
+                EvaluateSwingPose(swingStyle, swingT, swingHitT, out targetAngle, out targetOffset, out targetScale);
+                targetOffset *= resScale;
+                currentSwingAngle = targetAngle;
+                currentSwingOffset = targetOffset;
+                currentSwingScale = targetScale;
+            }
+            else
+            {
+                // Exponential recovery so interrupted / early-exit attacks never snap to idle.
+                float recoverK = 1f - Mathf.Exp(-dt / Mathf.Max(0.001f, SwingRecoverSeconds));
+                currentSwingAngle = Mathf.Lerp(currentSwingAngle, 0f, recoverK);
+                currentSwingOffset = Vector2.Lerp(currentSwingOffset, Vector2.zero, recoverK);
+                currentSwingScale = Mathf.Lerp(currentSwingScale, 1f, recoverK);
             }
 
-            offset.y += punch;
-            lastOffset = baseAnchor + offset;
-            lastAngle = angle;
-            lastScale = scale * GetFoldScale();
+            Vector2 offset = new Vector2(breath * 0.35f, breath + bob) * resScale;
+            offset += currentSwingOffset;
+            offset.y += punch * resScale;
+
+            lastOffset = offset;
+            lastAngle = currentSwingAngle;
+            lastScale = currentSwingScale * GetFoldScale();
         }
 
         /// <summary>
-        /// Maps FPSWeapon-normalized time onto swing travel (e) and strike intensity (peak).
-        /// Peak extension / center-screen strike is exactly at t == hitT (MeleeDamage frame).
+        /// Swing pose keyed so t==0 and t==1 are exact idle (angle 0, offset 0, scale 1).
+        /// Wind-up eases in, peak lands at hitT (MeleeDamage), then follow-through eases
+        /// all the way back to idle — no discontinuous snap when swinging ends.
         /// </summary>
-        static void EvaluateSwingEnvelope(float t, float hitT, out float e, out float peak)
+        static void EvaluateSwingPose(
+            WeaponStates style, float t, float hitT,
+            out float angle, out Vector2 offset, out float scale)
         {
             t = Mathf.Clamp01(t);
             hitT = Mathf.Clamp(hitT, 0.05f, 0.95f);
             float windEnd = hitT * 0.35f;
 
+            float windAng, peakAng, followAng;
+            Vector2 windOff, peakOff, followOff;
+            float peakScale, followScale;
+            GetSwingKeyframes(style,
+                out windAng, out windOff,
+                out peakAng, out peakOff, out peakScale,
+                out followAng, out followOff, out followScale);
+
+            const float idleAng = 0f;
+            Vector2 idleOff = Vector2.zero;
+            const float idleScale = 1f;
+
             if (t <= windEnd)
             {
-                // Phase 1a: slight wind-back before the slash.
-                float u = windEnd > 0f ? t / windEnd : 1f;
-                e = Mathf.Lerp(0f, -0.12f, u);
-                peak = 0f;
+                // Idle → wind-up
+                float u = windEnd > 0f ? EaseOutCubic(t / windEnd) : 1f;
+                angle = Mathf.Lerp(idleAng, windAng, u);
+                offset = Vector2.Lerp(idleOff, windOff, u);
+                scale = Mathf.Lerp(idleScale, 1f, u);
             }
             else if (t <= hitT)
             {
-                // Phase 1b: snap across so peak lands at exact hit frame.
-                float u = (t - windEnd) / Mathf.Max(1e-4f, hitT - windEnd);
-                float eased = EaseOutCubic(u);
-                e = Mathf.Lerp(-0.12f, 1f, eased);
-                peak = eased;
+                // Wind-up → peak (hit frame)
+                float u = EaseOutCubic((t - windEnd) / Mathf.Max(1e-4f, hitT - windEnd));
+                angle = Mathf.Lerp(windAng, peakAng, u);
+                offset = Vector2.Lerp(windOff, peakOff, u);
+                scale = Mathf.Lerp(1f, peakScale, u);
             }
             else
             {
-                // Phase 2: follow-through past center, eased return to idle at t == 1.
                 float u = (t - hitT) / Mathf.Max(1e-4f, 1f - hitT);
                 if (u < 0.18f)
                 {
+                    // Peak → brief follow-through
                     float f = u / 0.18f;
-                    e = Mathf.Lerp(1f, 1.18f, f);
-                    peak = Mathf.Lerp(1f, 0.85f, f);
+                    angle = Mathf.Lerp(peakAng, followAng, f);
+                    offset = Vector2.Lerp(peakOff, followOff, f);
+                    scale = Mathf.Lerp(peakScale, followScale, f);
                 }
                 else
                 {
+                    // Follow-through → exact idle at t == 1
                     float f = EaseOutCubic((u - 0.18f) / 0.82f);
-                    e = Mathf.Lerp(1.18f, 0f, f);
-                    peak = Mathf.Lerp(0.85f, 0f, f);
+                    angle = Mathf.Lerp(followAng, idleAng, f);
+                    offset = Vector2.Lerp(followOff, idleOff, f);
+                    scale = Mathf.Lerp(followScale, idleScale, f);
                 }
             }
         }
 
-        Vector2 GetAnchor()
+        static void GetSwingKeyframes(
+            WeaponStates style,
+            out float windAng, out Vector2 windOff,
+            out float peakAng, out Vector2 peakOff, out float peakScale,
+            out float followAng, out Vector2 followOff, out float followScale)
         {
-            // Handless sprites: park the hilt at the lower-right edge (no floating gap).
-            float x = Screen.width * 0.66f;
-            float y = Screen.height * 0.60f;
+            switch (style)
+            {
+                case WeaponStates.StrikeDown:
+                case WeaponStates.StrikeDownLeft:
+                case WeaponStates.StrikeDownRight:
+                    windAng = 25f; windOff = new Vector2(40f, 30f);
+                    peakAng = -55f; peakOff = new Vector2(-10f, -90f); peakScale = 0.88f;
+                    followAng = -62f; followOff = new Vector2(-14f, -102f); followScale = 0.86f;
+                    break;
+                case WeaponStates.StrikeLeft:
+                    windAng = -15f; windOff = new Vector2(60f, 10f);
+                    peakAng = 50f; peakOff = new Vector2(-70f, -40f); peakScale = 0.92f;
+                    followAng = 56f; followOff = new Vector2(-78f, -48f); followScale = 0.90f;
+                    break;
+                case WeaponStates.StrikeRight:
+                    windAng = 20f; windOff = new Vector2(-50f, 5f);
+                    peakAng = -60f; peakOff = new Vector2(55f, -35f); peakScale = 0.92f;
+                    followAng = -66f; followOff = new Vector2(62f, -42f); followScale = 0.90f;
+                    break;
+                case WeaponStates.StrikeUp:
+                    windAng = -10f; windOff = new Vector2(10f, 20f);
+                    peakAng = 8f; peakOff = new Vector2(0f, -110f); peakScale = 0.80f;
+                    followAng = 6f; followOff = new Vector2(2f, -118f); followScale = 0.82f;
+                    break;
+                default:
+                    windAng = 10f; windOff = new Vector2(30f, 15f);
+                    peakAng = -40f; peakOff = new Vector2(-20f, -70f); peakScale = 0.90f;
+                    followAng = -46f; followOff = new Vector2(-24f, -80f); followScale = 0.88f;
+                    break;
+            }
+        }
+
+        Vector2 GetAnchor(float weaponHeight)
+        {
+            // Hilt sits near the bottom edge; blade rises tall into lower-right / center-right.
+            float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+            float x = Screen.width * 0.56f;
+            if (aspect > 1.7f)
+                x = Screen.width * 0.58f;
+            else if (aspect < 1.45f)
+                x = Screen.width * 0.52f;
+            float y = Screen.height - weaponHeight * 0.88f;
             return new Vector2(x, y);
         }
 
@@ -355,15 +407,17 @@ namespace DaggerfallWorkshop.Game
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
             // Folded ~16:10 ≈ 1.6; unfolded ~4:3 ≈ 1.33
             if (aspect < 1.45f)
-                return 0.92f; // unfolded — slightly smaller so it doesn't dominate
-            return 1.05f;
+                return 1.04f; // unfolded
+            return 1.14f;
         }
 
         void DrawWeapon()
         {
-            float w = activeTex.width * lastScale * (Screen.height / 200f) * 0.55f;
-            float h = activeTex.height * lastScale * (Screen.height / 200f) * 0.55f;
-            Rect rect = new Rect(lastOffset.x, lastOffset.y, w, h);
+            float w = activeTex.width * lastScale * (Screen.height / 200f) * WeaponBaseSizeMul;
+            float h = activeTex.height * lastScale * (Screen.height / 200f) * WeaponBaseSizeMul;
+            Vector2 anchor = GetAnchor(h);
+            lastDrawOrigin = new Vector2(anchor.x + lastOffset.x, anchor.y + lastOffset.y);
+            Rect rect = new Rect(lastDrawOrigin.x, lastDrawOrigin.y, w, h);
 
             Matrix4x4 prev = GUI.matrix;
             // Pivot near the hilt (bottom of handless art) for natural swing follow-through.
@@ -380,7 +434,7 @@ namespace DaggerfallWorkshop.Game
             {
                 sparks.Add(new Spark
                 {
-                    Pos = lastOffset + new Vector2(Random.Range(-20f, 40f), Random.Range(-60f, 10f)),
+                    Pos = lastDrawOrigin + new Vector2(Random.Range(-20f, 40f), Random.Range(-60f, 10f)),
                     Vel = new Vector2(Random.Range(-40f, 40f), Random.Range(-80f, -20f)),
                     Life = Random.Range(0.18f, 0.35f),
                     Color = c,
