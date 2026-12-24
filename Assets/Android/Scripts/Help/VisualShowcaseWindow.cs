@@ -837,6 +837,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 pee.EnableExteriorParent();
             }
+
+            // EnableExteriorParent does not fire OnTransitionToExterior, so ExteriorAutomap
+            // can remain inactive outdoors after Showcase teleports — reactivate it here.
+            ExteriorAutomap.EnsureExteriorAutomapActive();
         }
     }
 

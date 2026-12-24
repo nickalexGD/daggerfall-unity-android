@@ -253,8 +253,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             InitGlobalResources(); // initialize gameobjectAutomap, daggerfallExteriorAutomap and layerAutomap
 
             // set transform of gameobjectExteriorAutomap to zero so that all camera dependent actions in its future camera child work correctly
-            gameobjectExteriorAutomap.transform.position = Vector3.zero;
-            gameobjectExteriorAutomap.transform.rotation = Quaternion.Euler(Vector3.zero);
+            // (null-guard: still create Exit button / UI below even if ExteriorAutomap is missing)
+            if (gameobjectExteriorAutomap != null)
+            {
+                gameobjectExteriorAutomap.transform.position = Vector3.zero;
+                gameobjectExteriorAutomap.transform.rotation = Quaternion.Euler(Vector3.zero);
+            }
 
             // Load native texture
             nativeTexture = DaggerfallUI.GetTextureFromImg(nativeImgName, TextureFormat.ARGB32, false);
@@ -482,7 +486,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             InitGlobalResources(); // initialize gameobjectExteriorAutomap, daggerfallExteriorAutomap and layerAutomap
 
-            if (!isSetup) // if Setup() has not run, run it now
+            if (!isSetup) // if Setup() has not run, run it now (creates Exit button even if automap resources failed)
                 Setup();
 
             // check if global automap open/close hotkey has changed
@@ -496,10 +500,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 UpdateButtonToolTipsText();
             }
 
+            // Never throw from OnPush — Exit / Back / Gamepad B must remain able to close a paused window
+            if (exteriorAutomap == null)
+                return;
+
             exteriorAutomap.UpdateAutomapStateOnWindowPush(); // signal ExteriorAutomap script that exterior automap window was closed and that it should update its state (updates player marker arrow)
 
             // get automap camera
             cameraExteriorAutomap = exteriorAutomap.CameraExteriorAutomap;
+            if (cameraExteriorAutomap == null)
+                return;
 
             // create automap render texture and Texture2D used in conjuction with automap camera to render automap level geometry and display it in panel
             Rect positionPanelRenderAutomap = dummyPanelAutomap.Rectangle;
@@ -546,11 +556,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ModernTownMapController.OnWindowClose();
 
-            // store the current camera zoom level (so we can reuse it when reopening map)
-            zoomLevel = cameraExteriorAutomap.orthographicSize;
+            // Null-guard so closing ALWAYS completes and UserInterfaceManager can PauseGame(false)
+            if (cameraExteriorAutomap != null)
+            {
+                // store the current camera zoom level (so we can reuse it when reopening map)
+                zoomLevel = cameraExteriorAutomap.orthographicSize;
 
-            // destroy the other gameobjects as well so they don't use system resources
-            cameraExteriorAutomap.targetTexture = null;
+                // destroy the other gameobjects as well so they don't use system resources
+                cameraExteriorAutomap.targetTexture = null;
+            }
 
             if (renderTextureExteriorAutomap != null)
             {
@@ -562,7 +576,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 UnityEngine.Object.Destroy(textureExteriorAutomap);
             }
 
-            exteriorAutomap.UpdateAutomapStateOnWindowPop(); // signal ExteriorAutomap script that exterior automap window was closed
+            if (exteriorAutomap != null)
+                exteriorAutomap.UpdateAutomapStateOnWindowPop(); // signal ExteriorAutomap script that exterior automap window was closed
         }
 
         /// <summary>Center exterior automap camera over a world-space building position.</summary>
@@ -599,6 +614,43 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+
+            // Close inputs FIRST — before ResizeGUIelementsOnDemand / camera access — so a failed
+            // ExteriorAutomap init can never softlock touchscreen (Back) or gamepad (B / Back).
+            if (GamepadMapInput.IsActive)
+            {
+                if (GamepadMapInput.BackPressed)
+                {
+                    CloseWindow();
+                    return;
+                }
+
+                // Back / View flips to world map (Y is recenter)
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack))
+                {
+                    CloseWindow();
+                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+                    return;
+                }
+            }
+
+            if (InputManager.Instance.GetBackButtonDown() ||
+                // Toggle window closed with same hotkey used to open it
+                InputManager.Instance.GetKeyDown(automapBinding))
+                isCloseWindowDeferred = true;
+            else if ((InputManager.Instance.GetBackButtonUp() ||
+                // Toggle window closed with same hotkey used to open it
+                InputManager.Instance.GetKeyUp(automapBinding)) && isCloseWindowDeferred)
+            {
+                isCloseWindowDeferred = false;
+                CloseWindow();
+                return;
+            }
+
+            // Without camera / ExteriorAutomap, only closing is safe (Exit button still works via UI events)
+            if (cameraExteriorAutomap == null || exteriorAutomap == null)
+                return;
+
             ResizeGUIelementsOnDemand();
 
             if (GamepadMapInput.IsActive)
@@ -628,36 +680,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ActionFocusPlayerPosition();
                     UpdateAutomapView();
                 }
-
-                if (GamepadMapInput.BackPressed)
-                {
-                    CloseWindow();
-                    return;
-                }
-
-                // Back / View flips to world map (Y is recenter above)
-                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack))
-                {
-                    CloseWindow();
-                    DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
-                    return;
-                }
             }
 
             HotkeySequence.KeyModifiers keyModifiers = HotkeySequence.GetKeyboardKeyModifiers();
-
-            if (InputManager.Instance.GetBackButtonDown() ||
-                // Toggle window closed with same hotkey used to open it
-                InputManager.Instance.GetKeyDown(automapBinding))
-                isCloseWindowDeferred = true;
-            else if ((InputManager.Instance.GetBackButtonUp() ||
-                // Toggle window closed with same hotkey used to open it
-                InputManager.Instance.GetKeyUp(automapBinding)) && isCloseWindowDeferred)
-            {
-                isCloseWindowDeferred = false;
-                CloseWindow();
-                return;
-            }
 
             // check hotkeys and assign actions
             if (HotkeySequence_FocusPlayerPosition.IsDownWith(keyModifiers))
@@ -789,7 +814,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }            
 
             // check mouse input and assign actions
-            if (leftMouseDownOnPanelAutomap)
+            if (leftMouseDownOnPanelAutomap && cameraExteriorAutomap != null)
             {
                 Vector2 mousePosition = new Vector2(InputManager.Instance.MousePosition.x, AScreen.height - InputManager.Instance.MousePosition.y);
 
@@ -906,7 +931,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             //exteriorAutomap.forceUpdate();
 
-            if ((!cameraExteriorAutomap) || (!renderTextureExteriorAutomap))
+            if ((!cameraExteriorAutomap) || (!renderTextureExteriorAutomap) || exteriorAutomap == null || exteriorAutomap.buildingNameplates == null)
                 return;
 
             cameraExteriorAutomap.Render();
@@ -980,20 +1005,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         #region Private Methods
 
         /// <summary>
-        /// tests for availability and initializes class resources like GameObject for automap, ExteriorAutomap class and layerAutomap
+        /// tests for availability and initializes class resources like GameObject for automap, ExteriorAutomap class and layerAutomap.
+        /// Does not rely solely on GameObject.Find (which skips inactive objects). Falls back to finding the scene
+        /// ExteriorAutomap even when inactive and reactivates it outdoors via EnsureExteriorAutomapActive.
+        /// Never throws — null-guards all dereferences so OnPush/Setup cannot softlock.
         /// </summary>
         private void InitGlobalResources()
         {
             if (!gameobjectExteriorAutomap)
             {
+                // GameObject.Find skips inactive objects — ExteriorAutomap is deactivated indoors
+                // and may stay inactive after Showcase EnableExteriorParent() teleports.
                 gameobjectExteriorAutomap = GameObject.Find("Automap/ExteriorAutomap");
-                if (gameobjectExteriorAutomap == null)
-                {
-                    DaggerfallUnity.LogMessage("GameObject \"Automap/ExteriorAutomap\" missing! Create a GameObject called \"Automap\" in root of hierarchy and add a GameObject \"ExteriorAutomap\" to it, to this add script Game/ExteriorAutomap!\"", true);                
-                }
             }
 
             if (!exteriorAutomap)
+            {
+                if (gameobjectExteriorAutomap != null)
+                    exteriorAutomap = gameobjectExteriorAutomap.GetComponent<ExteriorAutomap>();
+            }
+
+            // Fallback: locate inactive scene ExteriorAutomap and reactivate if outdoors
+            if (exteriorAutomap == null || gameobjectExteriorAutomap == null || !gameobjectExteriorAutomap.activeInHierarchy)
+            {
+                ExteriorAutomap ensured = ExteriorAutomap.EnsureExteriorAutomapActive();
+                if (ensured != null)
+                {
+                    exteriorAutomap = ensured;
+                    gameobjectExteriorAutomap = ensured.gameObject;
+                }
+            }
+
+            if (gameobjectExteriorAutomap == null)
+            {
+                DaggerfallUnity.LogMessage("GameObject \"Automap/ExteriorAutomap\" missing! Create a GameObject called \"Automap\" in root of hierarchy and add a GameObject \"ExteriorAutomap\" to it, to this add script Game/ExteriorAutomap!\"", true);
+                return;
+            }
+
+            if (exteriorAutomap == null)
             {
                 exteriorAutomap = gameobjectExteriorAutomap.GetComponent<ExteriorAutomap>();
                 if (exteriorAutomap == null)
@@ -1008,6 +1057,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         private void ResizeGUIelementsOnDemand()
         {
+            if (dummyPanelAutomap == null || panelRenderAutomap == null)
+                return;
+
             if (oldPositionNativePanel != NativePanel.Rectangle || oldCustomScreenRect != DaggerfallUI.Instance.CustomScreenRect)
             {
                 // get panelRenderAutomap position and size from dummyPanelAutomap rectangle
@@ -1026,9 +1078,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 UpdateAutomapView();
 
                 // get compass position from dummyPanelCompass rectangle
-                Vector2 scale = NativePanel.LocalScale;
-                compass.Position = dummyPanelCompass.Rectangle.position;
-                compass.Scale = scale;
+                if (compass != null && dummyPanelCompass != null)
+                {
+                    Vector2 scale = NativePanel.LocalScale;
+                    compass.Position = dummyPanelCompass.Rectangle.position;
+                    compass.Scale = scale;
+                }
 
                 oldPositionNativePanel = NativePanel.Rectangle;
                 oldCustomScreenRect = DaggerfallUI.Instance.CustomScreenRect;
@@ -1042,6 +1097,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// <param name="height"> the expected height of the RenderTexture and Texture2D </param>
         private void CreateExteriorAutomapTextures(int width, int height)
         {
+            if (cameraExteriorAutomap == null)
+                return;
+
             if ((cameraExteriorAutomap) || (!renderTextureExteriorAutomap) || (oldRenderTextureExteriorAutomapWidth != width) || (oldRenderTextureExteriorAutomapHeight != height))
             {
                 cameraExteriorAutomap.targetTexture = null;
