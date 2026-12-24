@@ -48,6 +48,34 @@ namespace DaggerfallWorkshop.Game
             {
                 Debug.LogWarning("ModernUXBootstrap: thermal profile apply failed — " + ex.Message);
             }
+
+            MigrateSmallerDungeonsDefault();
+        }
+
+        /// <summary>
+        /// One-time upgrade: existing installs that already have a saved settings.ini
+        /// get SmallerDungeons enabled once. Users can still toggle it off afterward.
+        /// </summary>
+        static void MigrateSmallerDungeonsDefault()
+        {
+            const string key = "dfu_android_migrated_smaller_dungeons_v1";
+            if (PlayerPrefs.GetInt(key, 0) != 0)
+                return;
+
+            try
+            {
+                if (DaggerfallUnity.Settings == null)
+                    return;
+
+                DaggerfallUnity.Settings.SmallerDungeons = true;
+                DaggerfallUnity.Settings.SaveSettings();
+                PlayerPrefs.SetInt(key, 1);
+                PlayerPrefs.Save();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernUXBootstrap: SmallerDungeons migration failed — " + ex.Message);
+            }
         }
 
         static void Ensure<T>(string name) where T : Component

@@ -266,12 +266,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// Teleport to Privateer's Hold exterior entrance: stand ~8m in front of the
-        /// dungeon door, grounded on terrain, facing the torches / mist.
+        /// Teleport to Privateer's Hold exterior entrance: stand ~11.5m in front of the
+        /// dungeon door so the towering gatehouse, braziers, flames, and doorway frame.
         /// </summary>
         static IEnumerator TeleportToDungeonEntranceRoutine(GameObject host)
         {
-            const float standOffMeters = 8f;
+            const float standOffMeters = 11.5f;
             const string regionName = "Daggerfall";
             const string locationName = "Privateer's Hold";
 
@@ -392,6 +392,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Guarantee twin braziers / mist appear for the showcase preview.
             if (TownRegionalDressing.Instance != null)
                 TownRegionalDressing.Instance.ForceRefreshCurrentLocation();
+
+            if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableTownRegionalDressing)
+                DaggerfallUI.AddHUDText("Enable Town Regional Dressing in settings to see entrance props.");
 
             DaggerfallUI.AddHUDText("At Privateer's Hold dungeon entrance.");
             Object.Destroy(host);

@@ -33,8 +33,25 @@ namespace DaggerfallWorkshop.Game
         Light dungeonTorchRight;
         float torchFlickerPhase;
         Material mistMat;
+        Material brazierIronMat;
+        Material brazierStoneMat;
+        Material brazierEmberMat;
+        Material brazierColdEmberMat;
+        Material bannerMat;
         Texture2D softCircle;
-        const float BrazierLightIntensity = 2.2f;
+        Texture2D stonePixelTex;
+        Texture2D ironPixelTex;
+        const float BrazierLightIntensity = 2.8f;
+        const float MinArchClearance = 4.6f;
+        const float MinLateralClear = 3.4f;
+
+        enum EntranceArchetype
+        {
+            FortressBastion,
+            AncientBarrow,
+            RuinedCitadel,
+            CursedMaw,
+        }
 
         // Conservative native flat records (nature archives vary by climate — record indices are typical shrubs/trees/rocks)
         static readonly int[] NatureTreeRecords = { 0, 1, 2, 3, 4, 5 };
@@ -63,7 +80,14 @@ namespace DaggerfallWorkshop.Game
             PlayerGPS.OnExitLocationRect -= OnExitLocation;
             CleanupDressing();
             if (mistMat != null) Destroy(mistMat);
+            if (brazierIronMat != null) Destroy(brazierIronMat);
+            if (brazierStoneMat != null) Destroy(brazierStoneMat);
+            if (brazierEmberMat != null) Destroy(brazierEmberMat);
+            if (brazierColdEmberMat != null) Destroy(brazierColdEmberMat);
+            if (bannerMat != null) Destroy(bannerMat);
             if (softCircle != null) Destroy(softCircle);
+            if (stonePixelTex != null) Destroy(stonePixelTex);
+            if (ironPixelTex != null) Destroy(ironPixelTex);
         }
 
         void OnInitWorld()
@@ -74,7 +98,24 @@ namespace DaggerfallWorkshop.Game
 
         void OnExitLocation()
         {
-            CleanupDressing();
+            // Standing 8–10m in front of a small 1x1 dungeon can sit right on the
+            // LocationRect edge — only wipe dressing when the player is truly gone.
+            if (activeDressingRoot == null)
+            {
+                CleanupDressing();
+                return;
+            }
+
+            GameObject player = GameManager.Instance != null ? GameManager.Instance.PlayerObject : null;
+            if (player == null)
+            {
+                CleanupDressing();
+                return;
+            }
+
+            float dist = Vector3.Distance(player.transform.position, activeDressingRoot.transform.position);
+            if (dist > 45f)
+                CleanupDressing();
         }
 
         void OnEnterLocation(DFLocation location)
@@ -268,14 +309,11 @@ namespace DaggerfallWorkshop.Game
         {
             int seed = location.MapTableData.MapId ^ 0x5f3759df;
             var rng = new System.Random(seed);
-            ClimateNatureSets nature = ClimateSwaps.FromAPITextureSet(location.Climate.NatureSet);
-            int natureArchive = ClimateSwaps.GetNatureArchive(nature, ClimateSeason.Summer);
 
             Vector3 doorPos;
             Vector3 doorNormal;
             if (!FindDungeonEntranceDoor(locationTransform, out doorPos, out doorNormal))
             {
-                // Fallback: first collected door in local space, converted to world
                 List<Vector3> doorPositions = CollectDoorPositions(locationTransform);
                 if (doorPositions.Count == 0)
                     return;
@@ -290,56 +328,465 @@ namespace DaggerfallWorkshop.Game
             Vector3 right = Vector3.Cross(Vector3.up, doorNormal).normalized;
             float doorRefY = doorPos.y;
 
+            EnsureEntranceMaterials();
+            EntranceArchetype archetype = PickEntranceArchetype(location);
+            Transform parent = activeDressingRoot.transform;
+
+            switch (archetype)
+            {
+                case EntranceArchetype.FortressBastion:
+                    BuildFortressBastion(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                case EntranceArchetype.AncientBarrow:
+                    BuildAncientBarrow(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                case EntranceArchetype.RuinedCitadel:
+                    BuildRuinedCitadel(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+                default:
+                    BuildCursedMaw(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    break;
+            }
+
+            // Distant framing nature flats — well outside the monumental dressing.
+            ClimateNatureSets nature = ClimateSwaps.FromAPITextureSet(location.Climate.NatureSet);
+            int natureArchive = ClimateSwaps.GetNatureArchive(nature, ClimateSeason.Summer);
             List<Vector3> doorLocals = CollectDoorPositions(locationTransform);
-
-            // Twin flanking standing braziers — grounded near doorway height (not keep roof).
-            Vector3 leftBrazierWorld = GroundWorldPosNear(doorPos + doorNormal * 2.4f - right * 2.2f, doorRefY);
-            Vector3 rightBrazierWorld = GroundWorldPosNear(doorPos + doorNormal * 2.4f + right * 2.2f, doorRefY);
-            Vector3 leftBrazierLocal = locationTransform.InverseTransformPoint(leftBrazierWorld);
-            Vector3 rightBrazierLocal = locationTransform.InverseTransformPoint(rightBrazierWorld);
-
-            var leftFlat = SpawnFlat(
-                TextureReader.LightsTextureArchive,
-                LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)],
-                leftBrazierLocal, locationTransform, doorRefY);
-            var rightFlat = SpawnFlat(
-                TextureReader.LightsTextureArchive,
-                LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)],
-                rightBrazierLocal, locationTransform, doorRefY);
-
-            Vector3 leftWorld = leftFlat != null ? leftFlat.transform.position : leftBrazierWorld;
-            Vector3 rightWorld = rightFlat != null ? rightFlat.transform.position : rightBrazierWorld;
-
-            EnsureDungeonTorch(ref dungeonTorchLeft, "DungeonEntranceTorchL", leftWorld + Vector3.up * 1.55f);
-            EnsureDungeonTorch(ref dungeonTorchRight, "DungeonEntranceTorchR", rightWorld + Vector3.up * 1.55f);
-            EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * 1.35f);
-            EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * 1.35f);
-
-            // Weathered framing trees / rocks flanking the approach — same doorway height band
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 6; i++)
             {
                 float side = (i % 2 == 0) ? -1f : 1f;
-                float along = 4.5f + (i / 2) * 1.5f + (float)rng.NextDouble() * 0.8f;
-                float lateral = 4f + (float)rng.NextDouble() * 3.5f;
+                float along = 10.5f + (i / 2) * 1.6f + (float)rng.NextDouble() * 1.2f;
+                float lateral = 7.5f + (float)rng.NextDouble() * 3.5f;
                 Vector3 world = GroundWorldPosNear(doorPos + doorNormal * along + right * (side * lateral), doorRefY);
                 Vector3 lp = locationTransform.InverseTransformPoint(world);
                 if (IsNearDoor(lp, doorLocals, DoorClearRadius + 1f))
                     continue;
-
-                bool rock = rng.NextDouble() < 0.4;
+                bool rock = rng.NextDouble() < 0.45;
                 int record = rock
                     ? NatureRockRecords[rng.Next(0, NatureRockRecords.Length)]
                     : NatureTreeRecords[rng.Next(0, NatureTreeRecords.Length)];
                 SpawnFlat(natureArchive, record, lp, locationTransform, doorRefY);
             }
-
-            // Rolling low ground mist right across the dungeon mouth
-            Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * 1.8f, doorRefY);
-            mistWorld.y += 0.45f;
-            EnsureDungeonMist(locationTransform.InverseTransformPoint(mistWorld));
         }
 
-        void EnsureDungeonTorch(ref Light torch, string name, Vector3 worldPos)
+        static EntranceArchetype PickEntranceArchetype(DFLocation location)
+        {
+            DFRegion.LocationTypes locType = location.MapTableData.LocationType;
+            DFRegion.DungeonTypes dungType = location.MapTableData.DungeonType;
+            int mapId = location.MapTableData.MapId;
+
+            // Exterior shell location types take priority (Privateer's Hold = DungeonKeep).
+            if (locType == DFRegion.LocationTypes.DungeonKeep)
+                return EntranceArchetype.FortressBastion;
+            if (locType == DFRegion.LocationTypes.Graveyard || locType == DFRegion.LocationTypes.Coven)
+                return EntranceArchetype.AncientBarrow;
+            if (locType == DFRegion.LocationTypes.DungeonRuin)
+                return EntranceArchetype.RuinedCitadel;
+            if (locType == DFRegion.LocationTypes.DungeonLabyrinth)
+                return EntranceArchetype.CursedMaw;
+
+            switch (dungType)
+            {
+                case DFRegion.DungeonTypes.OrcStronghold:
+                case DFRegion.DungeonTypes.BarbarianStronghold:
+                case DFRegion.DungeonTypes.HumanStronghold:
+                case DFRegion.DungeonTypes.DesecratedTemple:
+                    return EntranceArchetype.FortressBastion;
+
+                case DFRegion.DungeonTypes.Crypt:
+                case DFRegion.DungeonTypes.Cemetery:
+                case DFRegion.DungeonTypes.VampireHaunt:
+                case DFRegion.DungeonTypes.Coven:
+                    return EntranceArchetype.AncientBarrow;
+
+                case DFRegion.DungeonTypes.RuinedCastle:
+                case DFRegion.DungeonTypes.DragonsDen:
+                case DFRegion.DungeonTypes.GiantStronghold:
+                case DFRegion.DungeonTypes.HarpyNest:
+                    return EntranceArchetype.RuinedCitadel;
+
+                case DFRegion.DungeonTypes.NaturalCave:
+                case DFRegion.DungeonTypes.Mine:
+                case DFRegion.DungeonTypes.SpiderNest:
+                case DFRegion.DungeonTypes.ScorpionNest:
+                case DFRegion.DungeonTypes.VolcanicCaves:
+                case DFRegion.DungeonTypes.Laboratory:
+                    return EntranceArchetype.CursedMaw;
+
+                default:
+                    // Prison / NoDungeon / unknown — mapId pick so every dungeon feels distinct.
+                    return (EntranceArchetype)(Mathf.Abs(mapId) % 4);
+            }
+        }
+
+        void BuildFortressBastion(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            float pylonH = 5.8f;
+            float pylonW = 1.6f;
+            float pylonD = 1.45f;
+            float along = 3.6f;
+            float lateral = 3.7f;
+
+            Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * lateral, doorRefY);
+            Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * lateral, doorRefY);
+
+            SpawnStoneBlock(parent, "GatePylonL", leftBase + Vector3.up * (pylonH * 0.5f), new Vector3(pylonW, pylonH, pylonD), doorNormal);
+            SpawnStoneBlock(parent, "GatePylonR", rightBase + Vector3.up * (pylonH * 0.5f), new Vector3(pylonW, pylonH, pylonD), doorNormal);
+
+            // Stepped caps + battlement merlons
+            SpawnStoneBlock(parent, "PylonCapL", leftBase + Vector3.up * (pylonH + 0.22f), new Vector3(pylonW + 0.25f, 0.44f, pylonD + 0.2f), doorNormal);
+            SpawnStoneBlock(parent, "PylonCapR", rightBase + Vector3.up * (pylonH + 0.22f), new Vector3(pylonW + 0.25f, 0.44f, pylonD + 0.2f), doorNormal);
+            for (int m = 0; m < 3; m++)
+            {
+                float mx = (m - 1) * 0.48f;
+                SpawnStoneBlock(parent, "MerlonL" + m,
+                    leftBase + Vector3.up * (pylonH + 0.55f) + right * mx,
+                    new Vector3(0.32f, 0.38f, 0.38f), doorNormal);
+                SpawnStoneBlock(parent, "MerlonR" + m,
+                    rightBase + Vector3.up * (pylonH + 0.55f) + right * mx,
+                    new Vector3(0.32f, 0.38f, 0.38f), doorNormal);
+            }
+
+            // Overhead lintel arch — underside clears doorway by >= 4.6m
+            float lintelBottom = MinArchClearance;
+            float lintelH = 0.85f;
+            float lintelSpan = lateral * 2f + pylonW;
+            Vector3 lintelCenter = GroundWorldPosNear(doorPos + doorNormal * along, doorRefY)
+                + Vector3.up * (lintelBottom + lintelH * 0.5f);
+            SpawnStoneBlock(parent, "GateLintel", lintelCenter, new Vector3(lintelSpan, lintelH, 1.1f), doorNormal);
+
+            // Dark iron portcullis teeth along lintel underside
+            int teeth = 7;
+            for (int t = 0; t < teeth; t++)
+            {
+                float u = (t / (float)(teeth - 1)) * 2f - 1f;
+                Vector3 toothPos = lintelCenter - Vector3.up * (lintelH * 0.5f + 0.35f) + right * (u * (lintelSpan * 0.38f));
+                SpawnIronBlock(parent, "Portcullis" + t, toothPos, new Vector3(0.12f, 0.7f, 0.12f), doorNormal);
+            }
+
+            // Iron-mounted banners on pylon fronts
+            SpawnBanner(parent, "BannerL", leftBase + doorNormal * (pylonD * 0.55f) + Vector3.up * 3.2f, doorNormal, -1f);
+            SpawnBanner(parent, "BannerR", rightBase + doorNormal * (pylonD * 0.55f) + Vector3.up * 3.2f, doorNormal, 1f);
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 5.4f, lateralOff: 3.6f, brazierHeight: 2.0f,
+                warmFire: true, mistAlong: 3.4f, mistThick: false);
+        }
+
+        void BuildAncientBarrow(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            float[] laterals = { 3.8f, 5.8f };
+            for (int i = 0; i < laterals.Length; i++)
+            {
+                float hL = 4.5f + (float)rng.NextDouble() * 2.0f;
+                float hR = 4.5f + (float)rng.NextDouble() * 2.0f;
+                float along = 3.2f + i * 0.9f;
+                float lean = 6f + (float)rng.NextDouble() * 8f;
+
+                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * laterals[i], doorRefY);
+                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * laterals[i], doorRefY);
+
+                SpawnLeaningStone(parent, "MegalithL" + i, leftBase, new Vector3(1.15f, hL, 0.85f), doorNormal, lean, inwardRight: true);
+                SpawnLeaningStone(parent, "MegalithR" + i, rightBase, new Vector3(1.15f, hR, 0.85f), doorNormal, lean, inwardRight: false);
+            }
+
+            float dolmenBottom = MinArchClearance;
+            float dolmenH = 0.95f;
+            Vector3 dolmenCenter = GroundWorldPosNear(doorPos + doorNormal * 3.4f, doorRefY)
+                + Vector3.up * (dolmenBottom + dolmenH * 0.5f);
+            SpawnStoneBlock(parent, "DolmenCapstone", dolmenCenter, new Vector3(8.2f, dolmenH, 1.6f), doorNormal);
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 5.0f, lateralOff: 3.5f, brazierHeight: 1.85f,
+                warmFire: false, mistAlong: 3.0f, mistThick: true);
+        }
+
+        void BuildRuinedCitadel(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            float[] alongs = { 4.2f, 8.5f };
+            float lateral = 3.9f;
+            for (int i = 0; i < alongs.Length; i++)
+            {
+                float hL = 4.5f + (float)rng.NextDouble() * 2.3f;
+                float hR = 4.5f + (float)rng.NextDouble() * 2.3f;
+                // Uneven fractured tops via slightly different heights
+                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * alongs[i] - right * lateral, doorRefY);
+                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * alongs[i] + right * lateral, doorRefY);
+                SpawnStoneBlock(parent, "ColumnL" + i, leftBase + Vector3.up * (hL * 0.5f), new Vector3(1.05f, hL, 1.05f), doorNormal);
+                SpawnStoneBlock(parent, "ColumnR" + i, rightBase + Vector3.up * (hR * 0.5f), new Vector3(1.05f, hR, 1.05f), doorNormal);
+                // Fractured cap chunks
+                SpawnStoneBlock(parent, "ColCapL" + i,
+                    leftBase + Vector3.up * (hL + 0.2f) + right * ((float)rng.NextDouble() - 0.5f) * 0.3f,
+                    new Vector3(1.2f, 0.35f + (float)rng.NextDouble() * 0.25f, 1.1f), doorNormal);
+                SpawnStoneBlock(parent, "ColCapR" + i,
+                    rightBase + Vector3.up * (hR + 0.2f) + right * ((float)rng.NextDouble() - 0.5f) * 0.3f,
+                    new Vector3(1.2f, 0.35f + (float)rng.NextDouble() * 0.25f, 1.1f), doorNormal);
+            }
+
+            // Cracked architrave across inner pair — >= 5.0m clearance
+            float archBottom = 5.0f;
+            Vector3 archCenter = GroundWorldPosNear(doorPos + doorNormal * 4.2f, doorRefY)
+                + Vector3.up * (archBottom + 0.45f);
+            SpawnStoneBlock(parent, "Architrave", archCenter, new Vector3(lateral * 2f + 1.2f, 0.9f, 1.15f), doorNormal);
+
+            // Scattered outer rubble
+            for (int r = 0; r < 5; r++)
+            {
+                float side = (r % 2 == 0) ? -1f : 1f;
+                float a = 6.5f + (float)rng.NextDouble() * 4f;
+                float lat = 5.2f + (float)rng.NextDouble() * 2.5f;
+                Vector3 rubble = GroundWorldPosNear(doorPos + doorNormal * a + right * (side * lat), doorRefY);
+                float rh = 0.35f + (float)rng.NextDouble() * 0.7f;
+                SpawnStoneBlock(parent, "Rubble" + r, rubble + Vector3.up * (rh * 0.5f),
+                    new Vector3(0.5f + (float)rng.NextDouble() * 0.7f, rh, 0.45f + (float)rng.NextDouble() * 0.6f), doorNormal);
+            }
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 5.2f, lateralOff: 3.6f, brazierHeight: 1.95f,
+                warmFire: true, mistAlong: 3.3f, mistThick: false);
+        }
+
+        void BuildCursedMaw(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            float[] laterals = { 3.5f, 5.2f };
+            for (int i = 0; i < laterals.Length; i++)
+            {
+                float hL = 4.5f + (float)rng.NextDouble() * 1.7f;
+                float hR = 4.5f + (float)rng.NextDouble() * 1.7f;
+                float along = 3.0f + i * 1.1f;
+                float lean = 12f + (float)rng.NextDouble() * 10f;
+
+                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * laterals[i], doorRefY);
+                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * laterals[i], doorRefY);
+
+                SpawnLeaningStone(parent, "SpireL" + i, leftBase, new Vector3(1.35f, hL, 1.1f), doorNormal, lean, inwardRight: true);
+                SpawnLeaningStone(parent, "SpireR" + i, rightBase, new Vector3(1.35f, hR, 1.1f), doorNormal, lean, inwardRight: false);
+            }
+
+            // Heavy dark timber/iron crossbeam — >= 4.5m clearance
+            float beamBottom = 4.5f;
+            Vector3 beamCenter = GroundWorldPosNear(doorPos + doorNormal * 3.2f, doorRefY)
+                + Vector3.up * (beamBottom + 0.28f);
+            SpawnIronBlock(parent, "MawCrossbeam", beamCenter, new Vector3(7.4f, 0.55f, 0.7f), doorNormal);
+            // Timber cladding strips
+            SpawnStoneBlock(parent, "MawTimber", beamCenter + doorNormal * 0.15f,
+                new Vector3(7.2f, 0.35f, 0.45f), doorNormal);
+
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 5.0f, lateralOff: 3.5f, brazierHeight: 1.9f,
+                warmFire: true, mistAlong: 3.0f, mistThick: false);
+        }
+
+        void PlaceTwinBraziers(
+            Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, Transform parent,
+            float forward, float lateralOff, float brazierHeight,
+            bool warmFire, float mistAlong, bool mistThick)
+        {
+            lateralOff = Mathf.Max(lateralOff, MinLateralClear);
+            Vector3 leftWorld = GroundWorldPosNear(doorPos + doorNormal * forward - right * lateralOff, doorRefY);
+            Vector3 rightWorld = GroundWorldPosNear(doorPos + doorNormal * forward + right * lateralOff, doorRefY);
+
+            GameObject leftBrazier = SpawnStandingBrazier(leftWorld, parent, brazierHeight, warmFire);
+            GameObject rightBrazier = SpawnStandingBrazier(rightWorld, parent, brazierHeight, warmFire);
+            if (leftBrazier != null) leftWorld = leftBrazier.transform.position;
+            if (rightBrazier != null) rightWorld = rightBrazier.transform.position;
+
+            float lightY = brazierHeight + 0.2f;
+            float emberY = brazierHeight - 0.2f;
+            Color lightColor = warmFire
+                ? new Color(1f, 0.55f, 0.22f)
+                : new Color(0.35f, 0.85f, 0.95f);
+            EnsureDungeonTorch(ref dungeonTorchLeft, "DungeonEntranceTorchL", leftWorld + Vector3.up * lightY, lightColor);
+            EnsureDungeonTorch(ref dungeonTorchRight, "DungeonEntranceTorchR", rightWorld + Vector3.up * lightY, lightColor);
+            EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * emberY, warmFire);
+            EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * emberY, warmFire);
+
+            Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * mistAlong, doorRefY);
+            mistWorld.y += mistThick ? 0.55f : 0.45f;
+            if (activeDressingRoot != null)
+                EnsureDungeonMist(activeDressingRoot.transform.InverseTransformPoint(mistWorld), mistThick);
+        }
+
+        /// <summary>
+        /// Collider-free standing iron fire brazier (~height meters) with unlit ember core.
+        /// </summary>
+        GameObject SpawnStandingBrazier(Vector3 worldPos, Transform parent, float height = 1.85f, bool warmFire = true)
+        {
+            if (parent == null)
+                return null;
+
+            EnsureEntranceMaterials();
+
+            float plinthH = 0.32f;
+            float bowlH = 0.30f;
+            float standH = Mathf.Max(0.7f, height - plinthH - bowlH);
+            float bowlY = plinthH + standH + bowlH * 0.5f;
+
+            var root = new GameObject("StandingBrazier");
+            root.transform.SetParent(parent, false);
+            root.transform.position = worldPos;
+
+            CreateDressingPart(root.transform, PrimitiveType.Cube, "Plinth",
+                new Vector3(0f, plinthH * 0.5f, 0f), new Vector3(0.78f, plinthH, 0.78f), brazierStoneMat);
+            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Stand",
+                new Vector3(0f, plinthH + standH * 0.5f, 0f), new Vector3(0.24f, standH * 0.5f, 0.24f), brazierIronMat);
+            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "Bowl",
+                new Vector3(0f, bowlY, 0f), new Vector3(0.82f, bowlH * 0.5f, 0.82f), brazierIronMat);
+            Material emberMat = warmFire ? brazierEmberMat : brazierColdEmberMat;
+            CreateDressingPart(root.transform, PrimitiveType.Cylinder, "EmberCore",
+                new Vector3(0f, bowlY + 0.04f, 0f), new Vector3(0.56f, 0.09f, 0.56f), emberMat);
+
+            return root;
+        }
+
+        void SpawnStoneBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
+        {
+            EnsureEntranceMaterials();
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierStoneMat);
+            if (go == null) return;
+            go.transform.position = worldCenter;
+            faceDir.y = 0f;
+            if (faceDir.sqrMagnitude > 0.0001f)
+                go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+        }
+
+        void SpawnIronBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
+        {
+            EnsureEntranceMaterials();
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierIronMat);
+            if (go == null) return;
+            go.transform.position = worldCenter;
+            faceDir.y = 0f;
+            if (faceDir.sqrMagnitude > 0.0001f)
+                go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+        }
+
+        void SpawnLeaningStone(Transform parent, string name, Vector3 basePos, Vector3 size, Vector3 faceDir, float leanDeg, bool inwardRight)
+        {
+            EnsureEntranceMaterials();
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero, size, brazierStoneMat);
+            if (go == null) return;
+
+            faceDir.y = 0f;
+            if (faceDir.sqrMagnitude < 0.0001f)
+                faceDir = Vector3.forward;
+            faceDir.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, faceDir).normalized;
+            // Lean inward over the doorway mouth
+            float sign = inwardRight ? 1f : -1f;
+            Quaternion lean = Quaternion.AngleAxis(sign * leanDeg, faceDir);
+            go.transform.position = basePos + Vector3.up * (size.y * 0.5f);
+            go.transform.rotation = lean * Quaternion.LookRotation(faceDir, Vector3.up);
+            // Nudge base so lean pivots near ground
+            go.transform.position = basePos + lean * (Vector3.up * (size.y * 0.5f)) + right * (sign * -0.15f);
+        }
+
+        void SpawnBanner(Transform parent, string name, Vector3 worldPos, Vector3 faceDir, float sideSign)
+        {
+            EnsureEntranceMaterials();
+            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, Vector3.zero,
+                new Vector3(0.08f, 1.6f, 0.85f), bannerMat != null ? bannerMat : brazierIronMat);
+            if (go == null) return;
+            faceDir.y = 0f;
+            if (faceDir.sqrMagnitude < 0.0001f)
+                faceDir = Vector3.forward;
+            go.transform.position = worldPos;
+            go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            // Slight outward hang
+            go.transform.position += faceDir.normalized * 0.05f;
+        }
+
+        static GameObject CreateDressingPart(Transform parent, PrimitiveType type, string name, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            if (parent == null)
+                return null;
+
+            GameObject part = GameObject.CreatePrimitive(type);
+            part.name = name;
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPos;
+            part.transform.localScale = localScale;
+            part.transform.localRotation = Quaternion.identity;
+
+            Collider col = part.GetComponent<Collider>();
+            if (col != null)
+                Object.Destroy(col);
+
+            Renderer rend = part.GetComponent<Renderer>();
+            if (rend != null && mat != null)
+            {
+                rend.sharedMaterial = mat;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+            }
+            return part;
+        }
+
+        void EnsureEntranceMaterials()
+        {
+            if (stonePixelTex == null)
+                stonePixelTex = CreatePixelStoneTexture(64);
+            if (ironPixelTex == null)
+                ironPixelTex = CreatePixelIronTexture(64);
+
+            Shader texShader = Shader.Find("Unlit/Texture");
+            if (texShader == null)
+                texShader = Shader.Find("Sprites/Default");
+            if (texShader == null)
+                texShader = Shader.Find("Standard");
+
+            if (brazierStoneMat == null && texShader != null)
+            {
+                brazierStoneMat = new Material(texShader);
+                brazierStoneMat.mainTexture = stonePixelTex;
+                brazierStoneMat.color = Color.white;
+                if (brazierStoneMat.HasProperty("_Color"))
+                    brazierStoneMat.SetColor("_Color", Color.white);
+                brazierStoneMat.mainTextureScale = new Vector2(2f, 3f);
+            }
+
+            if (brazierIronMat == null && texShader != null)
+            {
+                brazierIronMat = new Material(texShader);
+                brazierIronMat.mainTexture = ironPixelTex;
+                brazierIronMat.color = Color.white;
+                if (brazierIronMat.HasProperty("_Color"))
+                    brazierIronMat.SetColor("_Color", Color.white);
+                brazierIronMat.mainTextureScale = new Vector2(2f, 2f);
+            }
+
+            if (bannerMat == null && texShader != null)
+            {
+                bannerMat = new Material(texShader);
+                bannerMat.mainTexture = ironPixelTex;
+                Color banner = new Color(0.22f, 0.05f, 0.06f);
+                bannerMat.color = banner;
+                if (bannerMat.HasProperty("_Color"))
+                    bannerMat.SetColor("_Color", banner);
+            }
+
+            Shader emberShader = Shader.Find("Unlit/Color");
+            if (emberShader == null)
+                emberShader = Shader.Find("Sprites/Default");
+            if (brazierEmberMat == null && emberShader != null)
+            {
+                brazierEmberMat = new Material(emberShader);
+                Color ember = new Color(1f, 0.44f, 0.08f);
+                brazierEmberMat.color = ember;
+                if (brazierEmberMat.HasProperty("_Color"))
+                    brazierEmberMat.SetColor("_Color", ember);
+            }
+            if (brazierColdEmberMat == null && emberShader != null)
+            {
+                brazierColdEmberMat = new Material(emberShader);
+                Color cold = new Color(0.45f, 0.95f, 1f);
+                brazierColdEmberMat.color = cold;
+                if (brazierColdEmberMat.HasProperty("_Color"))
+                    brazierColdEmberMat.SetColor("_Color", cold);
+            }
+        }
+
+        void EnsureDungeonTorch(ref Light torch, string name, Vector3 worldPos, Color color)
         {
             if (torch == null)
             {
@@ -347,16 +794,18 @@ namespace DaggerfallWorkshop.Game
                 go.transform.SetParent(activeDressingRoot != null ? activeDressingRoot.transform : transform, false);
                 torch = go.AddComponent<Light>();
                 torch.type = LightType.Point;
-                torch.color = new Color(1f, 0.55f, 0.22f); // warm amber-orange
-                torch.range = 14f;
-                torch.intensity = BrazierLightIntensity;
                 torch.shadows = LightShadows.None;
             }
+            // Force pixel lights so Android Forward rendering doesn't drop firelight to vertex.
+            torch.renderMode = LightRenderMode.ForcePixel;
+            torch.range = 16f;
+            torch.intensity = BrazierLightIntensity;
+            torch.color = color;
             torch.transform.position = worldPos;
             torch.enabled = true;
         }
 
-        void EnsureBrazierEmbers(ref ParticleSystem embers, string name, Vector3 worldPos)
+        void EnsureBrazierEmbers(ref ParticleSystem embers, string name, Vector3 worldPos, bool warmFire = true)
         {
             if (activeDressingRoot == null)
                 return;
@@ -382,43 +831,68 @@ namespace DaggerfallWorkshop.Game
                 var main = embers.main;
                 main.loop = true;
                 main.playOnAwake = true;
-                main.maxParticles = 18;
+                main.maxParticles = 36;
                 main.startLifetime = 0.85f;
-                main.startSize = 0.22f;
-                main.startSpeed = 0.55f;
-                main.startColor = new Color(1f, 0.55f, 0.18f, 0.85f);
+                main.startSize = 0.48f;
+                main.startSpeed = 0.85f;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
                 main.gravityModifier = -0.15f;
 
                 var emission = embers.emission;
-                emission.rateOverTime = 10f;
+                emission.rateOverTime = 22f;
 
                 var shape = embers.shape;
                 shape.shapeType = ParticleSystemShapeType.Cone;
                 shape.angle = 12f;
-                shape.radius = 0.08f;
-
-                var colorOverLifetime = embers.colorOverLifetime;
-                colorOverLifetime.enabled = true;
-                var grad = new Gradient();
-                grad.SetKeys(
-                    new[]
-                    {
-                        new GradientColorKey(new Color(1f, 0.85f, 0.35f), 0f),
-                        new GradientColorKey(new Color(1f, 0.35f, 0.08f), 0.55f),
-                        new GradientColorKey(new Color(0.25f, 0.08f, 0.02f), 1f),
-                    },
-                    new[]
-                    {
-                        new GradientAlphaKey(0.9f, 0f),
-                        new GradientAlphaKey(0.65f, 0.4f),
-                        new GradientAlphaKey(0f, 1f),
-                    });
-                colorOverLifetime.color = grad;
+                shape.radius = 0.12f;
 
                 var sizeOverLifetime = embers.sizeOverLifetime;
                 sizeOverLifetime.enabled = true;
                 sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.15f));
+            }
+
+            {
+                var main = embers.main;
+                main.startColor = warmFire
+                    ? new Color(1f, 0.65f, 0.18f, 0.95f)
+                    : new Color(0.55f, 0.95f, 1f, 0.92f);
+
+                var colorOverLifetime = embers.colorOverLifetime;
+                colorOverLifetime.enabled = true;
+                var grad = new Gradient();
+                if (warmFire)
+                {
+                    grad.SetKeys(
+                        new[]
+                        {
+                            new GradientColorKey(new Color(1f, 0.95f, 0.45f), 0f),
+                            new GradientColorKey(new Color(1f, 0.55f, 0.12f), 0.45f),
+                            new GradientColorKey(new Color(0.35f, 0.10f, 0.02f), 1f),
+                        },
+                        new[]
+                        {
+                            new GradientAlphaKey(1f, 0f),
+                            new GradientAlphaKey(0.85f, 0.35f),
+                            new GradientAlphaKey(0f, 1f),
+                        });
+                }
+                else
+                {
+                    grad.SetKeys(
+                        new[]
+                        {
+                            new GradientColorKey(new Color(0.85f, 1f, 1f), 0f),
+                            new GradientColorKey(new Color(0.25f, 0.75f, 0.95f), 0.45f),
+                            new GradientColorKey(new Color(0.05f, 0.2f, 0.35f), 1f),
+                        },
+                        new[]
+                        {
+                            new GradientAlphaKey(1f, 0f),
+                            new GradientAlphaKey(0.8f, 0.4f),
+                            new GradientAlphaKey(0f, 1f),
+                        });
+                }
+                colorOverLifetime.color = grad;
             }
 
             embers.transform.position = worldPos;
@@ -426,7 +900,7 @@ namespace DaggerfallWorkshop.Game
                 embers.Play(true);
         }
 
-        void EnsureDungeonMist(Vector3 localPos)
+        void EnsureDungeonMist(Vector3 localPos, bool thick = false)
         {
             if (activeDressingRoot == null)
                 return;
@@ -451,22 +925,91 @@ namespace DaggerfallWorkshop.Game
                 var main = dungeonMist.main;
                 main.loop = true;
                 main.playOnAwake = true;
-                main.maxParticles = 28;
                 main.startLifetime = 7f;
-                main.startSize = 1.8f;
                 main.startSpeed = 0.08f;
-                main.startColor = new Color(0.55f, 0.62f, 0.68f, 0.38f);
+                // Cool slate tint reads against white winter snow and dark summer ground.
+                main.startColor = new Color(0.28f, 0.34f, 0.42f, 0.42f);
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
-                var emission = dungeonMist.emission;
-                emission.rateOverTime = 5f;
                 var shape = dungeonMist.shape;
                 shape.shapeType = ParticleSystemShapeType.Box;
                 shape.scale = new Vector3(7f, 1.4f, 7f);
             }
 
+            {
+                var main = dungeonMist.main;
+                main.maxParticles = thick ? 48 : 28;
+                main.startSize = thick ? 2.4f : 1.8f;
+                var emission = dungeonMist.emission;
+                emission.rateOverTime = thick ? 9f : 5f;
+                if (thick)
+                    main.startColor = new Color(0.24f, 0.30f, 0.38f, 0.55f);
+                else
+                    main.startColor = new Color(0.28f, 0.34f, 0.42f, 0.42f);
+            }
+
             dungeonMist.transform.localPosition = localPos;
             if (!dungeonMist.isPlaying)
                 dungeonMist.Play(true);
+        }
+
+        static Texture2D CreatePixelStoneTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Repeat;
+            const int brickW = 8;
+            const int brickH = 4;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    int row = y / brickH;
+                    int xOff = (row % 2 == 0) ? 0 : brickW / 2;
+                    int bx = (x + xOff) % brickW;
+                    int by = y % brickH;
+                    bool mortar = bx == 0 || by == 0;
+
+                    float n = ((x * 37 + y * 17) & 7) / 7f; // subtle dither
+                    Color c;
+                    if (mortar)
+                    {
+                        c = new Color(0.12f + n * 0.04f, 0.11f + n * 0.03f, 0.10f + n * 0.03f);
+                    }
+                    else
+                    {
+                        // Dark weathered stone with soot / moss variance
+                        float moss = ((x * 13 + y * 29) & 15) == 0 ? 0.04f : 0f;
+                        float soot = ((x + y * 3) & 11) == 0 ? -0.05f : 0f;
+                        float baseTone = 0.22f + n * 0.08f + soot;
+                        c = new Color(baseTone * 0.95f, baseTone * 0.92f + moss, baseTone * 0.88f + moss * 0.5f);
+                    }
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        static Texture2D CreatePixelIronTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Repeat;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float n = ((x * 41 + y * 19) & 7) / 7f;
+                    bool rivet = (x % 8 == 3 || x % 8 == 4) && (y % 8 == 3 || y % 8 == 4);
+                    bool seam = x % 16 == 0 || y % 16 == 0;
+                    float tone = 0.10f + n * 0.06f;
+                    if (seam) tone *= 0.7f;
+                    if (rivet) tone = 0.28f + n * 0.05f;
+                    tex.SetPixel(x, y, new Color(tone, tone * 0.98f, tone * 1.05f));
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
         }
 
         void EnsureSoftParticleMaterial()

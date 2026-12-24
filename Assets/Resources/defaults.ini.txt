@@ -205,7 +205,7 @@ StartInDungeon=True
 [Experimental]
 TerrainDistance=2
 TerrainHeightmapPixelError=12
-SmallerDungeons=False
+SmallerDungeons=True
 CustomBooksImport=True
 AssetCacheThreshold = 10
 
