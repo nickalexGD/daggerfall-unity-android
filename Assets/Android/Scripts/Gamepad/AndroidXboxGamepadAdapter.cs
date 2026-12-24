@@ -16,6 +16,15 @@ using UnityEngine.InputSystem;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
+    /// Unified sticky input mode for seamless Controller ↔ Touch switching.
+    /// </summary>
+    public enum ActiveInputMode
+    {
+        Touch,
+        Gamepad
+    }
+
+    /// <summary>
     /// Bridges Unity's modern Input System gamepad API into DFU actions and axes.
     /// </summary>
     public static class AndroidXboxGamepadAdapter
@@ -26,6 +35,7 @@ namespace DaggerfallWorkshop.Game
 
         static float lastGamepadActivityTime = -1000f;
         static float lastTouchActivityTime = -1000f;
+        static ActiveInputMode activeMode = ActiveInputMode.Touch;
         static bool gamepadConnected;
         static Vector2 leftStick;
         static Vector2 rightStick;
@@ -57,6 +67,10 @@ namespace DaggerfallWorkshop.Game
         static int cachedRightTriggerAxis = -1;
 
         public static bool IsGamepadConnected { get { return gamepadConnected; } }
+        /// <summary>Sticky active input mode — Gamepad until a screen touch, Touch until real gamepad input.</summary>
+        public static ActiveInputMode ActiveMode { get { return activeMode; } }
+        public static bool IsGamepadMode { get { return activeMode == ActiveInputMode.Gamepad; } }
+        public static bool IsTouchMode { get { return activeMode == ActiveInputMode.Touch; } }
         public static bool HasRecentGamepadActivity
         {
             get { return Time.unscaledTime - lastGamepadActivityTime < 0.35f; }
@@ -199,14 +213,36 @@ namespace DaggerfallWorkshop.Game
 
             UpdateTriggerEdges(leftTrigger >= TriggerPressThreshold, rightTrigger >= TriggerPressThreshold);
 
-            if (AnySignificantInput())
+            bool gamepadInput = AnySignificantInput();
+            if (gamepadInput)
                 lastGamepadActivityTime = Time.unscaledTime;
 
-            // Touch restore signal
-            if (Input.touchCount > 0 || (Application.isEditor && Input.GetMouseButton(0) && TouchscreenInputManager.IsTouchscreenInputEnabled))
+            // Real screen touch / pointer (not phantom stick drift)
+            bool touchInput = Input.touchCount > 0
+                || (Application.isEditor && Input.GetMouseButton(0) && TouchscreenInputManager.IsTouchscreenInputEnabled);
+
+            if (touchInput)
+                lastTouchActivityTime = Time.unscaledTime;
+
+            // Sticky mode: touch always wins while a finger is down; otherwise real gamepad input switches to Gamepad
+            if (touchInput)
             {
-                if (!HasRecentGamepadActivity || Input.touchCount > 0)
-                    lastTouchActivityTime = Time.unscaledTime;
+                if (activeMode != ActiveInputMode.Touch)
+                {
+                    activeMode = ActiveInputMode.Touch;
+                    if (InputManager.Instance != null)
+                        InputManager.Instance.ForceReleaseControllerCursor();
+                }
+            }
+            else if (gamepadInput)
+            {
+                if (activeMode != ActiveInputMode.Gamepad)
+                {
+                    activeMode = ActiveInputMode.Gamepad;
+                    // Drop stale virtual-joystick axes so phantom values never fight the pad
+                    TouchscreenInputManager.ClearAllAxesAndKeys();
+                    VirtualJoystick.CancelAllTouches();
+                }
             }
         }
 

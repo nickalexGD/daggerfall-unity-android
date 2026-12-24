@@ -76,7 +76,8 @@ namespace DaggerfallWorkshop.Game
         }
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (Cursor.visible)
+            // Never block touch controls on mobile based on software cursor visibility.
+            if (Cursor.visible && !Application.isMobilePlatform)
                 return;
             knob.gameObject.SetActive(true);
             TouchStartPos = eventData.position;

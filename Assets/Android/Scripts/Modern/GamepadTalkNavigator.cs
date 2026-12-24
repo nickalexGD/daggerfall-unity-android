@@ -56,13 +56,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
                 bound = false;
                 return;
             }
 
-            if (AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
             {
                 bound = false;
                 return;

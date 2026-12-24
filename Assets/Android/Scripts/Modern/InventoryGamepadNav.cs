@@ -38,6 +38,13 @@ namespace DaggerfallWorkshop.Game
             if (window == null || DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableInventoryGridNav)
                 return;
 
+            // Touch mode: let direct taps scroll/click without gamepad focus fighting
+            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            {
+                HideCompare(window);
+                return;
+            }
+
             if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
             {
                 HideCompare(window);

@@ -143,9 +143,23 @@ namespace DaggerfallWorkshop.Game
         private void Update()
         {
             _isInDaggerfallGUI = !IsEditingControls && GameManager.IsGamePaused;
-            canvas.enabled = IsTouchscreenActive;
-            buttonsCanvas.enabled = IsTouchscreenActive;
-            joystickCanvas.enabled = !IsEditingControls && IsTouchscreenActive;
+
+            // Keep the touch layer enabled whenever touch input is allowed so the first finger-down
+            // both switches ActiveMode → Touch AND hits VirtualJoystick / buttons (alpha-only hide).
+            bool layerOn = IsTouchscreenInputEnabled && isMobilePlatform && !_isInDaggerfallGUI;
+            canvas.enabled = layerOn;
+            buttonsCanvas.enabled = layerOn;
+            joystickCanvas.enabled = layerOn && !IsEditingControls;
+
+            bool showControls = IsTouchscreenActive;
+            if (canvasGroup != null)
+            {
+                // Use slider preference — do not read UIAlpha here (it mirrors canvasGroup.alpha)
+                float preferredAlpha = alphaSlider != null ? alphaSlider.value : 1f;
+                canvasGroup.alpha = showControls ? preferredAlpha : 0f;
+                canvasGroup.blocksRaycasts = layerOn;
+                canvasGroup.interactable = layerOn;
+            }
         }
         private void OnGUI()
         {
@@ -253,14 +267,11 @@ namespace DaggerfallWorkshop.Game
                 if (!(IsTouchscreenInputEnabled && isMobilePlatform && !_isInDaggerfallGUI))
                     return false;
 
-                // Auto-hide while physical gamepad is driving input; a screen tap restores until next gamepad use
-                if (DaggerfallUnity.Settings != null
-                    && DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad
-                    && AndroidXboxGamepadAdapter.HasRecentGamepadActivity
-                    && !AndroidXboxGamepadAdapter.HasRecentTouchActivity)
-                {
+                // Auto-hide while sticky input mode is Gamepad; any screen touch restores Touch mode
+                bool autoHide = DaggerfallUnity.Settings == null
+                    || DaggerfallUnity.Settings.AutoHideTouchControlsWithGamepad;
+                if (autoHide && AndroidXboxGamepadAdapter.IsGamepadMode)
                     return false;
-                }
 
                 return true;
             }
@@ -279,6 +290,12 @@ namespace DaggerfallWorkshop.Game
             if (!isMobilePlatform)
                 return 0;
             return axes.ContainsKey((int)action) ? axes[(int)action] : 0;
+        }
+        /// <summary>Zero all virtual axes/keys (used when switching active mode to Gamepad).</summary>
+        public static void ClearAllAxesAndKeys()
+        {
+            axes.Clear();
+            keys.Clear();
         }
         public static void SetKey(KeyCode k, bool value) => keys[(int)InputManager.ConvertJoystickButtonKeyCode(k)] = value;
         public static bool GetKey(KeyCode k)

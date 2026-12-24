@@ -450,6 +450,15 @@ namespace DaggerfallWorkshop.Game
             get { return AndroidXboxGamepadAdapter.IsGamepadConnected || AndroidXboxGamepadAdapter.HasRecentGamepadActivity; }
         }
 
+        /// <summary>
+        /// Clears sticky controller-cursor ownership so touch taps hit the correct screen position.
+        /// </summary>
+        public void ForceReleaseControllerCursor()
+        {
+            usingControllerCursor = false;
+            pauseController = true;
+        }
+
         #endregion
 
         #region Enums
@@ -770,6 +779,15 @@ namespace DaggerfallWorkshop.Game
 
         void OnGUI()
         {
+            // Android / mobile: never show the software cursor OR the drawn controller cursor
+            // for either Gamepad or Touch mode. DFU click routing uses MousePosition + GetMouseButton
+            // (and GamepadMenuNavigator TriggerMouseClick) — Cursor.visible is not required.
+            if (Application.isMobilePlatform)
+            {
+                Cursor.visible = false;
+                return;
+            }
+
             if (CursorVisible)
             {
                 if (UsingController)
@@ -1761,16 +1779,19 @@ namespace DaggerfallWorkshop.Game
                 distCamera = Mathf.Max(distCamera, adapterLook.magnitude);
 
             bool movingMouse = (CapturedInput.GetAxis("Mouse X") != 0 || CapturedInput.GetAxis("Mouse Y") != 0);
+            bool touchingScreen = Input.touchCount > 0
+                || AndroidXboxGamepadAdapter.IsTouchMode && AndroidXboxGamepadAdapter.HasRecentTouchActivity;
 
-            pauseController = movingMouse;
+            pauseController = movingMouse || touchingScreen;
 
-            if (!UsingController && (distMovement > JoystickDeadzone || distCamera > JoystickDeadzone || adapterMove.sqrMagnitude > 0.0001f))
+            if (!UsingController && !touchingScreen
+                && (distMovement > JoystickDeadzone || distCamera > JoystickDeadzone || adapterMove.sqrMagnitude > 0.0001f))
             {
                 usingControllerCursor = true;
                 controllerCursorPosition = CapturedInput.mousePosition;
             }
 
-            if (movingMouse)
+            if (movingMouse || touchingScreen)
                 usingControllerCursor = false;
 
             if (CursorVisible && UsingController)
@@ -2128,32 +2149,46 @@ namespace DaggerfallWorkshop.Game
         // processes player movement via joystick — true 360° analog (preserves direction + proportional speed)
         void FindInputAxisActions()
         {
-            if (!EnableController)
-                return;
-
-            Vector2 joyMovement = AndroidXboxGamepadAdapter.LeftStick;
-            if (joyMovement.sqrMagnitude > 0.0001f)
+            Vector2 joyMovement = Vector2.zero;
+            if (EnableController)
             {
-                joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
-                joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
+                joyMovement = AndroidXboxGamepadAdapter.LeftStick;
+                if (joyMovement.sqrMagnitude > 0.0001f)
+                {
+                    joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
+                    joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
+                }
+                // Fallback to legacy axes when adapter has no stick deflection
+                else if (!String.IsNullOrEmpty(movementAxisBindingCache[0])
+                    && !String.IsNullOrEmpty(movementAxisBindingCache[1]))
+                {
+                    joyMovement = new Vector2(Input.GetAxisRaw(movementAxisBindingCache[0]), Input.GetAxisRaw(movementAxisBindingCache[1]));
+                    joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
+                    joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
+                    float deadzone = Mathf.Max(AndroidXboxGamepadAdapter.DefaultRadialDeadzone, JoystickDeadzone);
+                    joyMovement = AndroidXboxGamepadAdapter.ApplyRadialDeadzone(joyMovement, deadzone);
+                }
             }
-            // Fallback to legacy axes when adapter has no stick deflection
-            else if (!String.IsNullOrEmpty(movementAxisBindingCache[0])
-                && !String.IsNullOrEmpty(movementAxisBindingCache[1]))
+
+            // Always read touch movement when the touchscreen path is live — do not gate on EnableController
+            Vector2 touchMovement = Vector2.zero;
+            if (TouchscreenInputManager.IsTouchscreenActive || VirtualJoystick.IsMovementJoystickTouching)
             {
-                joyMovement = new Vector2(Input.GetAxisRaw(movementAxisBindingCache[0]), Input.GetAxisRaw(movementAxisBindingCache[1]));
-                joyMovement.x *= GetAxisActionInversion(AxisActions.MovementHorizontal) ? -1f : 1f;
-                joyMovement.y *= GetAxisActionInversion(AxisActions.MovementVertical) ? -1f : 1f;
-                float deadzone = Mathf.Max(AndroidXboxGamepadAdapter.DefaultRadialDeadzone, JoystickDeadzone);
-                joyMovement = AndroidXboxGamepadAdapter.ApplyRadialDeadzone(joyMovement, deadzone);
+                touchMovement = new Vector2(
+                    TouchscreenInputManager.GetAxis(AxisActions.MovementHorizontal),
+                    TouchscreenInputManager.GetAxis(AxisActions.MovementVertical));
             }
 
-            Vector2 touchMovement = new Vector2(
-                TouchscreenInputManager.GetAxis(AxisActions.MovementHorizontal),
-                TouchscreenInputManager.GetAxis(AxisActions.MovementVertical));
-
-            // Prefer physical stick; otherwise use touch stick (touch may still snap in VirtualJoystick)
-            Vector2 combined = joyMovement.sqrMagnitude > 0.0001f ? joyMovement : touchMovement;
+            // Prefer active touch joystick so idle/phantom gamepad drift never blocks touch movement
+            Vector2 combined;
+            bool touchDriving = VirtualJoystick.IsMovementJoystickTouching
+                || (touchMovement.sqrMagnitude > 0.0001f && AndroidXboxGamepadAdapter.IsTouchMode);
+            if (touchDriving)
+                combined = touchMovement;
+            else if (joyMovement.sqrMagnitude > 0.0001f)
+                combined = joyMovement;
+            else
+                combined = touchMovement;
 
             if (combined.sqrMagnitude < 0.0001f)
                 return;
@@ -2174,7 +2209,7 @@ namespace DaggerfallWorkshop.Game
             float horiz = scaled.x;
             float vert = scaled.y;
 
-            AnalogMovementActive = joyMovement.sqrMagnitude > 0.0001f;
+            AnalogMovementActive = !touchDriving && joyMovement.sqrMagnitude > 0.0001f;
 
             if (horiz > 0.01f)
                 currentActions.Add(Actions.MoveRight);

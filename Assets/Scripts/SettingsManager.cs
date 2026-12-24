@@ -611,7 +611,8 @@ namespace DaggerfallWorkshop
             EnableController = GetBool(sectionControls, "EnableController");
             ForceControllerLookSmoothing = GetBool(sectionControls, "ForceControllerLookSmoothing");
             ContextualInteract = GetBool(sectionControls, "ContextualInteract");
-            AutoHideTouchControlsWithGamepad = GetBool(sectionControls, "AutoHideTouchControlsWithGamepad");
+            // Default ON so connecting a pad seamlessly hides on-screen controls
+            AutoHideTouchControlsWithGamepad = GetBool(sectionControls, "AutoHideTouchControlsWithGamepad", true);
             GamepadButtonTester = GetBool(sectionControls, "GamepadButtonTester");
             ShowEnemyHealthBars = GetBool(sectionControls, "ShowEnemyHealthBars");
             ShowFloatingCombatText = GetBool(sectionControls, "ShowFloatingCombatText");
@@ -1070,14 +1071,19 @@ namespace DaggerfallWorkshop
 
         bool GetBool(string sectionName, string valueName)
         {
+            return GetBool(sectionName, valueName, false);
+        }
+
+        bool GetBool(string sectionName, string valueName, bool defaultValue)
+        {
             try
             {
                 return bool.Parse(GetData(sectionName, valueName));
             }
             catch (Exception ex)
             {
-                Debug.LogWarningFormat("GetBool() could not read value [{0}]{1}. Returning False. The exception was '{2}'.", sectionName, valueName, ex.Message);
-                return false;
+                Debug.LogWarningFormat("GetBool() could not read value [{0}]{1}. Returning {2}. The exception was '{3}'.", sectionName, valueName, defaultValue, ex.Message);
+                return defaultValue;
             }
         }
 
