@@ -53,7 +53,8 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Hook invoked from DaggerfallTerrain.CompleteMapPixelDataUpdate after location flatten.
-        /// Raises heightmap samples inside locationRect with smooth block-to-block ramps.
+        /// Raises heightmap samples inside locationRect using flat-pad terrace sampling so each
+        /// RMB block's building footprint stays level while street seams ramp smoothly.
         /// </summary>
         public void ApplyTerracingToMapPixel(ref MapPixelData mapPixel)
         {
@@ -99,8 +100,6 @@ namespace DaggerfallWorkshop.Game
             float xMax = loc.xMax / MapsFile.WorldMapTileDim;
             float yMin = loc.yMin / MapsFile.WorldMapTileDim;
             float yMax = loc.yMax / MapsFile.WorldMapTileDim;
-            float locW = Mathf.Max(0.0001f, xMax - xMin);
-            float locH = Mathf.Max(0.0001f, yMax - yMin);
 
             DFPosition tilePos = TerrainHelper.GetLocationTerrainTileOrigin(location);
             float blockTiles = RMBLayout.RMBTilesPerBlock;
@@ -126,22 +125,20 @@ namespace DaggerfallWorkshop.Game
                     if (bu < 0f || bv < 0f || bu > 1f || bv > 1f)
                     {
                         // In clearance ring — gently fade terrace toward 0 at outer edge
-                        float edgeU = Mathf.Clamp01((u - xMin) / locW);
-                        float edgeV = Mathf.Clamp01((v - yMin) / locH);
-                        // Distance to inner block rect
                         float fade = 1f;
                         if (u < startU) fade = Mathf.Clamp01((u - xMin) / Mathf.Max(0.0001f, startU - xMin));
                         else if (u > startU + blockSpanU) fade = Mathf.Clamp01((xMax - u) / Mathf.Max(0.0001f, xMax - (startU + blockSpanU)));
                         if (v < startV) fade = Mathf.Min(fade, Mathf.Clamp01((v - yMin) / Mathf.Max(0.0001f, startV - yMin)));
                         else if (v > startV + blockSpanV) fade = Mathf.Min(fade, Mathf.Clamp01((yMax - v) / Mathf.Max(0.0001f, yMax - (startV + blockSpanV))));
 
-                        // Sample nearest block edge rise and fade it out
+                        // Sample nearest block edge rise (flat-pad) and fade it out
                         float edgeRise = profile.SampleRiseMeters(Mathf.Clamp01(bu), Mathf.Clamp01(bv));
                         float norm = (edgeRise * fade) / worldHeightRange;
                         mapPixel.heightmapSamples[y, x] += norm;
                         continue;
                     }
 
+                    // Flat-pad sample: exact block rise under building footprints, smoothstep only in seams
                     float riseMeters = profile.SampleRiseMeters(bu, bv);
                     mapPixel.heightmapSamples[y, x] += riseMeters / worldHeightRange;
                 }
@@ -173,7 +170,10 @@ namespace DaggerfallWorkshop.Game
                 2.0f * MeshReader.GlobalScale,
                 tilePos.Y * RMBLayout.RMBTileSide);
 
-            // Match StreamingWorld.CreateLocationGameObject sample (~55% of map-pixel UV)
+            // Match StreamingWorld.CreateLocationGameObject sample (~55% of map-pixel UV).
+            // Location root Y = terrain SampleHeight at that point (includes terrace rise).
+            // Each RMB block is then offset by (blockRise - sampleRise) so its flat pad
+            // sits exactly on the matching heightmap plateau — zero float / bury.
             float blockTiles = RMBLayout.RMBTilesPerBlock;
             float startU = tilePos.X / (float)MapsFile.WorldMapTileDim;
             float startV = tilePos.Y / (float)MapsFile.WorldMapTileDim;
