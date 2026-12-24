@@ -21,6 +21,14 @@ namespace DaggerfallWorkshop.Game
         public int StageFoesBaseline;
         /// <summary>True once the player entered a dungeon while on the current stage.</summary>
         public bool StageDungeonMet;
+        /// <summary>True once a matching building / house interior was entered for this stage.</summary>
+        public bool StageBuildingMet;
+        /// <summary>True once the player opened talk / rumor dialogue for this stage.</summary>
+        public bool StageTalkMet;
+        /// <summary>True once the player finished resting for this stage.</summary>
+        public bool StageRestMet;
+        /// <summary>True once a night-time objective window was satisfied for this stage.</summary>
+        public bool StageNightMet;
         /// <summary>True once the objective-ready toast was shown for this stage.</summary>
         public bool ObjectiveToastShown;
     }

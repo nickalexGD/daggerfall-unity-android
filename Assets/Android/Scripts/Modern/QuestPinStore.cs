@@ -2,13 +2,17 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Collections.Generic;
 using UnityEngine;
+using DaggerfallConnect;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Questing;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Stores the currently pinned / tracked quest for HUD + compass.
+    /// Modern Chronicle pins expose live objective text and nearest building bearings.
     /// </summary>
     public class QuestPinStore : MonoBehaviour
     {
@@ -21,10 +25,15 @@ namespace DaggerfallWorkshop.Game
         string destRegionName = string.Empty;
         Vector3 destWorldHint;
 
-        // Phase 3 modern objective pin (independent of classic QuestMachine UIDs)
         bool modernPinActive;
         string modernPinTitle = string.Empty;
         string modernPinBody = string.Empty;
+        string modernArcId = string.Empty;
+        DFLocation.BuildingTypes modernRequiredBuilding = DFLocation.BuildingTypes.None;
+        bool modernRequireAnyHouse;
+        Vector3 modernBuildingWorld;
+        bool hasModernBuildingTarget;
+        float nextBuildingScan;
 
         void Awake()
         {
@@ -35,6 +44,21 @@ namespace DaggerfallWorkshop.Game
         {
             if (Instance == this)
                 Instance = null;
+        }
+
+        void Update()
+        {
+            if (!modernPinActive || ModernQuestStateStore.Instance == null)
+                return;
+
+            // Keep body text live as objectives progress
+            if (!string.IsNullOrEmpty(modernArcId))
+                RefreshLiveObjectiveText();
+
+            if (Time.unscaledTime < nextBuildingScan)
+                return;
+            nextBuildingScan = Time.unscaledTime + 1.25f;
+            ScanNearestRequiredBuilding();
         }
 
         public bool HasPinnedQuest
@@ -57,6 +81,10 @@ namespace DaggerfallWorkshop.Game
             }
 
             modernPinActive = false;
+            modernArcId = string.Empty;
+            hasModernBuildingTarget = false;
+            modernRequiredBuilding = DFLocation.BuildingTypes.None;
+            modernRequireAnyHouse = false;
             pinnedQuestUid = quest.UID;
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
@@ -111,10 +139,163 @@ namespace DaggerfallWorkshop.Game
             modernPinActive = true;
             modernPinTitle = title ?? string.Empty;
             modernPinBody = body ?? string.Empty;
-            // Mirror into classic pin fields so HUDQuestTracker / compass text keep working
-            pinnedQuestUid = 1; // non-zero sentinel — classic quest lookups treat missing UID as clear
+            pinnedQuestUid = 1;
             pinnedTitle = modernPinTitle;
             pinnedBody = modernPinBody;
+            // Infer arc id from active arcs if title matches
+            ResolveModernArcFromTitle(title);
+            RefreshLiveObjectiveText();
+            ScanNearestRequiredBuilding();
+        }
+
+        public void PinModernArc(string arcId)
+        {
+            if (string.IsNullOrEmpty(arcId) || ModernQuestStateStore.Instance == null)
+                return;
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            if (state.Completed || state.StageId == "locked" || state.StageId == "done")
+                return;
+            modernArcId = arcId;
+            PinModernObjective(
+                ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                DynamicQuestDirector.FormatLivePin(arcId, state, def));
+        }
+
+        void ResolveModernArcFromTitle(string title)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(title))
+                return;
+            for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+            {
+                var arc = ModernQuestCatalog.Arcs[i];
+                string badgeTitle = ModernQuestCatalog.TierBadge(arc.Tier) + " " + arc.Title;
+                if (title == arc.Title || title == badgeTitle || title.EndsWith(arc.Title))
+                {
+                    var state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
+                    if (!state.Completed && state.StageId != "locked" && state.StageId != "done")
+                    {
+                        modernArcId = arc.Id;
+                        return;
+                    }
+                }
+            }
+        }
+
+        void RefreshLiveObjectiveText()
+        {
+            if (string.IsNullOrEmpty(modernArcId) || ModernQuestStateStore.Instance == null)
+                return;
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(modernArcId, out def))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(modernArcId);
+            if (state.Completed || state.StageId == "locked" || state.StageId == "done")
+            {
+                ClearModernPin();
+                return;
+            }
+
+            modernPinTitle = ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title;
+            modernPinBody = DynamicQuestDirector.FormatLivePin(modernArcId, state, def);
+            pinnedTitle = modernPinTitle;
+            pinnedBody = modernPinBody;
+
+            ModernQuestStage stage;
+            if (ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+            {
+                modernRequiredBuilding = stage.RequiredBuilding;
+                modernRequireAnyHouse = stage.RequireAnyHouse;
+            }
+            else
+            {
+                modernRequiredBuilding = DFLocation.BuildingTypes.None;
+                modernRequireAnyHouse = false;
+            }
+        }
+
+        void ScanNearestRequiredBuilding()
+        {
+            hasModernBuildingTarget = false;
+            if (!modernPinActive)
+                return;
+            if (modernRequiredBuilding == DFLocation.BuildingTypes.None && !modernRequireAnyHouse)
+                return;
+            if (GameManager.Instance == null || GameManager.Instance.IsPlayerInsideDungeon)
+                return;
+            if (GameManager.Instance.PlayerGPS == null || !GameManager.Instance.PlayerGPS.IsPlayerInTown())
+                return;
+            if (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+                return;
+            if (GameManager.Instance.StreamingWorld == null)
+                return;
+
+            var loc = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+            var dir = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
+            if (loc == null || dir == null || GameManager.Instance.PlayerObject == null)
+                return;
+
+            Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+            float bestDist = float.MaxValue;
+            Vector3 best = Vector3.zero;
+            bool found = false;
+
+            if (modernRequireAnyHouse)
+            {
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House1, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House2, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House3, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House4, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House5, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.House6, ref bestDist, ref best, ref found);
+                ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.HouseForSale, ref bestDist, ref best, ref found);
+            }
+            else
+            {
+                ScanType(dir, loc, playerPos, modernRequiredBuilding, ref bestDist, ref best, ref found);
+                // Soft alternates
+                if (modernRequiredBuilding == DFLocation.BuildingTypes.Library)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.Bookseller, ref bestDist, ref best, ref found);
+                else if (modernRequiredBuilding == DFLocation.BuildingTypes.Bookseller)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.Library, ref bestDist, ref best, ref found);
+                else if (modernRequiredBuilding == DFLocation.BuildingTypes.WeaponSmith)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.Armorer, ref bestDist, ref best, ref found);
+                else if (modernRequiredBuilding == DFLocation.BuildingTypes.Armorer)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.WeaponSmith, ref bestDist, ref best, ref found);
+                else if (modernRequiredBuilding == DFLocation.BuildingTypes.Palace)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.Bank, ref bestDist, ref best, ref found);
+                else if (modernRequiredBuilding == DFLocation.BuildingTypes.Bank)
+                    ScanType(dir, loc, playerPos, DFLocation.BuildingTypes.Palace, ref bestDist, ref best, ref found);
+            }
+
+            if (found)
+            {
+                modernBuildingWorld = best;
+                hasModernBuildingTarget = true;
+            }
+        }
+
+        static void ScanType(BuildingDirectory dir, DaggerfallLocation loc, Vector3 playerPos,
+            DFLocation.BuildingTypes type, ref float bestDist, ref Vector3 best, ref bool found)
+        {
+            var buildings = dir.GetBuildingsOfType(type);
+            if (buildings == null)
+                return;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                Vector3 world = loc.transform.TransformPoint(buildings[i].Position);
+                Vector3 delta = world - playerPos;
+                delta.y = 0f;
+                float d = delta.magnitude;
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = world;
+                    found = true;
+                }
+            }
         }
 
         public void ClearModernPin()
@@ -124,6 +305,10 @@ namespace DaggerfallWorkshop.Game
             modernPinActive = false;
             modernPinTitle = string.Empty;
             modernPinBody = string.Empty;
+            modernArcId = string.Empty;
+            hasModernBuildingTarget = false;
+            modernRequiredBuilding = DFLocation.BuildingTypes.None;
+            modernRequireAnyHouse = false;
             if (pinnedQuestUid == 1)
                 Clear();
         }
@@ -133,20 +318,26 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null)
                 return;
 
-            // Prefer first incomplete active arc
             for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
             {
                 var arc = ModernQuestCatalog.Arcs[i];
                 var state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
                 if (state.Completed || state.StageId == "locked" || state.StageId == "done")
                     continue;
-                PinModernObjective(arc.Title, ModernQuestCatalog.DescribePin(arc.Id, state.StageId));
+                modernArcId = arc.Id;
+                PinModernObjective(
+                    ModernQuestCatalog.TierBadge(arc.Tier) + " " + arc.Title,
+                    DynamicQuestDirector.FormatLivePin(arc.Id, state, arc));
                 return;
             }
 
             var contracts = ModernQuestStateStore.Instance.GetActiveContracts();
             if (contracts.Count > 0)
             {
+                modernArcId = string.Empty;
+                modernRequiredBuilding = DFLocation.BuildingTypes.None;
+                modernRequireAnyHouse = false;
+                hasModernBuildingTarget = false;
                 PinModernObjective(contracts[0].Title, contracts[0].ObjectiveHint);
                 return;
             }
@@ -168,7 +359,6 @@ namespace DaggerfallWorkshop.Game
             if (pinnedQuestUid == 0)
                 return false;
 
-            // Drop pin if quest finished
             Quest q = QuestMachine.Instance != null ? QuestMachine.Instance.GetQuest(pinnedQuestUid) : null;
             if (q == null || q.QuestBreak)
             {
@@ -182,10 +372,19 @@ namespace DaggerfallWorkshop.Game
         {
             worldPos = Vector3.zero;
             label = "!";
+
+            // Prefer modern building guidance diamond (never dungeon exits)
+            if (modernPinActive && hasModernBuildingTarget
+                && !GameManager.Instance.IsPlayerInsideDungeon)
+            {
+                worldPos = modernBuildingWorld;
+                label = "◆";
+                return true;
+            }
+
             if (pinnedQuestUid == 0 || string.IsNullOrEmpty(destLocationName))
                 return false;
 
-            // Same location: prefer current quest marker origin
             DaggerfallWorkshop.QuestMarker marker;
             Vector3 buildingOrigin;
             if (QuestMachine.Instance != null
@@ -197,7 +396,6 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
 
-            // Different location — approximate by map pixel if player GPS knows the place
             if (GameManager.Instance.PlayerGPS != null
                 && GameManager.Instance.PlayerGPS.HasCurrentLocation
                 && GameManager.Instance.PlayerGPS.CurrentLocation.Name == destLocationName)
@@ -207,9 +405,15 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
 
-            // Point toward general travel direction using map coords when available
             label = "→";
             return false;
+        }
+
+        public bool TryGetModernBuildingGuidance(out Vector3 worldPos, out string label)
+        {
+            worldPos = modernBuildingWorld;
+            label = "◆";
+            return modernPinActive && hasModernBuildingTarget && !GameManager.Instance.IsPlayerInsideDungeon;
         }
 
         public void ShowOnMap()
@@ -220,7 +424,6 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Open travel map; user can Find location. If we have a Place, journal path already supports GotoPlace.
             DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
             DaggerfallUI.AddHUDText(string.Format("Find: {0}", destLocationName));
         }

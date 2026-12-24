@@ -177,24 +177,33 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 }
             }
 
-            // Pinned quest destination (outdoors / town — not dungeon exits)
+            // Pinned Chronicle building guidance / quest destination (NEVER dungeon exits)
             if (!GameManager.Instance.IsPlayerInsideDungeon && QuestPinStore.Instance != null
-                && QuestPinStore.Instance.TryGetPinnedDestination(out Vector3 questPos, out string questLabel)
                 && markerIdx < markerLabels.Count)
             {
-                Vector3 delta = questPos - GameManager.Instance.PlayerObject.transform.position;
-                delta.y = 0f;
-                if (delta.sqrMagnitude > 1f)
+                Vector3 questPos;
+                string questLabel;
+                bool guided = QuestPinStore.Instance.TryGetModernBuildingGuidance(out questPos, out questLabel)
+                    || QuestPinStore.Instance.TryGetPinnedDestination(out questPos, out questLabel);
+                if (guided)
                 {
-                    float bearing = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
-                    if (bearing < 0f) bearing += 360f;
-                    float x;
-                    if (TryProject(yaw, bearing, out x))
+                    Vector3 delta = questPos - GameManager.Instance.PlayerObject.transform.position;
+                    delta.y = 0f;
+                    if (delta.sqrMagnitude > 1f)
                     {
-                        markerLabels[markerIdx].Text = string.IsNullOrEmpty(questLabel) ? "!" : questLabel;
-                        markerLabels[markerIdx].TextColor = new Color(0.55f, 0.95f, 1f);
-                        markerLabels[markerIdx].Position = new Vector2(x - 6f, 2f);
-                        markerIdx++;
+                        float bearing = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
+                        if (bearing < 0f) bearing += 360f;
+                        float x;
+                        if (TryProject(yaw, bearing, out x))
+                        {
+                            bool diamond = !string.IsNullOrEmpty(questLabel) && questLabel.IndexOf('◆') >= 0;
+                            markerLabels[markerIdx].Text = string.IsNullOrEmpty(questLabel) ? "!" : questLabel;
+                            markerLabels[markerIdx].TextColor = diamond
+                                ? new Color(1f, 0.82f, 0.28f, 0.98f)
+                                : new Color(0.55f, 0.95f, 1f);
+                            markerLabels[markerIdx].Position = new Vector2(x - (diamond ? 8f : 6f), 2f);
+                            markerIdx++;
+                        }
                     }
                 }
             }

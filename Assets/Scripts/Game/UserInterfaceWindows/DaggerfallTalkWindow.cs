@@ -1684,5 +1684,182 @@ namespace DaggerfallWorkshop.Game.UserInterface
         }
 
         #endregion
+
+        #region Gamepad helpers
+
+        static readonly Color GamepadTopicGold = new Color(1f, 0.82f, 0.28f, 0.95f);
+        static readonly Color GamepadTopicGoldBright = new Color(1f, 0.9f, 0.45f, 1f);
+
+        /// <summary>Topic row count for the dedicated GamepadTalkNavigator.</summary>
+        public int GamepadTopicCount
+        {
+            get { return listboxTopic != null ? listboxTopic.Count : 0; }
+        }
+
+        /// <summary>Currently highlighted topic index (-1 if none).</summary>
+        public int GamepadSelectedTopicIndex
+        {
+            get { return listboxTopic != null ? listboxTopic.SelectedIndex : -1; }
+        }
+
+        /// <summary>Ask / activate the highlighted topic (same path as Okay / double-click).</summary>
+        public void GamepadAskSelectedTopic()
+        {
+            ButtonOkay_OnMouseClick(null, Vector2.zero);
+        }
+
+        /// <summary>Cycle Polite → Normal → Blunt and refresh checkboxes / question text.</summary>
+        public void GamepadCycleTone()
+        {
+            int next = (TalkToneToIndex(selectedTalkTone) + 1) % 3;
+            switch (next)
+            {
+                case 0:
+                    selectedTalkTone = TalkTone.Polite;
+                    break;
+                case 1:
+                    selectedTalkTone = TalkTone.Normal;
+                    break;
+                default:
+                    selectedTalkTone = TalkTone.Blunt;
+                    break;
+            }
+            toneLastUsed = TalkToneToIndex(selectedTalkTone);
+            UpdateCheckboxes();
+            if (listboxTopic != null)
+                UpdateQuestion(listboxTopic.SelectedIndex);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>
+        /// 0 Tell Me About, 1 Where Is Location, 2 People, 3 Things, 4 Work.
+        /// </summary>
+        public void GamepadSetCategoryMode(int modeIndex)
+        {
+            modeIndex = ((modeIndex % 5) + 5) % 5;
+            switch (modeIndex)
+            {
+                case 0:
+                    SetTalkModeTellMeAbout();
+                    break;
+                case 1:
+                    if (selectedTalkOption != TalkOption.WhereIs)
+                        SetTalkModeWhereIs();
+                    talkCategoryLastUsed = TalkCategory.None;
+                    SetTalkCategoryLocation();
+                    break;
+                case 2:
+                    if (selectedTalkOption != TalkOption.WhereIs)
+                        SetTalkModeWhereIs();
+                    talkCategoryLastUsed = TalkCategory.None;
+                    SetTalkCategoryPeople();
+                    break;
+                case 3:
+                    if (selectedTalkOption != TalkOption.WhereIs)
+                        SetTalkModeWhereIs();
+                    talkCategoryLastUsed = TalkCategory.None;
+                    SetTalkCategoryThings();
+                    break;
+                case 4:
+                    if (selectedTalkOption != TalkOption.WhereIs)
+                        SetTalkModeWhereIs();
+                    talkCategoryLastUsed = TalkCategory.None;
+                    SetTalkCategoryWork();
+                    break;
+            }
+            GamepadApplyGoldHighlight();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>Move topic selection by delta (-1 previous, +1 next) with gold highlight.</summary>
+        public void GamepadMoveTopic(int delta)
+        {
+            if (listboxTopic == null || listboxTopic.Count <= 0)
+                return;
+
+            if (listboxTopic.SelectedIndex < 0)
+                listboxTopic.SelectedIndex = 0;
+
+            GamepadApplyGoldHighlight();
+
+            if (delta < 0)
+                listboxTopic.SelectPrevious();
+            else if (delta > 0)
+                listboxTopic.SelectNext();
+        }
+
+        /// <summary>Back out of a child topic list, or close the talk window.</summary>
+        public void GamepadLeaveOrBack()
+        {
+            // Child lists always lead with a NavigationBack row; Work mode clears the listbox
+            // without resetting listCurrentTopics, so require a non-empty topic list too.
+            if (listboxTopic != null && listboxTopic.Count > 0
+                && listCurrentTopics != null && listCurrentTopics.Count > 0
+                && listCurrentTopics[0].type == TalkManager.ListItemType.NavigationBack)
+            {
+                SelectTopicFromTopicList(0, true);
+                GamepadApplyGoldHighlight();
+                return;
+            }
+
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            CloseWindow();
+        }
+
+        /// <summary>Update the in-window gamepad footer hint label.</summary>
+        public void GamepadSetHints(string text)
+        {
+            if (gamepadHintsLabel == null)
+                return;
+            gamepadHintsLabel.Text = text ?? string.Empty;
+            gamepadHintsLabel.Enabled = true;
+        }
+
+        /// <summary>Force crisp gold selection colors on the topic list (gamepad active).</summary>
+        public void GamepadApplyGoldHighlight()
+        {
+            if (listboxTopic == null)
+                return;
+
+            listboxTopic.SelectedTextColor = GamepadTopicGold;
+            for (int i = 0; i < listboxTopic.Count; i++)
+            {
+                ListBox.ListItem item = listboxTopic.GetItem(i);
+                if (item == null)
+                    continue;
+                item.selectedTextColor = GamepadTopicGold;
+                item.highlightedSelectedTextColor = GamepadTopicGoldBright;
+            }
+        }
+
+        /// <summary>Current talk tone for HUD feedback (Polite / Normal / Blunt).</summary>
+        public string GamepadToneLabel
+        {
+            get { return selectedTalkTone.ToString(); }
+        }
+
+        /// <summary>Current category mode index matching GamepadSetCategoryMode.</summary>
+        public int GamepadCategoryModeIndex
+        {
+            get
+            {
+                if (selectedTalkOption == TalkOption.TellMeAbout)
+                    return 0;
+                switch (selectedTalkCategory)
+                {
+                    case TalkCategory.People:
+                        return 2;
+                    case TalkCategory.Things:
+                        return 3;
+                    case TalkCategory.Work:
+                        return 4;
+                    case TalkCategory.Location:
+                    default:
+                        return 1;
+                }
+            }
+        }
+
+        #endregion
     }
 }

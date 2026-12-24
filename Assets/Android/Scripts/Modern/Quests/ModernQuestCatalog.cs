@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using System.Collections.Generic;
+using DaggerfallConnect;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -13,6 +14,18 @@ namespace DaggerfallWorkshop.Game
         ReputationMilestone,
         RareDiscovery,
         CombatMilestone,
+        CityHappening,
+        BuildingVisit,
+        NightWalk,
+        RestDiscovery,
+        RelicDrop,
+    }
+
+    public enum ModernQuestTier
+    {
+        Epic = 0,
+        Medium = 1,
+        Small = 2,
     }
 
     public struct ModernQuestChoice
@@ -43,6 +56,16 @@ namespace DaggerfallWorkshop.Game
         public int RequiredFoes;
         /// <summary>Toast shown the first time the stage objective is completed.</summary>
         public string ObjectiveReadyToast;
+        /// <summary>Enter a building of this type (default None = off).</summary>
+        public DFLocation.BuildingTypes RequiredBuilding;
+        /// <summary>Enter any House1–House6 or HouseForSale.</summary>
+        public bool RequireAnyHouse;
+        /// <summary>Stage objective must be met at night (WorldTime.Now.IsNight).</summary>
+        public bool RequireNight;
+        /// <summary>Open talk / rumor dialogue with an NPC.</summary>
+        public bool RequireTalkNpc;
+        /// <summary>Finish a rest (DaggerfallRestWindow.OnRestFinished).</summary>
+        public bool RequireRest;
     }
 
     public struct ModernQuestArc
@@ -53,6 +76,7 @@ namespace DaggerfallWorkshop.Game
         public string HookToast;
         public string IntroStageId;
         public ModernQuestStage[] Stages;
+        public ModernQuestTier Tier;
     }
 
     /// <summary>
@@ -97,14 +121,26 @@ namespace DaggerfallWorkshop.Game
 
         static ModernQuestArc[] BuildArcs()
         {
-            var list = new List<ModernQuestArc>(15);
+            var list = new List<ModernQuestArc>(30);
             list.Add(BuildAshCrowned());
             list.Add(BuildHollowVigil());
             list.Add(BuildPaleSovereign());
             list.Add(BuildSilentSpire());
             list.Add(BuildRedPact());
             AppendHighFantasyArcs(list);
+            AppendExpandedArcs(list);
             return list.ToArray();
+        }
+
+        public static string TierBadge(ModernQuestTier tier)
+        {
+            switch (tier)
+            {
+                case ModernQuestTier.Epic: return "[Epic]";
+                case ModernQuestTier.Medium: return "[Side]";
+                case ModernQuestTier.Small: return "[Short]";
+                default: return string.Empty;
+            }
         }
 
         static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0)
@@ -133,7 +169,12 @@ namespace DaggerfallWorkshop.Game
             bool dungeon = false,
             bool requiresDungeon = false,
             int requiredFoes = 0,
-            string objectiveReadyToast = null)
+            string objectiveReadyToast = null,
+            DFLocation.BuildingTypes requiredBuilding = DFLocation.BuildingTypes.None,
+            bool requireAnyHouse = false,
+            bool requireNight = false,
+            bool requireTalkNpc = false,
+            bool requireRest = false)
         {
             return new ModernQuestStage
             {
@@ -147,6 +188,11 @@ namespace DaggerfallWorkshop.Game
                 RequiresDungeon = requiresDungeon,
                 RequiredFoes = requiredFoes,
                 ObjectiveReadyToast = objectiveReadyToast,
+                RequiredBuilding = requiredBuilding,
+                RequireAnyHouse = requireAnyHouse,
+                RequireNight = requireNight,
+                RequireTalkNpc = requireTalkNpc,
+                RequireRest = requireRest,
             };
         }
 
@@ -158,6 +204,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "ash_crowned",
                 Title = "The Ash-Crowned Debt",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.TavernRumor,
                 HookToast = "In the tavern haze, a courier's whisper finds you — a noble house drowning in ash and debt.",
                 IntroStageId = "a1",
@@ -165,29 +212,35 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("a1", "Embers in the Cup",
                         "A Wayrest ledger-man buys your silence with sour wine. House Vayne owes the Ash-Crowned Company — and the collectors arrive at dawn. He begs you to find what they truly want before blood answers numbers.",
-                        "Ask after House Vayne in town",
+                        "Talk to townsfolk about House Vayne",
                         new[]
                         {
                             C("listen", "Hear the collectors out", "Pragmatic", "a2"),
                             C("hide", "Hide the ledger-man first", "Mercy", "a2b"),
-                        }),
+                        },
+                        requireTalkNpc: true,
+                        objectiveReadyToast: "Rumors name House Vayne — the collectors are already at the gate."),
                     S("a2", "Ash at the Gate",
                         "Three sellswords in soot-black cloaks. Their captain smiles without warmth: the debt is a blade, not a purse. They offer you a cut if you open Vayne's vault tonight.",
-                        "Decide at House Vayne's gate",
+                        "Enter a noble house at night",
                         new[]
                         {
                             C("side_company", "Take the Company's gold", "Pragmatic", "a3_company"),
                             C("side_vayne", "Stand with House Vayne", "Defiance", "a3_vayne"),
                             C("press", "Ask what the vault really holds", "Press for Truth", "a3_truth"),
-                        }),
+                        },
+                        requireAnyHouse: true, requireNight: true,
+                        objectiveReadyToast: "Night hush settles on the residence — the vault wait ends."),
                     S("a2b", "Cellar Shadows",
                         "You stash the ledger-man beneath a tannery. He confesses: the Ash-Crowned don't want coin — they want a relic blade smuggled from Wayrest's ashes. The Company already knows your name.",
-                        "Reach House Vayne before dawn",
+                        "Slip into an unsuspecting house cellar",
                         new[]
                         {
                             C("warn_vayne", "Warn House Vayne", "Mercy", "a3_vayne"),
                             C("steal_first", "Take the relic yourself", "Pragmatic", "a3_truth"),
-                        }),
+                        },
+                        requireAnyHouse: true,
+                        objectiveReadyToast: "The cellar door yields — ash and debt wait upstairs."),
                     S("a3_company", "Soot Ledger",
                         "You walk the Company into the vault. Lady Vayne's heir draws steel — then falters when the captain names her brother's secret war-debt. Betrayal cuts both ways. The relic waits. So does a choice.",
                         "Claim or refuse the Ashblade",
@@ -238,6 +291,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "hollow_vigil",
                 Title = "The Hollow Vigil",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ItemDiscovery,
                 HookToast = "You find a cracked monastic seal — blood still dark in the grooves. A hollow order is calling.",
                 IntroStageId = "h1",
@@ -245,12 +299,14 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("h1", "Seal of Dust",
                         "The seal names the Vigil of Saint Pelin — knights who swore to watch a barrow and never leave. Locals say the watch still walks. Something in the crypt answers when the seal is warm.",
-                        "Seek the ruined chapel / barrow",
+                        "Consult a Temple, then seek the barrow",
                         new[]
                         {
                             C("enter", "Enter the barrow at dusk", "Defiance", "h2"),
                             C("ask", "Ask the chapel's last acolyte", "Press for Truth", "h2b"),
-                        }, dungeon: true),
+                        }, dungeon: true,
+                        requiredBuilding: DFLocation.BuildingTypes.Temple,
+                        objectiveReadyToast: "Temple incense clings to the seal — the barrow path is clear."),
                     S("h2", "Oath in the Dark",
                         "A helmeted figure bars the inner gate — not mindless. It speaks of a broken vow and a hunger sealed beneath. It begs you to kill the 'saint's heart' before the order rises wrong.",
                         "Choose the knight's plea",
@@ -305,6 +361,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "pale_sovereign",
                 Title = "The Pale Sovereign",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ReputationMilestone,
                 HookToast = "A courier presses a wax-pale letter into your hand. The Ledger has noticed you.",
                 IntroStageId = "p1",
@@ -320,21 +377,25 @@ namespace DaggerfallWorkshop.Game
                         }, combat: true),
                     S("p2", "Names on Pale Paper",
                         "You break the ambush. A dying hunter names your contact as the tipster. The Sovereign wants a winter-bound blade — or a storm-forged one — from your corpse either way.",
-                        "Confront the tipster",
+                        "Ask around town, then confront the tipster",
                         new[]
                         {
                             C("execute", "End the tipster", "Defiance", "p3"),
                             C("use", "Force them to bait the Sovereign", "Pragmatic", "p3"),
                             C("forgive", "Spare them — find another way", "Mercy", "p3b"),
-                        }),
+                        },
+                        requireTalkNpc: true,
+                        objectiveReadyToast: "A nervous tipster's name surfaces — the Ledger's ink runs toward you."),
                     S("p2b", "Cold Trail",
                         "You slip the net. In a rain-slick warehouse you find cages of 'ledgered' folk and a map of the Sovereign's next purge. Your tipster's handwriting marks your inn.",
-                        "Choose how to turn the hunt",
+                        "Rest at an inn, then turn the hunt",
                         new[]
                         {
                             C("free", "Free the caged — announce war", "Mercy", "p3"),
                             C("trap", "Turn the warehouse into a trap", "Pragmatic", "p3"),
-                        }),
+                        },
+                        requireRest: true,
+                        objectiveReadyToast: "Dawn after restless sleep — the warehouse map burns in your mind."),
                     S("p3", "Against the Ledger",
                         "The Sovereign arrives like winter given a voice. Allies scatter. You are the only name left unchecked. The duel decides which blade leaves the field.",
                         "Finish the Sovereign",
@@ -373,6 +434,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "silent_spire",
                 Title = "The Silence Beneath the Spire",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
                 HookToast = "Night air thins. A spire-shaped silence settles over the road — something below is listening.",
                 IntroStageId = "s1",
@@ -380,12 +442,14 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("s1", "Quiet Geometry",
                         "Waystones hum when you pass. A mage-archivist claims a buried spire eats sound — and secrets. Their apprentice already went down. The notes stop mid-sentence.",
-                        "Find the spire entrance",
+                        "Visit a Library or Bookseller, then find the spire",
                         new[]
                         {
                             C("follow_notes", "Follow the apprentice's notes", "Press for Truth", "s2"),
                             C("trust_arch", "Trust the archivist's map", "Pragmatic", "s2b"),
-                        }, dungeon: true),
+                        }, dungeon: true,
+                        requiredBuilding: DFLocation.BuildingTypes.Library,
+                        objectiveReadyToast: "Dusty shelves yield a spire sketch — the silence has an address."),
                     S("s2", "Echo Without Voice",
                         "Below, you find the apprentice alive — and wrong. They mouth words you hear in your skull: the archivist built the spire to bottle a god of silence. The apprentice wants it opened.",
                         "Believe whom?",
@@ -440,6 +504,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "red_pact",
                 Title = "Sands of the Red Pact",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.CombatMilestone,
                 HookToast = "A red-thread token appears among your spoils. The Pact has begun hunting you.",
                 IntroStageId = "r1",
@@ -455,13 +520,15 @@ namespace DaggerfallWorkshop.Game
                         }, combat: true),
                     S("r2", "Sand and Sentence",
                         "You wound the hunter. They offer a pact of their own: expose the magistrate, and the Red Pact calls off the hunt — if you also kill a witness who can hang them all.",
-                        "Answer the wounded hunter",
+                        "Visit the Palace or Bank, then answer the hunter",
                         new[]
                         {
                             C("expose", "Expose the magistrate — spare the witness", "Mercy", "r3"),
                             C("kill_w", "Kill the witness — buy the Pact's peace", "Pragmatic", "r3b"),
                             C("refuse", "Refuse both — finish the hunter", "Defiance", "r3c"),
-                        }),
+                        },
+                        requiredBuilding: DFLocation.BuildingTypes.Palace,
+                        objectiveReadyToast: "Palace clerks whisper the magistrate's route — the Pact waits on your answer."),
                     S("r2b", "Camp of Red Thread",
                         "You find the Pact's coastal camp. The magistrate's gold chests sit open. The hunter returns smiling: you walked into the second half of the trap on purpose — theirs, or yours?",
                         "Flip the hunt",

@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using System.Collections.Generic;
+using DaggerfallConnect;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -34,6 +35,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "cinder_wyrm",
                 Title = "The Ember-Tongue of Wrothgar",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
                 HookToast = "Heat shimmers behind your eyes — a wounded mountain mind is calling your name.",
                 IntroStageId = "cw1",
@@ -109,6 +111,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "drowned_choir",
                 Title = "The Choir Beneath the Tide",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.TavernRumor,
                 HookToast = "Sailors go quiet when midnight hymns rise from the surf — in a tongue no living mouth should know.",
                 IntroStageId = "dc1",
@@ -184,6 +187,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "glass_conspiracy",
                 Title = "The Glass Ledger",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ItemDiscovery,
                 HookToast = "An encoded cipher burns cold in your pack — sealed with a mark no court admits exists.",
                 IntroStageId = "gc1",
@@ -196,7 +200,9 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("scholar", "Bribe a frightened scholar", "Pragmatic", "gc2"),
                             C("spy", "Corner a royal courier", "Press for Truth", "gc2"),
-                        }),
+                        },
+                        requiredBuilding: DFLocation.BuildingTypes.GuildHall, requireTalkNpc: true,
+                        objectiveReadyToast: "Glass-script yields — a GuildHall cipher-reader names the vault."),
                     S("gc2", "Names Behind Smiles",
                         "Decoded, the Glass Ledger is a conspiracy of convenience: three crowns dancing while a broker harvests chaos. Proof hides in dungeon vaults the cabal thought buried with their dead scribes.",
                         "Raid a cabal vault for hard proof",
@@ -247,6 +253,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "brass_heart",
                 Title = "The Last Brass Heart",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
                 HookToast = "Deep in a ruin, brass eyelids open. A Dwemer mind that should be dead asks — politely — for help.",
                 IntroStageId = "bh1",
@@ -309,6 +316,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "moonlit_pack",
                 Title = "Blood of the Silver Moon",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.TavernRumor,
                 HookToast = "A desperate healer begs at your sleeve — her brother vanished after a werewolf's bite, still lucid in letters written in clawed ink.",
                 IntroStageId = "mp1",
@@ -316,12 +324,14 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("mp1", "Sister's Plea",
                         "She will not hire hunters. She wants her brother brought home before silver-clad fanatics find him. The letters speak of a pack of cursed outcasts hiding in dungeon dark — and of hunters whose hands drip with more than moon-blood.",
-                        "Track the brother into the deeps",
+                        "Visit a Temple healer, then track him into the deeps",
                         new[]
                         {
                             C("promise", "Promise to bring him home", "Mercy", "mp2"),
                             C("truth_first", "Promise truth before rescue", "Press for Truth", "mp2"),
-                        }),
+                        },
+                        requiredBuilding: DFLocation.BuildingTypes.Temple,
+                        objectiveReadyToast: "Temple balms and old scars point toward the pack's den."),
                     S("mp2", "Lucid in the Dark",
                         "You find him still himself — eyes gold, voice human. He shields scarred outcasts from silver blades. The pack is family by curse. The hunters, he says, sell 'cleansed' land after every purge.",
                         "Hear the pack and the hunters",
@@ -384,6 +394,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "whispering_blade",
                 Title = "The Voice in Blackened Silver",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ItemDiscovery,
                 HookToast = "A sealed reliquary hums with wit and charm — something trapped in blackened silver wants out, and it knows your name.",
                 IntroStageId = "wb1",
@@ -447,6 +458,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "court_of_crows",
                 Title = "The Antlered Bargain",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
                 HookToast = "At night an antlered, porcelain-masked spirit tips its crown — the Court of Crows has noticed your debts and dreams.",
                 IntroStageId = "cc1",
@@ -521,6 +533,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "lich_elegy",
                 Title = "Elegy of the Hollow King",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.CombatMilestone,
                 HookToast = "Barrow-winds carry a rumor: a Lich-Lord rises — yet the dead sound more afraid of what he holds back than of him.",
                 IntroStageId = "le1",
@@ -583,6 +596,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "starfall_observatory",
                 Title = "Echoes of the Fallen Star",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
                 HookToast = "A cold-burning star-chart unfolds in your hands — an expedition vanished twenty years ago is still writing notes in tomorrow's ink.",
                 IntroStageId = "so1",
@@ -646,6 +660,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = "oath_of_the_sky",
                 Title = "Oath of the Bronze Wing",
+                Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.CombatMilestone,
                 HookToast = "A proud young bronze dragon lands like a challenge and a plea — Vel-Kora needs a mortal ally before a cult finishes a god-slaying bone-weapon.",
                 IntroStageId = "os1",

@@ -1,0 +1,436 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using UnityEngine;
+using DaggerfallWorkshop.Game.UserInterface;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
+
+namespace DaggerfallWorkshop.Game
+{
+    /// <summary>
+    /// Dedicated gamepad navigator for DaggerfallTalkWindow.
+    /// Owns talk when TopWindow is the talk UI — UniversalMenuGamepadNav yields to this.
+    /// </summary>
+    public class GamepadTalkNavigator : MonoBehaviour
+    {
+        public static GamepadTalkNavigator Instance { get; private set; }
+        public static bool SuppressVirtualCursor { get; private set; }
+
+        const float StickDeadzone = 0.55f;
+        const float StickRepeatDelay = 0.28f;
+        const float StickRepeatRate = 0.11f;
+        const string FooterHints = "D-Pad Navigate · A Ask · LB/RB Category · Y Tone · X Local Leads · B Leave";
+
+        float nextNavTime;
+        int heldDy;
+        int categoryMode;
+        bool bound;
+
+        void Awake()
+        {
+            Instance = this;
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+            SuppressVirtualCursor = false;
+        }
+
+        void Update()
+        {
+            SuppressVirtualCursor = false;
+
+            if (DaggerfallUI.UIManager == null)
+            {
+                bound = false;
+                return;
+            }
+
+            DaggerfallTalkWindow talk = DaggerfallUI.UIManager.TopWindow as DaggerfallTalkWindow;
+            if (talk == null)
+            {
+                bound = false;
+                return;
+            }
+
+            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+            {
+                bound = false;
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            {
+                bound = false;
+                return;
+            }
+
+            // Yield if player is driving the virtual stick-cursor
+            Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
+            if (rightStick.sqrMagnitude > 0.35f * 0.35f)
+            {
+                bound = false;
+                return;
+            }
+
+            if (!bound)
+            {
+                categoryMode = talk.GamepadCategoryModeIndex;
+                bound = true;
+            }
+
+            SuppressVirtualCursor = true;
+            GamepadMapInput.SuppressVirtualCursor();
+
+            talk.GamepadApplyGoldHighlight();
+            talk.GamepadSetHints(FooterHints);
+
+            HandleTopicNavigate(talk);
+            HandleActions(talk);
+        }
+
+        void HandleTopicNavigate(DaggerfallTalkWindow talk)
+        {
+            int dy = 0;
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
+
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            int sdy = 0;
+            // Stick up (positive Y) → previous topic
+            if (stick.y >= StickDeadzone) sdy = -1;
+            else if (stick.y <= -StickDeadzone) sdy = 1;
+
+            float now = Time.unscaledTime;
+            if (sdy != 0)
+            {
+                if (sdy != heldDy)
+                {
+                    heldDy = sdy;
+                    nextNavTime = now + StickRepeatDelay;
+                    if (dy == 0) dy = sdy;
+                }
+                else if (now >= nextNavTime)
+                {
+                    nextNavTime = now + StickRepeatRate;
+                    if (dy == 0) dy = sdy;
+                }
+            }
+            else
+            {
+                heldDy = 0;
+            }
+
+            if (dy != 0)
+            {
+                talk.GamepadMoveTopic(dy);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+        }
+
+        void HandleActions(DaggerfallTalkWindow talk)
+        {
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
+            {
+                categoryMode = (categoryMode + 4) % 5;
+                talk.GamepadSetCategoryMode(categoryMode);
+                return;
+            }
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
+            {
+                categoryMode = (categoryMode + 1) % 5;
+                talk.GamepadSetCategoryMode(categoryMode);
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+            {
+                talk.GamepadAskSelectedTopic();
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+            {
+                talk.GamepadCycleTone();
+                DaggerfallUI.AddHUDText("Tone: " + talk.GamepadToneLabel);
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+            {
+                OpenLocalLeads();
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
+            {
+                talk.GamepadLeaveOrBack();
+            }
+        }
+
+        void OpenLocalLeads()
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+
+            CityHappening happening = default(CityHappening);
+            bool isQuiet = true;
+            bool hasTown = CityHappeningsDirector.Instance != null
+                && CityHappeningsDirector.Instance.TryGetCurrentHappening(out happening, out isQuiet);
+
+            if (hasTown && !isQuiet && !string.IsNullOrEmpty(happening.Title))
+            {
+                string cardBody = !string.IsNullOrEmpty(happening.Bulletin)
+                    ? happening.Bulletin
+                    : "Word on the street says something is stirring in this town.";
+                var win = new ModernLocalLeadsWindow(
+                    DaggerfallUI.UIManager,
+                    happening.Title,
+                    cardBody,
+                    true);
+                DaggerfallUI.UIManager.PushWindow(win);
+                return;
+            }
+
+            var quiet = new ModernLocalLeadsWindow(
+                DaggerfallUI.UIManager,
+                "Local Leads & Happenings",
+                BuildQuietTownTip(),
+                false);
+            DaggerfallUI.UIManager.PushWindow(quiet);
+        }
+
+        static string BuildQuietTownTip()
+        {
+            string loc = "this town";
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
+                    && GameManager.Instance.PlayerGPS.HasCurrentLocation
+                    && !string.IsNullOrEmpty(GameManager.Instance.PlayerGPS.CurrentLocation.Name))
+                {
+                    loc = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
+                }
+            }
+            catch
+            {
+                // Location may be unset outdoors — keep generic tip.
+            }
+
+            // Prefer an active modern quest / contract tip when available
+            try
+            {
+                if (ModernQuestStateStore.Instance != null && ModernQuestStateStore.Instance.Data != null)
+                {
+                    var data = ModernQuestStateStore.Instance.Data;
+                    if (data.Arcs != null)
+                    {
+                        for (int i = 0; i < data.Arcs.Count; i++)
+                        {
+                            ModernQuestArcState arcState = data.Arcs[i];
+                            if (arcState == null || arcState.Completed || string.IsNullOrEmpty(arcState.ArcId))
+                                continue;
+                            ModernQuestArc def;
+                            if (ModernQuestCatalog.TryGetArc(arcState.ArcId, out def) && !string.IsNullOrEmpty(def.Title))
+                                return "Quiet in " + loc + ". A lead remains open: " + def.Title + ".";
+                            return "Quiet in " + loc + ". A chronicle lead is still open.";
+                        }
+                    }
+                    if (data.Contracts != null)
+                    {
+                        for (int i = 0; i < data.Contracts.Count; i++)
+                        {
+                            ModernContractState c = data.Contracts[i];
+                            if (c == null || !c.Active || c.Completed)
+                                continue;
+                            if (!string.IsNullOrEmpty(c.Title))
+                                return "Quiet in " + loc + ". Contract still open: " + c.Title + ".";
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Catalog / store may be mid-bootstrap — fall through.
+            }
+
+            return "Things are quiet in " + loc + ". Ask about rumours, or check the tavern board for contracts.";
+        }
+    }
+
+}
+
+namespace DaggerfallWorkshop.Game.UserInterfaceWindows
+{
+    /// <summary>
+    /// Lightweight Local Leads / Happenings card pushed over talk.
+    /// Sibling class in the same GamepadTalkNavigator.cs file.
+    /// </summary>
+    public class ModernLocalLeadsWindow : DaggerfallPopupWindow
+    {
+        readonly string titleText;
+        readonly string bodyText;
+        readonly bool happeningMode;
+
+        Panel panel;
+        Button[] choiceButtons;
+        int focusIndex;
+        float nextStick;
+
+        static readonly string[] HappeningLabels = { "Ask more", "Investigate", "Leave" };
+        static readonly string[] QuietLabels = { "Noted", "Leave" };
+
+        public ModernLocalLeadsWindow(IUserInterfaceManager uiManager, string title, string body, bool happeningMode)
+            : base(uiManager)
+        {
+            titleText = title ?? "Local Leads";
+            bodyText = body ?? string.Empty;
+            this.happeningMode = happeningMode;
+            AllowCancel = true;
+        }
+
+        protected override void Setup()
+        {
+            ParentPanel.BackgroundColor = ScreenDimColor;
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float width = unfolded ? 310f : 300f;
+            float height = unfolded ? 160f : 150f;
+
+            panel = new Panel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Size = new Vector2(width, height),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.09f, 0.96f)
+            };
+            panel.Outline.Enabled = true;
+            panel.Outline.Color = new Color(0.9f, 0.75f, 0.3f, 0.85f);
+            NativePanel.Components.Add(panel);
+
+            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 4), titleText, panel);
+            title.TextColor = new Color(0.98f, 0.9f, 0.55f);
+            title.ShadowColor = Color.clear;
+
+            TextLabel body = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 20), bodyText, panel);
+            body.TextColor = new Color(0.88f, 0.9f, 0.92f);
+            body.ShadowColor = Color.clear;
+            body.TextScale = 0.7f;
+            body.WrapText = true;
+            body.WrapWords = true;
+            body.MaxWidth = (int)(width - 16);
+
+            string[] labels = happeningMode ? HappeningLabels : QuietLabels;
+            choiceButtons = new Button[labels.Length];
+            float y = happeningMode ? 88f : 96f;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                Button b = DaggerfallUI.AddButton(new Vector2(10, y), new Vector2(width - 20, 16), panel);
+                b.Label.Text = labels[i];
+                b.Label.TextScale = 0.7f;
+                b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
+                b.Label.ShadowColor = Color.clear;
+                b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.92f);
+                b.Outline.Enabled = true;
+                b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                int captured = i;
+                b.OnMouseClick += (s, p) => Confirm(captured);
+                choiceButtons[i] = b;
+                y += 20f;
+            }
+
+            TextLabel hint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12),
+                "A Confirm   B Back   D-Pad Navigate", panel);
+            hint.TextColor = new Color(0.65f, 0.7f, 0.75f);
+            hint.ShadowColor = Color.clear;
+            hint.TextScale = 0.65f;
+
+            focusIndex = 0;
+            RefreshFocus();
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            if (choiceButtons == null || choiceButtons.Length == 0)
+                return;
+
+            int dy = 0;
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
+            else
+            {
+                Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+                if (Time.unscaledTime >= nextStick)
+                {
+                    if (stick.y >= 0.55f) { dy = -1; nextStick = Time.unscaledTime + 0.22f; }
+                    else if (stick.y <= -0.55f) { dy = 1; nextStick = Time.unscaledTime + 0.22f; }
+                }
+            }
+
+            if (dy != 0)
+            {
+                focusIndex = (focusIndex + dy + choiceButtons.Length) % choiceButtons.Length;
+                RefreshFocus();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
+                || Input.GetKeyDown(KeyCode.Return))
+            {
+                Confirm(focusIndex);
+            }
+        }
+
+        void RefreshFocus()
+        {
+            for (int i = 0; i < choiceButtons.Length; i++)
+            {
+                bool on = i == focusIndex;
+                choiceButtons[i].Outline.Color = on
+                    ? new Color(1f, 0.82f, 0.28f, 0.95f)
+                    : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                choiceButtons[i].BackgroundColor = on
+                    ? new Color(0.16f, 0.14f, 0.08f, 0.95f)
+                    : new Color(0.1f, 0.12f, 0.18f, 0.92f);
+            }
+        }
+
+        void Confirm(int index)
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (happeningMode)
+            {
+                var director = DaggerfallWorkshop.Game.CityHappeningsDirector.Instance;
+                if (index == 0)
+                {
+                    // Ask more — surface rumor line if available
+                    string rumor = director != null ? director.GetRumorLine() : null;
+                    if (!string.IsNullOrEmpty(rumor))
+                    {
+                        DaggerfallUI.AddHUDText(rumor);
+                        director.MarkTalkRumorShownForVisit();
+                    }
+                    else
+                    {
+                        DaggerfallUI.AddHUDText("You press for more detail…");
+                    }
+                }
+                else if (index == 1)
+                {
+                    if (director != null)
+                        director.InvestigateCurrent();
+                    else
+                        DaggerfallUI.AddHUDText("You mark this happening to investigate.");
+                }
+            }
+            else if (index == 0)
+            {
+                DaggerfallUI.AddHUDText("Local tip noted.");
+            }
+            CloseWindow();
+        }
+    }
+}
