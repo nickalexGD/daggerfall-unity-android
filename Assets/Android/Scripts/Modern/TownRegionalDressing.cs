@@ -49,19 +49,33 @@ namespace DaggerfallWorkshop.Game
         Material brazierEmberMat;
         Material brazierColdEmberMat;
         Material bannerMat;
+        // Climate-matched ARENA2 materials (MaterialReader-owned — never Destroy these).
+        Material matCastle;
+        Material matCityWalls;
+        Material matRuins;
+        Material matCrypt;
+        Material matMines;
+        Material matRoofs;
+        Material matDoors;
+        Material matSnowCap;
+        Material matFallback;
+        readonly List<Mesh> generatedMeshes = new List<Mesh>(64);
         Texture2D softCircle;
         Texture2D stonePixelTex;
         Texture2D ironPixelTex;
         const float BrazierLightIntensity = 2.8f;
-        const float MinArchClearance = 4.6f;
-        const float MinLateralClear = 3.4f;
+        const float MinLateralClear = 2.15f;
+        /// <summary>Doorway walk corridor half-width — keep |lateral| below this clear.</summary>
+        const float DoorCorridorHalfWidth = 1.35f;
+        /// <summary>Sink base structures below doorRefY so slopes never leave floating gaps.</summary>
+        const float BaseSink = 0.8f;
 
         public enum EntranceArchetype
         {
-            FortressBastion,
-            AncientBarrow,
-            RuinedCitadel,
-            CursedMaw,
+            FortressGatehouse,
+            RockyCaveMouth,
+            CryptSanctum,
+            RuinedBastion,
         }
 
         // Conservative native flat records (nature archives vary by climate — record indices are typical shrubs/trees/rocks)
@@ -102,9 +116,12 @@ namespace DaggerfallWorkshop.Game
             if (brazierEmberMat != null) Destroy(brazierEmberMat);
             if (brazierColdEmberMat != null) Destroy(brazierColdEmberMat);
             if (bannerMat != null) Destroy(bannerMat);
+            if (matFallback != null) Destroy(matFallback);
             if (softCircle != null) Destroy(softCircle);
             if (stonePixelTex != null) Destroy(stonePixelTex);
             if (ironPixelTex != null) Destroy(ironPixelTex);
+            // MaterialReader-owned climate mats are not destroyed here.
+            matCastle = matCityWalls = matRuins = matCrypt = matMines = matRoofs = matDoors = matSnowCap = null;
         }
 
         void OnInitWorld()
@@ -233,10 +250,10 @@ namespace DaggerfallWorkshop.Game
         {
             switch (archetype)
             {
-                case EntranceArchetype.FortressBastion: return "Fortress Bastion";
-                case EntranceArchetype.AncientBarrow: return "Ancient Barrow";
-                case EntranceArchetype.RuinedCitadel: return "Ruined Citadel";
-                default: return "Cursed Maw";
+                case EntranceArchetype.FortressGatehouse: return "Fortress Gatehouse";
+                case EntranceArchetype.RockyCaveMouth: return "Rocky Cave Mouth";
+                case EntranceArchetype.CryptSanctum: return "Crypt Sanctum";
+                default: return "Ruined Bastion";
             }
         }
 
@@ -487,23 +504,24 @@ namespace DaggerfallWorkshop.Game
             float doorRefY = doorPos.y;
 
             EnsureEntranceMaterials();
+            LoadClimateEntranceMaterials(location);
             EntranceArchetype archetype = PickEntranceArchetype(location);
             lastDressResult = GetArchetypeDisplayName(archetype);
             Transform parent = activeDressingRoot.transform;
 
             switch (archetype)
             {
-                case EntranceArchetype.FortressBastion:
-                    BuildFortressBastion(doorPos, doorNormal, right, doorRefY, rng, parent);
+                case EntranceArchetype.FortressGatehouse:
+                    BuildFortressGatehouse(doorPos, doorNormal, right, doorRefY, rng, parent);
                     break;
-                case EntranceArchetype.AncientBarrow:
-                    BuildAncientBarrow(doorPos, doorNormal, right, doorRefY, rng, parent);
+                case EntranceArchetype.RockyCaveMouth:
+                    BuildRockyCaveMouth(doorPos, doorNormal, right, doorRefY, rng, parent);
                     break;
-                case EntranceArchetype.RuinedCitadel:
-                    BuildRuinedCitadel(doorPos, doorNormal, right, doorRefY, rng, parent);
+                case EntranceArchetype.CryptSanctum:
+                    BuildCryptSanctum(doorPos, doorNormal, right, doorRefY, rng, parent);
                     break;
                 default:
-                    BuildCursedMaw(doorPos, doorNormal, right, doorRefY, rng, parent);
+                    BuildRuinedBastion(doorPos, doorNormal, right, doorRefY, rng, parent);
                     break;
             }
 
@@ -579,43 +597,43 @@ namespace DaggerfallWorkshop.Game
             DFRegion.DungeonTypes dungType = location.MapTableData.DungeonType;
             int mapId = location.MapTableData.MapId;
 
-            // Exterior shell location types take priority (Privateer's Hold = DungeonKeep).
+            // Exterior shell location types take priority (Privateer's Hold = DungeonKeep → FortressGatehouse).
             if (locType == DFRegion.LocationTypes.DungeonKeep)
-                return EntranceArchetype.FortressBastion;
-            if (locType == DFRegion.LocationTypes.Graveyard || locType == DFRegion.LocationTypes.Coven)
-                return EntranceArchetype.AncientBarrow;
-            if (locType == DFRegion.LocationTypes.DungeonRuin)
-                return EntranceArchetype.RuinedCitadel;
-            if (locType == DFRegion.LocationTypes.DungeonLabyrinth)
-                return EntranceArchetype.CursedMaw;
+                return EntranceArchetype.FortressGatehouse;
+            if (locType == DFRegion.LocationTypes.Graveyard)
+                return EntranceArchetype.CryptSanctum;
+            if (locType == DFRegion.LocationTypes.Coven)
+                return EntranceArchetype.RockyCaveMouth;
+            if (locType == DFRegion.LocationTypes.DungeonRuin || locType == DFRegion.LocationTypes.DungeonLabyrinth)
+                return EntranceArchetype.RuinedBastion;
 
             switch (dungType)
             {
                 case DFRegion.DungeonTypes.OrcStronghold:
-                case DFRegion.DungeonTypes.BarbarianStronghold:
                 case DFRegion.DungeonTypes.HumanStronghold:
-                case DFRegion.DungeonTypes.DesecratedTemple:
-                    return EntranceArchetype.FortressBastion;
-
-                case DFRegion.DungeonTypes.Crypt:
-                case DFRegion.DungeonTypes.Cemetery:
                 case DFRegion.DungeonTypes.VampireHaunt:
-                case DFRegion.DungeonTypes.Coven:
-                    return EntranceArchetype.AncientBarrow;
-
-                case DFRegion.DungeonTypes.RuinedCastle:
-                case DFRegion.DungeonTypes.DragonsDen:
-                case DFRegion.DungeonTypes.GiantStronghold:
-                case DFRegion.DungeonTypes.HarpyNest:
-                    return EntranceArchetype.RuinedCitadel;
+                    return EntranceArchetype.FortressGatehouse;
 
                 case DFRegion.DungeonTypes.NaturalCave:
                 case DFRegion.DungeonTypes.Mine:
+                case DFRegion.DungeonTypes.VolcanicCaves:
+                case DFRegion.DungeonTypes.DragonsDen:
+                case DFRegion.DungeonTypes.GiantStronghold:
+                case DFRegion.DungeonTypes.Coven:
+                case DFRegion.DungeonTypes.BarbarianStronghold:
+                    return EntranceArchetype.RockyCaveMouth;
+
+                case DFRegion.DungeonTypes.Crypt:
+                case DFRegion.DungeonTypes.Cemetery:
+                case DFRegion.DungeonTypes.DesecratedTemple:
+                    return EntranceArchetype.CryptSanctum;
+
+                case DFRegion.DungeonTypes.RuinedCastle:
                 case DFRegion.DungeonTypes.SpiderNest:
                 case DFRegion.DungeonTypes.ScorpionNest:
-                case DFRegion.DungeonTypes.VolcanicCaves:
+                case DFRegion.DungeonTypes.HarpyNest:
                 case DFRegion.DungeonTypes.Laboratory:
-                    return EntranceArchetype.CursedMaw;
+                    return EntranceArchetype.RuinedBastion;
 
                 default:
                     // Prison / NoDungeon / unknown — mapId pick so every dungeon feels distinct.
@@ -623,162 +641,264 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        void BuildFortressBastion(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        /// <summary>
+        /// Enclosed medieval stone gatehouse wrapping the vanilla mound (Privateer's Hold showcase).
+        /// </summary>
+        void BuildFortressGatehouse(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
         {
-            float pylonH = 5.8f;
-            float pylonW = 1.6f;
-            float pylonD = 1.45f;
-            float along = 3.6f;
-            float lateral = 3.7f;
+            Material wallMat = FirstMat(matCastle, matCityWalls, matRuins, matFallback, brazierStoneMat);
+            Material roofMat = FirstMat(matRoofs, matCastle, matFallback, brazierStoneMat);
+            Material ironMat = FirstMat(matDoors, brazierIronMat, matFallback);
 
-            Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * lateral, doorRefY);
-            Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * lateral, doorRefY);
+            float baseY = doorRefY - BaseSink;
 
-            SpawnStoneBlock(parent, "GatePylonL", leftBase + Vector3.up * (pylonH * 0.5f), new Vector3(pylonW, pylonH, pylonD), doorNormal);
-            SpawnStoneBlock(parent, "GatePylonR", rightBase + Vector3.up * (pylonH * 0.5f), new Vector3(pylonW, pylonH, pylonD), doorNormal);
+            // Back stone keep enclosure — wraps mound from behind & above.
+            SpawnMeshBox(parent, "KeepEnclosure",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.4f, lateral: 0f, y: baseY + 4.7f * 0.5f),
+                new Vector3(7.6f, 4.7f + BaseSink, 4.4f), doorNormal, wallMat);
 
-            // Stepped caps + battlement merlons
-            SpawnStoneBlock(parent, "PylonCapL", leftBase + Vector3.up * (pylonH + 0.22f), new Vector3(pylonW + 0.25f, 0.44f, pylonD + 0.2f), doorNormal);
-            SpawnStoneBlock(parent, "PylonCapR", rightBase + Vector3.up * (pylonH + 0.22f), new Vector3(pylonW + 0.25f, 0.44f, pylonD + 0.2f), doorNormal);
-            for (int m = 0; m < 3; m++)
+            // Left & right front masonry jamb walls — snug 2.8m portal.
+            SpawnMeshBox(parent, "JambL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.45f, lateral: -2.45f, y: baseY + 4.7f * 0.5f),
+                new Vector3(2.1f, 4.7f + BaseSink, 1.5f), doorNormal, wallMat);
+            SpawnMeshBox(parent, "JambR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.45f, lateral: 2.45f, y: baseY + 4.7f * 0.5f),
+                new Vector3(2.1f, 4.7f + BaseSink, 1.5f), doorNormal, wallMat);
+
+            // Upper spandrel above portal (bottom at z=3.2m).
+            SpawnMeshBox(parent, "Spandrel",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.45f, lateral: 0f, y: 3.2f + 1.5f * 0.5f),
+                new Vector3(2.8f, 1.5f, 1.5f), doorNormal, wallMat);
+
+            // True curved stone archway — springing at 1.9m, crown at 3.3m.
+            SpawnMeshArch(parent, "GateArch",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 0f, y: 1.9f),
+                innerRadius: 1.4f, outerRadius: 1.9f, depth: 1.35f, doorNormal, wallMat);
+
+            // Iron portcullis spikes peeking 0.55m beneath the upper arch.
+            for (int t = 0; t < 5; t++)
             {
-                float mx = (m - 1) * 0.48f;
-                SpawnStoneBlock(parent, "MerlonL" + m,
-                    leftBase + Vector3.up * (pylonH + 0.55f) + right * mx,
-                    new Vector3(0.32f, 0.38f, 0.38f), doorNormal);
-                SpawnStoneBlock(parent, "MerlonR" + m,
-                    rightBase + Vector3.up * (pylonH + 0.55f) + right * mx,
-                    new Vector3(0.32f, 0.38f, 0.38f), doorNormal);
+                float u = (t / 4f) * 2f - 1f;
+                float lat = u * 1.05f;
+                SpawnMeshBox(parent, "Portcullis" + t,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.7f, lateral: lat, y: 3.05f - 0.55f * 0.5f),
+                    new Vector3(0.1f, 0.55f, 0.1f), doorNormal, ironMat);
+            }
+            SpawnMeshBox(parent, "PortcullisTie",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.7f, lateral: 0f, y: 3.05f),
+                new Vector3(2.2f, 0.08f, 0.08f), doorNormal, ironMat);
+
+            // 6 battlement merlons across the top parapet (z = 4.7..5.4).
+            for (int m = 0; m < 6; m++)
+            {
+                float lat = -2.75f + m * 1.1f;
+                SpawnMeshBox(parent, "Merlon" + m,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: lat, y: 4.7f + 0.7f * 0.5f),
+                    new Vector3(0.55f, 0.7f, 0.7f), doorNormal, wallMat);
             }
 
-            // Overhead lintel arch — underside clears doorway by >= 4.6m
-            float lintelBottom = MinArchClearance;
-            float lintelH = 0.85f;
-            float lintelSpan = lateral * 2f + pylonW;
-            Vector3 lintelCenter = GroundWorldPosNear(doorPos + doorNormal * along, doorRefY)
-                + Vector3.up * (lintelBottom + lintelH * 0.5f);
-            SpawnStoneBlock(parent, "GateLintel", lintelCenter, new Vector3(lintelSpan, lintelH, 1.1f), doorNormal);
-
-            // Dark iron portcullis teeth along lintel underside
-            int teeth = 7;
-            for (int t = 0; t < teeth; t++)
-            {
-                float u = (t / (float)(teeth - 1)) * 2f - 1f;
-                Vector3 toothPos = lintelCenter - Vector3.up * (lintelH * 0.5f + 0.35f) + right * (u * (lintelSpan * 0.38f));
-                SpawnIronBlock(parent, "Portcullis" + t, toothPos, new Vector3(0.12f, 0.7f, 0.12f), doorNormal);
-            }
-
-            // Iron-mounted banners on pylon fronts
-            SpawnBanner(parent, "BannerL", leftBase + doorNormal * (pylonD * 0.55f) + Vector3.up * 3.2f, doorNormal, -1f);
-            SpawnBanner(parent, "BannerR", rightBase + doorNormal * (pylonD * 0.55f) + Vector3.up * 3.2f, doorNormal, 1f);
+            // Twin flanking 8-sided stone turrets + conical roofs.
+            BuildGatehouseTurret(parent, doorPos, doorNormal, right, baseY, -3.85f, wallMat, roofMat);
+            BuildGatehouseTurret(parent, doorPos, doorNormal, right, baseY, 3.85f, wallMat, roofMat);
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
-                forward: 5.4f, lateralOff: 3.6f, brazierHeight: 2.0f,
-                warmFire: true, mistAlong: 3.4f, mistThick: false);
+                forward: 1.85f, lateralOff: 2.05f, brazierHeight: 1.55f,
+                warmFire: true, mistAlong: 1.2f, mistThick: false);
         }
 
-        void BuildAncientBarrow(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        void BuildGatehouseTurret(Transform parent, Vector3 doorPos, Vector3 doorNormal, Vector3 right,
+            float baseY, float lateral, Material wallMat, Material roofMat)
         {
-            float[] laterals = { 3.8f, 5.8f };
+            float turretH = 5.4f + BaseSink;
+            Vector3 turretBase = DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: lateral, y: baseY);
+            SpawnMeshCylinder(parent, "Turret" + (lateral < 0 ? "L" : "R"),
+                turretBase, bottomRadius: 1.48f, topRadius: 1.35f, height: turretH, doorNormal, wallMat);
+
+            // Stepped stone collar
+            SpawnMeshCylinder(parent, "TurretCollar" + (lateral < 0 ? "L" : "R"),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: lateral, y: baseY + turretH - 0.15f),
+                bottomRadius: 1.55f, topRadius: 1.55f, height: 0.35f, doorNormal, wallMat);
+
+            // Conical snow-dusted roof (Exterior_Roofs)
+            SpawnMeshConeRoof(parent, "TurretRoof" + (lateral < 0 ? "L" : "R"),
+                DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: lateral, y: baseY + turretH + 0.15f),
+                radius: 1.65f, height: 2.25f, doorNormal, roofMat);
+        }
+
+        /// <summary>
+        /// Sculpted rocky cave mouth with timber mine portal framing the recessed door.
+        /// </summary>
+        void BuildRockyCaveMouth(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            Material rockMat = FirstMat(matMines, matRuins, matCrypt, matFallback, brazierStoneMat);
+            Material snowMat = FirstMat(matSnowCap, matRoofs, rockMat);
+            Material timberMat = FirstMat(matDoors, brazierIronMat, matFallback);
+            float baseY = doorRefY - BaseSink;
+            bool winter = IsWinterSeason();
+            int seed = rng.Next();
+
+            // Massive sculpted cliff hill behind & above the mound.
+            SpawnMeshRock(parent, "CliffHill",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.6f, lateral: 0f, y: baseY + 1.4f),
+                new Vector3(4.5f, 3.2f, 3.0f), seed, doorNormal, rockMat);
+
+            if (winter)
+            {
+                SpawnMeshRock(parent, "SnowCap",
+                    DoorFramePos(doorPos, doorNormal, right, along: -2.6f, lateral: 0f, y: baseY + 3.6f),
+                    new Vector3(2.2f, 1.1f, 1.6f), seed ^ 0xABC, doorNormal, snowMat);
+            }
+
+            // Overhanging rocky crag brow strictly above z = 3.05m.
+            SpawnMeshRock(parent, "CragBrow",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.2f, lateral: 0f, y: 3.05f + 1.1f),
+                new Vector3(3.2f, 1.4f, 1.8f), seed ^ 0x55, doorNormal, rockMat);
+
+            // Layered left & right rocky cliff buttresses tapering to ground boulders.
+            float[] laterals = { 3.0f, 4.5f, 5.6f };
+            float[] radiiScale = { 1.0f, 0.78f, 0.55f };
             for (int i = 0; i < laterals.Length; i++)
             {
-                float hL = 4.5f + (float)rng.NextDouble() * 2.0f;
-                float hR = 4.5f + (float)rng.NextDouble() * 2.0f;
-                float along = 3.2f + i * 0.9f;
-                float lean = 6f + (float)rng.NextDouble() * 8f;
-
-                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * laterals[i], doorRefY);
-                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * laterals[i], doorRefY);
-
-                SpawnLeaningStone(parent, "MegalithL" + i, leftBase, new Vector3(1.15f, hL, 0.85f), doorNormal, lean, inwardRight: true);
-                SpawnLeaningStone(parent, "MegalithR" + i, rightBase, new Vector3(1.15f, hR, 0.85f), doorNormal, lean, inwardRight: false);
+                float scale = radiiScale[i];
+                float h = 2.8f * scale + 0.6f;
+                SpawnMeshRock(parent, "ButtressL" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.1f - i * 0.35f, lateral: -laterals[i], y: baseY + h * 0.35f),
+                    new Vector3(1.6f * scale, h * 0.55f, 1.4f * scale), seed + i * 17, doorNormal, rockMat);
+                SpawnMeshRock(parent, "ButtressR" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.1f - i * 0.35f, lateral: laterals[i], y: baseY + h * 0.35f),
+                    new Vector3(1.6f * scale, h * 0.55f, 1.4f * scale), seed + i * 31, doorNormal, rockMat);
             }
 
-            float dolmenBottom = MinArchClearance;
-            float dolmenH = 0.95f;
-            Vector3 dolmenCenter = GroundWorldPosNear(doorPos + doorNormal * 3.4f, doorRefY)
-                + Vector3.up * (dolmenBottom + dolmenH * 0.5f);
-            SpawnStoneBlock(parent, "DolmenCapstone", dolmenCenter, new Vector3(8.2f, dolmenH, 1.6f), doorNormal);
+            // Dark heavy timber cave/mine portal frame — keeps door corridor clear.
+            SpawnMeshBox(parent, "TimberPostL",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.85f, lateral: -1.50f, y: baseY + 3.0f * 0.5f),
+                new Vector3(0.28f, 3.0f + BaseSink, 0.28f), doorNormal, timberMat);
+            SpawnMeshBox(parent, "TimberPostR",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.85f, lateral: 1.50f, y: baseY + 3.0f * 0.5f),
+                new Vector3(0.28f, 3.0f + BaseSink, 0.28f), doorNormal, timberMat);
+            SpawnMeshBox(parent, "TimberBeam",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.85f, lateral: 0f, y: 3.02f),
+                new Vector3(3.2f, 0.32f, 0.32f), doorNormal, timberMat);
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
-                forward: 5.0f, lateralOff: 3.5f, brazierHeight: 1.85f,
-                warmFire: false, mistAlong: 3.0f, mistThick: true);
+                forward: 1.85f, lateralOff: 2.15f, brazierHeight: 1.45f,
+                warmFire: true, mistAlong: 1.0f, mistThick: false);
         }
 
-        void BuildRuinedCitadel(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        /// <summary>
+        /// Enclosed stone mausoleum with pitched roof, curved archway, and cold soulfire.
+        /// </summary>
+        void BuildCryptSanctum(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
         {
-            float[] alongs = { 4.2f, 8.5f };
-            float lateral = 3.9f;
-            for (int i = 0; i < alongs.Length; i++)
+            Material stoneMat = FirstMat(matCrypt, matRuins, matCastle, matFallback, brazierStoneMat);
+            Material roofMat = FirstMat(matRoofs, matCrypt, matFallback, brazierStoneMat);
+            float baseY = doorRefY - BaseSink;
+
+            // Solid enclosed stone mausoleum wrapping the mound.
+            SpawnMeshBox(parent, "Mausoleum",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.2f, lateral: 0f, y: baseY + 4.4f * 0.5f),
+                new Vector3(7.6f, 4.4f + BaseSink, 5.2f), doorNormal, stoneMat);
+
+            // Pitched stone roof + triangular front pediment (snow-covered in winter via Exterior_Roofs).
+            SpawnMeshPitchedRoof(parent, "MausoleumRoof",
+                DoorFramePos(doorPos, doorNormal, right, along: -2.0f, lateral: 0f, y: baseY + 4.4f),
+                width: 8.0f, height: 2.4f, depth: 5.6f, doorNormal, roofMat);
+
+            // 4 engaged stone pilasters flanking the portal.
+            float[] pilasterLat = { -2.0f, -1.55f, 1.55f, 2.0f };
+            for (int i = 0; i < pilasterLat.Length; i++)
             {
-                float hL = 4.5f + (float)rng.NextDouble() * 2.3f;
-                float hR = 4.5f + (float)rng.NextDouble() * 2.3f;
-                // Uneven fractured tops via slightly different heights
-                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * alongs[i] - right * lateral, doorRefY);
-                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * alongs[i] + right * lateral, doorRefY);
-                SpawnStoneBlock(parent, "ColumnL" + i, leftBase + Vector3.up * (hL * 0.5f), new Vector3(1.05f, hL, 1.05f), doorNormal);
-                SpawnStoneBlock(parent, "ColumnR" + i, rightBase + Vector3.up * (hR * 0.5f), new Vector3(1.05f, hR, 1.05f), doorNormal);
-                // Fractured cap chunks
-                SpawnStoneBlock(parent, "ColCapL" + i,
-                    leftBase + Vector3.up * (hL + 0.2f) + right * ((float)rng.NextDouble() - 0.5f) * 0.3f,
-                    new Vector3(1.2f, 0.35f + (float)rng.NextDouble() * 0.25f, 1.1f), doorNormal);
-                SpawnStoneBlock(parent, "ColCapR" + i,
-                    rightBase + Vector3.up * (hR + 0.2f) + right * ((float)rng.NextDouble() - 0.5f) * 0.3f,
-                    new Vector3(1.2f, 0.35f + (float)rng.NextDouble() * 0.25f, 1.1f), doorNormal);
+                SpawnMeshBox(parent, "Pilaster" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: pilasterLat[i], y: baseY + 3.6f * 0.5f),
+                    new Vector3(0.38f, 3.6f + BaseSink, 0.42f), doorNormal, stoneMat);
             }
 
-            // Cracked architrave across inner pair — >= 5.0m clearance
-            float archBottom = 5.0f;
-            Vector3 archCenter = GroundWorldPosNear(doorPos + doorNormal * 4.2f, doorRefY)
-                + Vector3.up * (archBottom + 0.45f);
-            SpawnStoneBlock(parent, "Architrave", archCenter, new Vector3(lateral * 2f + 1.2f, 0.9f, 1.15f), doorNormal);
+            // Snug 2.8m curved stone archway over the doorway.
+            SpawnMeshArch(parent, "CryptArch",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.65f, lateral: 0f, y: 1.9f),
+                innerRadius: 1.4f, outerRadius: 1.85f, depth: 1.2f, doorNormal, stoneMat);
 
-            // Scattered outer rubble
+            // Stepped stone threshold (outside corridor height band so walk stays clear).
+            SpawnMeshBox(parent, "Threshold",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.95f, lateral: 0f, y: doorRefY - 0.12f),
+                new Vector3(2.6f, 0.22f, 0.7f), doorNormal, stoneMat);
+
+            // Twin stone fire bowls with eerie cold-blue soulfire & thick ground mist.
+            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
+                forward: 1.9f, lateralOff: 2.2f, brazierHeight: 1.35f,
+                warmFire: false, mistAlong: 0.9f, mistThick: true);
+        }
+
+        /// <summary>
+        /// Intact octagonal watchtower + curtain wall + collapsed ruin flank with fallen masonry.
+        /// </summary>
+        void BuildRuinedBastion(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
+        {
+            Material stoneMat = FirstMat(matRuins, matCastle, matCityWalls, matFallback, brazierStoneMat);
+            Material rockMat = FirstMat(matMines, matRuins, matFallback, brazierStoneMat);
+            float baseY = doorRefY - BaseSink;
+            int seed = rng.Next();
+
+            // Tall intact octagonal stone watchtower on the left flank.
+            float towerH = 6.2f + BaseSink;
+            SpawnMeshCylinder(parent, "Watchtower",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.2f, lateral: -3.7f, y: baseY),
+                bottomRadius: 1.35f, topRadius: 1.2f, height: towerH, doorNormal, stoneMat);
+
+            // Crenellated top
+            for (int m = 0; m < 4; m++)
+            {
+                float ang = (m / 4f) * Mathf.PI * 2f + 0.4f;
+                float lat = -3.7f + Mathf.Cos(ang) * 0.95f;
+                float along = 0.2f + Mathf.Sin(ang) * 0.95f;
+                SpawnMeshBox(parent, "TowerMerlon" + m,
+                    DoorFramePos(doorPos, doorNormal, right, along: along, lateral: lat, y: baseY + towerH + 0.25f),
+                    new Vector3(0.4f, 0.55f, 0.4f), doorNormal, stoneMat);
+            }
+
+            // Solid curtain wall connecting tower to arch (left of portal only).
+            SpawnMeshBox(parent, "CurtainWall",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.35f, lateral: -2.4f, y: baseY + 3.8f * 0.5f),
+                new Vector3(2.0f, 3.8f + BaseSink, 1.4f), doorNormal, stoneMat);
+
+            // Curved stone archway over the doorway.
+            SpawnMeshArch(parent, "RuinArch",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.55f, lateral: 0f, y: 1.85f),
+                innerRadius: 1.4f, outerRadius: 1.9f, depth: 1.3f, doorNormal, stoneMat);
+
+            // Spandrel / keystone block above arch.
+            SpawnMeshBox(parent, "RuinSpandrel",
+                DoorFramePos(doorPos, doorNormal, right, along: 0.45f, lateral: 0f, y: 3.4f),
+                new Vector3(2.9f, 1.1f, 1.3f), doorNormal, stoneMat);
+
+            // Jaggedly collapsed stepped ruin wall on the right flank.
+            float[] stepLat = { 2.5f, 3.2f, 3.8f, 4.2f };
+            float[] stepH = { 3.6f, 2.7f, 1.8f, 1.1f };
+            for (int i = 0; i < stepLat.Length; i++)
+            {
+                SpawnMeshBox(parent, "CollapseStep" + i,
+                    DoorFramePos(doorPos, doorNormal, right, along: 0.3f - i * 0.15f, lateral: stepLat[i],
+                        y: baseY + stepH[i] * 0.5f),
+                    new Vector3(1.1f - i * 0.12f, stepH[i] + BaseSink, 1.3f), doorNormal, stoneMat);
+            }
+
+            // Faceted fallen boulders / masonry chunks on the collapsed side.
             for (int r = 0; r < 5; r++)
             {
-                float side = (r % 2 == 0) ? -1f : 1f;
-                float a = 6.5f + (float)rng.NextDouble() * 4f;
-                float lat = 5.2f + (float)rng.NextDouble() * 2.5f;
-                Vector3 rubble = GroundWorldPosNear(doorPos + doorNormal * a + right * (side * lat), doorRefY);
-                float rh = 0.35f + (float)rng.NextDouble() * 0.7f;
-                SpawnStoneBlock(parent, "Rubble" + r, rubble + Vector3.up * (rh * 0.5f),
-                    new Vector3(0.5f + (float)rng.NextDouble() * 0.7f, rh, 0.45f + (float)rng.NextDouble() * 0.6f), doorNormal);
+                float lat = 2.8f + (float)rng.NextDouble() * 2.4f;
+                float along = 0.8f + (float)rng.NextDouble() * 2.2f;
+                float rs = 0.35f + (float)rng.NextDouble() * 0.55f;
+                Vector3 ground = GroundWorldPosNear(
+                    doorPos + doorNormal * along + right * lat, doorRefY);
+                ground.y = Mathf.Min(ground.y, doorRefY) - 0.15f;
+                SpawnMeshRock(parent, "FallenChunk" + r,
+                    ground + Vector3.up * (rs * 0.25f),
+                    new Vector3(rs * 1.4f, rs * 0.9f, rs * 1.2f), seed + r * 13, doorNormal, rockMat);
             }
 
             PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
-                forward: 5.2f, lateralOff: 3.6f, brazierHeight: 1.95f,
-                warmFire: true, mistAlong: 3.3f, mistThick: false);
-        }
-
-        void BuildCursedMaw(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float doorRefY, System.Random rng, Transform parent)
-        {
-            float[] laterals = { 3.5f, 5.2f };
-            for (int i = 0; i < laterals.Length; i++)
-            {
-                float hL = 4.5f + (float)rng.NextDouble() * 1.7f;
-                float hR = 4.5f + (float)rng.NextDouble() * 1.7f;
-                float along = 3.0f + i * 1.1f;
-                float lean = 12f + (float)rng.NextDouble() * 10f;
-
-                Vector3 leftBase = GroundWorldPosNear(doorPos + doorNormal * along - right * laterals[i], doorRefY);
-                Vector3 rightBase = GroundWorldPosNear(doorPos + doorNormal * along + right * laterals[i], doorRefY);
-
-                SpawnLeaningStone(parent, "SpireL" + i, leftBase, new Vector3(1.35f, hL, 1.1f), doorNormal, lean, inwardRight: true);
-                SpawnLeaningStone(parent, "SpireR" + i, rightBase, new Vector3(1.35f, hR, 1.1f), doorNormal, lean, inwardRight: false);
-            }
-
-            // Heavy dark timber/iron crossbeam — >= 4.5m clearance
-            float beamBottom = 4.5f;
-            Vector3 beamCenter = GroundWorldPosNear(doorPos + doorNormal * 3.2f, doorRefY)
-                + Vector3.up * (beamBottom + 0.28f);
-            SpawnIronBlock(parent, "MawCrossbeam", beamCenter, new Vector3(7.4f, 0.55f, 0.7f), doorNormal);
-            // Timber cladding strips
-            SpawnStoneBlock(parent, "MawTimber", beamCenter + doorNormal * 0.15f,
-                new Vector3(7.2f, 0.35f, 0.45f), doorNormal);
-
-            PlaceTwinBraziers(doorPos, doorNormal, right, doorRefY, parent,
-                forward: 5.0f, lateralOff: 3.5f, brazierHeight: 1.9f,
-                warmFire: true, mistAlong: 3.0f, mistThick: false);
+                forward: 1.9f, lateralOff: 2.2f, brazierHeight: 1.5f,
+                warmFire: true, mistAlong: 1.1f, mistThick: false);
         }
 
         void PlaceTwinBraziers(
@@ -786,7 +906,8 @@ namespace DaggerfallWorkshop.Game
             float forward, float lateralOff, float brazierHeight,
             bool warmFire, float mistAlong, bool mistThick)
         {
-            lateralOff = Mathf.Max(lateralOff, MinLateralClear);
+            // Keep braziers outside the doorway walk corridor (|lateral| <= DoorCorridorHalfWidth).
+            lateralOff = Mathf.Max(lateralOff, Mathf.Max(MinLateralClear, DoorCorridorHalfWidth + 0.7f));
             Vector3 leftWorld = GroundWorldPosNear(doorPos + doorNormal * forward - right * lateralOff, doorRefY);
             Vector3 rightWorld = GroundWorldPosNear(doorPos + doorNormal * forward + right * lateralOff, doorRefY);
 
@@ -847,54 +968,183 @@ namespace DaggerfallWorkshop.Game
             return root;
         }
 
-        void SpawnStoneBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
+        /// <summary>
+        /// Door-relative world position. along=+doorNormal (toward player), lateral=right, y=absolute world Y.
+        /// </summary>
+        static Vector3 DoorFramePos(Vector3 doorPos, Vector3 doorNormal, Vector3 right, float along, float lateral, float y)
         {
-            EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierStoneMat);
-            if (go == null) return;
-            PlaceDressingPartWorld(go.transform, parent, worldCenter, faceDir);
+            Vector3 p = doorPos + doorNormal * along + right * lateral;
+            p.y = y;
+            return p;
         }
 
-        void SpawnIronBlock(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir)
+        static bool IsWinterSeason()
         {
-            EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierIronMat);
-            if (go == null) return;
-            PlaceDressingPartWorld(go.transform, parent, worldCenter, faceDir);
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                    return DaggerfallUnity.Instance.WorldTime.Now.SeasonValue == DaggerfallDateTime.Seasons.Winter;
+            }
+            catch (System.Exception)
+            {
+                // Fall through
+            }
+            return false;
         }
 
-        void SpawnLeaningStone(Transform parent, string name, Vector3 basePos, Vector3 size, Vector3 faceDir, float leanDeg, bool inwardRight)
+        static Material FirstMat(params Material[] mats)
         {
-            EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name, size, brazierStoneMat);
-            if (go == null) return;
+            if (mats == null)
+                return null;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] != null)
+                    return mats[i];
+            }
+            return null;
+        }
+
+        void LoadClimateEntranceMaterials(DFLocation location)
+        {
+            ClimateBases climate = ClimateBases.Temperate;
+            try
+            {
+                climate = ClimateSwaps.FromAPIClimateBase(location.Climate.ClimateType);
+            }
+            catch (System.Exception)
+            {
+                climate = ClimateBases.Temperate;
+            }
+
+            ClimateSeason season = IsWinterSeason() ? ClimateSeason.Winter : ClimateSeason.Summer;
+
+            matCastle = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_Castle, 0, climate, season);
+            matCityWalls = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_CityWalls, 0, climate, season);
+            matRuins = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_Ruins, 0, climate, season);
+            matCrypt = LoadArena2Material(DFLocation.ClimateTextureSet.Interior_CryptA, 0, climate, season);
+            matMines = LoadArena2Material(DFLocation.ClimateTextureSet.Interior_Mines, 0, climate, season);
+            matRoofs = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_Roofs, 0, climate, season);
+            matDoors = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_Doors, 0, climate, season);
+            matSnowCap = LoadArena2Material(DFLocation.ClimateTextureSet.Exterior_Terrain, 0, climate, season);
+
+            if (matFallback == null)
+            {
+                try
+                {
+                    matFallback = MaterialReader.CreateDefaultMaterial();
+                    if (matFallback != null)
+                        matFallback.color = new Color(0.35f, 0.32f, 0.28f);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning("TownRegionalDressing: fallback material failed — " + ex.Message);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Climate-swapped ARENA2 material via MaterialReader. Never returns pink/null — falls back cleanly.
+        /// MaterialReader owns the returned material (do not Destroy).
+        /// </summary>
+        Material LoadArena2Material(DFLocation.ClimateTextureSet textureSet, int record, ClimateBases climate, ClimateSeason season)
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.MaterialReader == null)
+                    return null;
+
+                int archive = (int)textureSet;
+                archive = ClimateSwaps.ApplyClimate(archive, record, climate, season);
+                Material mat = DaggerfallUnity.Instance.MaterialReader.GetMaterial(archive, record);
+                if (mat != null)
+                    return mat;
+
+                // Retry without climate swap (interior archives often lack climate variants).
+                mat = DaggerfallUnity.Instance.MaterialReader.GetMaterial((int)textureSet, record);
+                return mat;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("TownRegionalDressing: GetMaterial " + textureSet + "/" + record + " failed — " + ex.Message);
+                return null;
+            }
+        }
+
+        void SpawnMeshBox(Transform parent, string name, Vector3 worldCenter, Vector3 size, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreateBoxMesh(size);
+            SpawnProceduralMesh(parent, name, worldCenter, faceDir, mesh, mat);
+        }
+
+        void SpawnMeshCylinder(Transform parent, string name, Vector3 worldBase, float bottomRadius, float topRadius, float height, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreateOctagonalCylinderMesh(bottomRadius, topRadius, height);
+            // Cylinder mesh origin is at base (y=0); yaw-only so the shaft stays upright.
+            SpawnProceduralMesh(parent, name, worldBase, faceDir, mesh, mat);
+        }
+
+        void SpawnMeshConeRoof(Transform parent, string name, Vector3 worldBase, float radius, float height, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreateConicalRoofMesh(radius, height);
+            SpawnProceduralMesh(parent, name, worldBase, faceDir, mesh, mat);
+        }
+
+        void SpawnMeshArch(Transform parent, string name, Vector3 worldSpringerCenter, float innerRadius, float outerRadius, float depth, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreateCurvedArchMesh(innerRadius, outerRadius, depth);
+            SpawnProceduralMesh(parent, name, worldSpringerCenter, faceDir, mesh, mat);
+        }
+
+        void SpawnMeshPitchedRoof(Transform parent, string name, Vector3 worldEavesCenter, float width, float height, float depth, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreatePitchedRoofMesh(width, height, depth);
+            SpawnProceduralMesh(parent, name, worldEavesCenter, faceDir, mesh, mat);
+        }
+
+        void SpawnMeshRock(Transform parent, string name, Vector3 worldCenter, Vector3 radii, int seed, Vector3 faceDir, Material mat)
+        {
+            Mesh mesh = DungeonEntranceMeshBuilder.CreateFacetedRockMesh(radii, seed);
+            SpawnProceduralMesh(parent, name, worldCenter, faceDir, mesh, mat);
+        }
+
+        /// <summary>
+        /// Spawns a collider-free procedural mesh part. Meshes are tracked for CleanupDressing disposal.
+        /// </summary>
+        void SpawnProceduralMesh(Transform parent, string name, Vector3 worldPos, Vector3 faceDir, Mesh mesh, Material mat)
+        {
+            if (parent == null || mesh == null)
+            {
+                if (mesh != null)
+                    Object.Destroy(mesh);
+                return;
+            }
+
+            generatedMeshes.Add(mesh);
+
+            var go = new GameObject(name);
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = parent.InverseTransformPoint(worldPos);
 
             faceDir.y = 0f;
             if (faceDir.sqrMagnitude < 0.0001f)
                 faceDir = Vector3.forward;
             faceDir.Normalize();
-            Vector3 right = Vector3.Cross(Vector3.up, faceDir).normalized;
-            // Lean inward over the doorway mouth
-            float sign = inwardRight ? 1f : -1f;
-            Quaternion lean = Quaternion.AngleAxis(sign * leanDeg, faceDir);
-            Vector3 worldCenter = basePos + lean * (Vector3.up * (size.y * 0.5f)) + right * (sign * -0.15f);
-            // localPosition via InverseTransformPoint — avoids double-applying parent transform.
-            go.transform.localPosition = parent.InverseTransformPoint(worldCenter);
-            go.transform.rotation = lean * Quaternion.LookRotation(faceDir, Vector3.up);
-        }
+            // Keep Y-up for towers/rocks/roofs; yaw only to face the door normal.
+            go.transform.rotation = Quaternion.LookRotation(faceDir, Vector3.up);
 
-        void SpawnBanner(Transform parent, string name, Vector3 worldPos, Vector3 faceDir, float sideSign)
-        {
-            EnsureEntranceMaterials();
-            var go = CreateDressingPart(parent, PrimitiveType.Cube, name,
-                new Vector3(0.08f, 1.6f, 0.85f), bannerMat != null ? bannerMat : brazierIronMat);
-            if (go == null) return;
-            faceDir.y = 0f;
-            if (faceDir.sqrMagnitude < 0.0001f)
-                faceDir = Vector3.forward;
-            Vector3 hang = worldPos + faceDir.normalized * 0.05f;
-            go.transform.localPosition = parent.InverseTransformPoint(hang);
-            go.transform.rotation = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (mat != null)
+            {
+                mr.sharedMaterial = mat;
+                mr.enabled = true;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+            // CRITICAL: no MeshCollider — decorative only; never block the dungeon door corridor.
+            go.SetActive(true);
         }
 
         /// <summary>
@@ -1516,6 +1766,17 @@ namespace DaggerfallWorkshop.Game
             brazierEmbersRight = null;
             dungeonTorchLeft = null;
             dungeonTorchRight = null;
+
+            // Dispose procedural meshes so they never leak across location re-dresses.
+            for (int i = 0; i < generatedMeshes.Count; i++)
+            {
+                if (generatedMeshes[i] != null)
+                    Destroy(generatedMeshes[i]);
+            }
+            generatedMeshes.Clear();
+
+            // Drop MaterialReader references (do not Destroy — reader owns the cache).
+            matCastle = matCityWalls = matRuins = matCrypt = matMines = matRoofs = matDoors = matSnowCap = null;
         }
 
         static Texture2D CreateSoftCircle(int size)
