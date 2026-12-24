@@ -403,7 +403,7 @@ namespace DaggerfallWorkshop.Game
 
             var type = location.MapTableData.LocationType;
             bool dungeonDressing = IsDungeonExterior(type)
-                || (location.HasDungeon && !TownTopographyController.IsTerraceEligible(type))
+                || (location.HasDungeon && !IsSettlement(type))
                 || type == DFRegion.LocationTypes.Graveyard
                 || type == DFRegion.LocationTypes.Coven;
             if (dungeonDressing)
@@ -415,7 +415,7 @@ namespace DaggerfallWorkshop.Game
                     return;
                 }
             }
-            else if (TownTopographyController.IsTerraceEligible(type))
+            else if (IsSettlement(type))
             {
                 DressSettlement(location, locationTransform);
             }
@@ -2054,6 +2054,25 @@ namespace DaggerfallWorkshop.Game
             return type == DFRegion.LocationTypes.DungeonKeep ||
                    type == DFRegion.LocationTypes.DungeonRuin ||
                    type == DFRegion.LocationTypes.DungeonLabyrinth;
+        }
+
+        static bool IsSettlement(DFRegion.LocationTypes type)
+        {
+            switch (type)
+            {
+                case DFRegion.LocationTypes.TownCity:
+                case DFRegion.LocationTypes.TownHamlet:
+                case DFRegion.LocationTypes.TownVillage:
+                case DFRegion.LocationTypes.HomeFarms:
+                case DFRegion.LocationTypes.HomeWealthy:
+                case DFRegion.LocationTypes.HomePoor:
+                case DFRegion.LocationTypes.ReligionTemple:
+                case DFRegion.LocationTypes.ReligionCult:
+                case DFRegion.LocationTypes.Tavern:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         Vector3 GetDressedAnchorWorldPos()

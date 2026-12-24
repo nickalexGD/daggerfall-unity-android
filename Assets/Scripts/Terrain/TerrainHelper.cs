@@ -54,14 +54,6 @@ namespace DaggerfallWorkshop
         public static AdditionalLocationBlendSpace ExtraBlendSpace = (locationType) => { return 0; };
 
         /// <summary>
-        /// Optional post-flatten terracing hook. Invoked after location heightmap is flattened/blended
-        /// and converted to managed heightmapSamples, before terrain promotion.
-        /// Used by Android Phase 2 town topography for gentle hillside / terraced districts.
-        /// </summary>
-        public delegate void ApplyTownTerracingHandler(ref MapPixelData mapPixel);
-        public static ApplyTownTerracingHandler ApplyTownTerracing;
-
-        /// <summary>
         /// Gets map pixel data for any location in world.
         /// </summary>
         public static MapPixelData GetMapPixelData(ContentReader contentReader, int mapPixelX, int mapPixelY)
@@ -182,16 +174,8 @@ namespace DaggerfallWorkshop
                 }
             }
 
-            // Update location rect with extra clearance.
-            // When town topography is on for terrace-eligible settlements, use a short
-            // walkable collar (~5 RMB tiles) so wilderness hills frame the town closely
-            // instead of leaving a wide flat apron. Dungeon pads / non-settlements keep legacy clearance.
-            int extraClearance;
-            if (ShouldTightenLocationFlatten(location.MapTableData.LocationType))
-                extraClearance = TightTownFlatCollarTiles; // ~4–6 tile walkable collar
-            else
-                extraClearance = location.MapTableData.LocationType == DFRegion.LocationTypes.TownCity ? 3 : 2;
-
+            // Update location rect with extra clearance
+            int extraClearance = location.MapTableData.LocationType == DFRegion.LocationTypes.TownCity ? 3 : 2;
             Rect locationRect = new Rect();
             locationRect.xMin = xmin - extraClearance;
             locationRect.xMax = xmax + extraClearance;
@@ -214,71 +198,22 @@ namespace DaggerfallWorkshop
 
         public static JobHandle ScheduleBlendLocationTerrainJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
-            bool tighten = ShouldTightenLocationFlatten(mapPixel.LocationType);
             BlendLocationTerrainJob blendLocationTerrainJob = new BlendLocationTerrainJob()
             {
                 heightmapData = mapPixel.heightmapData,
                 avgMaxHeight = mapPixel.avgMaxHeight,
                 hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension,
                 locationRect = mapPixel.locationRect,
-                // 0 = legacy blend all the way to map-pixel edge; >0 = short collar only
-                blendCollarNorm = tighten
-                    ? (TightTownBlendCollarTiles / (float)MapsFile.WorldMapTileDim)
-                    : 0f,
             };
-
-            // Extra mod blend space expands the flat rect. Skip when town topography owns a tight collar
-            // so surrounding hills are not pushed back out again.
-            if (!tighten)
+            int extraBlendSpace = ExtraBlendSpace(mapPixel.LocationType);
+            if (extraBlendSpace > 0)
             {
-                int extraBlendSpace = ExtraBlendSpace(mapPixel.LocationType);
-                if (extraBlendSpace > 0)
-                {
-                    blendLocationTerrainJob.locationRect.xMin -= extraBlendSpace;
-                    blendLocationTerrainJob.locationRect.xMax += extraBlendSpace;
-                    blendLocationTerrainJob.locationRect.yMin -= extraBlendSpace;
-                    blendLocationTerrainJob.locationRect.yMax += extraBlendSpace;
-                }
+                blendLocationTerrainJob.locationRect.xMin -= extraBlendSpace;
+                blendLocationTerrainJob.locationRect.xMax += extraBlendSpace;
+                blendLocationTerrainJob.locationRect.yMin -= extraBlendSpace;
+                blendLocationTerrainJob.locationRect.yMax += extraBlendSpace;
             }
             return blendLocationTerrainJob.Schedule(dependencies);
-        }
-
-        /// <summary>
-        /// Walkable flat collar (RMB ground tiles) outside the tiled location footprint when
-        /// town topography tightens surrounding hills. Keeps gates/walls from clipping terrain.
-        /// </summary>
-        public const int TightTownFlatCollarTiles = 5;
-
-        /// <summary>
-        /// Additional blend distance (RMB ground tiles) beyond the flat collar where wilderness
-        /// heights ease into the flattened pad. Outside this, original rolling terrain is kept.
-        /// </summary>
-        public const int TightTownBlendCollarTiles = 8;
-
-        /// <summary>
-        /// True when EnableTownTopography is on and the location type receives district terracing.
-        /// Dungeon exteriors and non-settlement pads are excluded.
-        /// </summary>
-        public static bool ShouldTightenLocationFlatten(DFRegion.LocationTypes locationType)
-        {
-            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableTownTopography)
-                return false;
-
-            switch (locationType)
-            {
-                case DFRegion.LocationTypes.TownCity:
-                case DFRegion.LocationTypes.TownHamlet:
-                case DFRegion.LocationTypes.TownVillage:
-                case DFRegion.LocationTypes.HomeFarms:
-                case DFRegion.LocationTypes.HomeWealthy:
-                case DFRegion.LocationTypes.HomePoor:
-                case DFRegion.LocationTypes.ReligionTemple:
-                case DFRegion.LocationTypes.ReligionCult:
-                case DFRegion.LocationTypes.Tavern:
-                    return true;
-                default:
-                    return false;
-            }
         }
 
         public static JobHandle ScheduleUpdateTileMapDataJob(ref MapPixelData mapPixel, JobHandle dependencies)
@@ -333,11 +268,6 @@ namespace DaggerfallWorkshop
 
             public int hDim;
             public Rect locationRect;
-            /// <summary>
-            /// When &gt; 0, only blend within this UV distance outside locationRect and leave
-            /// farther wilderness heights untouched (tight town framing). 0 = legacy full-tile blend.
-            /// </summary>
-            public float blendCollarNorm;
 
             public void Execute()
             {
@@ -347,13 +277,11 @@ namespace DaggerfallWorkshop
                 float yMin = locationRect.yMin / MapsFile.WorldMapTileDim;
                 float yMax = locationRect.yMax / MapsFile.WorldMapTileDim;
 
-                bool useCollar = blendCollarNorm > 1e-6f;
-
-                // Scale values for converting blend space into 0-1 range (legacy full-tile path)
-                float leftScale = xMin > 1e-6f ? 1 / xMin : 0f;
-                float rightScale = (1 - xMax) > 1e-6f ? 1 / (1 - xMax) : 0f;
-                float topScale = yMin > 1e-6f ? 1 / yMin : 0f;
-                float bottomScale = (1 - yMax) > 1e-6f ? 1 / (1 - yMax) : 0f;
+                // Scale values for converting blend space into 0-1 range
+                float leftScale = 1 / xMin;
+                float rightScale = 1 / (1 - xMax);
+                float topScale = 1 / yMin;
+                float bottomScale = 1 / (1 - yMax);
 
                 // Flatten location area and blend with surrounding heights
                 float strength = 0;
@@ -368,41 +296,7 @@ namespace DaggerfallWorkshop
                         float u = (float)x / (float)(hDim - 1);
                         bool insideX = (u >= xMin && u <= xMax);
 
-                        int idx = JobA.Idx(y, x, hDim);
-                        float height = heightmapData[idx];
 
-                        // Fully flatten interior of location rect
-                        if (insideX && insideY)
-                        {
-                            heightmapData[idx] = targetHeight;
-                            continue;
-                        }
-
-                        if (useCollar)
-                        {
-                            // Chebyshev distance outside the flat rect in UV space
-                            float du = 0f;
-                            float dv = 0f;
-                            if (u < xMin) du = xMin - u;
-                            else if (u > xMax) du = u - xMax;
-                            if (v < yMin) dv = yMin - v;
-                            else if (v > yMax) dv = v - yMax;
-                            float dist = du > dv ? du : dv;
-
-                            if (dist >= blendCollarNorm)
-                            {
-                                // Beyond collar: keep original wilderness height (hills frame the town)
-                                continue;
-                            }
-
-                            // Smooth falloff from flat (1) at rect edge to wilderness (0) at collar edge
-                            float t = dist / blendCollarNorm;
-                            strength = 1f - (t * t * (3f - 2f * t));
-                            heightmapData[idx] = Mathf.Lerp(height, targetHeight, strength);
-                            continue;
-                        }
-
-                        // Legacy: blend from locationRect all the way to map-pixel edges
                         if (insideX || insideY)
                         {
                             if (insideY && u <= xMin)
@@ -422,7 +316,15 @@ namespace DaggerfallWorkshop
                             strength = TerrainHelper.BilinearInterpolator(0, 0, 0, 1, xs, ys);
                         }
 
-                        heightmapData[idx] = Mathf.Lerp(height, targetHeight, strength);
+                        int idx = JobA.Idx(y, x, hDim);
+                        float height = heightmapData[idx];
+
+                        if (insideX && insideY)
+                            height = targetHeight;
+                        else
+                            height = Mathf.Lerp(height, targetHeight, strength);
+
+                        heightmapData[idx] = height;
                     }
                 }
             }
