@@ -77,6 +77,10 @@ namespace DaggerfallWorkshop.Game
             Shader.SetGlobalColor("_DFAutomapVisitedTint", VisitedTint);
             Shader.SetGlobalFloat("_DFAutomapEnhance", 1f);
             globalsEnabled = true;
+
+            // Keep Modern Feel breadcrumbs synced while the 3D dungeon map is open
+            if (DungeonBreadcrumbTrail.Instance != null)
+                DungeonBreadcrumbTrail.Instance.NotifyAutomapOpen();
         }
 
         static bool IsFeatureEnabled()

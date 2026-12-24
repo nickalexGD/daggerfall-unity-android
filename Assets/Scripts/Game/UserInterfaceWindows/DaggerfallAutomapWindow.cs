@@ -136,6 +136,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         Panel dummyPanelCompass = null; // used to determine correct compass position
 
+        // Modern Feel — Reset Camera (LB / on-screen button) with smooth isometric snap
+        protected Button modernResetCameraButton;
+        protected TextLabel modernResetHintLabel;
+        bool modernSmoothResetActive;
+        float modernSmoothResetT;
+        Vector3 modernSmoothResetFromPos;
+        Quaternion modernSmoothResetFromRot;
+        Vector3 modernSmoothResetToPos;
+        Quaternion modernSmoothResetToRot;
+        const float ModernSmoothResetSeconds = 0.28f;
+
         // these boolean flags are used to indicate which mouse button was pressed over which gui button/element - these are set in the event callbacks
         bool leftMouseClickedOnPanelAutomap = false; // used for debug teleport mode clicks
         bool leftMouseDownOnPanelAutomap = false;
@@ -482,6 +493,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
+            // Modern Feel — subtle Reset Camera control (touch) + LB hint for gamepad
+            modernResetCameraButton = DaggerfallUI.AddButton(new Rect(3, 3, 52, 14), NativePanel);
+            modernResetCameraButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.72f);
+            modernResetCameraButton.Label.Text = "Reset Cam";
+            modernResetCameraButton.Label.TextColor = new Color(0.92f, 0.82f, 0.55f, 0.95f);
+            modernResetCameraButton.Label.TextScale = 0.7f;
+            modernResetCameraButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            modernResetCameraButton.OnMouseClick += ModernResetCameraButton_OnMouseClick;
+            modernResetCameraButton.ToolTip = defaultToolTip;
+            modernResetCameraButton.ToolTipText = "Reset 3D map camera (LB)";
+
+            modernResetHintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(58, 5), "LB Reset", NativePanel);
+            modernResetHintLabel.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.65f);
+            modernResetHintLabel.TextScale = 0.65f;
+            modernResetHintLabel.ShadowColor = Color.clear;
+
             // dummyPanelCompass is used to get correct size for compass
             Rect rectDummyPanelCompass = new Rect();
             rectDummyPanelCompass.position = new Vector2(3, 172);
@@ -660,6 +687,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         public override void OnPop()
         {
+            modernSmoothResetActive = false;
+
             switch (automapViewMode)
             {
                 case AutomapViewMode.View2D:
@@ -717,7 +746,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Update();
             ResizeGUIelementsOnDemand();
 
-            // Cursor-free gamepad: L-stick pan, R-stick orbit/tilt, LT/RT zoom, LB/RB floors, Y recenter, B close
+            // Smooth Modern Feel camera reset (LB / Reset Cam button)
+            if (UpdateModernSmoothReset())
+            {
+                UpdateAutomapView();
+                return;
+            }
+
+            // Cursor-free gamepad: L-stick pan, R-stick orbit/tilt, LT/RT zoom, RB floors, LB reset cam, Y recenter, B close
             if (GamepadMapInput.IsActive)
             {
                 GamepadMapInput.SuppressVirtualCursor();
@@ -762,16 +798,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else if (zoomDelta < -0.0001f)
                     ActionZoomOut(Mathf.Abs(zoomDelta) * 10f);
 
-                if (GamepadMapInput.FilterPrevPressed)
-                    ActionDecreaseSliceLevel();
+                // Modern Feel: LB = Reset Camera (isometric snap). RB still steps floor slice up.
+                // Floor-down remains available via downstairs button / hotkeys.
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
+                {
+                    RequestModernCameraReset();
+                }
                 if (GamepadMapInput.FilterNextPressed)
                     ActionIncreaseSliceLevel();
 
                 // Y recenters on player (does not flip to world map while in dungeon automap)
                 if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
                 {
-                    ResetCameraPosition();
-                    UpdateAutomapView();
+                    RequestModernCameraReset();
                 }
 
                 if (GamepadMapInput.BackPressed)
@@ -2039,6 +2078,89 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     break;
             }            
             UpdateAutomapView();
+        }
+
+        /// <summary>
+        /// Modern Feel public entry — smoothly snaps the 3D dungeon map camera to a clean
+        /// isometric top-down view centered on the player (also restores FOV / pivot).
+        /// </summary>
+        public void RequestModernCameraReset()
+        {
+            if (cameraAutomap == null || GameManager.Instance == null || GameManager.Instance.MainCamera == null)
+            {
+                ActionResetView();
+                return;
+            }
+
+            // Compute destination matching ResetCameraTransformView3D / ViewFromTop
+            Vector3 playerCam = GameManager.Instance.MainCamera.transform.position;
+            Vector3 toPos;
+            if (automapViewMode == AutomapViewMode.View3D)
+                toPos = playerCam - Vector3.forward * cameraBackwardDistance + Vector3.up * cameraHeightView3D;
+            else
+                toPos = playerCam + Vector3.up * cameraHeightViewFromTop;
+
+            Vector3 lookDir = playerCam - toPos;
+            if (lookDir.sqrMagnitude < 0.0001f)
+                lookDir = Vector3.down;
+            Quaternion toRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
+
+            modernSmoothResetFromPos = cameraAutomap.transform.position;
+            modernSmoothResetFromRot = cameraAutomap.transform.rotation;
+            modernSmoothResetToPos = toPos;
+            modernSmoothResetToRot = toRot;
+            modernSmoothResetT = 0f;
+            modernSmoothResetActive = true;
+
+            // Apply non-transform reset bits immediately so slice/FOV match when lerp ends
+            automap.SlicingBiasY = defaultSlicingBiasY;
+            if (automapViewMode == AutomapViewMode.View3D)
+            {
+                cameraAutomap.fieldOfView = fieldOfViewCameraMode3D;
+                cameraAutomap.nearClipPlane = nearClipPlaneCameraMode3D;
+                ResetRotationPivotAxisPositionView3D();
+            }
+            else
+            {
+                cameraAutomap.fieldOfView = fieldOfViewCameraMode2D;
+                cameraAutomap.nearClipPlane = nearClipPlaneCameraMode2D;
+                ResetRotationPivotAxisPositionViewFromTop();
+            }
+
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>Returns true while a smooth reset is in progress (caller should skip other camera input).</summary>
+        bool UpdateModernSmoothReset()
+        {
+            if (!modernSmoothResetActive || cameraAutomap == null)
+                return false;
+
+            modernSmoothResetT += Time.unscaledDeltaTime / ModernSmoothResetSeconds;
+            float u = Mathf.Clamp01(modernSmoothResetT);
+            // Smoothstep
+            u = u * u * (3f - 2f * u);
+            cameraAutomap.transform.position = Vector3.Lerp(modernSmoothResetFromPos, modernSmoothResetToPos, u);
+            cameraAutomap.transform.rotation = Quaternion.Slerp(modernSmoothResetFromRot, modernSmoothResetToRot, u);
+
+            if (modernSmoothResetT >= 1f)
+            {
+                modernSmoothResetActive = false;
+                cameraAutomap.transform.position = modernSmoothResetToPos;
+                cameraAutomap.transform.rotation = modernSmoothResetToRot;
+                if (automapViewMode == AutomapViewMode.View3D)
+                    SaveCameraTransformView3D();
+                else
+                    SaveCameraTransformViewFromTop();
+            }
+            return true;
+        }
+
+        void ModernResetCameraButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            if (inDragMode())
+                return;
+            RequestModernCameraReset();
         }
 
         /// <summary>
