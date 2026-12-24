@@ -25,21 +25,16 @@ namespace DaggerfallWorkshop.Game
         static readonly Color LegendBg = new Color(0.02f, 0.03f, 0.06f, 0.82f);
         static readonly Color LegendText = new Color(0.92f, 0.9f, 0.78f, 0.95f);
 
-        const float StickDeadzone = 0.55f;
-        const float StickRepeatDelay = 0.28f;
-        const float StickRepeatRate = 0.11f;
         const float TriggerEdge = 0.45f;
         const float MinControlArea = 24f; // skip decorative micro panels
 
         readonly List<BaseScreenComponent> focusables = new List<BaseScreenComponent>(64);
+        readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         BaseScreenComponent focused;
         Panel focusRing;
         Panel legendBar;
         TextLabel legendLabel;
         IUserInterfaceWindow boundWindow;
-        float nextNavTime;
-        int heldDx;
-        int heldDy;
         bool prevLeftTrigger;
         bool prevRightTrigger;
         bool prevRightStickActive;
@@ -79,15 +74,14 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+            // Touch mode owns menus via direct taps — never fight focus highlight / A-confirm
+            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
-                if (AndroidXboxGamepadAdapter.HasRecentTouchActivity)
-                    ReleaseWindow();
+                ReleaseWindow();
                 return;
             }
 
-            // Right-stick cursor / touch reclaim — never fight the virtual mouse
-            if (AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
             {
                 ReleaseWindow();
                 return;
@@ -138,6 +132,9 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernLocalLeadsWindow)
                 return false;
+            // Visual Showcase owns its own deterministic grid navigator
+            if (top is VisualShowcaseWindow)
+                return false;
             // Title / wizard screens still benefit from focus nav
             if (top is DaggerfallBaseWindow || top is DaggerfallPopupWindow)
                 return true;
@@ -149,8 +146,7 @@ namespace DaggerfallWorkshop.Game
             ReleaseWindow();
             boundWindow = window;
             focused = null;
-            nextNavTime = 0f;
-            heldDx = heldDy = 0;
+            navigator.Reset();
             prevLeftTrigger = prevRightTrigger = false;
         }
 
@@ -239,47 +235,8 @@ namespace DaggerfallWorkshop.Game
 
         void HandleNavigation(UserInterfaceWindow window)
         {
-            int dx = 0;
-            int dy = 0;
-
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft)) dx = -1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight)) dx = 1;
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
-
-            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
-            int sdx = 0;
-            int sdy = 0;
-            if (stick.x <= -StickDeadzone) sdx = -1;
-            else if (stick.x >= StickDeadzone) sdx = 1;
-            // Stick up (positive Y) → focus moves up (smaller screen Y → dy negative)
-            if (stick.y >= StickDeadzone) sdy = -1;
-            else if (stick.y <= -StickDeadzone) sdy = 1;
-
-            float now = Time.unscaledTime;
-            if (sdx != 0 || sdy != 0)
-            {
-                if (sdx != heldDx || sdy != heldDy)
-                {
-                    heldDx = sdx;
-                    heldDy = sdy;
-                    nextNavTime = now + StickRepeatDelay;
-                    if (dx == 0) dx = sdx;
-                    if (dy == 0) dy = sdy;
-                }
-                else if (now >= nextNavTime)
-                {
-                    nextNavTime = now + StickRepeatRate;
-                    if (dx == 0) dx = sdx;
-                    if (dy == 0) dy = sdy;
-                }
-            }
-            else
-            {
-                heldDx = heldDy = 0;
-            }
-
-            if (dx == 0 && dy == 0)
+            int dx, dy;
+            if (!navigator.TryGetNavigationStep(out dx, out dy))
                 return;
 
             // ListBox owns vertical when focused
@@ -292,72 +249,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (MoveFocusSpatial(dx, dy))
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-        }
+            BaseScreenComponent next = GamepadMenuNavigator.FindNext(focusables, focused, dx, dy, wrap: false);
+            if (next == null)
+                return;
 
-        bool MoveFocusSpatial(int dx, int dy)
-        {
-            if (focused == null || focusables.Count == 0)
-                return false;
-
-            Vector2 origin = GetCenter(focused);
-            BaseScreenComponent best = null;
-            float bestScore = float.MaxValue;
-
-            for (int i = 0; i < focusables.Count; i++)
-            {
-                BaseScreenComponent candidate = focusables[i];
-                if (candidate == null || candidate == focused || !candidate.Enabled)
-                    continue;
-
-                Vector2 c = GetCenter(candidate);
-                Vector2 delta = c - origin;
-
-                if (dx != 0)
-                {
-                    if (dx > 0 && delta.x <= 2f) continue;
-                    if (dx < 0 && delta.x >= -2f) continue;
-                    float primary = Mathf.Abs(delta.x);
-                    float lateral = Mathf.Abs(delta.y);
-                    if (lateral > primary * 1.75f + 20f) continue;
-                    float score = primary + lateral * 0.35f;
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                    }
-                }
-                else if (dy != 0)
-                {
-                    if (dy > 0 && delta.y <= 2f) continue;
-                    if (dy < 0 && delta.y >= -2f) continue;
-                    float primary = Mathf.Abs(delta.y);
-                    float lateral = Mathf.Abs(delta.x);
-                    if (lateral > primary * 1.75f + 30f) continue;
-                    float score = primary + lateral * 0.35f;
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        best = candidate;
-                    }
-                }
-            }
-
-            if (best == null)
-                return false;
-
-            focused = best;
-            UserInterfaceWindow win = boundWindow as UserInterfaceWindow;
-            if (win != null)
-                win.SetFocus(focused);
-            return true;
-        }
-
-        static Vector2 GetCenter(BaseScreenComponent c)
-        {
-            Rect r = c.Rectangle;
-            return new Vector2(r.x + r.width * 0.5f, r.y + r.height * 0.5f);
+            focused = next;
+            window.SetFocus(focused);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         void HandleActions(UserInterfaceWindow window)

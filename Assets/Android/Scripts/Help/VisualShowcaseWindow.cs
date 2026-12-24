@@ -22,11 +22,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     /// </summary>
     public class VisualShowcaseWindow : DaggerfallPopupWindow
     {
+        static readonly Color FocusGold = new Color(1f, 0.82f, 0.28f, 0.98f);
+        static readonly Color FocusFill = new Color(1f, 0.82f, 0.28f, 0.22f);
+        static readonly Color ButtonIdleBg = new Color(0.1f, 0.12f, 0.18f, 0.9f);
+        static readonly Color ButtonIdleOutline = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+
         Panel panel;
         TextLabel titleLabel;
         TextLabel statusLabel;
         TextLabel hintLabel;
         readonly System.Collections.Generic.List<Button> focusButtons = new System.Collections.Generic.List<Button>();
+        readonly System.Collections.Generic.List<BaseScreenComponent> focusables = new System.Collections.Generic.List<BaseScreenComponent>();
+        readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
+        int focusIndex;
+        bool gamepadFocusActive;
 
         public VisualShowcaseWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -85,17 +94,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Phase 3 — Armory & Story Preview (compact, optional)
             AddSectionHeader(8, 128, "D — Phase 3 Armory & Story Preview");
-            AddActionButton(10, 140, 135, 12, "Equip Next Retro Blade", () =>
+            AddActionButton(10, 140, 100, 12, "Equip Next Retro Blade", () =>
             {
                 if (UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.EquipPreviewNextBlade();
                 else
                     DaggerfallUI.AddHUDText("Unique loot not ready.");
             });
-            AddActionButton(152, 140, 135, 12, "Open Chronicle & Contracts", () =>
+            AddActionButton(114, 140, 108, 12, "Open Chronicle & Contracts", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
             });
+            // Explicit close — always focusable so D-pad can reach it
+            AddActionButton(226, 140, 61, 12, "Close", () => CloseWindow());
 
             statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 154), string.Empty, panel);
             statusLabel.TextColor = new Color(0.75f, 0.88f, 1f);
@@ -106,11 +117,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             statusLabel.MaxWidth = (int)(width - 16);
 
             hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12),
-                "A Activate   B Back to Gameplay   D-Pad Navigate", panel);
+                "A Activate   B Back   D-Pad/Stick Navigate   Touch taps work", panel);
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;
             hintLabel.TextScale = 0.65f;
 
+            focusables.Clear();
+            for (int i = 0; i < focusButtons.Count; i++)
+                focusables.Add(focusButtons[i]);
+
+            focusIndex = 0;
+            gamepadFocusActive = false;
+            navigator.Reset();
+            ApplyFocusHighlight();
             RefreshStatus();
         }
 
@@ -129,12 +148,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             b.Label.TextScale = 0.65f;
             b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
             b.Label.ShadowColor = Color.clear;
-            b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.9f);
+            b.BackgroundColor = ButtonIdleBg;
             b.Outline.Enabled = true;
-            b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+            b.Outline.Color = ButtonIdleOutline;
+            b.UseFocus = true;
+            b.HasFocusOutlineColor = FocusGold;
+            b.LostFocusOutlineColor = ButtonIdleOutline;
             System.Action captured = action;
+            int buttonIndex = focusButtons.Count;
             b.OnMouseClick += (s, p) =>
             {
+                // Direct touch / mouse — select this button and fire without fighting gamepad focus
+                focusIndex = buttonIndex;
+                gamepadFocusActive = AndroidXboxGamepadAdapter.IsGamepadMode;
+                ApplyFocusHighlight();
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 if (captured != null)
                     captured();
@@ -146,7 +173,87 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            HandleGamepadNavigation();
             RefreshStatus();
+        }
+
+        void HandleGamepadNavigation()
+        {
+            if (focusButtons.Count == 0)
+                return;
+
+            // Touch mode: clear gamepad highlight so direct taps aren't visually contested
+            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            {
+                if (gamepadFocusActive)
+                {
+                    gamepadFocusActive = false;
+                    ClearFocusHighlight();
+                }
+                return;
+            }
+
+            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+                return;
+
+            if (!gamepadFocusActive)
+            {
+                gamepadFocusActive = true;
+                if (focusIndex < 0 || focusIndex >= focusButtons.Count)
+                    focusIndex = 0;
+                ApplyFocusHighlight();
+                navigator.Reset();
+            }
+
+            GamepadMapInput.SuppressVirtualCursor();
+
+            int dx, dy;
+            if (navigator.TryGetNavigationStep(out dx, out dy))
+            {
+                int next = GamepadMenuNavigator.FindNextIndex(focusables, focusIndex, dx, dy, wrap: true);
+                if (next != focusIndex)
+                {
+                    focusIndex = next;
+                    ApplyFocusHighlight();
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+            {
+                if (focusIndex >= 0 && focusIndex < focusButtons.Count && focusButtons[focusIndex] != null)
+                {
+                    focusButtons[focusIndex].TriggerMouseClick();
+                }
+            }
+        }
+
+        void ApplyFocusHighlight()
+        {
+            for (int i = 0; i < focusButtons.Count; i++)
+            {
+                Button b = focusButtons[i];
+                if (b == null)
+                    continue;
+                bool on = gamepadFocusActive && i == focusIndex;
+                b.Outline.Enabled = true;
+                b.Outline.Color = on ? FocusGold : ButtonIdleOutline;
+                b.BackgroundColor = on ? FocusFill : ButtonIdleBg;
+                if (on)
+                    SetFocus(b);
+            }
+        }
+
+        void ClearFocusHighlight()
+        {
+            for (int i = 0; i < focusButtons.Count; i++)
+            {
+                Button b = focusButtons[i];
+                if (b == null)
+                    continue;
+                b.Outline.Color = ButtonIdleOutline;
+                b.BackgroundColor = ButtonIdleBg;
+            }
         }
 
         void RefreshStatus()

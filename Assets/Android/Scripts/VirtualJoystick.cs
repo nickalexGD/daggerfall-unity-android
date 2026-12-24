@@ -47,6 +47,47 @@ namespace DaggerfallWorkshop.Game
 
         private int myTouchFingerID = -1;
 
+        static readonly List<VirtualJoystick> liveJoysticks = new List<VirtualJoystick>(4);
+
+        /// <summary>True while any movement VirtualJoystick is being dragged.</summary>
+        public static bool IsMovementJoystickTouching
+        {
+            get
+            {
+                for (int i = 0; i < liveJoysticks.Count; i++)
+                {
+                    VirtualJoystick j = liveJoysticks[i];
+                    if (j != null && j.isTouching && !j.isInMouseLookMode
+                        && j.verticalAxisAction == InputManager.AxisActions.MovementVertical)
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        public static void CancelAllTouches()
+        {
+            for (int i = 0; i < liveJoysticks.Count; i++)
+            {
+                VirtualJoystick j = liveJoysticks[i];
+                if (j != null && j.isTouching)
+                    j.OnPointerUp(null);
+            }
+        }
+
+        void OnEnable()
+        {
+            if (!liveJoysticks.Contains(this))
+                liveJoysticks.Add(this);
+        }
+
+        void OnDisable()
+        {
+            liveJoysticks.Remove(this);
+            if (isTouching)
+                OnPointerUp(null);
+        }
+
         void Start()
         {
             // get refs
@@ -70,6 +111,7 @@ namespace DaggerfallWorkshop.Game
         }
         void OnDestroy()
         {
+            liveJoysticks.Remove(this);
             AndroidScreenManager.ScreenResolutionChanged -= AndroidScreenManager_ScreenResolutionChanged;
         }
         // set size to half of the screen area
@@ -92,7 +134,9 @@ namespace DaggerfallWorkshop.Game
         }
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (Cursor.visible)
+            // Never block touch joysticks on mobile based on software cursor visibility.
+            // Desktop editor mouse-look still respects Cursor.visible.
+            if (Cursor.visible && !Application.isMobilePlatform)
                 return;
             CurrentPointerEventData = eventData;
             TouchStartPos = eventData.position;
@@ -141,14 +185,14 @@ namespace DaggerfallWorkshop.Game
             bool isMovementJoystick = verticalAxisAction == InputManager.AxisActions.MovementVertical;
             if (Mathf.Abs(inputVector.x) < deadzone.x && Mathf.Abs(inputVector.y) < deadzone.y)
                 inputVector = Vector2.zero;
-            // Soft cardinal snap is touch-only; skip when a physical gamepad is driving movement
+            // Soft cardinal snap is touch-only; skip when sticky mode is Gamepad
             else if (isMovementJoystick
-                && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                && !AndroidXboxGamepadAdapter.IsGamepadMode
                 && Mathf.Abs(inputVector.y) > 0.0001f
                 && Mathf.Abs(inputVector.x) / Mathf.Abs(inputVector.y) > 2.4142f)
                 inputVector.y = 0;
             else if (isMovementJoystick
-                && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                && !AndroidXboxGamepadAdapter.IsGamepadMode
                 && Mathf.Abs(inputVector.x) > 0.0001f
                 && Mathf.Abs(inputVector.y) / Mathf.Abs(inputVector.x) > 2.4142f)
                 inputVector.x = 0;
