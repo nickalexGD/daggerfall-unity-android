@@ -30,7 +30,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailEffect;
         TextLabel brewHint;
         TextLabel promptLabel;
+        TextLabel rangeLabel;
         Button brewBtn;
+        Button closeBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
 
         readonly List<Button> recipeButtons = new List<Button>();
         readonly List<TextLabel> recipeLabels = new List<TextLabel>();
@@ -66,6 +70,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(card);
 
             titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 4), "Potion Maker", ModernMenuStyle.GoldSoft, 0.85f);
+            titleLabel.Size = new Vector2(width - 62, 12);
+
+            closeBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 50, 3, 46, 12),
+                "✕ Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                CloseWindow();
+            };
 
             float leftW = width * 0.46f - 10f;
             float rightW = width * 0.54f - 10f;
@@ -78,6 +95,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             card.Components.Add(leftCol);
             ModernMenuStyle.Label(leftCol, new Vector2(4, 2), "Recipes", ModernMenuStyle.Gold, 0.6f);
+            rangeLabel = ModernMenuStyle.Label(leftCol, new Vector2(48, 2), string.Empty, ModernMenuStyle.MutedText, 0.45f);
+            rangeLabel.Size = new Vector2(leftW - 82, 10);
+
+            scrollUpBtn = ModernMenuStyle.MakeButton(
+                leftCol,
+                new Rect(leftW - 30, 1, 13, 11),
+                "▲",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollRecipes(-1);
+            };
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(
+                leftCol,
+                new Rect(leftW - 15, 1, 13, 11),
+                "▼",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollRecipes(1);
+            };
 
             rightCol = new Panel
             {
@@ -400,6 +443,59 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             RefreshDetail();
             RefreshPrompt();
+            RefreshScrollChrome();
+        }
+
+        void ScrollRecipes(int delta)
+        {
+            if (knownRecipes.Count <= VisibleRecipeRows)
+                return;
+            int maxOffset = Mathf.Max(0, knownRecipes.Count - VisibleRecipeRows);
+            int next = Mathf.Clamp(scrollOffset + delta, 0, maxOffset);
+            if (next == scrollOffset)
+                return;
+            scrollOffset = next;
+            if (focusIndex < scrollOffset)
+                focusIndex = scrollOffset;
+            if (focusIndex >= scrollOffset + VisibleRecipeRows)
+                focusIndex = scrollOffset + VisibleRecipeRows - 1;
+            RefreshAll();
+        }
+
+        void RefreshScrollChrome()
+        {
+            bool canScroll = knownRecipes.Count > VisibleRecipeRows;
+            bool canUp = canScroll && scrollOffset > 0;
+            bool canDown = canScroll && scrollOffset + VisibleRecipeRows < knownRecipes.Count;
+            SetScrollButtonState(scrollUpBtn, canUp, canScroll);
+            SetScrollButtonState(scrollDownBtn, canDown, canScroll);
+            if (rangeLabel != null)
+            {
+                if (knownRecipes.Count == 0)
+                    rangeLabel.Text = string.Empty;
+                else if (canScroll)
+                {
+                    int start = scrollOffset + 1;
+                    int end = Mathf.Min(knownRecipes.Count, scrollOffset + VisibleRecipeRows);
+                    rangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, knownRecipes.Count);
+                }
+                else
+                    rangeLabel.Text = string.Format("{0}", knownRecipes.Count);
+            }
+        }
+
+        static void SetScrollButtonState(Button button, bool active, bool visibleBtn)
+        {
+            if (button == null)
+                return;
+            button.Enabled = visibleBtn;
+            if (!visibleBtn)
+                return;
+            button.BackgroundColor = active
+                ? new Color(0.12f, 0.14f, 0.18f, 0.95f)
+                : new Color(0.08f, 0.09f, 0.12f, 0.55f);
+            button.Label.TextColor = active ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
+            button.Outline.Color = active ? ModernMenuStyle.Gold : new Color(0.35f, 0.38f, 0.42f, 0.45f);
         }
 
         void RefreshDetail()
@@ -479,7 +575,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "A/Y Brew Potion  ·  ↑↓ Select  ·  B Close",
-                "Tap recipe · Brew · Back Close");
+                "Tap recipe · Brew · ▲▼ Scroll · Close");
         }
 
         #endregion

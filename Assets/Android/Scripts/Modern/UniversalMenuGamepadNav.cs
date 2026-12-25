@@ -282,6 +282,14 @@ namespace DaggerfallWorkshop.Game
             if (!navigator.TryGetNavigationStep(out dx, out dy))
                 return;
 
+            DaggerfallQuestJournalWindow journal = window as DaggerfallQuestJournalWindow;
+            if (journal != null)
+            {
+                if (dy != 0)
+                    journal.ModernMoveFocus(dy);
+                return;
+            }
+
             // ListBox owns vertical when focused
             ListBox list = focused as ListBox;
             if (list != null && dy != 0 && dx == 0)
@@ -318,10 +326,21 @@ namespace DaggerfallWorkshop.Game
             // LT / RT — sliders or list/page scroll
             bool lt = AndroidXboxGamepadAdapter.LeftTrigger >= TriggerEdge;
             bool rt = AndroidXboxGamepadAdapter.RightTrigger >= TriggerEdge;
-            if (lt && !prevLeftTrigger)
-                AdjustFocusedValue(window, -1);
-            if (rt && !prevRightTrigger)
-                AdjustFocusedValue(window, 1);
+            DaggerfallQuestJournalWindow journalPage = window as DaggerfallQuestJournalWindow;
+            if (journalPage != null)
+            {
+                if (lt && !prevLeftTrigger)
+                    journalPage.ModernPage(-1);
+                if (rt && !prevRightTrigger)
+                    journalPage.ModernPage(1);
+            }
+            else
+            {
+                if (lt && !prevLeftTrigger)
+                    AdjustFocusedValue(window, -1);
+                if (rt && !prevRightTrigger)
+                    AdjustFocusedValue(window, 1);
+            }
             prevLeftTrigger = lt;
             prevRightTrigger = rt;
 
@@ -339,7 +358,11 @@ namespace DaggerfallWorkshop.Game
             // A — activate
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
-                ActivateFocused();
+                DaggerfallQuestJournalWindow journalActivate = window as DaggerfallQuestJournalWindow;
+                if (journalActivate != null)
+                    journalActivate.ModernActivateFocused();
+                else
+                    ActivateFocused();
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 return;
             }
@@ -603,6 +626,13 @@ namespace DaggerfallWorkshop.Game
         {
             ClearFocusVisuals(keepOverlay: true);
 
+            if (boundWindow is DaggerfallQuestJournalWindow)
+            {
+                if (focusRing != null)
+                    focusRing.Enabled = false;
+                return;
+            }
+
             if (focused == null || focusRing == null)
             {
                 if (focusRing != null)
@@ -660,8 +690,11 @@ namespace DaggerfallWorkshop.Game
 
             string extra = string.Empty;
             if (boundWindow is DaggerfallQuestJournalWindow)
-                extra = "  |  X Pin Quest";
-            else if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
+            {
+                legendLabel.Text = "D-Pad Quest  |  A Open  |  X Pin  |  LB/RB Category  |  LT/RT Page  |  B Back";
+                return;
+            }
+            if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
                 extra = "  |  LT/RT Adjust";
 
             legendLabel.Text = "A Select  |  B Back  |  LB/RB Tabs  |  LT/RT Scroll" + extra;

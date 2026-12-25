@@ -63,6 +63,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Button exitButton;
 
         protected bool isCloseWindowDeferred = false;
+        Panel modernFocusHighlight;
+        readonly List<Color> modernCachedLabelColors = new List<Color>();
+        int modernPendingFocus;
 
         public JournalDisplay DisplayMode { get; set; }
 
@@ -147,6 +150,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.Name                 = "exit_button";
             mainPanel.Components.Add(exitButton);
 
+            modernFocusHighlight = new Panel
+            {
+                Position = new Vector2(30, 38),
+                Size = new Vector2(238, 8),
+                BackgroundColor = new Color(0.85f, 0.65f, 0.15f, 0.28f),
+                Enabled = false
+            };
+            modernFocusHighlight.Outline.Enabled = true;
+            modernFocusHighlight.Outline.Color = new Color(1f, 0.82f, 0.28f, 0.95f);
+            mainPanel.Components.Add(modernFocusHighlight);
+
             questLogLabel                   = new MultiFormatTextLabel();
             questLogLabel.Position          = new Vector2(30, 38);
             questLogLabel.Size              = new Vector2(238, 138);
@@ -204,6 +218,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.OnPop();
             questMessages = null;
             questLogLabel.Clear();
+            if (modernFocusHighlight != null)
+                modernFocusHighlight.Enabled = false;
         }
 
         public override void Update()
@@ -239,7 +255,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         SetTextMessages();
                         break;
                 }
+                CacheModernLabelColors();
+                if (modernPendingFocus != 0)
+                {
+                    List<int> visible = GetModernVisibleEntries();
+                    if (visible.Count > 0)
+                        selectedEntry = modernPendingFocus > 0 ? visible[0] : visible[visible.Count - 1];
+                    modernPendingFocus = 0;
+                }
             }
+
+            ApplyModernFocusHighlight();
         }
 
         #endregion
@@ -263,7 +289,205 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             lastMessageIndex = NULLINT;
             currentMessageIndex = 0;
             selectedEntry = NULLINT;
+            if (modernFocusHighlight != null)
+                modernFocusHighlight.Enabled = false;
             DaggerfallUI.Instance.PlayOneShot(openJournal);
+        }
+
+        /// <summary>Gamepad D-pad — move focus between journal entries on the current page.</summary>
+        public void ModernMoveFocus(int delta)
+        {
+            if (delta == 0)
+                return;
+
+            List<int> visible = GetModernVisibleEntries();
+            if (visible.Count == 0)
+            {
+                selectedEntry = NULLINT;
+                ApplyModernFocusHighlight();
+                return;
+            }
+
+            int current = visible.IndexOf(selectedEntry);
+            if (current < 0)
+            {
+                selectedEntry = delta > 0 ? visible[0] : visible[visible.Count - 1];
+                ApplyModernFocusHighlight();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                return;
+            }
+
+            int next = current + delta;
+            if (next < 0)
+            {
+                if (currentMessageIndex > 0)
+                {
+                    currentMessageIndex -= 1;
+                    selectedEntry = NULLINT;
+                    lastMessageIndex = NULLINT;
+                    modernPendingFocus = -1;
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.PageTurn);
+                }
+                return;
+            }
+            if (next >= visible.Count)
+            {
+                int lastVisible = visible[visible.Count - 1];
+                if (lastVisible + 1 < messageCount)
+                {
+                    currentMessageIndex += 1;
+                    selectedEntry = NULLINT;
+                    lastMessageIndex = NULLINT;
+                    modernPendingFocus = 1;
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.PageTurn);
+                }
+                return;
+            }
+
+            selectedEntry = visible[next];
+            ApplyModernFocusHighlight();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>Gamepad A — open / select the focused journal entry.</summary>
+        public void ModernActivateFocused()
+        {
+            ModernEnsureFocus();
+            if (selectedEntry < 0)
+                return;
+
+            if (DisplayMode == JournalDisplay.ActiveQuests)
+            {
+                if (questMessages == null || selectedEntry >= questMessages.Count)
+                    return;
+                HandleQuestClicks(questMessages[selectedEntry]);
+                return;
+            }
+
+            if (entryLineMap == null || questLogLabel == null)
+                return;
+            int line = entryLineMap.IndexOf(selectedEntry);
+            if (line < 0)
+                return;
+            float lineH = questLogLabel.LineHeight > 0 ? questLogLabel.LineHeight : 8f;
+            HandleClick(new Vector2(4f, line * lineH + 1f));
+        }
+
+        /// <summary>Gamepad LT/RT — page journal entries.</summary>
+        public void ModernPage(int delta)
+        {
+            if (delta < 0)
+            {
+                if (currentMessageIndex - 1 >= 0)
+                {
+                    currentMessageIndex -= 1;
+                    selectedEntry = NULLINT;
+                    lastMessageIndex = NULLINT;
+                    modernPendingFocus = -1;
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.PageTurn);
+                }
+            }
+            else if (delta > 0)
+            {
+                if (currentMessageIndex + 1 < messageCount)
+                {
+                    currentMessageIndex += 1;
+                    selectedEntry = NULLINT;
+                    lastMessageIndex = NULLINT;
+                    modernPendingFocus = 1;
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.PageTurn);
+                }
+            }
+        }
+
+        void ModernEnsureFocus()
+        {
+            List<int> visible = GetModernVisibleEntries();
+            if (visible.Count == 0)
+            {
+                selectedEntry = NULLINT;
+                return;
+            }
+            if (selectedEntry < 0 || !visible.Contains(selectedEntry))
+                selectedEntry = visible[0];
+            ApplyModernFocusHighlight();
+        }
+
+        List<int> GetModernVisibleEntries()
+        {
+            var visible = new List<int>();
+            if (entryLineMap == null)
+                return visible;
+            for (int i = 0; i < entryLineMap.Count; i++)
+            {
+                int entry = entryLineMap[i];
+                if (entry < 0)
+                    continue;
+                if (!visible.Contains(entry))
+                    visible.Add(entry);
+            }
+            return visible;
+        }
+
+        void CacheModernLabelColors()
+        {
+            modernCachedLabelColors.Clear();
+            if (questLogLabel == null || questLogLabel.TextLabels == null)
+                return;
+            for (int i = 0; i < questLogLabel.TextLabels.Count; i++)
+            {
+                TextLabel label = questLogLabel.TextLabels[i];
+                modernCachedLabelColors.Add(label != null ? label.TextColor : Color.white);
+            }
+        }
+
+        void ApplyModernFocusHighlight()
+        {
+            if (modernFocusHighlight != null)
+                modernFocusHighlight.Enabled = false;
+
+            if (questLogLabel == null || questLogLabel.TextLabels == null)
+                return;
+
+            int labelCount = questLogLabel.TextLabels.Count;
+            for (int i = 0; i < labelCount; i++)
+            {
+                TextLabel label = questLogLabel.TextLabels[i];
+                if (label == null)
+                    continue;
+                if (i < modernCachedLabelColors.Count)
+                    label.TextColor = modernCachedLabelColors[i];
+            }
+
+            if (selectedEntry < 0 || entryLineMap == null)
+                return;
+
+            int firstLine = -1;
+            int lastLine = -1;
+            int mapCount = Mathf.Min(entryLineMap.Count, labelCount);
+            Color focusGold = new Color(1f, 0.82f, 0.28f, 1f);
+            for (int i = 0; i < mapCount; i++)
+            {
+                if (entryLineMap[i] != selectedEntry)
+                    continue;
+                if (firstLine < 0)
+                    firstLine = i;
+                lastLine = i;
+                if (questLogLabel.TextLabels[i] != null)
+                    questLogLabel.TextLabels[i].TextColor = focusGold;
+            }
+
+            if (modernFocusHighlight == null || firstLine < 0)
+                return;
+
+            float lineH = questLogLabel.LineHeight > 0 ? questLogLabel.LineHeight : 8f;
+            modernFocusHighlight.Position = new Vector2(
+                questLogLabel.Position.x,
+                questLogLabel.Position.y + firstLine * lineH);
+            modernFocusHighlight.Size = new Vector2(
+                questLogLabel.Size.x,
+                Mathf.Max(lineH, (lastLine - firstLine + 1) * lineH));
+            modernFocusHighlight.Enabled = true;
         }
 
         /// <summary>
@@ -283,6 +507,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
+            ModernEnsureFocus();
             int index = selectedEntry;
             if (index < 0 || index >= questMessages.Count)
                 index = currentMessageIndex;

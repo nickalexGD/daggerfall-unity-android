@@ -23,6 +23,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel speakerLabel;
         TextLabel bodyLabel;
         TextLabel hintLabel;
+        Button closeBtn;
         readonly List<Button> choiceButtons = new List<Button>();
         int focusIndex;
         float nextStick;
@@ -73,6 +74,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             speakerLabel.TextColor = Gold;
             speakerLabel.ShadowColor = Color.clear;
             speakerLabel.TextScale = 0.85f;
+            speakerLabel.MaxWidth = (int)(panelWidth - 62);
+
+            closeBtn = ModernMenuStyle.MakeButton(
+                panel,
+                new Rect(panelWidth - 50, 3, 46, 12),
+                "✕ Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                CancelWindow();
+            };
 
             divider = new Panel
             {
@@ -91,10 +105,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bodyLabel.MaxWidth = (int)(panelWidth - 16);
 
             hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, panelHeight - 12),
-                "D-Pad/Stick Navigate   A Confirm   B Back", panel);
+                string.Empty, panel);
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;
             hintLabel.TextScale = 0.62f;
+            hintLabel.Size = new Vector2(panelWidth - 16, 10);
+            RefreshFooter();
 
             RebuildContent();
         }
@@ -106,7 +122,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             choiceButtons.Clear();
             focusIndex = 0;
 
-            speakerLabel.Text = Truncate(stage.Title ?? "Dragonling", 48);
+            speakerLabel.Text = Truncate(stage.Title ?? "Dragonling", 42);
+            speakerLabel.MaxWidth = (int)(panelWidth - 62);
+            if (closeBtn != null)
+                closeBtn.Position = new Vector2(panelWidth - 50, 3);
             bodyLabel.Text = stage.Body ?? string.Empty;
 
             float bodyStartY = 20f;
@@ -138,7 +157,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 panelHeight = Mathf.Min(needed, 190f);
                 panel.Size = new Vector2(panelWidth, panelHeight);
                 hintLabel.Position = new Vector2(8, panelHeight - 12);
+                hintLabel.Size = new Vector2(panelWidth - 16, 10);
             }
+            RefreshFooter();
 
             float y = choicesStartY;
             if (stage.Choices != null)
@@ -168,6 +189,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            RefreshFooter();
             if (choiceButtons.Count == 0)
                 return;
             if (Time.unscaledTime < ignoreInputUntil)
@@ -208,6 +230,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (DragonParleyController.Instance != null)
                 DragonParleyController.Instance.OnParleyCancelled();
             base.CancelWindow();
+        }
+
+        void RefreshFooter()
+        {
+            if (hintLabel == null)
+                return;
+            hintLabel.Text = ModernMenuStyle.GamepadPrompt(
+                "D-Pad/Stick Navigate   A Confirm   B Back",
+                "Tap choice  ·  Close");
         }
 
         void RefreshFocus()

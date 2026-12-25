@@ -65,6 +65,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel subtitleLabel;
         TextLabel footerLabel;
         TextLabel pageLabel;
+        Button closeBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
 
         readonly Button[] tabButtons = new Button[TabCount];
         readonly Panel[] tabUnderlines = new Panel[TabCount];
@@ -118,12 +121,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(panel);
 
             titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Chronicle — Story Quests", GoldSoft, 0.82f);
+            titleLabel.Size = new Vector2(width - 62, 10);
             subtitleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 13),
                 "Branching Iliac Bay storylines & world status. Open Journal for vanilla guild & main quests.",
                 ModernMenuStyle.MutedText, 0.42f);
             subtitleLabel.Size = new Vector2(width - 16, 10);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
+
+            closeBtn = ModernMenuStyle.MakeButton(
+                panel,
+                new Rect(width - 50, 3, 46, 12),
+                "✕ Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                CloseWindow();
+            };
 
             BuildTabBar(width);
 
@@ -144,12 +160,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             panel.Components.Add(leftColumn);
 
             pageLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, 2), string.Empty, GoldSoft, 0.48f);
-            pageLabel.Size = new Vector2(leftW - 8, 8);
+            pageLabel.Size = new Vector2(leftW - 36, 8);
+
+            scrollUpBtn = ModernMenuStyle.MakeButton(
+                leftColumn,
+                new Rect(leftW - 30, 1, 13, 10),
+                "▲",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollList(-1);
+            };
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(
+                leftColumn,
+                new Rect(leftW - 15, 1, 13, 10),
+                "▼",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollList(1);
+            };
 
             listHost = new Panel
             {
-                Position = new Vector2(0, 11),
-                Size = new Vector2(leftW, contentH - 11),
+                Position = new Vector2(0, 12),
+                Size = new Vector2(leftW, contentH - 12),
                 BackgroundColor = Color.clear,
             };
             leftColumn.Components.Add(listHost);
@@ -274,6 +314,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            RefreshFooter();
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
@@ -726,14 +767,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listHost.Components.Remove(rowButtons[i]);
             rowButtons.Clear();
 
-            int pageCount = Mathf.Max(1, (listEntries.Count + MaxVisibleRows - 1) / MaxVisibleRows);
-            int page = listOffset / MaxVisibleRows;
             if (pageLabel != null)
             {
-                pageLabel.Text = listEntries.Count > MaxVisibleRows
-                    ? string.Format("{0}/{1}", page + 1, pageCount)
-                    : (listEntries.Count == 0 ? "Empty" : string.Format("{0}", listEntries.Count));
+                if (listEntries.Count == 0)
+                    pageLabel.Text = "Empty";
+                else if (listEntries.Count > MaxVisibleRows)
+                {
+                    int start = listOffset + 1;
+                    int end = Mathf.Min(listEntries.Count, listOffset + MaxVisibleRows);
+                    pageLabel.Text = string.Format("{0}–{1} of {2}", start, end, listEntries.Count);
+                }
+                else
+                    pageLabel.Text = string.Format("{0}", listEntries.Count);
             }
+            RefreshScrollButtons();
 
             float y = 2f;
             float rowW = listHost.Size.x - 8f;
@@ -764,6 +811,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 y += 18f;
             }
             RefreshListFocus();
+        }
+
+        void RefreshScrollButtons()
+        {
+            bool canScroll = listEntries.Count > MaxVisibleRows;
+            bool canUp = canScroll && listOffset > 0;
+            bool canDown = canScroll && listOffset + MaxVisibleRows < listEntries.Count;
+            SetScrollButtonState(scrollUpBtn, canUp, canScroll);
+            SetScrollButtonState(scrollDownBtn, canDown, canScroll);
+        }
+
+        static void SetScrollButtonState(Button button, bool active, bool visible)
+        {
+            if (button == null)
+                return;
+            button.Enabled = visible;
+            if (!visible)
+                return;
+            button.BackgroundColor = active
+                ? new Color(0.12f, 0.14f, 0.18f, 0.95f)
+                : new Color(0.08f, 0.09f, 0.12f, 0.55f);
+            button.Label.TextColor = active ? GoldSoft : ModernMenuStyle.MutedText;
+            button.Outline.Color = active ? Gold : new Color(0.35f, 0.38f, 0.42f, 0.45f);
         }
 
         void RefreshListFocus()
@@ -1028,8 +1098,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (footerLabel == null)
                 return;
             footerLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "D-Pad: Select  |  LB/RB: Tabs  |  A: Action  |  X: Track  |  B: Exit",
-                "Tap or D-Pad: Select  |  LB/RB or Tap Tabs  |  B / Close: Exit");
+                "D-Pad: Select  |  LB/RB: Tabs  |  LT/RT: Page  |  A: Action  |  X: Track  |  B: Exit",
+                "Tap row / tabs  ·  ▲▼ Page  ·  Close");
         }
     }
 }
