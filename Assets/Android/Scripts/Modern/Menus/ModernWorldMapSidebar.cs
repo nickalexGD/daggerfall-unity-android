@@ -15,21 +15,28 @@ using DaggerfallWorkshop.Utility;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Left travel-map sidebar: Quests / Recent / Favorites → fast-travel confirmation.
+    /// Left travel-map sidebar: Quests / Recent / Favorites / Dungeons → fast-travel confirmation.
+    /// Dungeons tab reads DungeonTrackerStore (Retreated → Visited → Cleared) with readiness subtitles.
     /// </summary>
     public class ModernWorldMapSidebar : MonoBehaviour
     {
-        enum Tab { Quests, Recent, Favorites }
+        enum Tab { Quests, Recent, Favorites, Dungeons }
+
+        const int TabCount = 4;
+        const float SideW = 104f; // widened for 4 clean tab buttons (Z Fold 8 native 320×200)
 
         DaggerfallTravelMapWindow bound;
         Panel root;
         Panel sidebar;
         Panel collapsedTab;
         TextLabel headerLabel;
-        TextLabel tabLabel;
         TextLabel hintLabel;
+        Button statusCycleBtn;
+        readonly List<Button> tabButtons = new List<Button>();
         readonly List<Button> rows = new List<Button>();
+        readonly List<TextLabel> rowSubtitles = new List<TextLabel>();
         readonly List<ModernTravelDestEntry> entries = new List<ModernTravelDestEntry>();
+        readonly List<DungeonTrackEntry> dungeonEntries = new List<DungeonTrackEntry>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         Tab tab = Tab.Quests;
         int focusIndex;
@@ -77,7 +84,7 @@ namespace DaggerfallWorkshop.Game
                 else
                 {
                     int delta = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB) ? 1 : -1;
-                    tab = (Tab)(((int)tab + 3 + delta) % 3);
+                    tab = (Tab)(((int)tab + TabCount + delta) % TabCount);
                     focusIndex = 0;
                     RebuildList();
                 }
@@ -89,26 +96,33 @@ namespace DaggerfallWorkshop.Game
             if (!expanded)
                 return;
 
-            RefreshTabLabel();
+            RefreshTabButtons();
+            RefreshHint();
 
             if (!sidebarOwnsInput)
                 return;
 
             GamepadMapInput.SuppressVirtualCursor();
 
+            int listCount = ActiveListCount();
             int dx, dy;
-            if (navigator.TryGetNavigationStep(out dx, out dy) && dy != 0 && entries.Count > 0)
+            if (navigator.TryGetNavigationStep(out dx, out dy) && dy != 0 && listCount > 0)
             {
-                focusIndex = (focusIndex + dy + entries.Count) % entries.Count;
+                focusIndex = (focusIndex + dy + listCount) % listCount;
                 RefreshFocus();
             }
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && entries.Count > 0)
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && listCount > 0)
             {
                 ModernMenuStyle.ConsumeA();
-                TravelTo(entries[focusIndex]);
+                ActivateFocused();
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX) && tab == Tab.Dungeons && listCount > 0)
+            {
+                ModernMenuStyle.ConsumeX();
+                CycleDungeonStatusFocused();
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY) && tab != Tab.Dungeons)
             {
                 ModernMenuStyle.ConsumeY();
                 ToggleFavoriteFocused();
@@ -136,20 +150,60 @@ namespace DaggerfallWorkshop.Game
             };
             map.NativePanel.Components.Add(root);
 
-            float sideW = 90f; // ~28% of 320
             sidebar = new Panel
             {
                 Position = new Vector2(2, 14),
-                Size = new Vector2(sideW, 170),
+                Size = new Vector2(SideW, 170),
                 BackgroundColor = ModernMenuStyle.SidebarBg
             };
             sidebar.Outline.Enabled = true;
             sidebar.Outline.Color = ModernMenuStyle.Gold;
             root.Components.Add(sidebar);
 
-            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 3), "Destinations", ModernMenuStyle.GoldSoft, 0.7f);
-            tabLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 14), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            hintLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 158), "A Travel  Y ★  B Hide", ModernMenuStyle.MutedText, 0.55f);
+            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.65f);
+
+            // Four equal-width tab chips — zero clipping on 4:3 and 16:10 native space
+            string[] tabNames = { "Qsts", "Rec", "Favs", "Dngs" };
+            float tabPad = 3f;
+            float tabGap = 2f;
+            float tabW = (SideW - tabPad * 2f - tabGap * (TabCount - 1)) / TabCount;
+            float tabH = 11f;
+            float tabY = 13f;
+            for (int i = 0; i < TabCount; i++)
+            {
+                float x = tabPad + i * (tabW + tabGap);
+                Button tb = DaggerfallUI.AddButton(new Rect(x, tabY, tabW, tabH), sidebar);
+                tb.BackgroundColor = ModernMenuStyle.SidebarBg;
+                tb.Outline.Enabled = true;
+                tb.Outline.Color = ModernMenuStyle.Gold;
+                tb.Label.Text = tabNames[i];
+                tb.Label.TextColor = ModernMenuStyle.MutedText;
+                tb.Label.ShadowColor = Color.clear;
+                tb.Label.TextScale = 0.5f;
+                tb.Label.HorizontalAlignment = HorizontalAlignment.Center;
+                int capturedTab = i;
+                tb.OnMouseClick += (s, p) =>
+                {
+                    tab = (Tab)capturedTab;
+                    focusIndex = 0;
+                    RebuildList();
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                };
+                tabButtons.Add(tb);
+            }
+
+            hintLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 158), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+
+            // Touch affordance for status cycle on Dungeons tab (gamepad uses X)
+            statusCycleBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 36, 156, 32, 12), "Stat", Color.clear);
+            statusCycleBtn.Label.TextScale = 0.48f;
+            statusCycleBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            statusCycleBtn.OnMouseClick += (s, p) =>
+            {
+                if (tab == Tab.Dungeons)
+                    CycleDungeonStatusFocused();
+            };
+            statusCycleBtn.Enabled = false;
 
             collapsedTab = ModernMenuStyle.MakeButton(root, new Rect(2, 80, 16, 40), "▸", ModernMenuStyle.SidebarBg);
             collapsedTab.OnMouseClick += (s, p) =>
@@ -159,27 +213,32 @@ namespace DaggerfallWorkshop.Game
             };
             collapsedTab.Enabled = false;
 
-            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(sideW - 16, 2, 12, 10), "◂", Color.clear);
+            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 16, 2, 12, 10), "◂", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
-            for (int i = 0; i < 12; i++)
+            // Rows start below tab chips; dungeon rows use taller height for subtitle
+            const int rowCount = 8;
+            for (int i = 0; i < rowCount; i++)
             {
-                float y = 26 + i * 10.5f;
-                Button row = DaggerfallUI.AddButton(new Rect(3, y, sideW - 6, 10), sidebar);
+                float y = 27f + i * 15.5f;
+                Button row = DaggerfallUI.AddButton(new Rect(3, y, SideW - 6, 14.5f), sidebar);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
                 {
-                    if (captured < entries.Count)
+                    if (captured < ActiveListCount())
                     {
                         focusIndex = captured;
                         RefreshFocus();
-                        TravelTo(entries[focusIndex]);
+                        ActivateFocused();
                     }
                 };
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(1, 1), string.Empty, ModernMenuStyle.BodyText, 0.55f);
+
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.52f);
+                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.45f);
                 row.Tag = label;
                 rows.Add(row);
+                rowSubtitles.Add(sub);
             }
 
             RebuildList();
@@ -197,10 +256,13 @@ namespace DaggerfallWorkshop.Game
             sidebar = null;
             collapsedTab = null;
             headerLabel = null;
-            tabLabel = null;
             hintLabel = null;
+            statusCycleBtn = null;
+            tabButtons.Clear();
             rows.Clear();
+            rowSubtitles.Clear();
             entries.Clear();
+            dungeonEntries.Clear();
             bound = null;
             sidebarOwnsInput = false;
         }
@@ -208,6 +270,7 @@ namespace DaggerfallWorkshop.Game
         void RebuildList()
         {
             entries.Clear();
+            dungeonEntries.Clear();
             switch (tab)
             {
                 case Tab.Quests:
@@ -219,11 +282,21 @@ namespace DaggerfallWorkshop.Game
                 case Tab.Favorites:
                     entries.AddRange(ModernTravelDestStore.LoadFavorites());
                     break;
+                case Tab.Dungeons:
+                    dungeonEntries.AddRange(DungeonTrackerStore.LoadSortedForSidebar());
+                    break;
             }
-            if (focusIndex >= entries.Count)
-                focusIndex = Mathf.Max(0, entries.Count - 1);
-            RefreshTabLabel();
+            int count = ActiveListCount();
+            if (focusIndex >= count)
+                focusIndex = Mathf.Max(0, count - 1);
+            RefreshTabButtons();
+            RefreshHint();
             RefreshFocus();
+        }
+
+        int ActiveListCount()
+        {
+            return tab == Tab.Dungeons ? dungeonEntries.Count : entries.Count;
         }
 
         void CollectQuestDestinations()
@@ -250,12 +323,53 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        void RefreshTabLabel()
+        void RefreshTabButtons()
         {
-            if (tabLabel == null)
+            for (int i = 0; i < tabButtons.Count; i++)
+            {
+                Button tb = tabButtons[i];
+                bool active = (int)tab == i;
+                tb.BackgroundColor = active ? ModernMenuStyle.FocusFill : ModernMenuStyle.SidebarBg;
+                tb.Label.TextColor = active ? ModernMenuStyle.FocusGold : ModernMenuStyle.MutedText;
+                tb.Outline.Color = active ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+            }
+            if (headerLabel != null)
+            {
+                string name = TabDisplayName(tab);
+                int count = ActiveListCount();
+                headerLabel.Text = DungeonTrackerStore.TruncateEllipsis(
+                    string.Format("{0} ({1})", name, count), 18);
+            }
+        }
+
+        void RefreshHint()
+        {
+            if (hintLabel == null)
                 return;
-            string name = tab == Tab.Quests ? "Quests" : (tab == Tab.Recent ? "Recent" : "Favorites");
-            tabLabel.Text = string.Format("{0}  ({1})", name, entries.Count);
+            bool dungeons = tab == Tab.Dungeons;
+            if (statusCycleBtn != null)
+                statusCycleBtn.Enabled = dungeons;
+            if (dungeons)
+            {
+                // Keep hint short so it never collides with the Status chip on the right
+                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  X  B Hide", "Tap Travel");
+            }
+            else
+            {
+                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  Y ★  B Hide", "Tap Travel · Y ★");
+            }
+        }
+
+        static string TabDisplayName(Tab t)
+        {
+            switch (t)
+            {
+                case Tab.Quests: return "Quests";
+                case Tab.Recent: return "Recent";
+                case Tab.Favorites: return "Favorites";
+                case Tab.Dungeons: return "Dungeons";
+                default: return "Destinations";
+            }
         }
 
         void RefreshFocus()
@@ -264,25 +378,96 @@ namespace DaggerfallWorkshop.Game
             {
                 Button row = rows[i];
                 TextLabel label = row.Tag as TextLabel;
-                if (i >= entries.Count)
+                TextLabel sub = i < rowSubtitles.Count ? rowSubtitles[i] : null;
+
+                if (i >= ActiveListCount())
                 {
                     row.Enabled = false;
+                    if (sub != null)
+                        sub.Text = string.Empty;
                     continue;
                 }
+
                 row.Enabled = true;
-                ModernTravelDestEntry e = entries[i];
-                string text = string.IsNullOrEmpty(e.RegionName)
-                    ? e.LocationName
-                    : string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                if (text.Length > 22)
-                    text = text.Substring(0, 21) + "…";
-                if (label != null)
+                bool focused = i == focusIndex;
+                row.BackgroundColor = focused ? ModernMenuStyle.FocusFill : Color.clear;
+
+                if (tab == Tab.Dungeons)
                 {
-                    label.Text = text;
-                    label.TextColor = i == focusIndex ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                    DungeonTrackEntry d = dungeonEntries[i];
+                    string name = DungeonTrackerStore.TruncateEllipsis(d.LocationName ?? string.Empty, 18);
+                    string tag = DungeonTrackerStore.GetStatusTag(d);
+                    Color statusCol = DungeonTrackerStore.GetStatusColor(d);
+                    if (label != null)
+                    {
+                        label.Text = name;
+                        label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                    }
+                    if (sub != null)
+                    {
+                        string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
+                        // Tag + readiness on one subtitle line, truncated cleanly
+                        string line = string.Format("{0} · {1}", tag, ready);
+                        sub.Text = DungeonTrackerStore.TruncateEllipsis(line, 26);
+                        sub.TextColor = focused
+                            ? Color.Lerp(statusCol, ModernMenuStyle.FocusGold, 0.35f)
+                            : statusCol;
+                    }
                 }
-                row.BackgroundColor = i == focusIndex ? ModernMenuStyle.FocusFill : Color.clear;
+                else
+                {
+                    ModernTravelDestEntry e = entries[i];
+                    string text = string.IsNullOrEmpty(e.RegionName)
+                        ? e.LocationName
+                        : string.Format("{0}, {1}", e.LocationName, e.RegionName);
+                    text = DungeonTrackerStore.TruncateEllipsis(text, 22);
+                    if (label != null)
+                    {
+                        label.Text = text;
+                        label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                    }
+                    if (sub != null)
+                    {
+                        sub.Text = string.Empty;
+                    }
+                }
             }
+        }
+
+        void ActivateFocused()
+        {
+            if (tab == Tab.Dungeons)
+            {
+                if (focusIndex < 0 || focusIndex >= dungeonEntries.Count)
+                    return;
+                DungeonTrackEntry d = dungeonEntries[focusIndex];
+                TravelTo(new ModernTravelDestEntry
+                {
+                    RegionName = d.RegionName ?? string.Empty,
+                    LocationName = d.LocationName,
+                    MapId = d.MapId
+                });
+            }
+            else
+            {
+                if (focusIndex < 0 || focusIndex >= entries.Count)
+                    return;
+                TravelTo(entries[focusIndex]);
+            }
+        }
+
+        void CycleDungeonStatusFocused()
+        {
+            if (focusIndex < 0 || focusIndex >= dungeonEntries.Count)
+                return;
+            DungeonTrackEntry d = dungeonEntries[focusIndex];
+            DungeonTrackerStore.CycleStatus(d);
+            string msg = string.Format("{0}: {1}", d.LocationName, DungeonTrackerStore.GetStatusTag(d));
+            if (ModernQuestToast.Instance != null)
+                ModernQuestToast.Show(msg, 2.8f);
+            else
+                DaggerfallUI.AddHUDText(msg);
+            RebuildList();
         }
 
         void ToggleFavoriteFocused()
