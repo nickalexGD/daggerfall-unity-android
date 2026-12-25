@@ -608,6 +608,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     {
         public static bool OpenLabAfterSpawn { get; set; }
 
+        /// <summary>
+        /// One-shot: skip Privateer's Hold wake-up scroll (quest _BRISIEN say 1025)
+        /// so Watcher can open Playtest Lab as soon as the HUD is ready.
+        /// Set only by <see cref="StartJacariPlaytestSession"/>; normal New Game untouched.
+        /// </summary>
+        public static bool SuppressPrivateersHoldIntroOnce { get; set; }
+
         public static void StartJacariPlaytestSession()
         {
             if (GameManager.Instance == null || GameManager.Instance.StartGameBehaviour == null)
@@ -618,6 +625,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             ModernQuestStateStore.EnterEphemeralPreviewSession();
             OpenLabAfterSpawn = true;
+            SuppressPrivateersHoldIntroOnce = true;
 
             var start = GameManager.Instance.StartGameBehaviour;
             start.CharacterDocument = JacariVincentPreset.Build();
@@ -679,6 +687,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return;
 
                 OpenLabAfterSpawn = false;
+                // Do not clear SuppressPrivateersHoldIntroOnce here - quest tick may run after
+                // this frame; ShowMessagePopup consumes it when say 1025 fires.
                 OpenLabWindow();
             }
         }

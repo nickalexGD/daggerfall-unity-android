@@ -156,6 +156,12 @@ namespace DaggerfallWorkshop.Game
                 return;
             if (!IsPrivateersHold())
                 return;
+            // Ephemeral Playtest Lab / Visual Showcase sessions: no guided tutorial card or toast
+            // competing with the lab/showcase window after spawn.
+            if (ModernQuestStateStore.IsEphemeralPreviewSession
+                || PlaytestLabLauncher.OpenLabAfterSpawn
+                || PlaytestLabLauncher.SuppressPrivateersHoldIntroOnce)
+                return;
 
             active = true;
             step = Step.MoveLook;

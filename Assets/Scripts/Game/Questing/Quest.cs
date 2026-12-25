@@ -776,6 +776,17 @@ namespace DaggerfallWorkshop.Game.Questing
         {
             const int chunkSize = 22;
 
+            // Playtest Lab ephemeral launch: skip Privateer's Hold wake-up scroll
+            // ("You wake and look around the room...") so the lab opens with zero intro UI.
+            // Consumes one-shot flag; normal New Game / Quick Start / Showcase keep the scroll.
+            if (id == 1025
+                && string.Equals(QuestName, "_BRISIEN", StringComparison.OrdinalIgnoreCase)
+                && PlaytestLabLauncher.SuppressPrivateersHoldIntroOnce)
+            {
+                PlaytestLabLauncher.SuppressPrivateersHoldIntroOnce = false;
+                return null;
+            }
+
             // Get message resource
             Message message = GetMessage(id);
             if (message == null)

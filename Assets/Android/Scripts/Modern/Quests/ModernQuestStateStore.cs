@@ -169,6 +169,8 @@ namespace DaggerfallWorkshop.Game
         public static void ExitEphemeralPreviewSession()
         {
             pendingEphemeralNewGame = false;
+            // Always clear playtest intro-skip so a later real New Game keeps the wake-up scroll.
+            UserInterfaceWindows.PlaytestLabLauncher.SuppressPrivateersHoldIntroOnce = false;
             if (!IsEphemeralPreviewSession)
                 return;
             IsEphemeralPreviewSession = false;
