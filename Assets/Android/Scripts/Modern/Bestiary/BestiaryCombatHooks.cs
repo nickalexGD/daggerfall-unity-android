@@ -56,6 +56,8 @@ namespace DaggerfallWorkshop.Game
         public static void OnPlayerAttackedBy(DaggerfallEntityBehaviour source)
         {
             BestiaryStore.NotifyEnemyEngaged(source);
+            // Keep the HUD target bar on the attacker after they land a melee hit.
+            CombatFeedback.MarkEnemyEngaged(source);
         }
     }
 }

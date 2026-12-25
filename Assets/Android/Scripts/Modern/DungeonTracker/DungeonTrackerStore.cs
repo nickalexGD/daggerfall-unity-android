@@ -61,10 +61,29 @@ namespace DaggerfallWorkshop.Game
 
         static List<DungeonTrackEntry> cache;
         static bool dirty;
+        static bool ephemeralMode;
 
         public static string MakeKey(int regionIndex, string locationName)
         {
             return string.Format("{0}:{1}", regionIndex, locationName ?? string.Empty);
+        }
+
+        /// <summary>Visual Preview: clean in-memory slate, no PlayerPrefs I/O.</summary>
+        public static void EnterEphemeralMode()
+        {
+            ephemeralMode = true;
+            cache = new List<DungeonTrackEntry>();
+            dirty = false;
+        }
+
+        /// <summary>Leave Visual Preview; next EnsureCache reads persistent data again.</summary>
+        public static void ExitEphemeralMode()
+        {
+            if (!ephemeralMode)
+                return;
+            ephemeralMode = false;
+            cache = null;
+            dirty = false;
         }
 
         public static List<DungeonTrackEntry> LoadAll()
@@ -386,6 +405,14 @@ namespace DaggerfallWorkshop.Game
             if (cache != null)
                 return;
             cache = new List<DungeonTrackEntry>();
+
+            // Visual Preview never reads the player's persistent dungeon tracker.
+            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
+            {
+                ephemeralMode = true;
+                return;
+            }
+
             try
             {
                 string json = PlayerPrefs.GetString(PrefsKey, string.Empty);
@@ -412,6 +439,12 @@ namespace DaggerfallWorkshop.Game
         {
             if (!dirty)
                 return;
+            // Never write PlayerPrefs during Visual Preview.
+            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
+            {
+                dirty = false;
+                return;
+            }
             try
             {
                 var blob = new DungeonTrackList { Items = cache ?? new List<DungeonTrackEntry>() };

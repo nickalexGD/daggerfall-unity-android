@@ -643,6 +643,9 @@ namespace DaggerfallWorkshop.Game
                     if (floatPos == Vector3.zero)
                         floatPos = CombatFeedback.GetEntityAnchor(entityBehaviour);
 
+                    // Any combat contact (hit / block / miss / immune) engages the target bar.
+                    CombatFeedback.MarkEnemyEngaged(entityBehaviour);
+
                     if (CombatFeedback.LastHitWasIneffective)
                     {
                         CombatFeedback.Spawn(floatPos, 0, CombatTextKind.Ineffective);
@@ -659,7 +662,6 @@ namespace DaggerfallWorkshop.Game
                             ? CombatTextKind.CriticalOrBackstab
                             : CombatTextKind.PhysicalDamage;
                         CombatFeedback.Spawn(floatPos, damage, kind);
-                        CombatFeedback.MarkEnemyDamaged(entityBehaviour);
                         CombatJuiceController.OnPlayerDealtMeleeHit(damage,
                             CombatFeedback.LastHitWasBackstab || CombatFeedback.LastHitWasCriticalStrike);
                         UniqueLootManager.OnMeleeHit(enemyEntity, damage, strikingWeapon,

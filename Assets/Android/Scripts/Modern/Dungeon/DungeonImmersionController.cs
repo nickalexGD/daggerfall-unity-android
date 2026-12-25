@@ -107,8 +107,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             BlendAtmosphere();
-            UpdatePlayerTorchFlicker();
-            UpdateBrazierFlicker();
+            // Player torch + dungeon fire point lights stay vanilla DFU — no range/intensity pulse.
             UpdateAmbientSoundscape();
         }
 
@@ -139,13 +138,11 @@ namespace DaggerfallWorkshop.Game
 
             ApplyFogImmediate();
             ApplyAmbientImmediate();
-            CollectDungeonLights();
-            CapturePlayerTorch();
+            // Do not capture/modify player torch or dungeon fire lights — keep vanilla DFU lighting.
             SetupReverb();
             SetupAmbientAudio();
 
             active = true;
-            lightRefreshTimer = 0f;
             ambientTimer = 0f;
             ambientWait = Random.Range(AmbientMinWait, AmbientMaxWait);
         }
@@ -163,7 +160,6 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            RestorePlayerTorch();
             ClearFlickerLists();
             DisableReverb();
             StopAmbientAudio();
@@ -251,117 +247,14 @@ namespace DaggerfallWorkshop.Game
 
         #endregion
 
-        #region Player Torch Flicker
+        #region Fire / Torch Lights (vanilla DFU — no custom pulse)
 
-        void CapturePlayerTorch()
-        {
-            playerTorchCaptured = false;
-            playerTorchLight = null;
-            try
-            {
-                var enableTorch = GameManager.Instance != null && GameManager.Instance.PlayerObject != null
-                    ? GameManager.Instance.PlayerObject.GetComponent<EnablePlayerTorch>()
-                    : null;
-                if (enableTorch != null && enableTorch.PlayerTorch != null)
-                {
-                    playerTorchLight = enableTorch.PlayerTorch.GetComponent<Light>();
-                }
-                if (playerTorchLight == null && GameManager.Instance != null && GameManager.Instance.PlayerObject != null)
-                {
-                    // Fallback: any child light named like a torch
-                    Light[] lights = GameManager.Instance.PlayerObject.GetComponentsInChildren<Light>(true);
-                    for (int i = 0; i < lights.Length; i++)
-                    {
-                        if (lights[i] != null && lights[i].type == LightType.Point)
-                        {
-                            playerTorchLight = lights[i];
-                            break;
-                        }
-                    }
-                }
-                if (playerTorchLight != null)
-                {
-                    playerTorchBaseIntensity = playerTorchLight.intensity;
-                    playerTorchBaseRange = playerTorchLight.range;
-                    playerTorchBaseColor = playerTorchLight.color;
-                    playerTorchCaptured = true;
-                }
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning("DungeonImmersion: torch capture failed — " + ex.Message);
-            }
-        }
-
-        void RestorePlayerTorch()
-        {
-            if (playerTorchCaptured && playerTorchLight != null)
-            {
-                // Leave intensity to EnablePlayerTorch; only restore color if we tinted it
-                playerTorchLight.color = playerTorchBaseColor;
-            }
-            playerTorchCaptured = false;
-            playerTorchLight = null;
-        }
-
-        void UpdatePlayerTorchFlicker()
-        {
-            if (!playerTorchCaptured || playerTorchLight == null || !playerTorchLight.enabled)
-                return;
-            if (!playerTorchLight.gameObject.activeInHierarchy)
-                return;
-
-            // Organic warm breathing — no strobing. LateUpdate runs after EnablePlayerTorch.Update.
-            float time = Time.time;
-            float breathe = 1f
-                + 0.06f * Mathf.Sin(time * 2.7f)
-                + 0.035f * Mathf.Sin(time * 5.1f + 1.3f)
-                + 0.02f * Mathf.Sin(time * 9.4f + 0.7f);
-            float rangeBreathe = 1f
-                + 0.04f * Mathf.Sin(time * 2.1f + 0.4f)
-                + 0.025f * Mathf.Sin(time * 4.6f);
-
-            // EnablePlayerTorch already wrote intensity this frame — multiply gently
-            playerTorchLight.intensity = playerTorchLight.intensity * breathe;
-            playerTorchLight.range = Mathf.Max(1f, playerTorchLight.range * rangeBreathe);
-
-            // Subtle warmth tint toward theme torch color
-            playerTorchLight.color = Color.Lerp(playerTorchLight.color, theme.TorchWarmth, 0.35f);
-        }
-
-        #endregion
-
-        #region Brazier / Campfire Flicker
-
-        void CollectDungeonLights()
-        {
-            dungeonLights.Clear();
-            var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
-            if (pee == null || pee.Dungeon == null)
-                return;
-
-            Light[] lights = pee.Dungeon.GetComponentsInChildren<Light>(true);
-            for (int i = 0; i < lights.Length; i++)
-            {
-                Light L = lights[i];
-                if (L == null || L.type != LightType.Point)
-                    continue;
-                // Skip player torch if somehow parented under dungeon
-                if (playerTorchLight != null && L == playerTorchLight)
-                    continue;
-                dungeonLights.Add(L);
-            }
-        }
-
+        /// <summary>
+        /// If a prior build left fire lights scaled, restore them once on teardown.
+        /// Immersion no longer overrides player torch or dungeon fire point lights.
+        /// </summary>
         void ClearFlickerLists()
         {
-            RestoreFlickerLightsToOriginal();
-            dungeonLights.Clear();
-        }
-
-        void RestoreFlickerLightsToOriginal()
-        {
-            // Restore true vanilla intensity/range so Retro/Classic and teardown leave prefabs untouched.
             for (int i = 0; i < flickerActive.Count; i++)
             {
                 Light L = flickerActive[i];
@@ -377,97 +270,9 @@ namespace DaggerfallWorkshop.Game
             flickerBaseRange.Clear();
             flickerOriginalIntensity.Clear();
             flickerOriginalRange.Clear();
-        }
-
-        void UpdateBrazierFlicker()
-        {
-            // Classic / Retro — skip brazier flicker and restore vanilla light values
-            if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.RetroRenderingMode > 0)
-            {
-                if (flickerActive.Count > 0)
-                    RestoreFlickerLightsToOriginal();
-                return;
-            }
-
-            lightRefreshTimer -= Time.deltaTime;
-            if (lightRefreshTimer <= 0f)
-            {
-                lightRefreshTimer = LightRefreshInterval;
-                RefreshClosestLights();
-            }
-
-            float t = Time.time;
-            for (int i = 0; i < flickerActive.Count; i++)
-            {
-                Light L = flickerActive[i];
-                if (L == null || !L.enabled)
-                    continue;
-                float baseI = flickerBaseIntensity[i];
-                float baseR = flickerBaseRange[i];
-                float phase = i * 1.9f;
-                // Calm cozy glow (~±7%) — no fast strobe, no breathing range
-                float flicker = 1f
-                    + 0.045f * Mathf.Sin(t * 3.8f + phase)
-                    + 0.025f * Mathf.Sin(t * 7.1f + phase * 1.7f);
-                L.intensity = baseI * flicker;
-                L.range = baseR;
-                L.color = Color.Lerp(L.color, theme.TorchWarmth, 0.2f);
-            }
-        }
-
-        void RefreshClosestLights()
-        {
-            // Restore previous lights to true vanilla before re-selecting
-            RestoreFlickerLightsToOriginal();
-
-            if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
-                return;
-            Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
-
-            // Simple selection of N nearest enabled lights
-            for (int n = 0; n < MaxFlickerLights; n++)
-            {
-                Light best = null;
-                float bestDist = LightCullDistance;
-                for (int i = 0; i < dungeonLights.Count; i++)
-                {
-                    Light L = dungeonLights[i];
-                    if (L == null || !L.enabled)
-                        continue;
-                    if (flickerActive.Contains(L))
-                        continue;
-                    float d = Vector3.Distance(playerPos, L.transform.position);
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        best = L;
-                    }
-                }
-                if (best == null)
-                    break;
-
-                // Preserve vanilla so Retro/disable can restore cleanly
-                float originalI = best.intensity > 0.01f ? best.intensity : 1f;
-                float originalR = best.range > 0.01f ? best.range : 8f;
-                flickerOriginalIntensity.Add(originalI);
-                flickerOriginalRange.Add(originalR);
-
-                // Tone down for localized warm pools (vanilla 0.8/5 → ~0.54/3.25)
-                float baseI = best.intensity > 0.01f
-                    ? Mathf.Min(best.intensity * FireIntensityScale, FireIntensityMax)
-                    : FireIntensityFallback;
-                float baseR = best.range > 0.01f
-                    ? Mathf.Min(best.range * FireRangeScale, FireRangeMax)
-                    : FireRangeFallback;
-
-                flickerActive.Add(best);
-                flickerBaseIntensity.Add(baseI);
-                flickerBaseRange.Add(baseR);
-
-                // Shrink immediately — don't wait for the next flicker tick
-                best.intensity = baseI;
-                best.range = baseR;
-            }
+            dungeonLights.Clear();
+            playerTorchCaptured = false;
+            playerTorchLight = null;
         }
 
         #endregion

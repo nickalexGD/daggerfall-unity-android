@@ -4,6 +4,7 @@
 
 using UnityEngine;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Utility;
 
@@ -11,9 +12,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
     /// Skyrim-style Rest/Wait modal. Delegates resting/loitering ticks to DaggerfallRestWindow.
+    /// Vitals: label left, dark track + colored fill, crisp numeric readout to the right.
     /// </summary>
     public class ModernRestWaitOverlay : DaggerfallRestWindow
     {
+        static readonly Color VitalLabelColor = new Color(0.92f, 0.93f, 0.95f, 1f);
+        static readonly Color VitalValueColor = new Color(0.98f, 0.96f, 0.88f, 1f);
+        static readonly Color GainColor = new Color(0.55f, 0.9f, 0.6f, 1f);
+
         Panel card;
         TextLabel headerTime;
         TextLabel headerDate;
@@ -21,7 +27,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel wakeLabel;
         TextLabel questWarningLabel;
         TextLabel promptLabel;
-        Panel hpTrack, hpFill, mpTrack, mpFill, fatTrack, fatFill;
+
+        TextLabel hpNameLabel, hpValueLabel;
+        TextLabel stamNameLabel, stamValueLabel;
+        TextLabel mpNameLabel, mpValueLabel;
+        Panel hpTrack, hpFill, stamTrack, stamFill, mpTrack, mpFill;
+
         Button restBtn, healBtn, shopsBtn, cancelBtn;
         int hours = 8;
         bool modernBuilt;
@@ -51,29 +62,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = new Color(0, 0, 0, 0.72f);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 210f : 190f; // ~58% of 320 native on 4:3
-            float height = unfolded ? 162f : 152f; // room for quest-timer warning banner
+            float width = unfolded ? 230f : 210f;
+            float height = unfolded ? 172f : 162f;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
             ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, 0.85f);
-            headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.75f);
-            headerDate = ModernMenuStyle.Label(card, new Vector2(8, 26), string.Empty, ModernMenuStyle.MutedText, 0.6f);
+            headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.72f);
+            headerDate = ModernMenuStyle.Label(card, new Vector2(8, 26), string.Empty, ModernMenuStyle.MutedText, 0.58f);
 
-            hpTrack = MakeTrack(card, new Vector2(8, 40), width - 16);
-            hpFill = MakeFill(hpTrack, ModernMenuStyle.HpBar);
-            mpTrack = MakeTrack(card, new Vector2(8, 50), width - 16);
-            mpFill = MakeFill(mpTrack, ModernMenuStyle.MpBar);
-            fatTrack = MakeTrack(card, new Vector2(8, 60), width - 16);
-            fatFill = MakeFill(fatTrack, ModernMenuStyle.FatigueBar);
-            ModernMenuStyle.Label(card, new Vector2(8, 40), "HP", ModernMenuStyle.MutedText, 0.55f);
-            ModernMenuStyle.Label(card, new Vector2(8, 50), "MP", ModernMenuStyle.MutedText, 0.55f);
-            ModernMenuStyle.Label(card, new Vector2(8, 60), "FT", ModernMenuStyle.MutedText, 0.55f);
+            // Vitals rows: [Label] [====bar====] [cur/max +gain]
+            // Numbers sit to the RIGHT of the bar on dark charcoal — never over the fill.
+            float rowW = width - 16f;
+            float labelW = 42f;
+            float valueW = 72f;
+            float barW = rowW - labelW - valueW - 8f;
+            float barX = 8f + labelW + 2f;
+            float valueX = barX + barW + 4f;
 
-            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 74), "Hours: 8", ModernMenuStyle.GoldSoft, 0.75f);
-            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 86), string.Empty, ModernMenuStyle.BodyText, 0.65f);
-            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 96), string.Empty, QuestTimerSafetyHelper.Amber, 0.55f);
+            BuildVitalRow(card, 38f, labelW, barX, barW, valueX, valueW,
+                "Health", ModernMenuStyle.HpBar,
+                out hpNameLabel, out hpTrack, out hpFill, out hpValueLabel);
+            BuildVitalRow(card, 50f, labelW, barX, barW, valueX, valueW,
+                "Stamina", ModernMenuStyle.StaminaBar,
+                out stamNameLabel, out stamTrack, out stamFill, out stamValueLabel);
+            BuildVitalRow(card, 62f, labelW, barX, barW, valueX, valueW,
+                "Magicka", ModernMenuStyle.MpBar,
+                out mpNameLabel, out mpTrack, out mpFill, out mpValueLabel);
+
+            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), "Hours: 8", ModernMenuStyle.GoldSoft, 0.72f);
+            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 90), string.Empty, ModernMenuStyle.BodyText, 0.62f);
+            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 102), string.Empty, QuestTimerSafetyHelper.Amber, 0.52f);
             questWarningLabel.WrapText = true;
             questWarningLabel.WrapWords = true;
             questWarningLabel.MaxWidth = (int)(width - 16);
@@ -90,34 +110,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             cancelBtn = ModernMenuStyle.MakeButton(card, new Rect(10 + btnW, btnY + 16, btnW - 2, 14), "Cancel", new Color(0.22f, 0.1f, 0.1f, 0.95f));
             cancelBtn.OnMouseClick += (s, p) => CancelModern();
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.52f);
             modernBuilt = true;
             RefreshHeader();
             RefreshPrompt();
         }
 
-        static Panel MakeTrack(Panel parent, Vector2 pos, float width)
+        static void BuildVitalRow(
+            Panel parent,
+            float y,
+            float labelW,
+            float barX,
+            float barW,
+            float valueX,
+            float valueW,
+            string name,
+            Color fillColor,
+            out TextLabel nameLabel,
+            out Panel track,
+            out Panel fill,
+            out TextLabel valueLabel)
         {
-            var track = new Panel
+            nameLabel = ModernMenuStyle.Label(parent, new Vector2(8, y - 1f), name, VitalLabelColor, 0.55f);
+            nameLabel.Size = new Vector2(labelW, 10);
+
+            track = new Panel
             {
-                Position = pos,
-                Size = new Vector2(width, 6),
+                Position = new Vector2(barX, y + 1f),
+                Size = new Vector2(barW, 7f),
                 BackgroundColor = ModernMenuStyle.BarTrack
             };
+            track.Outline.Enabled = true;
+            track.Outline.Color = new Color(0.22f, 0.24f, 0.28f, 0.85f);
             parent.Components.Add(track);
-            return track;
-        }
 
-        static Panel MakeFill(Panel track, Color color)
-        {
-            var fill = new Panel
+            fill = new Panel
             {
                 Position = Vector2.zero,
-                Size = new Vector2(track.Size.x, track.Size.y),
-                BackgroundColor = color
+                Size = new Vector2(barW, 7f),
+                BackgroundColor = fillColor
             };
             track.Components.Add(fill);
-            return fill;
+
+            valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, y - 1f), string.Empty, VitalValueColor, 0.52f);
+            valueLabel.Size = new Vector2(valueW, 10);
+            valueLabel.HorizontalAlignment = HorizontalAlignment.None;
         }
 
         public override void Update()
@@ -204,9 +241,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             headerDate.Text = now.DateString();
 
             PlayerEntity pe = GameManager.Instance.PlayerEntity;
-            ModernMenuStyle.DrawBar(hpTrack, hpFill, pe.MaxHealth > 0 ? (float)pe.CurrentHealth / pe.MaxHealth : 0f);
-            ModernMenuStyle.DrawBar(mpTrack, mpFill, pe.MaxMagicka > 0 ? (float)pe.CurrentMagicka / pe.MaxMagicka : 0f);
-            ModernMenuStyle.DrawBar(fatTrack, fatFill, pe.MaxFatigue > 0 ? (float)pe.CurrentFatigue / pe.MaxFatigue : 0f);
+            RefreshVital(hpTrack, hpFill, hpValueLabel,
+                pe.CurrentHealth, pe.MaxHealth,
+                FormulaHelper.CalculateHealthRecoveryRate(pe) * hours);
+            RefreshVital(stamTrack, stamFill, stamValueLabel,
+                pe.CurrentFatigue, pe.MaxFatigue,
+                FormulaHelper.CalculateFatigueRecoveryRate(pe.MaxFatigue) * hours);
+            int mpGain = pe.Career != null && pe.Career.NoRegenSpellPoints
+                ? 0
+                : FormulaHelper.CalculateSpellPointRecoveryRate(pe) * hours;
+            RefreshVital(mpTrack, mpFill, mpValueLabel,
+                pe.CurrentMagicka, pe.MaxMagicka, mpGain);
 
             hoursLabel.Text = string.Format("Hours: {0}   ◂ ▸", hours);
 
@@ -216,6 +261,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             wakeLabel.Text = string.Format("Wake: {0}", wake.MinTimeString());
 
             RefreshQuestWarning(hours * DaggerfallDateTime.SecondsPerHour, hours);
+        }
+
+        static void RefreshVital(Panel track, Panel fill, TextLabel valueLabel, int current, int max, int projectedGain)
+        {
+            float ratio = max > 0 ? Mathf.Clamp01(current / (float)max) : 0f;
+            ModernMenuStyle.DrawBar(track, fill, ratio);
+
+            int cappedGain = 0;
+            if (max > 0 && projectedGain > 0)
+                cappedGain = Mathf.Min(projectedGain, Mathf.Max(0, max - current));
+
+            if (cappedGain > 0)
+                valueLabel.Text = string.Format("{0}/{1} +{2}", current, max, cappedGain);
+            else
+                valueLabel.Text = string.Format("{0}/{1}", current, max);
+
+            valueLabel.TextColor = cappedGain > 0 ? GainColor : VitalValueColor;
         }
 
         void RefreshQuestWarning(int plannedSeconds, int restHours)

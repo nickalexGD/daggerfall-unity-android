@@ -170,6 +170,19 @@ namespace DaggerfallWorkshop.Game
                 DynamicQuestDirector.FormatLivePin(arcId, state, def));
         }
 
+        /// <summary>True when this Chronicle arc is the active modern compass pin.</summary>
+        public bool IsModernArcPinned(string arcId)
+        {
+            return modernPinActive
+                && !string.IsNullOrEmpty(arcId)
+                && string.Equals(modernArcId, arcId, System.StringComparison.Ordinal);
+        }
+
+        public string ModernPinnedArcId
+        {
+            get { return modernPinActive ? modernArcId : string.Empty; }
+        }
+
         void ResolveModernArcFromTitle(string title)
         {
             if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(title))

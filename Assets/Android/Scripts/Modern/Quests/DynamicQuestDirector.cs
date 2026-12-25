@@ -729,6 +729,9 @@ namespace DaggerfallWorkshop.Game
         {
             if (!GameManager.Instance.IsPlayerInsideDungeon)
                 return;
+            // Starter dungeon: never flood the player with random relic quests.
+            if (ModernQuestStateStore.IsInPrivateersHold())
+                return;
             if ((Time.unscaledTime - lastRelicDropRealtime) < RelicDropCooldownSeconds)
                 return;
             if (!CanFireNewArcHook())

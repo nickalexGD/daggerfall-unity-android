@@ -263,6 +263,10 @@ namespace DaggerfallWorkshop.Game
             if (GameManager.IsGamePaused)
                 return true;
 
+            // Yield while a quest toast banner is showing — never stack two custom banners.
+            if (ModernQuestToast.IsShowing)
+                return true;
+
             // Any menu / popup above HUD
             if (DaggerfallUI.UIManager != null)
             {

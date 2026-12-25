@@ -64,8 +64,31 @@ namespace DaggerfallWorkshop.Game
         static readonly Dictionary<int, CreatureRecord> records = new Dictionary<int, CreatureRecord>();
         static readonly Dictionary<int, float> recentEncounterInstances = new Dictionary<int, float>();
         static bool loaded;
+        static bool ephemeralMode;
 
         public static event Action OnChanged;
+
+        /// <summary>Visual Preview: clean in-memory slate, no PlayerPrefs I/O.</summary>
+        public static void EnterEphemeralMode()
+        {
+            ephemeralMode = true;
+            loaded = true;
+            records.Clear();
+            recentEncounterInstances.Clear();
+            if (OnChanged != null)
+                OnChanged();
+        }
+
+        /// <summary>Leave Visual Preview; next EnsureLoaded reads persistent data again.</summary>
+        public static void ExitEphemeralMode()
+        {
+            if (!ephemeralMode)
+                return;
+            ephemeralMode = false;
+            loaded = false;
+            records.Clear();
+            recentEncounterInstances.Clear();
+        }
 
         public static void EnsureLoaded()
         {
@@ -73,6 +96,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             loaded = true;
             records.Clear();
+
+            // Visual Preview never reads the player's persistent bestiary.
+            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
+            {
+                ephemeralMode = true;
+                return;
+            }
 
             string json = PlayerPrefs.GetString(StoreKey, string.Empty);
             if (string.IsNullOrEmpty(json))
@@ -85,16 +115,26 @@ namespace DaggerfallWorkshop.Game
                     StoreBlob blob = JsonUtility.FromJson<StoreBlob>(json);
                     if (blob != null && blob.entries != null)
                     {
+                        bool pruned = false;
                         for (int i = 0; i < blob.entries.Count; i++)
                         {
                             CreatureRecord r = blob.entries[i];
                             if (r == null)
                                 continue;
+                            // Drop foes that no longer qualify (e.g. Resistant-only entries).
+                            MobileTypes type = (MobileTypes)r.mobileType;
+                            if (!IsBestiaryEligible(type))
+                            {
+                                pruned = true;
+                                continue;
+                            }
                             // Legacy v1 rows had no encounters field (defaults 0).
                             if (r.state >= (int)CreatureState.Encountered && r.encounters < 1)
                                 r.encounters = 1;
                             records[r.mobileType] = r;
                         }
+                        if (pruned)
+                            Save();
                     }
                 }
                 catch (Exception)
@@ -107,13 +147,22 @@ namespace DaggerfallWorkshop.Game
         static void Save()
         {
             EnsureLoaded();
-            StoreBlob blob = new StoreBlob();
-            foreach (var kv in records)
-                blob.entries.Add(kv.Value);
-            PlayerPrefs.SetString(StoreKey, JsonUtility.ToJson(blob));
-            PlayerPrefs.Save();
             if (OnChanged != null)
                 OnChanged();
+            // Never write PlayerPrefs during Visual Preview.
+            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
+                return;
+            StoreBlob blob = new StoreBlob();
+            foreach (var kv in records)
+            {
+                if (kv.Value == null)
+                    continue;
+                if (!IsBestiaryEligible((MobileTypes)kv.Value.mobileType))
+                    continue;
+                blob.entries.Add(kv.Value);
+            }
+            PlayerPrefs.SetString(StoreKey, JsonUtility.ToJson(blob));
+            PlayerPrefs.Save();
         }
 
         public static CreatureRecord GetOrCreate(MobileTypes type)
@@ -195,12 +244,13 @@ namespace DaggerfallWorkshop.Game
 
         public static bool IsBestiaryEligible(MobileTypes type)
         {
-            return BestiaryEnemyData.HasSpecialImmunityOrResistance(type);
+            return BestiaryEnemyData.IsBestiaryEligible(type);
         }
 
         /// <summary>
         /// Increments EncounterCount at most once per unique enemy instance (cooldown),
         /// marks Encountered, and may auto-Study at Tier 2.
+        /// Toast fires only when a true-immunity foe is first added.
         /// </summary>
         public static void RecordEncounter(MobileTypes type, int instanceId)
         {
@@ -208,6 +258,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             CreatureRecord r = GetOrCreate(type);
+            bool wasUnseen = r.state < (int)CreatureState.Encountered;
             bool increment = false;
 
             if (instanceId != 0)
@@ -233,10 +284,18 @@ namespace DaggerfallWorkshop.Game
 
             bool changed = false;
 
-            if (r.state < (int)CreatureState.Encountered)
+            if (wasUnseen)
             {
                 r.state = (int)CreatureState.Encountered;
                 changed = true;
+                // Only true immunities announce — resist/weakness foes log quietly.
+                if (BestiaryEnemyData.HasTrueImmunity(type))
+                {
+                    string name = BestiaryData.GetDisplayName(type);
+                    ShowToast(string.Format(
+                        "Bestiary: {0} added — has immunities. Research at a town scholar.",
+                        name));
+                }
             }
 
             if (increment)
@@ -303,8 +362,18 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             CreatureRecord r = GetOrCreate(type);
-            if (r.state < (int)CreatureState.Encountered)
+            bool wasUnseen = r.state < (int)CreatureState.Encountered;
+            if (wasUnseen)
+            {
                 r.state = (int)CreatureState.Encountered;
+                if (BestiaryEnemyData.HasTrueImmunity(type))
+                {
+                    string name = BestiaryData.GetDisplayName(type);
+                    ShowToast(string.Format(
+                        "Bestiary: {0} added — has immunities. Research at a town scholar.",
+                        name));
+                }
+            }
             if (r.encounters < 1)
                 r.encounters = 1;
             r.kills = Mathf.Max(0, r.kills) + 1;
