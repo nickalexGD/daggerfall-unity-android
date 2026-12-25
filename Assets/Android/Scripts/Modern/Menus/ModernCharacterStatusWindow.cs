@@ -132,7 +132,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             fatFill = MakeFill(fatTrack, ModernMenuStyle.FatigueBar);
             encTrack = MakeTrack(card, new Vector2(8, 38), width - 16);
             encFill = MakeFill(encTrack, new Color(0.55f, 0.75f, 0.45f, 0.95f));
-            vitalsLabel = ModernMenuStyle.Label(card, new Vector2(8, 46), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            vitalsLabel = ModernMenuStyle.Label(card, new Vector2(8, 46), string.Empty, ModernMenuStyle.MutedText, 0.72f);
 
             bodyLabel = ModernMenuStyle.Label(card, new Vector2(8, 58), string.Empty, ModernMenuStyle.BodyText, 0.62f);
             bodyLabel.WrapText = true;
@@ -147,7 +147,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) => ScrollBody(1);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.52f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             modernBuilt = true;
         }
 

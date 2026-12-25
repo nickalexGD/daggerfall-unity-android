@@ -159,7 +159,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             leftColumn.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
             panel.Components.Add(leftColumn);
 
-            pageLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, 2), string.Empty, GoldSoft, 0.48f);
+            pageLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, 2), string.Empty, GoldSoft, 0.82f);
             pageLabel.Size = new Vector2(leftW - 36, 8);
 
             scrollUpBtn = ModernMenuStyle.MakeButton(
@@ -206,7 +206,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             BuildDetailPanel(rightW);
 
-            footerLabel = ModernMenuStyle.Label(panel, new Vector2(8, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.45f);
+            footerLabel = ModernMenuStyle.Label(panel, new Vector2(8, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             footerLabel.Size = new Vector2(width - 16, 10);
             RefreshFooter();
 

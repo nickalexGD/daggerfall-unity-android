@@ -115,13 +115,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 tb.OnMouseClick += (s, p) => SelectTab(captured);
                 tabButtons.Add(tb);
             }
-
             bodyLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), string.Empty, ModernMenuStyle.BodyText, 0.6f);
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
             bodyLabel.MaxWidth = (int)(width - 16);
 
-            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 108), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
+            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 108), string.Empty, ModernMenuStyle.GoldSoft, 0.88f);
 
             amountButtons.Clear();
             float adjY = 106f;
@@ -140,7 +139,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             actionButtons.Add(MakeAction(card, new Rect(10 + btnW, btnY, btnW - 2, 14), "Secondary", () => DoSecondaryAction()));
             actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "✕ Close", () => CloseModern()));
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
 
             modernBuilt = true;
             regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;

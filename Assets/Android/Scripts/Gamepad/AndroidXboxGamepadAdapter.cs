@@ -461,10 +461,14 @@ namespace DaggerfallWorkshop.Game
 
             bool quickLootBlocksDpad = HUDQuickLoot.IsVisible;
 
-            if (GetButton(IdxDpadLeft))
-                AddUnique(currentActions, InputManager.Actions.PreviousSpell);
-            if (GetButton(IdxDpadRight))
-                AddUnique(currentActions, InputManager.Actions.NextSpell);
+            // Don't cycle spells while LT is casting
+            if (!LeftTriggerHeld)
+            {
+                if (GetButton(IdxDpadLeft))
+                    AddUnique(currentActions, InputManager.Actions.PreviousSpell);
+                if (GetButton(IdxDpadRight))
+                    AddUnique(currentActions, InputManager.Actions.NextSpell);
+            }
             if (GetButton(IdxDpadUp) && !quickLootBlocksDpad)
                 AddUnique(currentActions, InputManager.Actions.SmartMap);
             if (GetButton(IdxDpadDown) && !quickLootBlocksDpad)
@@ -472,28 +476,33 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Removes actions that conflict with Pass-1 modern UX (radial LB, soft-lock R3, quick loot A/X/Y).
+        /// Removes actions that conflict with modern UX (radial Back hold, RT vs sheath, soft-lock R3, quick loot).
         /// </summary>
         public static void FilterConflictingActions(List<InputManager.Actions> currentActions)
         {
             if (currentActions == null || currentActions.Count == 0)
                 return;
 
-            if (RadialWheelController.SuppressRunFromLB)
-                currentActions.RemoveAll(a => a == InputManager.Actions.Run);
+            // Hold Select/Back opens radial — never fire NoteBook while held / wheel open
+            if (RadialWheelController.SuppressNoteBookFromBack)
+                currentActions.RemoveAll(a => a == InputManager.Actions.NoteBook);
+
+            // RT attack must never fight RB ReadyWeapon / ToggleSheath
+            if (RightTriggerHeld || RightTriggerDown || ModernMeleeController.HasPendingSwing)
+                currentActions.RemoveAll(a => a == InputManager.Actions.ReadyWeapon);
 
             if (SoftLockOnController.SuppressCenterView && GetButton(IdxR3))
                 currentActions.RemoveAll(a => a == InputManager.Actions.CenterView);
 
             if (HUDQuickLoot.IsVisible)
             {
-                // A/X/Y are consumed by quick loot — suppress Inventory / Crouch / Activate this frame on down
+                // A/X/Y are consumed by quick loot — suppress Activate / Inventory / Jump this frame
                 if (GetButtonDown(IdxA) || GetButton(IdxA))
                     currentActions.RemoveAll(a => a == InputManager.Actions.ActivateCenterObject);
                 if (GetButtonDown(IdxX) || GetButton(IdxX))
                     currentActions.RemoveAll(a => a == InputManager.Actions.Inventory);
                 if (GetButtonDown(IdxY) || GetButton(IdxY))
-                    currentActions.RemoveAll(a => a == InputManager.Actions.Crouch);
+                    currentActions.RemoveAll(a => a == InputManager.Actions.Jump);
             }
         }
 
@@ -507,17 +516,23 @@ namespace DaggerfallWorkshop.Game
         /// Default secondary KeyCode bindings for the Xbox layout (face / bumpers / sticks / start).
         /// Triggers and D-pad spell/map actions are injected by InjectSpecialActions.
         /// </summary>
+        /// <summary>
+        /// Preferred Xbox layout (Fold 8 playtest):
+        /// Y=Jump, B=Crouch, L3=Sneak, LB=Sprint, RB=Draw/Sheathe, RT=Attack, LT=Cast.
+        /// Hold Select/Back = Quick-Slot Radial (D-Pad Down is Rest — conflict-free).
+        /// Short-tap Select/Back = Journal (NoteBook). R3 = Center View / Focus on Me on maps.
+        /// </summary>
         public static readonly Dictionary<int, int> DefaultXboxSecondaryBindings = new Dictionary<int, int>()
         {
             { (int)InputManager.Actions.ActivateCenterObject, (int)KeyCode.JoystickButton0 }, // A
-            { (int)InputManager.Actions.Jump, (int)KeyCode.JoystickButton1 },                 // B
+            { (int)InputManager.Actions.Crouch, (int)KeyCode.JoystickButton1 },               // B
             { (int)InputManager.Actions.Inventory, (int)KeyCode.JoystickButton2 },            // X
-            { (int)InputManager.Actions.Crouch, (int)KeyCode.JoystickButton3 },               // Y
-            { (int)InputManager.Actions.Run, (int)KeyCode.JoystickButton4 },                  // LB
+            { (int)InputManager.Actions.Jump, (int)KeyCode.JoystickButton3 },                 // Y
+            { (int)InputManager.Actions.Run, (int)KeyCode.JoystickButton4 },                  // LB — Sprint only (radial moved off LB)
             { (int)InputManager.Actions.ReadyWeapon, (int)KeyCode.JoystickButton5 },          // RB
-            { (int)InputManager.Actions.NoteBook, (int)KeyCode.JoystickButton6 },             // Back — journal / map flip hint
+            { (int)InputManager.Actions.NoteBook, (int)KeyCode.JoystickButton6 },             // Back — short tap journal; hold = radial
             { (int)InputManager.Actions.Escape, (int)KeyCode.JoystickButton7 },               // Start
-            { (int)InputManager.Actions.ToggleRun, (int)KeyCode.JoystickButton8 },            // L3
+            { (int)InputManager.Actions.Sneak, (int)KeyCode.JoystickButton8 },                // L3 — works with ToggleSneak
             { (int)InputManager.Actions.CenterView, (int)KeyCode.JoystickButton9 },           // R3
             // D-pad also bound so Controls UI can show names; injection still handles held state
             { (int)InputManager.Actions.SmartMap, (int)KeyCode.JoystickButton10 },

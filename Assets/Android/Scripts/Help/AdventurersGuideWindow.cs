@@ -10,76 +10,62 @@ using DaggerfallWorkshop.Game.UserInterface;
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
-    /// Gamepad-friendly Getting Started guide with D-pad page cycling and stick scroll.
+    /// Gamepad-friendly Getting Started guide with short, spacious bullet pages.
     /// </summary>
     public class AdventurersGuideWindow : DaggerfallPopupWindow
     {
         static readonly string[] PageTitles =
         {
-            "Escaping Privateer's Hold",
-            "Your First Steps in the World",
-            "Xbox Controller Quick Reference",
-            "Dungeon Immersion & Wayfinding",
+            "Combat & Survival",
+            "Spells & Rest",
+            "Xbox Controller Layout",
+            "Maps & Travel",
+            "Pause Menu & Bestiary",
+            "Dungeon Wayfinding",
         };
 
         static readonly string[] PageBodies =
         {
-@"COMBAT & SURVIVAL
-• Ready your weapon (RB) and swing with RT. Aim with the right stick.
-• Rest often (D-Pad Down / Rest menu) to heal and restore magicka & fatigue.
-• Loot fallen enemies and containers with A (Contextual Interact).
-• Save frequently from the Pause menu — Privateer's Hold is unforgiving.
-• Explore carefully; the exit leads to the Iliac Bay overworld.
+@"• Ready your weapon with RB, then swing with RT.
+• Pressing RT while sheathed draws and swings cleanly.
+• Aim with the Right Stick. Interact with A.
+• Watch the top-center enemy health bar in fights.
+• Save often from Pause — Privateer's Hold is unforgiving.",
 
-TIPS
-• Use Instant Cast (LT) once you have a spell ready.
-• If a fight goes poorly, run (LB), rest, then try again.
-• Keep an eye on the top HUD target health bar while fighting.",
+@"• LT casts your currently equipped spell.
+• D-Pad Left / Right cycles spells (see bottom-left HUD).
+• D-Pad Down opens Rest / Wait to heal and restore magicka.
+• Out of magicka shows a clear HUD warning — never silent.
+• Hold Select/Back for the Quick-Slot Radial Wheel.",
 
-@"WORLD MAP & TOWNS
-• Open Smart Map (D-Pad Up): local map indoors/towns, world map in wilderness.
-• On the World Map, use the left stick / D-Pad to highlight regions & towns, LT/RT to zoom, A to travel.
-• Fast-travel to a nearby town (e.g. Gothway Garden or Daggerfall City).
-• Sell loot at General Stores / Weapon Smiths for gold.
+@"Left Stick  Move          Right Stick  Look
+Y Jump                     B Crouch (Cancel in menus)
+X Inventory                A Interact
+LB Sprint / Run            RB Draw / Sheathe
+RT Attack / Swing          LT Cast Spell
+L3 Sneak (toggle)          R3 Center View / Focus on Me
+D-Pad L/R Cycle Spells     D-Pad Up Smart Map
+D-Pad Down Rest / Wait     Start Pause
+Hold Select  Radial Wheel  Tap Select  Journal",
 
-GUILDS & MAIN QUEST
-• Join the Mages Guild to buy or make utility & elemental spells.
-• Join the Fighters Guild for combat quests and training.
-• Wait for Lady Brisienna's letter — it begins the Main Quest.
-• Train skills, buy gear, and explore before diving deep into dungeons.",
+@"• D-Pad Up opens Smart Map (local / world / dungeon).
+• World Map: stick or D-Pad select · LT/RT zoom · A travel.
+• LB/RB switch sidebar ↔ map focus (Fast Travel / Quests).
+• Local Map: Right Stick pans gently · LT/RT zoom.
+• R3 or Focus on Me recenters on your position.
+• Dungeon Map: L-Stick pan · R-Stick orbit · R3 Focus on Me.",
 
-@"DEFAULT XBOX / 8BITDO LAYOUT
-Left Stick  Move          Right Stick  Look
-RT Attack / Swing         LT Instant-Cast Spell
-RB Ready / Sheathe        LB Sprint / Run
-A Contextual Interact     B Jump (Back in menus)
-X Inventory               Y Crouch
-D-Pad L/R Cycle Spells    D-Pad Up Smart Map
-D-Pad Down Rest / Wait    Start Pause
-Back Journal              L3 Toggle Run   R3 Center View
+@"• Pause (Start) → Adventurer's Guide, Graphics, Showcase.
+• Chronicle & Contracts tracks quests and contract boards.
+• Bestiary sits beside Chronicle — open anytime to study foes.
+• Enemies unlock when you hit/kill them or take real damage nearby.
+• Resisted spells through walls do not unlock distant foes.",
 
-MAPS
-World Map: Stick/D-Pad select · LT/RT zoom · LB/RB filters · A travel · X Find · B back
-Dungeon Map: L-Stick pan · R-Stick orbit · LT/RT zoom · LB/RB floors · Y recenter · B close",
-
-@"DUNGEON ATMOSPHERE
-• Each dungeon type gets its own fog tint, ambient light, and subtle stone reverb.
-• Moody / Crisp / Classic Visual Presets scale how strong the atmosphere feels.
-• Warm torch & brazier flicker is gentle — never a strobe. Exits restore outdoor light cleanly.
-
-WAYFINDING
-• Hold LB to open the Quick-Slot Radial Wheel, then select Floor Mark.
-• Drops a glowing floor torch or chalk rune at your feet (max 40 per dungeon).
-• Markers recycle oldest-first and clear automatically when you leave the dungeon.
-
-3D DUNGEON MAP
-• Your current floor band stays bright; floors above/below dim for vertical clarity.
-• Explored corridors keep warm color; unvisited geometry reads cooler / gray.
-
-BOSSES & NOTES
-• Formidable foes show a top-center Boss Health Banner (under the target HP bar).
-• Occasional Adventurer's Notes glow in corridors — press A (Interact) to read.
-• Notes are short and spoiler-free: atmosphere only, never quest spoilers.",
+@"• Hold Select/Back → Radial → Floor Mark inside dungeons.
+• Markers glow at your feet (max 40); oldest recycle first.
+• They clear automatically when you leave the dungeon.
+• Bosses show a top-center Boss Health Banner.
+• Adventurer's Notes glow in corridors — press A to read.",
         };
 
         Panel panel;
@@ -106,43 +92,47 @@ BOSSES & NOTES
             panel = new Panel();
             panel.HorizontalAlignment = HorizontalAlignment.Center;
             panel.VerticalAlignment = VerticalAlignment.Middle;
-            panel.Size = new Vector2(280, 160);
+            panel.Size = new Vector2(290, 168);
             panel.BackgroundColor = new Color(0.05f, 0.06f, 0.1f, 0.94f);
             panel.Outline.Enabled = true;
             NativePanel.Components.Add(panel);
 
-            titleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 6), "Adventurer's Guide", panel);
+            titleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 6), "Adventurer's Guide", panel);
             titleLabel.TextColor = new Color(0.95f, 0.9f, 0.7f);
             titleLabel.ShadowColor = Color.clear;
+            titleLabel.TextScale = 1.0f;
 
-            pageLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 18), string.Empty, panel);
+            pageLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 20), string.Empty, panel);
             pageLabel.TextColor = new Color(0.7f, 0.85f, 1f);
             pageLabel.ShadowColor = Color.clear;
-            pageLabel.TextScale = 0.85f;
+            pageLabel.TextScale = 0.9f;
 
-            bodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 32), string.Empty, panel);
-            bodyLabel.TextColor = new Color(0.9f, 0.9f, 0.88f);
+            bodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(12, 36), string.Empty, panel);
+            bodyLabel.TextColor = new Color(0.92f, 0.92f, 0.9f);
             bodyLabel.ShadowColor = Color.clear;
-            bodyLabel.TextScale = 0.75f;
+            bodyLabel.TextScale = 0.92f;
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
-            bodyLabel.MaxWidth = 260;
+            bodyLabel.MaxWidth = 266;
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 148), "[D-Pad L/R] Page  [Stick] Scroll  [B] Close", panel);
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 154), "[D-Pad L/R] Page  [Stick] Scroll  [B] Close", panel);
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;
-            hintLabel.TextScale = 0.7f;
+            hintLabel.TextScale = 0.8f;
 
-            prevButton = DaggerfallUI.AddButton(new Vector2(8, 130), new Vector2(50, 12), panel);
+            prevButton = DaggerfallUI.AddButton(new Vector2(10, 136), new Vector2(56, 14), panel);
             prevButton.Label.Text = "< Prev";
+            prevButton.Label.TextScale = 0.85f;
             prevButton.OnMouseClick += (s, p) => ChangePage(-1);
 
-            nextButton = DaggerfallUI.AddButton(new Vector2(222, 130), new Vector2(50, 12), panel);
+            nextButton = DaggerfallUI.AddButton(new Vector2(224, 136), new Vector2(56, 14), panel);
             nextButton.Label.Text = "Next >";
+            nextButton.Label.TextScale = 0.85f;
             nextButton.OnMouseClick += (s, p) => ChangePage(1);
 
-            closeButton = DaggerfallUI.AddButton(new Vector2(110, 130), new Vector2(60, 12), panel);
+            closeButton = DaggerfallUI.AddButton(new Vector2(112, 136), new Vector2(66, 14), panel);
             closeButton.Label.Text = "Close";
+            closeButton.Label.TextScale = 0.85f;
             closeButton.OnMouseClick += (s, p) => CloseWindow();
 
             pageIndex = 0;
@@ -162,7 +152,7 @@ BOSSES & NOTES
         {
             pageLabel.Text = string.Format("{0}  ({1}/{2})", PageTitles[pageIndex], pageIndex + 1, PageTitles.Length);
             bodyLabel.Text = PageBodies[pageIndex];
-            bodyLabel.Position = new Vector2(10, 32 - scrollY);
+            bodyLabel.Position = new Vector2(12, 36 - scrollY);
         }
 
         public override void Update()
@@ -181,9 +171,9 @@ BOSSES & NOTES
                 Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
                 if (Mathf.Abs(stick.y) > 0.2f)
                 {
-                    float maxScroll = pageIndex == 3 ? 140f : 80f;
-                    scrollY = Mathf.Clamp(scrollY - stick.y * 60f * Time.unscaledDeltaTime, 0f, maxScroll);
-                    bodyLabel.Position = new Vector2(10, 32 - scrollY);
+                    float maxScroll = 40f;
+                    scrollY = Mathf.Clamp(scrollY - stick.y * 50f * Time.unscaledDeltaTime, 0f, maxScroll);
+                    bodyLabel.Position = new Vector2(12, 36 - scrollY);
                 }
             }
         }

@@ -274,13 +274,25 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Do nothing if weapons sheathed
+            // Do nothing if weapons sheathed — unless a swing is pending (auto-draw then attack)
             if (Sheathed)
             {
-                ShowWeapons(false);
-                return;
+                bool wantsAttack = ModernMeleeController.HasPendingSwing
+                    || InputManager.Instance.ActionStarted(InputManager.Actions.SwingWeapon)
+                    || InputManager.Instance.HasAction(InputManager.Actions.SwingWeapon);
+                if (wantsAttack)
+                {
+                    // Draw cleanly so RT while sheathed swings without snapping back to a sheath pose
+                    ToggleSheath();
+                }
+                else
+                {
+                    ShowWeapons(false);
+                    return;
+                }
             }
-            else
+
+            if (!Sheathed)
                 ShowWeapons(true);
 
             // Do nothing if player has cursor active over large HUD (player is clicking on HUD not clicking to attack)

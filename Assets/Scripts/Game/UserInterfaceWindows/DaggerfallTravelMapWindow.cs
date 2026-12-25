@@ -345,6 +345,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             locationDotsTexture = new Texture2D((int)regionTextureOverlayPanelRect.width, (int)regionTextureOverlayPanelRect.height, TextureFormat.ARGB32, false);
             locationDotsTexture.filterMode = FilterMode.Point;
 
+            // Focus on Me — centers on player region / position (touch + R3)
+            Button focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
+            focusOnMeButton.Outline.Enabled = true;
+            focusOnMeButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
+            focusOnMeButton.Label.Text = "Focus on Me";
+            focusOnMeButton.Label.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.98f);
+            focusOnMeButton.Label.TextScale = 0.72f;
+            focusOnMeButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            focusOnMeButton.OnMouseClick += (s, p) => FocusOnPlayer();
+
+            TextLabel focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", NativePanel);
+            focusHint.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
+            focusHint.TextScale = 0.65f;
+            focusHint.ShadowColor = Color.clear;
+
             // Load map names for player region
             selectedRegionMapNames = GetRegionMapNames(GetPlayerRegion());
 
@@ -412,8 +428,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (GamepadMapInput.IsActive)
             {
                 GamepadMapInput.SuppressVirtualCursor();
-                if (HandleGamepadMapNavigation())
+
+                // R3 — Focus on Me (player region / location)
+                if (GamepadMapInput.RecenterPressed)
+                {
+                    FocusOnPlayer();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+                }
+
+                // Sidebar owns stick / D-Pad / LB-RB when expanded — don't fight pixel hunting
+                if (ModernWorldMapSidebar.SidebarOwnsInput)
+                {
+                    // Keep zoom available on triggers even while sidebar has focus
+                    float zoomWhileSidebar = GamepadMapInput.GetZoomDelta();
+                    if (RegionSelected && Mathf.Abs(zoomWhileSidebar) > 0.0001f)
+                    {
+                        zoom = true;
+                        smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 3f, 1.25f, 6f);
+                        zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                        ZoomMapTextures();
+                    }
+                }
+                else if (HandleGamepadMapNavigation())
+                {
                     return;
+                }
             }
 
             // Input handling
@@ -1194,23 +1233,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mouseOverRegion = selectedRegion;
 
             DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+            CenterZoomOnWorldPixel(pos, selectedRegion);
+            UpdateIdentifyTextureForPosition(pos, selectedRegion);
+            StartIdentify();
+            UpdateRegionLabel();
+        }
+
+        /// <summary>
+        /// Focus on Me — open the player's region and center/zoom on their travel position.
+        /// </summary>
+        public void FocusOnPlayer()
+        {
+            int region = GetPlayerRegion();
+            if (region < 0)
+                return;
+
+            if (!RegionSelected || selectedRegion != region)
+                OpenRegionPanel(region);
+
+            DFPosition pos = TravelTimeCalculator.GetPlayerTravelPosition();
+            CenterZoomOnWorldPixel(pos, region);
+            UpdateIdentifyTextureForPosition(pos, region);
+            StartIdentify();
+            UpdateRegionLabel();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void CenterZoomOnWorldPixel(DFPosition pos, int region)
+        {
+            if (selectedRegionMapNames == null || selectedRegionMapNames.Length == 0 || mapIndex < 0
+                || mapIndex >= selectedRegionMapNames.Length)
+                return;
+
             string mapName = selectedRegionMapNames[mapIndex];
+            if (!offsetLookup.ContainsKey(mapName))
+                return;
+
             Vector2 origin = offsetLookup[mapName];
-            float scale = GetRegionMapScale(selectedRegion);
-            int yAdjust = (selectedRegion == betonyIndex) ? -477 : 0;
+            float scale = GetRegionMapScale(region);
+            int yAdjust = (region == betonyIndex) ? -477 : 0;
             int scaledX = (int)((pos.X - origin.x) * scale);
             int scaledY = (int)((pos.Y - origin.y) * scale) + regionPanelOffset + yAdjust;
             zoomPosition = new Vector2(scaledX, scaledY);
             zoom = true;
             if (zoomfactor < 2)
             {
-                smoothZoomFactor = 3f;
+                smoothZoomFactor = 3.5f;
                 zoomfactor = 3;
             }
             ZoomMapTextures();
-            UpdateIdentifyTextureForPosition(pos, selectedRegion);
-            StartIdentify();
-            UpdateRegionLabel();
         }
 
         protected virtual void CycleGamepadFilter(int delta)

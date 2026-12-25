@@ -149,7 +149,7 @@ namespace DaggerfallWorkshop.Game.Entity
             Entity.DecreaseFatigue(amount, assignMultiplier);
 
             // Post-attack logic on source
-            HandleAttackFromSource(sourceEntityBehaviour);
+            HandleAttackFromSource(sourceEntityBehaviour, amount);
         }
 
         /// <summary>
@@ -180,7 +180,7 @@ namespace DaggerfallWorkshop.Game.Entity
             Entity.DecreaseHealth(amount);
 
             // Post-attack logic on source
-            HandleAttackFromSource(sourceEntityBehaviour);
+            HandleAttackFromSource(sourceEntityBehaviour, amount);
 
             // Show blood
             if (showBlood)
@@ -202,20 +202,31 @@ namespace DaggerfallWorkshop.Game.Entity
             Entity.DecreaseMagicka(amount);
 
             // Post-attack logic on source
-            HandleAttackFromSource(sourceEntityBehaviour);
+            HandleAttackFromSource(sourceEntityBehaviour, amount);
         }
 
         /// <summary>
         /// Handle shared logic when player attacks entity.
+        /// Aggro-only callers (e.g. resisted spells via PlayerAggro) pass no damage — no Bestiary unlock.
         /// </summary>
         public void HandleAttackFromSource(DaggerfallEntityBehaviour sourceEntityBehaviour)
+        {
+            HandleAttackFromSource(sourceEntityBehaviour, 0);
+        }
+
+        /// <summary>
+        /// Handle shared logic when player attacks entity.
+        /// Bestiary encounters require real damage (&gt; 0) so resisted/zero-damage spells through walls do not unlock foes.
+        /// </summary>
+        public void HandleAttackFromSource(DaggerfallEntityBehaviour sourceEntityBehaviour, int damageAmount)
         {
             // Break "normal power" concealment effects on source
             if (sourceEntityBehaviour && sourceEntityBehaviour.Entity.IsMagicallyConcealedNormalPower)
                 EntityEffectManager.BreakNormalPowerConcealmentEffects(sourceEntityBehaviour);
 
-            // Bestiary: player engaged by an enemy (hit / attacked)
-            if (GameManager.Instance != null
+            // Bestiary: only when the player takes actual damage from a nearby visible enemy
+            if (damageAmount > 0
+                && GameManager.Instance != null
                 && this == GameManager.Instance.PlayerEntityBehaviour
                 && sourceEntityBehaviour != null
                 && sourceEntityBehaviour.Entity is EnemyEntity)

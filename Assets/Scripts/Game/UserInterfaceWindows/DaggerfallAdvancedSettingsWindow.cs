@@ -1095,9 +1095,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 case "visualPresets":
                     return "Visual Presets";
                 case "enableRadialWheel":
-                    return "Quick-Slot Radial Wheel (Hold LB)";
+                    return "Quick-Slot Radial Wheel (Hold Select/Back)";
                 case "enableRadialWheelInfo":
-                    return "Hold LB for an 8-slot weapon/spell/potion/torch wheel with soft time-slow";
+                    return "Hold Select/Back for an 8-slot weapon/spell/potion/torch wheel (LB stays Sprint)";
                 case "enableModernMelee":
                     return "Tap-to-Swing / Heavy Attack";
                 case "enableModernMeleeInfo":

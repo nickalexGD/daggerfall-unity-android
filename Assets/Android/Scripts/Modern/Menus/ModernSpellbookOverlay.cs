@@ -176,8 +176,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     RefreshList();
                     RefreshDetail();
                 };
-                TextLabel name = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.58f);
-                TextLabel pill = ModernMenuStyle.Label(row, new Vector2(leftW - 42, 1), string.Empty, Color.white, 0.52f);
+                TextLabel name = ModernMenuStyle.Label(row, new Vector2(2, 2), string.Empty, ModernMenuStyle.BodyText, 0.82f);
+                TextLabel pill = ModernMenuStyle.Label(row, new Vector2(leftW - 42, 2), string.Empty, Color.white, 0.6f);
                 spellButtons.Add(row);
                 costPills.Add(pill);
                 row.Tag = name;

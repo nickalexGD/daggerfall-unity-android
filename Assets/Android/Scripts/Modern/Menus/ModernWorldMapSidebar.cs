@@ -44,9 +44,12 @@ namespace DaggerfallWorkshop.Game
         Tab tab = Tab.Quests;
         int focusIndex;
         int scrollOffset;
-        const int VisibleRows = 8;
+        const int VisibleRows = 7;
         bool expanded = true;
         bool sidebarOwnsInput;
+
+        /// <summary>True while the destinations sidebar owns stick / D-Pad / LB-RB input.</summary>
+        public static bool SidebarOwnsInput { get; private set; }
 
         void Update()
         {
@@ -71,16 +74,24 @@ namespace DaggerfallWorkshop.Game
 
             bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
             sidebarOwnsInput = expanded && !touch && AndroidXboxGamepadAdapter.IsGamepadMode;
+            SidebarOwnsInput = sidebarOwnsInput;
 
             if (sidebar != null)
                 sidebar.Enabled = expanded;
             if (collapsedTab != null)
                 collapsedTab.Enabled = !expanded;
 
+            // R3 Focus on Me works even while sidebar owns input
+            if (GamepadMapInput.RecenterPressed && bound != null)
+            {
+                bound.FocusOnPlayer();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+            }
+
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB)
                 || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
             {
-                // LB/RB cycle tabs when expanded; when collapsed, expand
+                // LB/RB: when expanded, cycle tabs; when collapsed, expand (focus switch from map)
                 if (!expanded)
                 {
                     expanded = true;
@@ -168,14 +179,14 @@ namespace DaggerfallWorkshop.Game
             sidebar.Outline.Color = ModernMenuStyle.Gold;
             root.Components.Add(sidebar);
 
-            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.65f);
+            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.78f);
 
             // Four equal-width tab chips — zero clipping on 4:3 and 16:10 native space
             string[] tabNames = { "Qsts", "Rec", "Favs", "Dngs" };
             float tabPad = 3f;
             float tabGap = 2f;
             float tabW = (SideW - tabPad * 2f - tabGap * (TabCount - 1)) / TabCount;
-            float tabH = 11f;
+            float tabH = 12f;
             float tabY = 13f;
             for (int i = 0; i < TabCount; i++)
             {
@@ -187,7 +198,7 @@ namespace DaggerfallWorkshop.Game
                 tb.Label.Text = tabNames[i];
                 tb.Label.TextColor = ModernMenuStyle.MutedText;
                 tb.Label.ShadowColor = Color.clear;
-                tb.Label.TextScale = 0.5f;
+                tb.Label.TextScale = 0.62f;
                 tb.Label.HorizontalAlignment = HorizontalAlignment.Center;
                 int capturedTab = i;
                 tb.OnMouseClick += (s, p) =>
@@ -201,11 +212,20 @@ namespace DaggerfallWorkshop.Game
                 tabButtons.Add(tb);
             }
 
-            hintLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 158), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            hintLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 158), string.Empty, ModernMenuStyle.MutedText, 0.62f);
+
+            // Touch Focus on Me (also R3) — below list rows, above hint
+            Button focusMeBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(3, 144, SideW - 40, 12), "Focus on Me", new Color(0.12f, 0.1f, 0.08f, 0.9f));
+            focusMeBtn.Label.TextScale = 0.65f;
+            focusMeBtn.OnMouseClick += (s, p) =>
+            {
+                if (bound != null)
+                    bound.FocusOnPlayer();
+            };
 
             // Touch affordance for status cycle on Dungeons tab (gamepad uses X)
-            statusCycleBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 36, 156, 32, 12), "Stat", Color.clear);
-            statusCycleBtn.Label.TextScale = 0.48f;
+            statusCycleBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 36, 144, 32, 12), "Stat", Color.clear);
+            statusCycleBtn.Label.TextScale = 0.58f;
             statusCycleBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             statusCycleBtn.OnMouseClick += (s, p) =>
             {
@@ -243,7 +263,7 @@ namespace DaggerfallWorkshop.Game
             Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 16, 2, 12, 10), "◂", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
-            // Rows start below tab chips; dungeon rows use taller height for subtitle
+            // Rows start below tab chips; leave room for Focus on Me at y=144 (dungeon rows use subtitle line)
             for (int i = 0; i < VisibleRows; i++)
             {
                 float y = 27f + i * 15.5f;
@@ -261,8 +281,8 @@ namespace DaggerfallWorkshop.Game
                     }
                 };
 
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.52f);
-                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.45f);
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.68f);
+                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.58f);
                 row.Tag = label;
                 rows.Add(row);
                 rowSubtitles.Add(sub);
@@ -295,6 +315,7 @@ namespace DaggerfallWorkshop.Game
             dungeonEntries.Clear();
             bound = null;
             sidebarOwnsInput = false;
+            SidebarOwnsInput = false;
             scrollOffset = 0;
             focusIndex = 0;
         }

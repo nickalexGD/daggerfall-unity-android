@@ -61,7 +61,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             hintLabel.TextScale = 0.7f;
             hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
             hintLabel.ShadowColor = Color.clear;
-            hintLabel.Text = "Hold [LB]  ·  Stick select  ·  Release to use";
+            hintLabel.Text = "Hold [Select]  ·  Stick select  ·  Release to use";
             Components.Add(hintLabel);
 
             Enabled = false;

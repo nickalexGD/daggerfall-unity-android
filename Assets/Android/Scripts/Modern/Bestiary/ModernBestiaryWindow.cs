@@ -110,7 +110,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card.Outline.Color = Gold;
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 3), "Bestiary", ModernMenuStyle.GoldSoft, 0.82f);
+            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 3), "Bestiary", ModernMenuStyle.GoldSoft, 0.85f);
             titleLabel.Size = new Vector2(70, 10);
             subtitleLabel = ModernMenuStyle.Label(card, new Vector2(10, 12),
                 "Field Guide — Tracks foes with immunities, resistances, or weaknesses (alerts on immunities).",
@@ -118,7 +118,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             subtitleLabel.Size = new Vector2(width - 20, 10);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
-            progressLabel = ModernMenuStyle.Label(card, new Vector2(82, 4), string.Empty, ModernMenuStyle.MutedText, 0.42f);
+            progressLabel = ModernMenuStyle.Label(card, new Vector2(82, 4), string.Empty, ModernMenuStyle.MutedText, 0.7f);
             progressLabel.Size = new Vector2(width - 140, 10);
 
             closeBtn = ModernMenuStyle.MakeButton(
@@ -224,7 +224,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(x, 3, chipW, 12),
                     labels[i],
                     ChipIdle);
-                chip.Label.TextScale = 0.48f;
+                chip.Label.TextScale = 0.62f;
                 chip.OnMouseClick += (s, p) =>
                 {
                     filter = (FilterTab)captured;
@@ -269,7 +269,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new Rect(leftW - 26, 1, 14, 14),
                 "X",
                 new Color(0.2f, 0.12f, 0.1f, 0.95f));
-            clearSearchBtn.Label.TextScale = 0.55f;
+            clearSearchBtn.Label.TextScale = 0.7f;
             clearSearchBtn.Label.TextColor = AmberText;
             clearSearchBtn.OnMouseClick += (s, p) => ClearSearch();
             clearSearchBtn.Enabled = false;
@@ -348,7 +348,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (intelTop < bodyTop + 48f)
                 intelTop = bodyTop + 48f;
 
-            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.5f);
+            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.72f);
             combatIntelHeader.Size = new Vector2(rightW - 16, 9);
 
             combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 10), string.Empty, ModernMenuStyle.BodyText, 0.48f);
@@ -655,7 +655,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(3, y, listW - 6, RowHeight),
                     label,
                     RowBg);
-                btn.Label.TextScale = 0.5f;
+                btn.Label.TextScale = 0.68f;
                 btn.Label.TextColor = state == BestiaryStore.CreatureState.Studied ? SageText : AmberText;
                 btn.OnMouseClick += (s, p) =>
                 {

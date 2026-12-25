@@ -32,6 +32,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public static readonly Color AutoPill = new Color(0.35f, 0.55f, 0.85f, 0.9f);
         public static readonly Color ManualPill = new Color(0.55f, 0.7f, 0.4f, 0.9f);
 
+        // Fold 8 readability defaults — larger than classic 0.7 body text
+        public const float TitleScale = 0.95f;
+        public const float BodyScale = 0.85f;
+        public const float MutedScale = 0.72f;
+        public const float ButtonScale = 0.8f;
+
         public static Panel MakeCard(Vector2 size, bool centered = true)
         {
             var panel = new Panel
@@ -49,7 +55,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return panel;
         }
 
-        public static TextLabel Label(Panel parent, Vector2 pos, string text, Color color, float scale = 0.7f)
+        public static TextLabel Label(Panel parent, Vector2 pos, string text, Color color, float scale = BodyScale)
         {
             TextLabel label = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, pos, text, parent);
             label.TextColor = color;
@@ -67,7 +73,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             button.Label.Text = text;
             button.Label.TextColor = GoldSoft;
             button.Label.ShadowColor = Color.clear;
-            button.Label.TextScale = 0.7f;
+            button.Label.TextScale = ButtonScale;
             return button;
         }
 

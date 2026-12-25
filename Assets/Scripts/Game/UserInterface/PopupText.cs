@@ -22,7 +22,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
     /// </summary>
     public class PopupText : Panel
     {
-        const float textSpacing = 1;
+        const float textSpacing = 2f;
+        const float minLineHeight = 10f;
 
         const float popDelay = 1.0f;
         const int maxRows = 7;
@@ -37,8 +38,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public PopupText()
             : base()
         {
-            //TextLabel label = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, "This is some test text", this);
-            //label.HorizontalAlignment = HorizontalAlignment.Center;
         }
 
         public override void Update()
@@ -74,11 +73,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Draw();
 
-            // Draw text
+            // Draw text with guaranteed vertical spacing so rows never overlap
             int count = 0;
             float y = 4;
             if (textRows.Count > 0 && timer < 0)
-                y += (textRows.First.Value.TextHeight + textSpacing) * timer / popDelay;
+                y += (Mathf.Max(textRows.First.Value.TextHeight, minLineHeight) + textSpacing) * timer / popDelay;
             int maxCount = (textRows.Count > maxRows) ? maxRows : textRows.Count;
             IEnumerator enumerator = textRows.GetEnumerator();
             while (enumerator.MoveNext())
@@ -88,22 +87,41 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 {
                     label.Position = new Vector2(0, y);
                     label.Draw();
-                    y += label.TextHeight + textSpacing;
+                    float lineH = Mathf.Max(label.TextHeight, minLineHeight);
+                    y += lineH + textSpacing;
                 }
-                if (++count > maxCount)
+                if (++count >= maxCount)
                     break;
             }
         }
 
         /// <summary>
         /// Adds text with custom delay.
-        /// Delay affects this item only. Subsequent text items can override delay.
-        /// Delay will return to default after time elapsed.
+        /// Identical active messages refresh their timer instead of stacking a duplicate on the same line.
         /// </summary>
         /// <param name="text">Text to display.</param>
         /// <param name="delayInSeconds">Time in seconds before removing text.</param>
         public void AddText(string text, float delayInSeconds = popDelay)
         {
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            // Deduplicate: refresh timer on matching active row instead of stacking illegible overlap
+            for (LinkedListNode<TextLabel> node = textRows.First; node != null; node = node.Next)
+            {
+                if (node.Value != null && node.Value.Text == text)
+                {
+                    if (textRows.Count == 1 || node == textRows.First)
+                        timer = Mathf.Max(timer, delayInSeconds);
+                    else
+                        nextPopDelay = Mathf.Max(nextPopDelay, delayInSeconds);
+                    // Move refreshed line to end so newest-looking order stays readable
+                    textRows.Remove(node);
+                    textRows.AddLast(node);
+                    return;
+                }
+            }
+
             if (textRows.Count == 0)
                 // set no-scroll delay
                 timer = delayInSeconds;

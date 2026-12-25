@@ -29,15 +29,15 @@ namespace DaggerfallWorkshop.Game
     }
 
     /// <summary>
-    /// Hold-LB radial quick-slot wheel with soft time-slow.
-    /// Short-tap LB instant-casts the D-pad / equipped spell instead of activating wheel slot 0.
+    /// Hold-Select/Back radial quick-slot wheel with soft time-slow.
+    /// LB is Sprint-only (zero conflict). Short-tap Select/Back opens the Journal.
     /// </summary>
     public class RadialWheelController : MonoBehaviour
     {
         public const int SlotCount = 8;
         public const float SlowScale = 0.25f;
         public const float StickSelectThreshold = 0.45f;
-        /// <summary>Hold LB at least this long before the radial opens; shorter releases cast the equipped spell.</summary>
+        /// <summary>Hold Select/Back at least this long before the radial opens; shorter releases open Journal.</summary>
         public const float HoldOpenSeconds = 0.28f;
 
         public static RadialWheelController Instance { get; private set; }
@@ -48,11 +48,11 @@ namespace DaggerfallWorkshop.Game
         float savedTimeScale = 1f;
         bool slowed;
         bool populated;
-        bool lbWasDown;
+        bool holdWasDown;
         bool openedThisHold;
         bool selectionMovedThisOpen;
         bool stickWasNeutralThisOpen;
-        float lbHeldSeconds;
+        float holdSeconds;
 
         void Awake()
         {
@@ -68,14 +68,24 @@ namespace DaggerfallWorkshop.Game
                 Instance = null;
         }
 
-        public static bool SuppressRunFromLB
+        /// <summary>
+        /// True while Select/Back is held for the radial (or wheel is open) so NoteBook is suppressed.
+        /// D-Pad Down stays Rest — Select/Back is the conflict-free radial binding.
+        /// </summary>
+        public static bool SuppressNoteBookFromBack
         {
             get
             {
                 return DaggerfallUnity.Settings != null
                     && DaggerfallUnity.Settings.EnableRadialWheel
-                    && (IsOpen || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxLB));
+                    && (IsOpen || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack));
             }
+        }
+
+        /// <summary>Legacy alias — LB no longer opens the radial; always false so Sprint stays clean.</summary>
+        public static bool SuppressRunFromLB
+        {
+            get { return false; }
         }
 
         void Update()
@@ -83,18 +93,18 @@ namespace DaggerfallWorkshop.Game
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableRadialWheel)
             {
                 CloseWheel(activate: false);
-                lbWasDown = false;
+                holdWasDown = false;
                 openedThisHold = false;
-                lbHeldSeconds = 0f;
+                holdSeconds = 0f;
                 return;
             }
 
             if (GameManager.IsGamePaused)
             {
                 CloseWheel(activate: false);
-                lbWasDown = false;
+                holdWasDown = false;
                 openedThisHold = false;
-                lbHeldSeconds = 0f;
+                holdSeconds = 0f;
                 return;
             }
 
@@ -104,18 +114,19 @@ namespace DaggerfallWorkshop.Game
                 populated = true;
             }
 
-            bool lb = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxLB);
-            if (lb)
+            // Hold Select/Back — LB is Sprint-only with zero radial conflict
+            bool held = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack);
+            if (held)
             {
-                if (!lbWasDown)
+                if (!holdWasDown)
                 {
-                    lbWasDown = true;
-                    lbHeldSeconds = 0f;
+                    holdWasDown = true;
+                    holdSeconds = 0f;
                     openedThisHold = false;
                 }
 
-                lbHeldSeconds += Time.unscaledDeltaTime;
-                if (!IsOpen && !openedThisHold && lbHeldSeconds >= HoldOpenSeconds)
+                holdSeconds += Time.unscaledDeltaTime;
+                if (!IsOpen && !openedThisHold && holdSeconds >= HoldOpenSeconds)
                 {
                     OpenWheel();
                     openedThisHold = true;
@@ -126,49 +137,35 @@ namespace DaggerfallWorkshop.Game
             }
             else
             {
-                if (lbWasDown)
+                if (holdWasDown)
                 {
                     if (IsOpen)
                     {
-                        // Only activate if the stick actually moved onto a slice this hold;
-                        // releasing without selecting cancels (avoids stale Chameleon / slot 0).
+                        // Only activate if the stick actually moved onto a slice this hold
                         CloseWheel(activate: selectionMovedThisOpen);
                     }
                     else if (!openedThisHold)
                     {
-                        // Short tap: cast the D-pad / equipped spellbook entry, never wheel slot 0.
-                        CastEquippedSpellFromTap();
+                        // Short tap: open Journal (NoteBook was suppressed while Back held)
+                        OpenJournalFromTap();
                     }
                 }
 
-                lbWasDown = false;
+                holdWasDown = false;
                 openedThisHold = false;
-                lbHeldSeconds = 0f;
+                holdSeconds = 0f;
             }
         }
 
-        void CastEquippedSpellFromTap()
+        void OpenJournalFromTap()
         {
-            if (GameManager.Instance == null)
-                return;
-
-            EntityEffectManager effects = GameManager.Instance.PlayerEffectManager;
-            if (effects == null)
-                return;
-
-            if (GameManager.Instance.PlayerSpellCasting != null
-                && GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
-                return;
-
-            effects.TryInstantCastEquippedSpell();
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenNotebookWindow);
         }
 
         void OpenWheel()
         {
             IsOpen = true;
             selectionMovedThisOpen = false;
-            // Require stick to pass through neutral after open so walking (tilted left stick)
-            // does not immediately lock a slot when LB is held.
             float threshSq = StickSelectThreshold * StickSelectThreshold;
             stickWasNeutralThisOpen =
                 AndroidXboxGamepadAdapter.RightStick.sqrMagnitude < threshSq
@@ -200,7 +197,6 @@ namespace DaggerfallWorkshop.Game
         {
             float threshSq = StickSelectThreshold * StickSelectThreshold;
 
-            // Prefer right stick for radial selection; left stick is a fallback only.
             Vector2 right = AndroidXboxGamepadAdapter.RightStick;
             Vector2 left = AndroidXboxGamepadAdapter.LeftStick;
             bool rightActive = right.sqrMagnitude >= threshSq;
@@ -212,8 +208,6 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Left-stick fallback: ignore until stick has been neutral since the wheel opened,
-            // so movement while tapping/holding LB never fires an unintended slot.
             Vector2 stick;
             if (rightActive)
             {
@@ -228,21 +222,11 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            float angle = Mathf.Atan2(stick.x, stick.y); // 0 = up
+            float angle = Mathf.Atan2(stick.x, stick.y);
             if (angle < 0f) angle += Mathf.PI * 2f;
-            // Map to 8 slices (0 at top, clockwise)
             int index = Mathf.FloorToInt((angle / (Mathf.PI * 2f)) * SlotCount + 0.5f) % SlotCount;
-            if (index != SelectedIndex)
-            {
-                SelectedIndex = index;
-                selectionMovedThisOpen = true;
-            }
-            else
-            {
-                // Stick is actively pointing at a slice — count as a deliberate selection
-                // even if SelectedIndex already matched from a previous open.
-                selectionMovedThisOpen = true;
-            }
+            SelectedIndex = index;
+            selectionMovedThisOpen = true;
         }
 
         void ActivateSelected()
@@ -268,7 +252,6 @@ namespace DaggerfallWorkshop.Game
                             player.ItemEquipTable.EquipItem(item, true);
                             if (GameManager.Instance.WeaponManager != null && GameManager.Instance.WeaponManager.Sheathed)
                                 GameManager.Instance.WeaponManager.ToggleSheath();
-                            DaggerfallUI.AddHUDText(item.LongName);
                         }
                         break;
                     }
@@ -277,17 +260,11 @@ namespace DaggerfallWorkshop.Game
                         EffectBundleSettings[] spells = player.GetSpells();
                         if (spells != null && slot.SpellIndex >= 0 && slot.SpellIndex < spells.Length && effects != null)
                         {
-                            // Sync equipped index to the wheel selection, then cast that exact spell
-                            // (same path as short-tap LB / D-pad selection).
                             effects.SetEquippedSpellFromSettings(spells[slot.SpellIndex]);
                             if (GameManager.Instance.PlayerSpellCasting == null
                                 || !GameManager.Instance.PlayerSpellCasting.IsPlayingAnim)
                             {
                                 effects.TryInstantCastEquippedSpell();
-                            }
-                            else
-                            {
-                                DaggerfallUI.AddHUDText(spells[slot.SpellIndex].Name);
                             }
                         }
                         break;
@@ -299,7 +276,6 @@ namespace DaggerfallWorkshop.Game
                         {
                             effects.DrinkPotion(potion);
                             player.Items.RemoveOne(potion);
-                            DaggerfallUI.AddHUDText("Potion used");
                             AutoPopulate();
                         }
                         break;
@@ -313,7 +289,6 @@ namespace DaggerfallWorkshop.Game
                                 player.LightSource = null;
                             else
                                 player.LightSource = light;
-                            DaggerfallUI.AddHUDText(player.LightSource != null ? light.LongName : "Light extinguished");
                         }
                         break;
                     }
@@ -352,7 +327,6 @@ namespace DaggerfallWorkshop.Game
 
             int slot = 0;
 
-            // Equipped / inventory weapons
             DaggerfallUnityItem right = player.ItemEquipTable.GetItem(EquipSlots.RightHand);
             if (right != null && right.ItemGroup == ItemGroups.Weapons && slot < SlotCount)
                 Slots[slot++] = MakeWeapon(right);
@@ -370,10 +344,9 @@ namespace DaggerfallWorkshop.Game
                 if (left != null && item.UID == left.UID) continue;
                 if (item.IsOfTemplate(ItemGroups.Weapons, (int)Weapons.Arrow)) continue;
                 Slots[slot++] = MakeWeapon(item);
-                if (slot >= 3) break; // leave room for spells/potions/light
+                if (slot >= 3) break;
             }
 
-            // Spells
             EffectBundleSettings[] spells = player.GetSpells();
             if (spells != null)
             {
@@ -389,7 +362,6 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            // Potions
             for (int i = 0; i < player.Items.Count && slot < SlotCount; i++)
             {
                 DaggerfallUnityItem item = player.Items.GetItem(i);
@@ -405,7 +377,6 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            // Light source
             for (int i = 0; i < player.Items.Count && slot < SlotCount; i++)
             {
                 DaggerfallUnityItem item = player.Items.GetItem(i);
@@ -421,7 +392,6 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            // Dungeon wayfinding floor marker — always offer while inside a dungeon
             if (slot < SlotCount
                 && GameManager.Instance != null
                 && GameManager.Instance.IsPlayerInsideDungeon
@@ -437,7 +407,6 @@ namespace DaggerfallWorkshop.Game
 
         void RefreshLabels()
         {
-            // Labels already stored; re-resolve missing items
             AutoPopulate();
         }
 
@@ -451,9 +420,6 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
-        /// <summary>
-        /// Pin a spellbook entry into the radial wheel (next empty spell slot, or SelectedIndex).
-        /// </summary>
         public bool PinSpell(int spellIndex, out int slotIndex)
         {
             slotIndex = -1;
@@ -465,7 +431,6 @@ namespace DaggerfallWorkshop.Game
             if (spells == null || spellIndex < 0 || spellIndex >= spells.Length)
                 return false;
 
-            // Prefer an empty slot, then overwrite SelectedIndex, then first spell slot
             int target = -1;
             for (int i = 0; i < SlotCount; i++)
             {

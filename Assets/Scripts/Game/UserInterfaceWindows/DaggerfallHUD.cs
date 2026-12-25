@@ -229,7 +229,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             compassBar.Size = new Vector2(220, HUDCompassBar.BarHeight);
             NativePanel.Components.Add(compassBar);
 
-            targetHealthBar.Size = new Vector2(160, 22);
+            targetHealthBar.Size = new Vector2(240, 36);
             NativePanel.Components.Add(targetHealthBar);
 
             bossHealthBanner.Size = new Vector2(200, 28);
