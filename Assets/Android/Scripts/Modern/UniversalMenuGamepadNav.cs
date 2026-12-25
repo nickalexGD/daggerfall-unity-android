@@ -159,6 +159,13 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernSaveLoadOverlay)
                 return false;
+            // Craft / Read overlays own their own A/B / D-Pad handlers
+            if (top is ModernItemMakerOverlay)
+                return false;
+            if (top is ModernPotionMakerOverlay)
+                return false;
+            if (top is ModernBookReaderOverlay)
+                return false;
             // Visual Showcase owns its own deterministic grid navigator
             if (top is VisualShowcaseWindow)
                 return false;
