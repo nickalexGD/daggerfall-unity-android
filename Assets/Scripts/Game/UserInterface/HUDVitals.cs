@@ -176,6 +176,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
             magickaBarGain.Parent = parent;
         }
 
+        /// <summary>
+        /// Reloads bar textures/colors from current SwapHealthAndFatigueColors.
+        /// Used after a one-time settings migration so Red=Health / Green=Fatigue
+        /// applies immediately without requiring a restart.
+        /// </summary>
+        public void RefreshBarColors()
+        {
+            LoadAssets();
+        }
+
         void LoadAssets()
         {
             if (DaggerfallUnity.Settings.SwapHealthAndFatigueColors)
