@@ -8,35 +8,32 @@ using DaggerfallWorkshop.Game.UserInterfaceWindows;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Parchment-and-gold entrance scroll for previously visited dungeons.
-    /// Unfurls below compass + target health bars; hides for menus and active combat target bar.
-    /// Uses FoldableLayoutAdapter safe margins for Z Fold 8 4:3 / 16:10.
+    /// Compact parchment entrance scroll for previously visited dungeons.
+    /// Stays visible while the player remains at/near a tracked dungeon entrance;
+    /// fades out on leave, enter, or menus / combat HUD overlays.
+    /// Sized from Screen.height font metrics (no dpiScale-on-Screen.height stacking)
+    /// so Fold 8 4:3 never clips glyph tops/bottoms.
     /// </summary>
     public class DungeonEntranceScrollBanner : MonoBehaviour
     {
         public static DungeonEntranceScrollBanner Instance { get; private set; }
 
-        const float FadeInDuration = 0.35f;
-        const float HoldDuration = 4.5f;
-        const float FadeOutDuration = 0.4f;
-        const float CooldownSeconds = 12f;
+        const float FadeDuration = 0.25f;
 
-        static readonly Color Parchment = new Color(0.42f, 0.32f, 0.18f, 0.88f);
-        static readonly Color ParchmentEdge = new Color(0.72f, 0.58f, 0.32f, 0.95f);
+        static readonly Color CardBody = new Color(0.09f, 0.08f, 0.07f, 0.86f);
+        static readonly Color GoldAccent = new Color(0.82f, 0.68f, 0.34f, 0.92f);
+        static readonly Color SideBorder = new Color(0.55f, 0.45f, 0.28f, 0.55f);
         static readonly Color IvoryGold = new Color(0.98f, 0.92f, 0.72f, 1f);
         static readonly Color Shadow = new Color(0f, 0f, 0f, 0.45f);
 
-        enum Phase { Hidden, FadeIn, Hold, FadeOut }
-
-        Phase phase = Phase.Hidden;
-        float phaseT;
+        float targetAlpha;
         float alpha;
         float slide;
-        float cooldownUntil;
         string titleText = string.Empty;
         string subtitleText = string.Empty;
         Color subtitleColor = IvoryGold;
-        string lastKey = string.Empty;
+        string activeKey = string.Empty;
+        DungeonTrackEntry activeEntry;
 
         GUIStyle titleStyle;
         GUIStyle subtitleStyle;
@@ -55,126 +52,131 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Show status scroll for an already-tracked dungeon (Visited / Retreated / Cleared).
-        /// Throttled: once per arrival key with cooldown. Never spam.
+        /// Drive continuous proximity visibility. Pass a tracked entry to show/keep
+        /// visible, or null to fade out. Replaces the old timed TryShow hold/cooldown.
         /// </summary>
-        public void TryShow(DungeonTrackEntry entry)
+        public void SetActiveEntry(DungeonTrackEntry entry)
         {
             if (entry == null || string.IsNullOrEmpty(entry.LocationName))
+            {
+                activeEntry = null;
+                activeKey = string.Empty;
+                targetAlpha = 0f;
                 return;
+            }
 
             string key = entry.Key;
-            if (Time.unscaledTime < cooldownUntil && key == lastKey)
-                return;
-            if (phase != Phase.Hidden && key == lastKey)
-                return;
+            bool changed = key != activeKey || activeEntry == null;
+            activeEntry = entry;
+            activeKey = key;
+            ApplyEntryTexts(entry);
 
-            lastKey = key;
-            cooldownUntil = Time.unscaledTime + CooldownSeconds;
-            titleText = DungeonTrackerStore.TruncateEllipsis(entry.LocationName, 36);
-            subtitleText = DungeonTrackerStore.TruncateEllipsis(
-                DungeonTrackerStore.GetReadinessSubtitle(entry), 48);
-            subtitleColor = DungeonTrackerStore.GetStatusColor(entry);
+            if (ShouldForceHide())
+            {
+                targetAlpha = 0f;
+                return;
+            }
 
-            phase = Phase.FadeIn;
-            phaseT = 0f;
-            alpha = 0f;
-            slide = -18f;
+            targetAlpha = 1f;
+            if (changed && alpha < 0.05f)
+                slide = -12f;
+        }
+
+        /// <summary>Compatibility shim — continuous proximity should prefer SetActiveEntry.</summary>
+        public void TryShow(DungeonTrackEntry entry)
+        {
+            SetActiveEntry(entry);
         }
 
         public void HideImmediate()
         {
-            phase = Phase.Hidden;
+            activeEntry = null;
+            activeKey = string.Empty;
+            targetAlpha = 0f;
             alpha = 0f;
             slide = 0f;
         }
 
         void Update()
         {
-            if (phase == Phase.Hidden)
-                return;
-
             if (ShouldForceHide())
+                targetAlpha = 0f;
+            else if (activeEntry != null)
             {
-                HideImmediate();
+                targetAlpha = 1f;
+                RefreshSubtitleFromEntry();
+            }
+
+            if (alpha <= 0.001f && targetAlpha <= 0f)
+            {
+                alpha = 0f;
+                slide = 0f;
                 return;
             }
 
-            // Live-refresh readiness subtitle (Bestiary study may flip mid-hold)
-            RefreshSubtitleFromStore();
-
             float dt = Time.unscaledDeltaTime;
-            phaseT += dt;
-
-            switch (phase)
+            float step = dt / FadeDuration;
+            if (targetAlpha > alpha)
             {
-                case Phase.FadeIn:
-                {
-                    float u = Mathf.Clamp01(phaseT / FadeInDuration);
-                    float e = EaseOutCubic(u);
-                    alpha = e;
-                    slide = Mathf.Lerp(-18f, 0f, e);
-                    if (u >= 1f)
-                    {
-                        phase = Phase.Hold;
-                        phaseT = 0f;
-                        alpha = 1f;
-                        slide = 0f;
-                    }
-                    break;
-                }
-                case Phase.Hold:
-                    alpha = 1f;
-                    slide = 0f;
-                    if (phaseT >= HoldDuration)
-                    {
-                        phase = Phase.FadeOut;
-                        phaseT = 0f;
-                    }
-                    break;
-                case Phase.FadeOut:
-                {
-                    float u = Mathf.Clamp01(phaseT / FadeOutDuration);
-                    alpha = 1f - u;
-                    slide = Mathf.Lerp(0f, -8f, u);
-                    if (u >= 1f)
-                        HideImmediate();
-                    break;
-                }
+                alpha = Mathf.Min(1f, alpha + step);
+                slide = Mathf.Lerp(slide, 0f, Mathf.Clamp01(step * 4f));
+            }
+            else if (targetAlpha < alpha)
+            {
+                alpha = Mathf.Max(0f, alpha - step);
+                slide = Mathf.Lerp(slide, -8f, Mathf.Clamp01(step * 3f));
+            }
+
+            if (alpha <= 0.001f && targetAlpha <= 0f)
+            {
+                alpha = 0f;
+                slide = 0f;
             }
         }
 
         void OnGUI()
         {
-            if (phase == Phase.Hidden || alpha <= 0.01f)
+            if (alpha <= 0.01f)
                 return;
             if (ShouldForceHide())
+                return;
+            if (string.IsNullOrEmpty(titleText))
                 return;
 
             EnsureStyles();
 
-            float dpiScale = Mathf.Clamp(Screen.dpi > 1f ? Screen.dpi / 160f : 1f, 0.85f, 2.2f);
-            float hudScale = FoldableLayoutAdapter.HudScale;
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float safeY = FoldableLayoutAdapter.SafeInsets.y;
 
-            // Below compass (~top 5–8%) and target HP bar (~under compass to ~20% native).
-            // Status pills sit top-left; quest tracker sits left/right — we stay center upper-middle.
-            float topFrac = unfolded ? 0.22f : 0.245f;
+            // Font sizes from Screen.height only — never multiply dpiScale on top.
+            titleStyle.fontSize = Mathf.Clamp(
+                Mathf.RoundToInt(Screen.height * (unfolded ? 0.021f : 0.024f)), 18, 42);
+            subtitleStyle.fontSize = Mathf.Clamp(
+                Mathf.RoundToInt(Screen.height * (unfolded ? 0.014f : 0.016f)), 13, 28);
+
+            Vector2 titleSz = titleStyle.CalcSize(new GUIContent(titleText));
+            Vector2 subSz = subtitleStyle.CalcSize(new GUIContent(subtitleText));
+
+            float padY = Mathf.Clamp(Screen.height * 0.008f, 8f, 18f);
+            float padX = Mathf.Clamp(Screen.width * 0.018f, 18f, 44f);
+            float lineGap = Mathf.Clamp(Screen.height * 0.003f, 2f, 8f);
+
+            float bannerH = titleSz.y + subSz.y + lineGap + padY * 2f;
+            float bannerW = Mathf.Clamp(
+                Mathf.Max(titleSz.x, subSz.x) + padX * 2f,
+                Screen.width * 0.22f,
+                Screen.width * 0.44f);
+
+            bool compassBarOn = DaggerfallUnity.Settings != null
+                && DaggerfallUnity.Settings.EnableCompassBar;
+            float topFrac = compassBarOn
+                ? (unfolded ? 0.088f : 0.095f)
+                : (unfolded ? 0.024f : 0.020f);
+
             float topY = Screen.height * topFrac
-                         + safeY * (Screen.height / 200f) * 0.2f
-                         + slide * dpiScale * hudScale;
-
-            float bannerH = Mathf.Max(52f, Screen.height * (unfolded ? 0.055f : 0.062f) * hudScale);
-            float bannerW = Mathf.Clamp(Screen.width * (unfolded ? 0.42f : 0.52f), 280f, Screen.width * 0.72f);
+                         + safeY * (Screen.height / 200f) * 0.15f
+                         + slide;
             float left = (Screen.width - bannerW) * 0.5f;
-
-            // Generous padding — airy 2-line layout
-            float padX = 18f * dpiScale * hudScale;
-            float padY = 10f * dpiScale * hudScale;
-
-            titleStyle.fontSize = Mathf.RoundToInt(Screen.height * (unfolded ? 0.018f : 0.02f) * Mathf.Min(dpiScale, 1.5f) * hudScale);
-            subtitleStyle.fontSize = Mathf.RoundToInt(Screen.height * (unfolded ? 0.013f : 0.015f) * Mathf.Min(dpiScale, 1.5f) * hudScale);
 
             Rect banner = new Rect(left, topY, bannerW, bannerH);
 
@@ -185,26 +187,36 @@ namespace DaggerfallWorkshop.Game
             GUI.color = new Color(Shadow.r, Shadow.g, Shadow.b, Shadow.a * a);
             GUI.DrawTexture(new Rect(banner.x + 2f, banner.y + 3f, banner.width, banner.height), pixel);
 
-            // Parchment body
-            GUI.color = new Color(Parchment.r, Parchment.g, Parchment.b, Parchment.a * a);
+            // Dark charcoal / obsidian parchment card
+            GUI.color = new Color(CardBody.r, CardBody.g, CardBody.b, CardBody.a * a);
             GUI.DrawTexture(banner, pixel);
 
-            // Gold edge hairlines
-            GUI.color = new Color(ParchmentEdge.r, ParchmentEdge.g, ParchmentEdge.b, ParchmentEdge.a * a);
+            // Warm antique gold top & bottom accents
+            GUI.color = new Color(GoldAccent.r, GoldAccent.g, GoldAccent.b, GoldAccent.a * a);
             GUI.DrawTexture(new Rect(banner.x, banner.y, banner.width, 2f), pixel);
             GUI.DrawTexture(new Rect(banner.x, banner.yMax - 2f, banner.width, 2f), pixel);
-            GUI.DrawTexture(new Rect(banner.x, banner.y, 2f, banner.height), pixel);
-            GUI.DrawTexture(new Rect(banner.xMax - 2f, banner.y, 2f, banner.height), pixel);
+
+            // Subtle side borders
+            GUI.color = new Color(SideBorder.r, SideBorder.g, SideBorder.b, SideBorder.a * a);
+            GUI.DrawTexture(new Rect(banner.x, banner.y, 1.5f, banner.height), pixel);
+            GUI.DrawTexture(new Rect(banner.xMax - 1.5f, banner.y, 1.5f, banner.height), pixel);
 
             // Inner highlight
-            GUI.color = new Color(1f, 0.95f, 0.8f, 0.12f * a);
+            GUI.color = new Color(1f, 0.95f, 0.8f, 0.10f * a);
             GUI.DrawTexture(new Rect(banner.x + 2f, banner.y + 2f, banner.width - 4f, 1f), pixel);
 
             GUI.color = new Color(1f, 1f, 1f, a);
 
-            float lineH = (bannerH - padY * 2f) * 0.5f;
-            Rect titleRect = new Rect(banner.x + padX, banner.y + padY, banner.width - padX * 2f, lineH);
-            Rect subRect = new Rect(banner.x + padX, banner.y + padY + lineH, banner.width - padX * 2f, lineH);
+            Rect titleRect = new Rect(
+                banner.x + padX,
+                banner.y + padY,
+                banner.width - padX * 2f,
+                titleSz.y + 4f);
+            Rect subRect = new Rect(
+                banner.x + padX,
+                banner.y + padY + titleSz.y + lineGap,
+                banner.width - padX * 2f,
+                subSz.y + 4f);
 
             Color titleCol = IvoryGold;
             titleCol.a = a;
@@ -219,24 +231,29 @@ namespace DaggerfallWorkshop.Game
             GUI.color = prev;
         }
 
-        void RefreshSubtitleFromStore()
+        void ApplyEntryTexts(DungeonTrackEntry entry)
         {
-            if (string.IsNullOrEmpty(lastKey))
-                return;
-            // Parse key "regionIndex:locationName"
-            int colon = lastKey.IndexOf(':');
-            if (colon < 0)
-                return;
-            int regionIndex;
-            if (!int.TryParse(lastKey.Substring(0, colon), out regionIndex))
-                return;
-            string loc = lastKey.Substring(colon + 1);
-            DungeonTrackEntry entry = DungeonTrackerStore.Get(regionIndex, loc);
-            if (entry == null)
-                return;
+            titleText = DungeonTrackerStore.TruncateEllipsis(entry.LocationName, 36);
             subtitleText = DungeonTrackerStore.TruncateEllipsis(
                 DungeonTrackerStore.GetReadinessSubtitle(entry), 48);
             subtitleColor = DungeonTrackerStore.GetStatusColor(entry);
+        }
+
+        void RefreshSubtitleFromEntry()
+        {
+            if (activeEntry == null)
+                return;
+
+            // Re-fetch from store so Bestiary study / status flips update live
+            DungeonTrackEntry fresh = DungeonTrackerStore.Get(
+                activeEntry.RegionIndex, activeEntry.LocationName);
+            if (fresh == null && activeEntry.MapId != 0)
+                fresh = DungeonTrackerStore.GetByMapId(activeEntry.MapId);
+            if (fresh == null)
+                fresh = activeEntry;
+
+            activeEntry = fresh;
+            ApplyEntryTexts(fresh);
         }
 
         bool ShouldForceHide()
@@ -254,7 +271,7 @@ namespace DaggerfallWorkshop.Game
                     return true;
             }
 
-            // Combat target health bar active — never overlap
+            // Combat target health bar / boss bar — never overlap
             try
             {
                 var hud = DaggerfallUI.Instance != null ? DaggerfallUI.Instance.DaggerfallHUD : null;
@@ -279,7 +296,7 @@ namespace DaggerfallWorkshop.Game
                 titleStyle.alignment = TextAnchor.MiddleCenter;
                 titleStyle.fontStyle = FontStyle.Bold;
                 titleStyle.wordWrap = false;
-                titleStyle.clipping = TextClipping.Clip;
+                titleStyle.clipping = TextClipping.Overflow;
             }
             if (subtitleStyle == null)
             {
@@ -287,14 +304,8 @@ namespace DaggerfallWorkshop.Game
                 subtitleStyle.alignment = TextAnchor.MiddleCenter;
                 subtitleStyle.fontStyle = FontStyle.Normal;
                 subtitleStyle.wordWrap = false;
-                subtitleStyle.clipping = TextClipping.Clip;
+                subtitleStyle.clipping = TextClipping.Overflow;
             }
-        }
-
-        static float EaseOutCubic(float t)
-        {
-            float u = 1f - t;
-            return 1f - u * u * u;
         }
     }
 }
