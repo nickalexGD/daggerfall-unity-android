@@ -13,6 +13,9 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public class BestiaryCombatHooks : MonoBehaviour
     {
+        /// <summary>Max distance (meters) for enemy→player encounter logging.</summary>
+        public const float MaxEncounterDistance = 14f;
+
         void OnEnable()
         {
             EnemyDeath.OnEnemyDeath += OnEnemyDeath;
@@ -52,9 +55,21 @@ namespace DaggerfallWorkshop.Game
             BestiaryStore.NotifyImmuneAgainst(enemy);
         }
 
-        /// <summary>Called when an enemy successfully engages / hits the player.</summary>
+        /// <summary>
+        /// Called when an enemy deals actual damage to the player.
+        /// Requires proximity — never logs a distant Imp from a resisted spell through a wall.
+        /// </summary>
         public static void OnPlayerAttackedBy(DaggerfallEntityBehaviour source)
         {
+            if (source == null || GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
+                return;
+
+            float dist = Vector3.Distance(
+                source.transform.position,
+                GameManager.Instance.PlayerObject.transform.position);
+            if (dist > MaxEncounterDistance)
+                return;
+
             BestiaryStore.NotifyEnemyEngaged(source);
             // Keep the HUD target bar on the attacker after they land a melee hit.
             CombatFeedback.MarkEnemyEngaged(source);

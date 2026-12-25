@@ -12,6 +12,8 @@ namespace DaggerfallWorkshop.Game
     public static class GamepadMapInput
     {
         public const float PanSpeed = 420f;
+        /// <summary>Local/Town map pan multiplier (~40% of prior feel) with quadratic stick curve.</summary>
+        public const float LocalMapPanSpeedScale = 0.4f;
         public const float ZoomSpeed = 1.35f;
         public const float OrbitSpeed = 90f;
         public const float StickRepeatDelay = 0.28f;
@@ -50,6 +52,21 @@ namespace DaggerfallWorkshop.Game
             float curved = Mathf.Pow(mag, 1.4f);
             Vector2 dir = stick / mag * curved;
             return dir * PanSpeed * Time.unscaledDeltaTime;
+        }
+
+        /// <summary>
+        /// Local/Town map pan stick (Right Stick): quadratic response (mag²) so small nudges
+        /// are fine and full tilt is smooth (~40% of prior speed). Left Stick stays directory.
+        /// </summary>
+        public static Vector2 GetLocalMapPanStick()
+        {
+            Vector2 stick = AndroidXboxGamepadAdapter.RightStick;
+            if (stick.sqrMagnitude < 0.0001f)
+                return Vector2.zero;
+            float mag = Mathf.Clamp01(stick.magnitude);
+            // Gentle quadratic: fine near center, smooth at full tilt
+            float curved = mag * mag;
+            return (stick / mag) * curved * LocalMapPanSpeedScale;
         }
 
         public static Vector2 GetRightStickDelta()
@@ -111,9 +128,10 @@ namespace DaggerfallWorkshop.Game
             get { return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB); }
         }
 
+        /// <summary>R3 — Focus on Me / recenter map on the player.</summary>
         public static bool RecenterPressed
         {
-            get { return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY); }
+            get { return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxR3); }
         }
 
         /// <summary>
@@ -178,5 +196,6 @@ namespace DaggerfallWorkshop.Game
 
         public const string FlipToWorldHint = "[Y] World Map";
         public const string FlipToLocalHint = "[Y] Local Map";
+        public const string FocusOnMeHint = "[R3] Focus on Me";
     }
 }

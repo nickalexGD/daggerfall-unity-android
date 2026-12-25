@@ -59,7 +59,7 @@ namespace DaggerfallWorkshop.Game
         {
             "Left Stick to move (360°) · Right Stick to look around. Walk down the hall ahead.",
             "Tap RT for quick slash · Hold RT for heavy swing. Soft lock-on helps keep foes centered. Try a swing!",
-            "Tap RB to instant-cast your ready spell · Hold LB for the Quick-Slot Radial Wheel.",
+            "Hold LT to cast your equipped spell · Hold Select/Back for the Quick-Slot Radial Wheel.",
             "Press A near doors, levers, chests, or fallen foes to interact and Quick Loot.",
             "Open the cursor-free Dungeon Map & Inventory anytime. Once outside, talk to townsfolk (X for Local Leads), explore buildings, and check Chronicle for quests & town happenings.",
         };

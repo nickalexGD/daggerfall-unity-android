@@ -152,21 +152,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.Components.Add(versionTextLabel);
 
             // Phase-1: direct pause buttons (also remain in the top-left dropdown)
-            AddModernPauseButton(new Vector2(4, 82), new Vector2(70, 12), "Adventurer's Guide", () =>
+            AddModernPauseButton(new Vector2(4, 78), new Vector2(70, 12), "Adventurer's Guide", () =>
             {
                 uiManager.PushWindow(new AdventurersGuideWindow(uiManager));
             });
-            AddModernPauseButton(new Vector2(76, 82), new Vector2(70, 12), "Graphics Setup", () =>
+            AddModernPauseButton(new Vector2(76, 78), new Vector2(70, 12), "Graphics Setup", () =>
             {
                 uiManager.PushWindow(new AdvancedSettingsWindow(uiManager));
             });
-            AddModernPauseButton(new Vector2(4, 96), new Vector2(70, 12), "Visual Showcase", () =>
+            AddModernPauseButton(new Vector2(4, 92), new Vector2(70, 12), "Visual Showcase", () =>
             {
                 uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
             });
-            AddModernPauseButton(new Vector2(76, 96), new Vector2(70, 12), "Chronicle & Contracts", () =>
+            AddModernPauseButton(new Vector2(76, 92), new Vector2(70, 12), "Chronicle & Contracts", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
+            });
+            // Prominent Bestiary — alongside Chronicle so players always find it
+            AddModernPauseButton(new Vector2(4, 106), new Vector2(70, 12), "Bestiary", () =>
+            {
+                uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
             });
         }
 

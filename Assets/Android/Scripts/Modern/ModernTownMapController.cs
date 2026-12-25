@@ -99,8 +99,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Existing pan/zoom already handled in window.Update for left stick / LT-RT.
-            // Override: left stick / D-Pad → directory; right stick → pan; LT/RT → zoom (already).
+            // Left stick / D-Pad → directory; right stick → pan (window); LT/RT → zoom; R3 → Focus on Me
+            if (GamepadMapInput.RecenterPressed)
+            {
+                window.FocusOnPlayer();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+            }
+
             HandleCategoryTabs();
             HandleDirectoryNav();
             HandleWaypointActions(window);
@@ -131,42 +136,43 @@ namespace DaggerfallWorkshop.Game
             directoryPanel = new Panel
             {
                 Position = new Vector2(2, 18),
-                Size = new Vector2(108, 150),
+                Size = new Vector2(112, 152),
                 BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
             };
             directoryPanel.Outline.Enabled = true;
             directoryPanel.Outline.Color = new Color(0.85f, 0.7f, 0.3f, 0.7f);
             overlayRoot.Components.Add(directoryPanel);
 
-            tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 2), "All", directoryPanel);
+            tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 3), "All", directoryPanel);
             tabLabel.TextColor = CategoryColors[0];
             tabLabel.ShadowColor = Color.clear;
-            tabLabel.TextScale = 0.75f;
+            tabLabel.TextScale = 0.85f;
 
+            // Shorter list + padding so "A Pin · X Clear" never overlaps list glyphs
             directoryList = new ListBox
             {
-                Position = new Vector2(2, 14),
-                Size = new Vector2(104, 120),
-                RowsDisplayed = 12,
-                RowSpacing = 1,
-                TextScale = 0.65f,
+                Position = new Vector2(3, 16),
+                Size = new Vector2(106, 108),
+                RowsDisplayed = 9,
+                RowSpacing = 2,
+                TextScale = 0.75f,
                 SelectedTextColor = new Color(1f, 0.9f, 0.45f),
                 ShadowColor = Color.clear
                 // Navigation is owned by ModernTownMapController (not ListBox D-Pad)
             };
             directoryPanel.Components.Add(directoryList);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 136),
-                "A Pin  X Clear", directoryPanel);
-            hintLabel.TextColor = new Color(0.7f, 0.75f, 0.8f);
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 128),
+                "A Pin · X Clear · R3 Me", directoryPanel);
+            hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
             hintLabel.ShadowColor = Color.clear;
-            hintLabel.TextScale = 0.6f;
+            hintLabel.TextScale = 0.75f;
 
-            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 188),
+            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 186),
                 string.Empty, overlayRoot);
             statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
             statusLabel.ShadowColor = Color.clear;
-            statusLabel.TextScale = 0.65f;
+            statusLabel.TextScale = 0.75f;
 
             highlightMarker = new Panel
             {

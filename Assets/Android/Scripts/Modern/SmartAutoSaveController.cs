@@ -78,7 +78,8 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 GameManager.Instance.SaveLoadManager.Save(character, AutoSaveName);
-                DaggerfallUI.AddHUDText(string.Format("AutoSave ({0})", reason));
+                // Silent autosave — yellow HUD reserved for critical messages only
+
             }
             catch (System.Exception ex)
             {

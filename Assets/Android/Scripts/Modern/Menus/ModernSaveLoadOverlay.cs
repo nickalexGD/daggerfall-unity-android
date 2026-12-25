@@ -60,9 +60,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.72f);
+            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
             headerLabel.MaxWidth = (int)(width - 62);
-            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
 
             closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.5f;
@@ -108,10 +108,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         ActivateFocused(false);
                     RefreshCards();
                 };
-                TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.6f);
-                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 11), string.Empty, ModernMenuStyle.BodyText, 0.5f);
-                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 20), string.Empty, ModernMenuStyle.MutedText, 0.5f);
-                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.5f);
+                TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.82f);
+                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 12), string.Empty, ModernMenuStyle.BodyText, 0.72f);
+                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 22), string.Empty, ModernMenuStyle.MutedText, 0.68f);
+                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.68f);
                 btn.Tag = new TextLabel[] { line1, line2, line3, pill };
                 cards.Add(btn);
             }

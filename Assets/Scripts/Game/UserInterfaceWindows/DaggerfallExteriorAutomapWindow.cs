@@ -434,6 +434,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
+            // Focus on Me — touch + R3 (see GamepadMapInput.RecenterPressed)
+            Button focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
+            focusOnMeButton.Outline.Enabled = true;
+            focusOnMeButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
+            focusOnMeButton.Label.Text = "Focus on Me";
+            focusOnMeButton.Label.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.98f);
+            focusOnMeButton.Label.TextScale = 0.72f;
+            focusOnMeButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            focusOnMeButton.OnMouseClick += (s, p) => FocusOnPlayer();
+            focusOnMeButton.ToolTip = buttonToolTip;
+            focusOnMeButton.ToolTipText = "Center map on you (R3)";
+
+            TextLabel focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", NativePanel);
+            focusHint.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
+            focusHint.TextScale = 0.65f;
+            focusHint.ShadowColor = Color.clear;
+
             // dummyPanelCompass is used to get correct size for compass
             Rect rectDummyPanelCompass = new Rect();
             rectDummyPanelCompass.position = new Vector2(3, 172);
@@ -669,14 +687,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Phase-1 town map UX: directory + category tabs + waypoints
                 ModernTownMapController.Tick(this);
 
-                // Pan with right stick (left stick / D-Pad drive the town directory)
-                Vector2 pan = AndroidXboxGamepadAdapter.RightStick;
-                if (pan.sqrMagnitude > 0.04f)
+                // Pan with right stick (quadratic curve, ~40% prior speed — fine control near center)
+                // Left stick / D-Pad drive the town directory when the overlay is active.
+                Vector2 pan = GamepadMapInput.GetLocalMapPanStick();
+                if (pan.sqrMagnitude > 0.0001f)
                 {
-                    float mag = pan.magnitude;
-                    Vector2 curved = (pan / mag) * Mathf.Pow(mag, 1.35f);
                     float speed = cameraExteriorAutomap.orthographicSize * 1.35f * Time.unscaledDeltaTime;
-                    cameraExteriorAutomap.transform.position += new Vector3(curved.x * speed * 40f, 0f, curved.y * speed * 40f);
+                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed * 40f, 0f, pan.y * speed * 40f);
                     UpdateAutomapView();
                 }
 
@@ -686,8 +703,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 if (GamepadMapInput.RecenterPressed)
                 {
-                    ActionFocusPlayerPosition();
-                    UpdateAutomapView();
+                    FocusOnPlayer();
                 }
             }
 
@@ -1475,6 +1491,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // focus player position (set camera to player position)
             cameraExteriorAutomap.transform.position = exteriorAutomap.GameobjectPlayerMarkerArrow.transform.position + new Vector3(0.0f, 10.0f, 0.0f);
             UpdateAutomapView();
+        }
+
+        /// <summary>Public Focus on Me — centers the local/town map on the player (R3 / button).</summary>
+        public void FocusOnPlayer()
+        {
+            if (cameraExteriorAutomap == null || exteriorAutomap == null)
+                return;
+            ActionFocusPlayerPosition();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         /// <summary>

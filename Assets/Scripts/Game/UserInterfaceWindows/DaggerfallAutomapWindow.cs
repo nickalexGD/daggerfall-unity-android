@@ -493,20 +493,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
-            // Modern Feel — subtle Reset Camera control (touch) + LB hint for gamepad
-            modernResetCameraButton = DaggerfallUI.AddButton(new Rect(3, 3, 52, 14), NativePanel);
-            modernResetCameraButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.72f);
-            modernResetCameraButton.Label.Text = "Reset Cam";
-            modernResetCameraButton.Label.TextColor = new Color(0.92f, 0.82f, 0.55f, 0.95f);
-            modernResetCameraButton.Label.TextScale = 0.7f;
+            // Focus on Me — centers dungeon camera on the player (touch + R3)
+            modernResetCameraButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            modernResetCameraButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
+            modernResetCameraButton.Outline.Enabled = true;
+            modernResetCameraButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
+            modernResetCameraButton.Label.Text = "Focus on Me";
+            modernResetCameraButton.Label.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.98f);
+            modernResetCameraButton.Label.TextScale = 0.72f;
             modernResetCameraButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
             modernResetCameraButton.OnMouseClick += ModernResetCameraButton_OnMouseClick;
             modernResetCameraButton.ToolTip = defaultToolTip;
-            modernResetCameraButton.ToolTipText = "Reset 3D map camera (LB)";
+            modernResetCameraButton.ToolTipText = "Center dungeon map on you (R3)";
 
-            modernResetHintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(58, 5), "LB Reset", NativePanel);
-            modernResetHintLabel.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.65f);
-            modernResetHintLabel.TextScale = 0.65f;
+            modernResetHintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5),
+                "L-Stick pan · R-Stick orbit · LT/RT zoom · R3 Focus · B close", NativePanel);
+            modernResetHintLabel.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
+            modernResetHintLabel.TextScale = 0.58f;
             modernResetHintLabel.ShadowColor = Color.clear;
 
             // dummyPanelCompass is used to get correct size for compass
@@ -798,9 +801,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else if (zoomDelta < -0.0001f)
                     ActionZoomOut(Mathf.Abs(zoomDelta) * 10f);
 
-                // Modern Feel: LB = Reset Camera (isometric snap). RB still steps floor slice up.
-                // Floor-down remains available via downstairs button / hotkeys.
-                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
+                // R3 = Focus on Me. RB steps floor slice up. LB also resets for muscle-memory.
+                if (GamepadMapInput.RecenterPressed
+                    || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
                 {
                     RequestModernCameraReset();
                 }

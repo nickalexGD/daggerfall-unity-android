@@ -427,6 +427,17 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
 
             // Caster-only already sets instantCast; force cast for all other target types too
             CastReadySpell();
+
+            // Touch spells with no target in range leave readySpell set and hide weapons every frame.
+            // Abort so LT never sticks the weapon in a fake sheathed pose after a failed cast.
+            if (readySpell != null && !castInProgress)
+            {
+                AbortReadySpell();
+                instantCast = false;
+                DaggerfallUI.AddHUDText("No target in range.");
+                return false;
+            }
+
             return true;
         }
 
@@ -479,9 +490,7 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
             if (equippedSpellIndex < 0)
                 equippedSpellIndex += spells.Length;
 
-            EffectBundleSettings spell = spells[equippedSpellIndex];
-            (int _, int cost) = FormulaHelper.CalculateTotalEffectCosts(spell.Effects, spell.TargetType, null, spell.MinimumCastingCost);
-            DaggerfallUI.AddHUDText(string.Format("{0}  ({1} magicka)", spell.Name, cost), 1.2f);
+            // Equipped-spell HUD already shows the active spell + cost — no yellow HUD spam on cycle
         }
 
         public void SetEquippedSpellFromSettings(EffectBundleSettings settings)
