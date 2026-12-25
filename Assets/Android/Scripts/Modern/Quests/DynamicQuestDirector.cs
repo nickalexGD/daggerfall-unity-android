@@ -191,12 +191,12 @@ namespace DaggerfallWorkshop.Game
                 return string.Empty;
 
             if (IsStageObjectiveMet(arcState, stage))
-                return "Open Chronicle — Decision Ready";
+                return "Open Chronicle - Decision Ready";
 
             var parts = new List<string>(4);
 
             if (stage.RequireNight && !arcState.StageNightMet)
-                parts.Add("[Night]");
+                parts.Add("Wait until night");
 
             if (stage.RequireAnyHouse && !arcState.StageBuildingMet)
                 parts.Add("Enter a Town House");
@@ -205,7 +205,7 @@ namespace DaggerfallWorkshop.Game
 
             if (stage.RequireTalkNpc && !arcState.StageTalkMet)
                 parts.Add("Talk to locals");
-            if (stage.RequireRest && !arcState.StageRestMet == false)
+            if (stage.RequireRest && !arcState.StageRestMet)
                 parts.Add("Rest");
 
             if (stage.RequiresDungeon || stage.RequiredFoes > 0)
@@ -217,21 +217,21 @@ namespace DaggerfallWorkshop.Game
                 if (stage.RequiresDungeon && stage.RequiredFoes > 0)
                 {
                     string delve = arcState.StageDungeonMet
-                        ? "Dungeon ✓"
+                        ? "Dungeon entered"
                         : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage));
-                    parts.Add(string.Format("[Delve] {0} & {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
+                    parts.Add(string.Format("{0} and defeat {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
                 }
                 else if (stage.RequiresDungeon && !arcState.StageDungeonMet)
                 {
-                    parts.Add("[Delve] " + QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage)));
+                    parts.Add(QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage)));
                 }
                 else if (stage.RequiredFoes > 0)
-                    parts.Add(string.Format("[Hunt] {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
+                    parts.Add(string.Format("Defeat {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
             }
 
             if (parts.Count == 0)
-                return "[Objective]";
-            return string.Join(" · ", parts.ToArray());
+                return "Continue this objective";
+            return string.Join("  ", parts.ToArray());
         }
 
         public static string FriendlyBuildingName(DFLocation.BuildingTypes type)

@@ -120,11 +120,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             panel.Outline.Color = Gold;
             NativePanel.Components.Add(panel);
 
-            titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Chronicle — Story Quests", GoldSoft, 0.82f);
+            titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Chronicle - Story Quests", GoldSoft, 0.82f);
             titleLabel.Size = new Vector2(width - 62, 10);
             subtitleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 13),
-                "Branching Iliac Bay storylines & world status. Open Journal for vanilla guild & main quests.",
-                ModernMenuStyle.MutedText, 0.42f);
+                "Branching Iliac Bay storylines. Open Journal for guild and main quests.",
+                ModernMenuStyle.MutedText, 0.52f);
             subtitleLabel.Size = new Vector2(width - 16, 10);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
@@ -132,7 +132,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 panel,
                 new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                "Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -267,12 +267,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.MutedText, 0.48f);
+            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.MutedText, 0.62f);
             detailBodyLabel.Size = new Vector2(rightW - 12, 36);
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
 
-            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 78), string.Empty, ActiveBlue, 0.5f);
+            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 78), string.Empty, ActiveBlue, 0.6f);
             detailObjectiveLabel.Size = new Vector2(rightW - 12, 22);
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
@@ -423,6 +423,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SelectFocusedEntry();
         }
 
+        void RefreshTabDescription()
+        {
+            if (subtitleLabel == null)
+                return;
+            switch (tab)
+            {
+                case Tab.Town:
+                    subtitleLabel.Text = "Local news and leads for this town.";
+                    break;
+                case Tab.Status:
+                    subtitleLabel.Text = "Region reputation, titles, and world progress.";
+                    break;
+                case Tab.Contracts:
+                    subtitleLabel.Text = "Tavern notices you can accept and track.";
+                    break;
+                default:
+                    subtitleLabel.Text = "Branching Iliac Bay storylines. Open Journal for guild and main quests.";
+                    break;
+            }
+        }
+
         void RebuildTab()
         {
             for (int i = 0; i < TabCount; i++)
@@ -438,6 +459,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     tabUnderlines[i].Enabled = on;
             }
 
+            RefreshTabDescription();
             listEntries.Clear();
             storyRows.Clear();
             selectedStoryIndex = -1;
@@ -455,6 +477,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     BuildStatusEntries();
                     break;
                 case Tab.Contracts:
+                    EnsureContractsPopulated();
                     BuildContractEntries();
                     break;
             }
@@ -555,7 +578,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         row.ObjectiveReady = true;
                     }
 
-                    row.StatusBadge = row.ObjectiveReady ? "READY" : "ACTIVE";
+                    row.StatusBadge = row.ObjectiveReady ? "Ready" : "Active";
                 }
 
                 storyRows.Add(row);
@@ -590,12 +613,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Id = "quiet",
                     Label = "Quiet streets",
-                    StatusBadge = "IDLE",
+                    StatusBadge = "Idle",
                     TierTag = "Town",
                     OnSelect = () => ShowGenericDetail(
                         townName,
                         "Town",
-                        "IDLE",
+                        "Idle",
                         "Nothing unusual is stirring here.",
                         "Ask locals later via Talk → Local Leads (X).",
                         null, null, null, null)
@@ -609,7 +632,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Id = h.Id ?? "happening",
                 Label = h.Title,
-                StatusBadge = hasQuest ? "LEAD" : "NEWS",
+                StatusBadge = hasQuest ? "Lead" : "News",
                 TierTag = "Town",
                 LabelColor = ReadyGold,
                 OnSelect = () =>
@@ -617,7 +640,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShowGenericDetail(
                         h.Title,
                         "Town",
-                        hasQuest ? "LEAD" : "NEWS",
+                        hasQuest ? "Lead" : "News",
                         h.Bulletin,
                         hasQuest ? "A Chronicle story is tied to this happening." : "Look into it around town.",
                         "Investigate",
@@ -625,7 +648,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         {
                             if (CityHappeningsDirector.Instance != null)
                                 CityHappeningsDirector.Instance.InvestigateCurrent();
-                            inlineStatus = "Investigating — check Stories for progress.";
+                            inlineStatus = "Investigating. Check Stories for progress.";
                             detailStatusLine.Text = inlineStatus;
                             RebuildTab();
                         },
@@ -650,7 +673,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Id = "status",
                 Label = "World Status",
-                StatusBadge = "INFO",
+                StatusBadge = "Info",
                 TierTag = "Status",
                 OnSelect = () => ShowStatusDetail()
             });
@@ -658,7 +681,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Id = "pin",
                 Label = "Pin Active Story",
-                StatusBadge = "ACTION",
+                StatusBadge = "Action",
                 TierTag = "Status",
                 LabelColor = ReadyGold,
                 OnSelect = () =>
@@ -666,7 +689,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShowGenericDetail(
                         "Pin Active Story to Compass",
                         "Status",
-                        "ACTION",
+                        "Action",
                         "Pins the first active Chronicle story (or contract) to the compass HUD.",
                         "Use when you want a live objective reminder while exploring.",
                         "Pin Now  [A]",
@@ -682,13 +705,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             });
         }
 
+        void EnsureContractsPopulated()
+        {
+            if (DynamicQuestDirector.Instance == null)
+                return;
+            if (ModernQuestStateStore.Instance != null
+                && ModernQuestStateStore.Instance.GetActiveContracts().Count > 0)
+                return;
+            DynamicQuestDirector.Instance.RefreshTavernContracts();
+        }
+
+        void AcceptContract(ModernContractState contract)
+        {
+            if (contract == null)
+                return;
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.PinModernObjective(contract.Title, contract.ObjectiveHint);
+            inlineStatus = "Accepted: " + contract.Title + ". Tracked on compass.";
+            if (detailStatusLine != null)
+                detailStatusLine.Text = inlineStatus;
+            if (ModernQuestToast.Instance != null)
+                ModernQuestToast.Show(inlineStatus, 3.2f);
+            else
+                DaggerfallUI.AddHUDText(inlineStatus);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
         void BuildContractEntries()
         {
             listEntries.Add(new ListEntry
             {
                 Id = "board",
                 Label = "Open Contract Board",
-                StatusBadge = "BOARD",
+                StatusBadge = "Board",
                 TierTag = "Contract",
                 LabelColor = ReadyGold,
                 OnSelect = () =>
@@ -696,9 +745,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShowGenericDetail(
                         "Tavern Contract Board",
                         "Contract",
-                        "BOARD",
-                        "Witcher-style notices. Best checked inside any tavern.",
-                        "Opens the contract board as a separate window.",
+                        "Board",
+                        "Read posted notices and accept work from any tavern board.",
+                        "Opens the contract board.",
                         "Open Board  [A]",
                         () => uiManager.PushWindow(new ModernContractBoardWindow(uiManager)),
                         null, null);
@@ -709,16 +758,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listEntries.Add(new ListEntry
                 {
                     Id = "refresh",
-                    Label = "Refresh Board (Tavern)",
-                    StatusBadge = "ACTION",
+                    Label = "Refresh Board",
+                    StatusBadge = "Action",
                     TierTag = "Contract",
                     OnSelect = () =>
                     {
                         ShowGenericDetail(
                             "Refresh Contract Board",
                             "Contract",
-                            "ACTION",
-                            "Re-rolls available tavern contracts when you are inside a tavern.",
+                            "Action",
+                            "Posts a fresh set of tavern contracts.",
                             "Completed contracts stay in your history.",
                             "Refresh  [A]",
                             () =>
@@ -726,6 +775,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 DynamicQuestDirector.Instance.RefreshTavernContracts();
                                 inlineStatus = "Contract board refreshed.";
                                 detailStatusLine.Text = inlineStatus;
+                                RebuildTab();
                             },
                             null, null);
                     }
@@ -743,22 +793,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         Id = c.ContractId,
                         Label = c.Title,
-                        StatusBadge = "ACTIVE",
-                        TierTag = string.IsNullOrEmpty(c.Type) ? "Contract" : c.Type,
+                        StatusBadge = "Active",
+                        TierTag = string.IsNullOrEmpty(c.Type) ? "Contract" : FriendlyContractType(c.Type),
                         LabelColor = ActiveBlue,
                         OnSelect = () =>
                         {
                             ShowGenericDetail(
                                 captured.Title,
-                                string.IsNullOrEmpty(captured.Type) ? "Contract" : captured.Type,
-                                "ACTIVE",
+                                FriendlyContractType(captured.Type),
+                                "Active",
                                 captured.Body,
-                                string.IsNullOrEmpty(captured.ObjectiveHint) ? "See tavern board for details." : captured.ObjectiveHint,
-                                null, null, null, null);
+                                string.IsNullOrEmpty(captured.ObjectiveHint) ? "See the tavern board for details." : captured.ObjectiveHint,
+                                "Accept  [A]",
+                                () => AcceptContract(captured),
+                                "Track  [X]",
+                                () => AcceptContract(captured));
                         }
                     });
                 }
             }
+        }
+
+        static string FriendlyContractType(string type)
+        {
+            if (string.IsNullOrEmpty(type))
+                return "Contract";
+            if (type == "hunt")
+                return "Hunt";
+            if (type == "investigate")
+                return "Investigate";
+            if (type == "bounty")
+                return "Bounty";
+            return "Contract";
         }
 
         void RebuildListRows()
@@ -775,7 +841,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = listOffset + 1;
                     int end = Mathf.Min(listEntries.Count, listOffset + MaxVisibleRows);
-                    pageLabel.Text = string.Format("{0}–{1} of {2}", start, end, listEntries.Count);
+                    pageLabel.Text = string.Format("{0}-{1} of {2}", start, end, listEntries.Count);
                 }
                 else
                     pageLabel.Text = string.Format("{0}", listEntries.Count);
@@ -790,10 +856,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ListEntry entry = listEntries[i];
                 int capturedIndex = i;
                 Button b = DaggerfallUI.AddButton(new Vector2(4, y), new Vector2(rowW, 16), listHost);
-                string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("[" + entry.StatusBadge + "] ");
-                string tier = string.IsNullOrEmpty(entry.TierTag) ? string.Empty : (entry.TierTag + " · ");
-                b.Label.Text = badge + tier + entry.Label;
-                b.Label.TextScale = 0.52f;
+                string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
+                b.Label.Text = entry.Label + badge;
+                b.Label.TextScale = 0.62f;
                 b.Label.TextColor = entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText;
                 b.Label.ShadowColor = Color.clear;
                 b.Label.HorizontalAlignment = HorizontalAlignment.Left;
@@ -881,7 +946,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.Text = string.Empty;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = tab == Tab.Stories
-                ? "Explore, talk, rest, and delve — Chronicle hooks are missable. Vanilla guild & main quests live in Journal."
+                ? "Explore, talk, rest, and delve. Chronicle hooks are missable. Vanilla guild and main quests live in Journal."
                 : "Select an entry on the left.";
             detailObjectiveLabel.Text = string.Empty;
             detailStatusLine.Text = inlineStatus ?? string.Empty;
@@ -891,7 +956,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearDetail();
             detailTitleLabel.Text = row.Title;
-            detailMetaLabel.Text = string.Format("{0}  ·  {1}", row.TierTag, row.StatusBadge);
+            detailMetaLabel.Text = string.Format("{0}  -  {1}", row.TierTag, row.StatusBadge);
             detailMetaLabel.TextColor = row.Completed ? DoneSage : (row.ObjectiveReady ? ReadyGold : ActiveBlue);
 
             if (row.Completed)
@@ -919,7 +984,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (row.ObjectiveReady)
             {
-                detailObjectiveLabel.Text = "A decision is ready — choose your path.";
+                detailObjectiveLabel.Text = "A decision is ready. Choose your path.";
             }
             else
             {
@@ -942,7 +1007,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Track toggle for any active (non-done) story
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(row.ArcId);
-            SetSecondaryAction(pinned ? "Tracking ✓  [X]" : "Track on Compass  [X]", () =>
+            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track on Compass  [X]", () =>
             {
                 if (QuestPinStore.Instance == null)
                     return;
@@ -966,7 +1031,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (secondaryActionBtn == null || !secondaryActionBtn.Enabled)
                 return;
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId);
-            secondaryActionBtn.Label.Text = pinned ? "Tracking ✓  [X]" : "Track on Compass  [X]";
+            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track on Compass  [X]";
             secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
         }
 
@@ -1021,7 +1086,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
 
                 sb.AppendFormat("Region: {0}   Legal Rep: {1}\n", region, legalRep);
-                sb.AppendFormat("Closed — Epic {0} · Side {1} · Short {2}   Active {3}\n",
+                sb.AppendFormat("Closed - Epic {0}  Side {1}  Short {2}   Active {3}\n",
                     epicDone, sideDone, shortDone, active);
                 sb.AppendFormat("Happenings: {0}   Relics: {1}\n", happenings, relics);
                 sb.AppendFormat("Contracts done: {0}   Foes felled: {1}\n", data.ContractsCompleted, data.EnemiesSlain);
@@ -1065,7 +1130,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearDetail();
             detailTitleLabel.Text = title ?? string.Empty;
-            detailMetaLabel.Text = string.Format("{0}  ·  {1}", tier, status);
+            detailMetaLabel.Text = string.Format("{0}  -  {1}", tier, status);
             detailMetaLabel.TextColor = ReadyGold;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = body ?? string.Empty;
@@ -1099,7 +1164,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             footerLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "D-Pad: Select  |  LB/RB: Tabs  |  LT/RT: Page  |  A: Action  |  X: Track  |  B: Exit",
-                "Tap row / tabs  ·  ▲▼ Page  ·  Close");
+                "Tap row / tabs   Page   Close");
         }
     }
 }

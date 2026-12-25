@@ -19,11 +19,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         enum FilterTab { All = 0, Unstudied = 1, Studied = 2 }
 
         const int TabCount = 3;
-        const float RowHeight = 15f;
+        const float RowHeight = 16f;
         const float RowGap = 3f;
-        const int MaxVisibleRows = 5;
-        const float PortraitFrameSize = 40f;
-        const float PortraitPad = 3f;
+        const int MaxVisibleRows = 4;
+        const float PortraitFrameSize = 64f;
+        const float PortraitPad = 4f;
 
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.95f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
@@ -41,6 +41,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color WeakPillColor = new Color(0.55f, 0.88f, 0.55f, 1f);
 
         Panel card;
+        Panel headerPanel;
         TextLabel titleLabel;
         TextLabel subtitleLabel;
         TextLabel progressLabel;
@@ -88,7 +89,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public ModernBestiaryWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
         {
-            AllowCancel = true;
+            AllowCancel = false;
         }
 
         protected override void Setup()
@@ -96,8 +97,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 310f : 300f;
-            float height = unfolded ? 175f : 168f;
+            float width = unfolded ? 314f : 304f;
+            float height = unfolded ? 184f : 176f;
 
             card = new Panel
             {
@@ -110,23 +111,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card.Outline.Color = Gold;
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 3), "Bestiary", ModernMenuStyle.GoldSoft, 0.85f);
-            titleLabel.Size = new Vector2(70, 10);
-            subtitleLabel = ModernMenuStyle.Label(card, new Vector2(10, 12),
-                "Field Guide — Tracks foes with immunities, resistances, or weaknesses (alerts on immunities).",
-                ModernMenuStyle.MutedText, 0.42f);
-            subtitleLabel.Size = new Vector2(width - 20, 10);
+            headerPanel = new Panel
+            {
+                Position = new Vector2(4, 3),
+                Size = new Vector2(width - 8, 22),
+                BackgroundColor = new Color(0.08f, 0.09f, 0.13f, 0.98f),
+            };
+            headerPanel.Outline.Enabled = true;
+            headerPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.55f);
+            card.Components.Add(headerPanel);
+
+            titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 2), "Bestiary", ModernMenuStyle.GoldSoft, 0.95f);
+            titleLabel.Size = new Vector2(72, 11);
+            progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            progressLabel.Size = new Vector2(width - 152, 11);
+            subtitleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 12),
+                "Field Guide - immunities, resistances, and weaknesses.",
+                ModernMenuStyle.MutedText, 0.52f);
+            subtitleLabel.Size = new Vector2(width - 70, 9);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
-            progressLabel = ModernMenuStyle.Label(card, new Vector2(82, 4), string.Empty, ModernMenuStyle.MutedText, 0.7f);
-            progressLabel.Size = new Vector2(width - 140, 10);
 
             closeBtn = ModernMenuStyle.MakeButton(
-                card,
-                new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                headerPanel,
+                new Rect(width - 62, 4, 46, 13),
+                "Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.5f;
+            closeBtn.Label.TextScale = 0.62f;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -135,7 +146,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 CloseWindow();
             };
 
-            float contentTop = 24f;
+            float contentTop = 28f;
             float contentBottom = height - 14f;
             float contentH = contentBottom - contentTop;
             float leftW = Mathf.Floor(width * 0.40f) - 6f;
@@ -164,7 +175,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             leftColumn.Components.Add(listHost);
 
-            rangeLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, contentH - 10), string.Empty, ModernMenuStyle.MutedText, 0.42f);
+            rangeLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, contentH - 10), string.Empty, ModernMenuStyle.MutedText, 0.52f);
             rangeLabel.Size = new Vector2(leftW - 36, 10);
 
             scrollUpBtn = ModernMenuStyle.MakeButton(
@@ -203,7 +214,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             BuildDetailHeader(rightW, contentH);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.48f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.58f);
             promptLabel.Size = new Vector2(width - 16, 10);
 
             built = true;
@@ -224,7 +235,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(x, 3, chipW, 12),
                     labels[i],
                     ChipIdle);
-                chip.Label.TextScale = 0.62f;
+                chip.Label.TextScale = 0.7f;
                 chip.OnMouseClick += (s, p) =>
                 {
                     filter = (FilterTab)captured;
@@ -255,7 +266,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Size = new Vector2(leftW - 30, 12),
                 BackgroundColor = Color.clear,
                 MaxCharacters = 24,
-                DefaultText = "Search…",
+                DefaultText = "Search...",
                 DefaultTextColor = new Color(0.55f, 0.58f, 0.62f, 0.85f),
                 UseFocus = true,
             };
@@ -279,17 +290,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             float nameWidth = rightW - PortraitFrameSize - 18f;
 
-            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 4), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
-            detailNameLabel.Size = new Vector2(nameWidth, 11);
+            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 4), string.Empty, ModernMenuStyle.GoldSoft, 0.82f);
+            detailNameLabel.Size = new Vector2(nameWidth, 12);
 
-            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 14), string.Empty, AmberText, 0.48f);
-            immunityPillLabel.Size = new Vector2(nameWidth, 9);
+            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 16), string.Empty, AmberText, 0.58f);
+            immunityPillLabel.Size = new Vector2(nameWidth, 10);
 
-            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 23), string.Empty, AmberText, 0.46f);
-            detailBadgeLabel.Size = new Vector2(nameWidth, 8);
+            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 26), string.Empty, AmberText, 0.56f);
+            detailBadgeLabel.Size = new Vector2(nameWidth, 9);
 
-            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 31), string.Empty, ModernMenuStyle.MutedText, 0.46f);
-            detailTallyLabel.Size = new Vector2(nameWidth, 8);
+            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 35), string.Empty, ModernMenuStyle.MutedText, 0.56f);
+            detailTallyLabel.Size = new Vector2(nameWidth, 9);
 
             // Portrait frame — top-right charcoal recess, gold border, ScaleToFit (never stretched).
             portraitFrame = new Panel
@@ -312,53 +323,53 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             portraitFrame.Components.Add(portraitImage);
 
             // Weakness / body block sits below the portrait with a clear gap.
-            float bodyTop = PortraitFrameSize + 10f;
+            float bodyTop = PortraitFrameSize + 12f;
 
-            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.GoldSoft, 0.5f);
-            detailTierLabel.Size = new Vector2(rightW - 16, 9);
+            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.GoldSoft, 0.62f);
+            detailTierLabel.Size = new Vector2(rightW - 16, 10);
 
-            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 10), string.Empty, ImmunePillColor, 0.48f);
-            detailImmuneLine.Size = new Vector2(rightW - 16, 9);
+            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ImmunePillColor, 0.6f);
+            detailImmuneLine.Size = new Vector2(rightW - 16, 10);
 
-            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 19), string.Empty, ResistPillColor, 0.48f);
-            detailResistLine.Size = new Vector2(rightW - 16, 9);
+            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 21), string.Empty, ResistPillColor, 0.6f);
+            detailResistLine.Size = new Vector2(rightW - 16, 10);
 
-            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 28), string.Empty, WeakPillColor, 0.48f);
-            detailWeakLine.Size = new Vector2(rightW - 16, 9);
+            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 31), string.Empty, WeakPillColor, 0.6f);
+            detailWeakLine.Size = new Vector2(rightW - 16, 10);
 
             // Legacy combined chip line kept disabled — replaced by colored Imm/Resist/Weak pills.
-            detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.48f);
+            detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.6f);
             detailResistsLabel.Size = new Vector2(rightW - 16, 18);
             detailResistsLabel.Enabled = false;
 
-            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 38), string.Empty, ModernMenuStyle.BodyText, 0.46f);
-            detailNotesLabel.Size = new Vector2(rightW - 16, 14);
+            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 42), string.Empty, ModernMenuStyle.BodyText, 0.58f);
+            detailNotesLabel.Size = new Vector2(rightW - 16, 16);
             detailNotesLabel.WrapText = true;
             detailNotesLabel.WrapWords = true;
             detailNotesLabel.MaxWidth = (int)(rightW - 16);
 
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.48f);
-            detailBodyLabel.Size = new Vector2(rightW - 16, 28);
+            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.62f);
+            detailBodyLabel.Size = new Vector2(rightW - 16, 36);
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             detailBodyLabel.MaxWidth = (int)(rightW - 16);
 
-            // Combat Intel — 2–3 spaced lines below weakness/mystery block (never crowds portrait).
-            float intelTop = contentH - 42f;
-            if (intelTop < bodyTop + 48f)
-                intelTop = bodyTop + 48f;
+            // Combat Intel — 2-3 spaced lines below weakness/mystery block (never crowds portrait).
+            float intelTop = contentH - 46f;
+            if (intelTop < bodyTop + 52f)
+                intelTop = bodyTop + 52f;
 
-            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.72f);
-            combatIntelHeader.Size = new Vector2(rightW - 16, 9);
+            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.78f);
+            combatIntelHeader.Size = new Vector2(rightW - 16, 10);
 
-            combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 10), string.Empty, ModernMenuStyle.BodyText, 0.48f);
-            combatIntelLine1.Size = new Vector2(rightW - 16, 9);
+            combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.6f);
+            combatIntelLine1.Size = new Vector2(rightW - 16, 10);
 
-            combatIntelLine2 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 20), string.Empty, ModernMenuStyle.BodyText, 0.48f);
-            combatIntelLine2.Size = new Vector2(rightW - 16, 9);
+            combatIntelLine2 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 21), string.Empty, ModernMenuStyle.BodyText, 0.6f);
+            combatIntelLine2.Size = new Vector2(rightW - 16, 10);
 
-            combatIntelLine3 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 30), string.Empty, ModernMenuStyle.MutedText, 0.45f);
-            combatIntelLine3.Size = new Vector2(rightW - 16, 10);
+            combatIntelLine3 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 31), string.Empty, ModernMenuStyle.MutedText, 0.56f);
+            combatIntelLine3.Size = new Vector2(rightW - 16, 11);
             combatIntelLine3.WrapText = true;
             combatIntelLine3.WrapWords = true;
             combatIntelLine3.MaxWidth = (int)(rightW - 16);
@@ -404,29 +415,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             RefreshPrompt();
 
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            bool backDown = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown());
+            bool backUp = touch && InputManager.Instance != null && InputManager.Instance.GetBackButtonUp();
+            if (backDown || backUp)
             {
-                if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
-                {
-                    ModernMenuStyle.ConsumeBAndBack();
-                    if (searchFocused)
-                        ExitSearchFocus(clearText: false);
-                    else
-                        CloseWindow();
-                }
+                ModernMenuStyle.ConsumeBAndBack();
+                if (searchFocused)
+                    ExitSearchFocus(clearText: false);
+                else
+                    CloseWindow();
                 return;
             }
 
-            // Y: enter search when empty / unfocused; clear when query present.
+            if (touch)
+                return;
+
+            // Y focuses Search and opens the keyboard.
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
                 ModernMenuStyle.ConsumeY();
-                if (!string.IsNullOrEmpty(currentSearch) && !searchFocused)
-                    ClearSearch();
-                else if (searchFocused && !string.IsNullOrEmpty(currentSearch))
-                    ClearSearch();
-                else
-                    EnterSearchFocus();
+                EnterSearchFocus();
                 return;
             }
 
@@ -444,39 +454,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             // D-Pad only navigates the list when search is not focused.
+            // D-Pad Up from the top of the list focuses Search and opens the keyboard.
             if (!searchFocused)
             {
                 int dy = 0;
                 if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
                 else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
-                if (dy != 0 && visible.Count > 0)
+                if (dy != 0)
                 {
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp);
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown);
-                    int next = Mathf.Clamp(focusIndex + dy, 0, visible.Count - 1);
-                    if (next != focusIndex)
+                    if (dy < 0 && (visible.Count == 0 || (focusIndex <= 0 && listOffset <= 0)))
                     {
-                        int previousOffset = listOffset;
-                        focusIndex = next;
-                        EnsureFocusVisible();
-                        if (listOffset != previousOffset)
-                            RebuildListRows();
-                        else
-                            RefreshListFocus();
-                        RefreshDetail();
-                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                        EnterSearchFocus();
+                    }
+                    else if (visible.Count > 0)
+                    {
+                        int next = Mathf.Clamp(focusIndex + dy, 0, visible.Count - 1);
+                        if (next != focusIndex)
+                        {
+                            int previousOffset = listOffset;
+                            focusIndex = next;
+                            EnsureFocusVisible();
+                            if (listOffset != previousOffset)
+                                RebuildListRows();
+                            else
+                                RefreshListFocus();
+                            RefreshDetail();
+                            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                        }
                     }
                 }
-            }
-
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
-                || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))
-            {
-                ModernMenuStyle.ConsumeBAndBack();
-                if (searchFocused)
-                    ExitSearchFocus(clearText: false);
-                else
-                    CloseWindow();
             }
         }
 
@@ -595,14 +603,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (searchFocused)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "Typing… · Y Clear · B Exit Search",
-                    "Type to filter · X Clear · Close");
+                    "Typing...  Y Search  B Exit Search",
+                    "Type to filter  X Clear  Close");
             }
             else
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "LB/RB Filter · D-Pad Browse · Y Search · B Close",
-                    "Tap chips / search / row  ·  ▲▼ Scroll  ·  Close");
+                    "LB/RB Filter  D-Pad Browse  Up/Y Search  B Close",
+                    "Tap chips / search / row   Scroll   Close");
             }
         }
 
@@ -646,16 +654,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int captured = i;
                 float y = 2f + (i - listOffset) * (RowHeight + RowGap);
                 BestiaryStore.CreatureState state = BestiaryStore.GetState(type);
-                string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 12);
-                string pill = state == BestiaryStore.CreatureState.Studied ? "OK" : "…";
-                string label = name + "  " + pill;
+                string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 11);
+                string badge = state == BestiaryStore.CreatureState.Studied ? "Studied" : "New";
+                string label = name + " [" + badge + "]";
 
                 Button btn = ModernMenuStyle.MakeButton(
                     listHost,
                     new Rect(3, y, listW - 6, RowHeight),
                     label,
                     RowBg);
-                btn.Label.TextScale = 0.68f;
+                btn.Label.TextScale = 0.72f;
                 btn.Label.TextColor = state == BestiaryStore.CreatureState.Studied ? SageText : AmberText;
                 btn.OnMouseClick += (s, p) =>
                 {
@@ -687,7 +695,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = listOffset + 1;
                     int end = Mathf.Min(visible.Count, listOffset + MaxVisibleRows);
-                    rangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, visible.Count);
+                    rangeLabel.Text = string.Format("{0}-{1} of {2}", start, end, visible.Count);
                 }
                 else
                     rangeLabel.Text = string.Format("{0}", visible.Count);
@@ -734,7 +742,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailResistsLabel.Enabled = false;
                 detailNotesLabel.Enabled = false;
                 detailBodyLabel.Text =
-                    "Foes with immunities, resistances, or weaknesses appear here. Immunity foes alert on first sight—research them at a town scholar.";
+                    "Foes with immunities, resistances, or weaknesses appear here. Immunity foes alert on first sight. Research them at a town scholar.";
                 ClearTolerancePills();
                 SetCombatIntel(string.Empty, string.Empty, string.Empty, false);
                 SetPortrait(null);
@@ -766,14 +774,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else
                 {
-                    immunityPillLabel.Text = "Logged quietly — resist / weakness only";
+                    immunityPillLabel.Text = "Logged quietly - resist / weakness only";
                     immunityPillLabel.TextColor = ResistPillColor;
                 }
             }
 
             if (mastered)
             {
-                detailBadgeLabel.Text = "MASTERED · STUDIED";
+                detailBadgeLabel.Text = "MASTERED - STUDIED";
                 detailBadgeLabel.TextColor = ModernMenuStyle.GoldSoft;
             }
             else if (state == BestiaryStore.CreatureState.Studied)
@@ -787,7 +795,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBadgeLabel.TextColor = AmberText;
             }
 
-            detailTallyLabel.Text = string.Format("Encounters: {0} · Slain: {1}", enc, kills);
+            detailTallyLabel.Text = string.Format("Encounters: {0}  Slain: {1}", enc, kills);
 
             // Portrait stays visible for Unstudied — you've seen them in the field.
             SetPortrait(BestiaryEnemyData.GetPortrait(type));
@@ -807,7 +815,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTierLabel.Text = string.Empty;
                 detailNotesLabel.Text = string.Empty;
                 detailBodyLabel.Text =
-                    "Encountered in the field. Visit a Mages Guild, Temple, or Bookshop scholar—or fight until combat intel unlocks details.";
+                    "Encountered in the field. Visit a Mages Guild, Temple, or Bookshop scholar, or fight until combat intel unlocks details.";
                 return;
             }
 
@@ -850,7 +858,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (metal > WeaponMaterialTypes.Iron)
             {
                 string req = "Requires " + BestiaryData.FormatWeaponTier(metal);
-                immune = string.IsNullOrEmpty(immune) ? req : (req + " · " + immune);
+                immune = string.IsNullOrEmpty(immune) ? req : (req + "  " + immune);
             }
 
             string resist = BestiaryData.FormatNamedList("Resist", BestiaryData.GetResistanceLabels(type));

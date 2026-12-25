@@ -216,10 +216,12 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is BestiaryScholarOverlay)
                 return false;
-            // Visual Showcase / Playtest Lab own their own deterministic grid navigators
+            // Visual Showcase / Playtest Lab / Adventurer's Guide own their own navigators
             if (top is VisualShowcaseWindow)
                 return false;
             if (top is PlaytestLabWindow)
+                return false;
+            if (top is AdventurersGuideWindow)
                 return false;
             // Title / wizard screens still benefit from focus nav
             if (top is DaggerfallBaseWindow || top is DaggerfallPopupWindow)
