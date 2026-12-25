@@ -394,26 +394,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         static void AppendReputation(StringBuilder sb, PlayerEntity pe)
         {
-            sb.AppendLine("Guilds & Affiliations:");
+            sb.AppendLine("Guilds & Rank Progress:");
             GuildManager gm = GameManager.Instance.GuildManager;
             if (gm == null)
             {
                 sb.AppendLine("  (unavailable)");
                 return;
             }
-            List<IGuild> memberships = gm.GetMemberships();
-            if (memberships == null || memberships.Count == 0)
+
+            List<GuildRankProgressHelper.RankProgress> progress = GuildRankProgressHelper.GetAllMembershipProgress(pe);
+            if (progress == null || progress.Count == 0)
             {
                 sb.AppendLine("  No guild memberships.");
                 return;
             }
-            for (int i = 0; i < memberships.Count; i++)
+
+            for (int i = 0; i < progress.Count; i++)
             {
-                IGuild g = memberships[i];
-                if (g == null || !g.IsMember())
-                    continue;
-                sb.AppendLine(string.Format("  {0} — {1} (rank {2}, rep {3})",
-                    g.GetGuildName(), g.GetTitle(), g.Rank, g.GetReputation(pe)));
+                GuildRankProgressHelper.AppendDetailed(sb, progress[i]);
+                if (i < progress.Count - 1)
+                    sb.AppendLine();
             }
         }
 

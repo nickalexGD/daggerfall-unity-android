@@ -159,6 +159,8 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernSaveLoadOverlay)
                 return false;
+            if (top is ModernBankingOverlay)
+                return false;
             // Visual Showcase owns its own deterministic grid navigator
             if (top is VisualShowcaseWindow)
                 return false;

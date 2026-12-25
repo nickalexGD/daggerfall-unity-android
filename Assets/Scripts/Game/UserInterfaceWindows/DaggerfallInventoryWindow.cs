@@ -403,6 +403,64 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             CloseWindow();
         }
 
+        /// <summary>True when dungeon wagon access has been granted (near exit or explicitly allowed).</summary>
+        public bool ModernDungeonWagonAccessAllowed
+        {
+            get { return allowDungeonWagonAccess; }
+        }
+
+        /// <summary>
+        /// Moves a non-equipped local item into PlayerEntity.WagonItems, respecting wagon capacity.
+        /// Used by SystemsQoL WagonQuickTransfer.
+        /// </summary>
+        public bool ModernTrySendToWagon(DaggerfallUnityItem item)
+        {
+            if (item == null || PlayerEntity == null || PlayerEntity.WagonItems == null)
+                return false;
+            if (item.IsEquipped || item.ItemGroup == ItemGroups.Transportation || item.IsSummoned)
+                return false;
+
+            ItemCollection wagon = PlayerEntity.WagonItems;
+            int canHold = ComputeCanHoldAmount(
+                item.stackCount,
+                item.EffectiveUnitWeightInKg(),
+                ItemHelper.WagonKgLimit,
+                wagon.GetWeight());
+            if (canHold <= 0)
+            {
+                DaggerfallUI.MessageBox(TextManager.Instance.GetLocalizedText("cannotHoldAnymore"));
+                return false;
+            }
+
+            string itemName = item.LongName;
+
+            // Temporarily mark destination as wagon so quest-item drop flags stay correct.
+            bool restoreRemote = !usingWagon;
+            ItemCollection prevRemote = remoteItems;
+            RemoteTargetTypes prevType = remoteTargetType;
+            if (restoreRemote)
+            {
+                remoteItems = wagon;
+                remoteTargetType = RemoteTargetTypes.Wagon;
+                usingWagon = true;
+            }
+
+            TransferItem(item, localItems, wagon, canHold, true);
+            Refresh(false);
+
+            if (restoreRemote)
+            {
+                remoteItems = prevRemote;
+                remoteTargetType = prevType;
+                usingWagon = false;
+                SetRemoteItemsAnimation();
+                Refresh(false);
+            }
+
+            ModernQuestToast.Show(string.Format("Sent {0} to Wagon", itemName));
+            return true;
+        }
+
         #endregion
 
         protected void SetupItemListScrollers()

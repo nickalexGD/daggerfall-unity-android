@@ -19,17 +19,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel headerDate;
         TextLabel hoursLabel;
         TextLabel wakeLabel;
+        TextLabel questWarningLabel;
         TextLabel promptLabel;
         Panel hpTrack, hpFill, mpTrack, mpFill, fatTrack, fatFill;
         Button restBtn, healBtn, shopsBtn, cancelBtn;
         int hours = 8;
         bool modernBuilt;
         bool warnedIllegal;
+        bool warnedQuestTimer;
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
 
         public ModernRestWaitOverlay(IUserInterfaceManager uiManager, bool ignoreAllocatedBed = false)
             : base(uiManager, ignoreAllocatedBed)
         {
+        }
+
+        public override void OnPush()
+        {
+            base.OnPush();
+            warnedQuestTimer = false;
+            warnedIllegal = false;
         }
 
         protected override void Setup()
@@ -43,7 +52,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float width = unfolded ? 210f : 190f; // ~58% of 320 native on 4:3
-            float height = unfolded ? 150f : 140f;
+            float height = unfolded ? 162f : 152f; // room for quest-timer warning banner
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
@@ -64,6 +73,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 74), "Hours: 8", ModernMenuStyle.GoldSoft, 0.75f);
             wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 86), string.Empty, ModernMenuStyle.BodyText, 0.65f);
+            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 96), string.Empty, QuestTimerSafetyHelper.Amber, 0.55f);
+            questWarningLabel.WrapText = true;
+            questWarningLabel.WrapWords = true;
+            questWarningLabel.MaxWidth = (int)(width - 16);
 
             float btnY = height - 42;
             float btnW = (width - 20) / 2f;
@@ -201,6 +214,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             wake.FromClassicDaggerfallTime(now.ToClassicDaggerfallTime());
             wake.RaiseTime(hours * 3600);
             wakeLabel.Text = string.Format("Wake: {0}", wake.MinTimeString());
+
+            RefreshQuestWarning(hours * DaggerfallDateTime.SecondsPerHour, hours);
+        }
+
+        void RefreshQuestWarning(int plannedSeconds, int restHours)
+        {
+            if (questWarningLabel == null)
+                return;
+
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (QuestTimerSafetyHelper.TryGetExpiringQuest(plannedSeconds, out info))
+            {
+                questWarningLabel.Text = QuestTimerSafetyHelper.BuildRestWarning(restHours, info);
+                questWarningLabel.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
+            }
+            else
+            {
+                questWarningLabel.Text = string.Empty;
+            }
         }
 
         void RefreshPrompt()
@@ -238,6 +270,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void StartTimedRest()
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (MaybeWarnQuestTimer(hours, () => StartTimedRestAfterQuestWarn()))
+                return;
+            StartTimedRestAfterQuestWarn();
+        }
+
+        void StartTimedRestAfterQuestWarn()
+        {
             if (MaybeWarnIllegal(() => ModernBeginTimedRest(hours, true)))
                 return;
             ModernBeginTimedRest(hours, false);
@@ -246,6 +285,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void StartUntilHealed()
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            // Until Healed has unknown duration — warn if any timed quest is under 24h.
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (!warnedQuestTimer
+                && QuestTimerSafetyHelper.TryGetExpiringQuest(DaggerfallDateTime.SecondsPerDay, out info))
+            {
+                warnedQuestTimer = true;
+                ShowQuestTimerConfirm(
+                    string.Format(
+                        "Warning: Resting until healed may expire [{0}] ({1}). Continue?",
+                        QuestTimerSafetyHelper.Truncate(info.DisplayName, 28),
+                        QuestTimerSafetyHelper.FormatFriendlyRemaining(info.RemainingSeconds)),
+                    () => StartUntilHealedAfterQuestWarn());
+                return;
+            }
+            StartUntilHealedAfterQuestWarn();
+        }
+
+        void StartUntilHealedAfterQuestWarn()
+        {
             if (MaybeWarnIllegal(() => ModernBeginRestUntilHealed(true)))
                 return;
             ModernBeginRestUntilHealed(false);
@@ -264,8 +322,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else
                 minutesUntil = ((24 - hour) + 9) * 60 - mins;
             int waitHours = Mathf.Clamp(Mathf.CeilToInt(minutesUntil / 60f), 1, DaggerfallUnity.Settings.LoiterLimitInHours);
+            if (MaybeWarnQuestTimer(waitHours, () => ModernBeginLoiter(waitHours)))
+                return;
             // Prefer loiter outdoors / rest indoors — loiter matches "wait"
             ModernBeginLoiter(waitHours);
+        }
+
+        bool MaybeWarnQuestTimer(int restHours, System.Action proceed)
+        {
+            if (warnedQuestTimer)
+                return false;
+
+            int plannedSeconds = restHours * DaggerfallDateTime.SecondsPerHour;
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (!QuestTimerSafetyHelper.TryGetExpiringQuest(plannedSeconds, out info))
+                return false;
+
+            warnedQuestTimer = true;
+            ShowQuestTimerConfirm(
+                QuestTimerSafetyHelper.BuildRestWarning(restHours, info) + " Continue?",
+                proceed);
+            return true;
+        }
+
+        void ShowQuestTimerConfirm(string message, System.Action proceed)
+        {
+            DaggerfallMessageBox mb = new DaggerfallMessageBox(uiManager, this);
+            mb.SetText(message);
+            mb.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+            mb.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+            mb.ClickAnywhereToClose = false;
+            mb.OnButtonClick += (sender, button) =>
+            {
+                sender.CloseWindow();
+                if (button == DaggerfallMessageBox.MessageBoxButtons.Yes)
+                    proceed();
+                else
+                    warnedQuestTimer = false;
+            };
+            mb.Show();
         }
 
         void CancelModern()
