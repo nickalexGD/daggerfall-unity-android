@@ -15,6 +15,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     {
         Panel panel;
         TextLabel detailLabel;
+        TextLabel hint;
+        Button spareBtn;
+        Button bountyBtn;
+        Button closeBtn;
         readonly List<Button> buttons = new List<Button>();
         readonly List<ModernContractState> contracts = new List<ModernContractState>();
         int focusIndex;
@@ -48,19 +52,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             title.TextColor = new Color(0.98f, 0.9f, 0.55f);
             title.ShadowColor = Color.clear;
 
-            detailLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 88), string.Empty, panel);
+            closeBtn = ModernMenuStyle.MakeButton(panel, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) => CloseWindow();
+
+            detailLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 86), string.Empty, panel);
             detailLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
             detailLabel.ShadowColor = Color.clear;
-            detailLabel.TextScale = 0.65f;
+            detailLabel.TextScale = 0.62f;
             detailLabel.WrapText = true;
             detailLabel.WrapWords = true;
             detailLabel.MaxWidth = (int)(width - 16);
 
-            TextLabel hint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12),
-                "A Select/Accept   X Spare Twist   Y Full Bounty   B Back", panel);
+            float actionY = height - 28f;
+            float actionW = (width - 22f) * 0.5f;
+            spareBtn = ModernMenuStyle.MakeButton(panel, new Rect(8, actionY, actionW, 13), "Spare (½ Gold)", new Color(0.12f, 0.16f, 0.12f, 0.95f));
+            spareBtn.Label.TextScale = 0.55f;
+            spareBtn.OnMouseClick += (s, p) => TurnIn(true);
+            spareBtn.Enabled = false;
+
+            bountyBtn = ModernMenuStyle.MakeButton(panel, new Rect(12 + actionW, actionY, actionW, 13), "Claim Full Bounty", new Color(0.18f, 0.14f, 0.08f, 0.95f));
+            bountyBtn.Label.TextScale = 0.55f;
+            bountyBtn.OnMouseClick += (s, p) => TurnIn(false);
+            bountyBtn.Enabled = false;
+
+            hint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12), string.Empty, panel);
             hint.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hint.ShadowColor = Color.clear;
-            hint.TextScale = 0.62f;
+            hint.TextScale = 0.55f;
+            RefreshHint();
 
             if (DynamicQuestDirector.Instance != null
                 && (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.GetActiveContracts().Count == 0))
@@ -101,7 +121,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             if (contracts.Count == 0)
+            {
+                selected = -1;
                 detailLabel.Text = "No contracts posted. Visit a tavern later, or refresh from Chronicle.";
+                RefreshActionButtons();
+            }
             else
                 SelectContract(0);
         }
@@ -116,6 +140,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailLabel.Text = c.Body + "\n" + c.ObjectiveHint
                 + (string.IsNullOrEmpty(c.ArmorRewardId) ? string.Empty : "\nPossible unique armor reward.");
             RefreshFocus();
+            RefreshActionButtons();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
         }
@@ -123,6 +148,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            RefreshHint();
+            RefreshActionButtons();
+
             if (buttons.Count == 0)
                 return;
 
@@ -165,6 +193,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ? new Color(1f, 0.82f, 0.28f, 0.95f)
                     : new Color(0.45f, 0.5f, 0.55f, 0.7f);
             }
+        }
+
+        void RefreshActionButtons()
+        {
+            bool show = selected >= 0 && selected < contracts.Count;
+            if (spareBtn != null)
+                spareBtn.Enabled = show;
+            if (bountyBtn != null)
+                bountyBtn.Enabled = show;
+        }
+
+        void RefreshHint()
+        {
+            if (hint == null)
+                return;
+            hint.Text = ModernMenuStyle.GamepadPrompt(
+                "A Select/Accept   X Spare Twist   Y Full Bounty   B Back",
+                "Tap contract  ·  Spare  ·  Claim  ·  Close");
         }
     }
 }

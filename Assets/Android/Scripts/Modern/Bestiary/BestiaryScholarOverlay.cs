@@ -31,6 +31,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel feeLabel;
         TextLabel promptLabel;
         TextLabel emptyLabel;
+        TextLabel rangeLabel;
+        Button closeBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
+        Button researchAllBtn;
         readonly List<Button> rowButtons = new List<Button>();
         readonly List<MobileTypes> pending = new List<MobileTypes>();
         int focusIndex;
@@ -50,8 +55,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 260f : 248f;
-            float height = unfolded ? 150f : 142f;
+            float width = unfolded ? 280f : 268f;
+            float height = unfolded ? 168f : 160f;
 
             card = new Panel
             {
@@ -65,16 +70,57 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(card);
 
             titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 5), "Research Bestiary", ModernMenuStyle.GoldSoft, 0.8f);
+            titleLabel.Size = new Vector2(width - 62, 12);
+
+            closeBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 50, 3, 46, 12),
+                "✕ Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                CloseWindow();
+            };
+
             feeLabel = ModernMenuStyle.Label(card, new Vector2(10, 18), string.Empty, ModernMenuStyle.MutedText, 0.55f);
             feeLabel.Size = new Vector2(width - 20, 12);
             feeLabel.WrapText = true;
             feeLabel.WrapWords = true;
             feeLabel.MaxWidth = (int)(width - 20);
 
+            rangeLabel = ModernMenuStyle.Label(card, new Vector2(10, 30), string.Empty, ModernMenuStyle.MutedText, 0.45f);
+            rangeLabel.Size = new Vector2(width - 52, 10);
+
+            scrollUpBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 40, 29, 13, 10),
+                "▲",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollList(-1);
+            };
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 25, 29, 13, 10),
+                "▼",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollList(1);
+            };
+
             promptLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.5f);
             promptLabel.Size = new Vector2(width - 16, 10);
 
-            emptyLabel = ModernMenuStyle.Label(card, new Vector2(10, 40), string.Empty, ModernMenuStyle.BodyText, 0.55f);
+            emptyLabel = ModernMenuStyle.Label(card, new Vector2(10, 46), string.Empty, ModernMenuStyle.BodyText, 0.55f);
             emptyLabel.Size = new Vector2(width - 20, 40);
             emptyLabel.WrapText = true;
             emptyLabel.WrapWords = true;
@@ -98,6 +144,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!built)
                 return;
 
+            RefreshFooter();
+
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
@@ -118,9 +166,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int next = Mathf.Clamp(focusIndex + dy, 0, pending.Count - 1);
                 if (next != focusIndex)
                 {
+                    int previousOffset = listOffset;
                     focusIndex = next;
                     EnsureFocusVisible();
-                    RefreshFocus();
+                    if (listOffset != previousOffset)
+                        RebuildRows();
+                    else
+                        RefreshFocus();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 }
             }
@@ -156,10 +208,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 : string.Format("{0} — {1} gp per creature", scholarTitle, BestiaryStore.ScholarFeeGold);
             feeLabel.Text = feeText;
 
+            RefreshFooter();
+            RebuildRows();
+        }
+
+        void RefreshFooter()
+        {
+            if (promptLabel == null)
+                return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "A Research · Y Research All · B Close",
-                "Tap Research · Research All · Back");
+                "Tap Research · Research All · ▲▼ Scroll · Close");
+        }
 
+        void ScrollList(int delta)
+        {
+            if (pending.Count <= MaxRows)
+                return;
+            int maxOffset = Mathf.Max(0, pending.Count - MaxRows);
+            int next = Mathf.Clamp(listOffset + delta, 0, maxOffset);
+            if (next == listOffset)
+                return;
+            listOffset = next;
+            if (focusIndex < listOffset)
+                focusIndex = listOffset;
+            if (focusIndex >= listOffset + MaxRows)
+                focusIndex = listOffset + MaxRows - 1;
             RebuildRows();
         }
 
@@ -182,8 +256,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < rowButtons.Count; i++)
                 card.Components.Remove(rowButtons[i]);
             rowButtons.Clear();
+            if (researchAllBtn != null)
+            {
+                card.Components.Remove(researchAllBtn);
+                researchAllBtn = null;
+            }
 
             float width = card.Size.x;
+            RefreshScrollChrome();
             if (pending.Count == 0)
             {
                 if (emptyLabel != null)
@@ -205,7 +285,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 MobileTypes type = pending[i];
                 int captured = i;
-                float y = 34f + (i - listOffset) * (RowHeight + RowGap);
+                float y = 42f + (i - listOffset) * (RowHeight + RowGap);
                 string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 22);
                 string fee = freeForMember ? "FREE" : (BestiaryStore.ScholarFeeGold + " gp");
                 string label = name + "  ·  " + fee;
@@ -225,21 +305,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 rowButtons.Add(btn);
             }
 
-            // Research All touch button
-            float allY = 34f + MaxRows * (RowHeight + RowGap) + 2f;
+            float allY = 42f + MaxRows * (RowHeight + RowGap) + 2f;
             if (allY + 14f < card.Size.y - 14f)
             {
-                Button allBtn = ModernMenuStyle.MakeButton(
+                researchAllBtn = ModernMenuStyle.MakeButton(
                     card,
                     new Rect(10, allY, width - 20, 14),
                     "Y  Research All",
                     new Color(0.22f, 0.18f, 0.08f, 0.95f));
-                allBtn.Label.TextScale = 0.55f;
-                allBtn.OnMouseClick += (s, p) => ResearchAll();
-                rowButtons.Add(allBtn);
+                researchAllBtn.Label.TextScale = 0.55f;
+                researchAllBtn.OnMouseClick += (s, p) => ResearchAll();
             }
 
             RefreshFocus();
+        }
+
+        void RefreshScrollChrome()
+        {
+            bool canScroll = pending.Count > MaxRows;
+            bool canUp = canScroll && listOffset > 0;
+            bool canDown = canScroll && listOffset + MaxRows < pending.Count;
+            SetScrollButtonState(scrollUpBtn, canUp, canScroll);
+            SetScrollButtonState(scrollDownBtn, canDown, canScroll);
+            if (rangeLabel != null)
+            {
+                if (pending.Count == 0)
+                    rangeLabel.Text = string.Empty;
+                else if (canScroll)
+                {
+                    int start = listOffset + 1;
+                    int end = Mathf.Min(pending.Count, listOffset + MaxRows);
+                    rangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, pending.Count);
+                }
+                else
+                    rangeLabel.Text = string.Format("{0} waiting", pending.Count);
+            }
+        }
+
+        static void SetScrollButtonState(Button button, bool active, bool visibleBtn)
+        {
+            if (button == null)
+                return;
+            button.Enabled = visibleBtn;
+            if (!visibleBtn)
+                return;
+            button.BackgroundColor = active
+                ? new Color(0.12f, 0.14f, 0.18f, 0.95f)
+                : new Color(0.08f, 0.09f, 0.12f, 0.55f);
+            button.Label.TextColor = active ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
+            button.Outline.Color = active ? Gold : new Color(0.35f, 0.38f, 0.42f, 0.45f);
         }
 
         void RefreshFocus()

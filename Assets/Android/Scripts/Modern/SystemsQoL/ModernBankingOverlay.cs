@@ -31,11 +31,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel balanceLabel;
         TextLabel loanLabel;
         TextLabel loanDueLabel;
-        TextLabel tabLabel;
         TextLabel bodyLabel;
         TextLabel amountLabel;
         TextLabel promptLabel;
         Button convertLocBtn;
+        readonly List<Button> tabButtons = new List<Button>();
+        readonly List<Button> amountButtons = new List<Button>();
         readonly List<Button> actionButtons = new List<Button>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
 
@@ -96,20 +97,48 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new Color(0.22f, 0.18f, 0.08f, 0.95f));
             convertLocBtn.OnMouseClick += (s, p) => ConvertHeavyGoldToLoc();
 
-            tabLabel = ModernMenuStyle.Label(card, new Vector2(8, 66), string.Empty, ModernMenuStyle.GoldSoft, 0.65f);
+            string[] tabNames = { "Deposit", "Withdraw", "Loans", "Property" };
+            float tabPad = 8f;
+            float tabGap = 2f;
+            float tabW = (width - tabPad * 2f - tabGap * 3f) / 4f;
+            tabButtons.Clear();
+            for (int i = 0; i < tabNames.Length; i++)
+            {
+                float x = tabPad + i * (tabW + tabGap);
+                Button tb = ModernMenuStyle.MakeButton(
+                    card,
+                    new Rect(x, 64, tabW, 12),
+                    tabNames[i],
+                    new Color(0.12f, 0.14f, 0.18f, 0.95f));
+                tb.Label.TextScale = 0.55f;
+                BankTab captured = (BankTab)i;
+                tb.OnMouseClick += (s, p) => SelectTab(captured);
+                tabButtons.Add(tb);
+            }
+
             bodyLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), string.Empty, ModernMenuStyle.BodyText, 0.6f);
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
             bodyLabel.MaxWidth = (int)(width - 16);
 
-            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 110), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
+            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 108), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
+
+            amountButtons.Clear();
+            float adjY = 106f;
+            float adjW = 32f;
+            float adjH = 12f;
+            float adjStart = width - 8f - adjW * 4f - 6f;
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart, adjY, adjW, adjH), "−1000", -1000));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + adjW + 2f, adjY, adjW, adjH), "−100", -100));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 2f, adjY, adjW, adjH), "+100", 100));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 3f, adjY, adjW, adjH), "+1000", 1000));
 
             float btnY = height - 42;
             float btnW = (width - 24) / 3f;
             actionButtons.Clear();
             actionButtons.Add(MakeAction(card, new Rect(8, btnY, btnW - 2, 14), "Primary", () => DoPrimaryAction()));
             actionButtons.Add(MakeAction(card, new Rect(10 + btnW, btnY, btnW - 2, 14), "Secondary", () => DoSecondaryAction()));
-            actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "Exit", () => CloseModern()));
+            actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "✕ Close", () => CloseModern()));
 
             promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
 
@@ -123,6 +152,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button btn = ModernMenuStyle.MakeButton(parent, rect, text, new Color(0.12f, 0.14f, 0.18f, 0.95f));
             btn.OnMouseClick += (s, p) => onClick();
             return btn;
+        }
+
+        Button MakeAmountAdjust(Panel parent, Rect rect, string text, int delta)
+        {
+            Button btn = ModernMenuStyle.MakeButton(parent, rect, text, new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            btn.Label.TextScale = 0.5f;
+            btn.OnMouseClick += (s, p) => AdjustAmount(delta);
+            return btn;
+        }
+
+        void AdjustAmount(int delta)
+        {
+            if (tab == BankTab.Property)
+                return;
+            amount = Mathf.Max(1, amount + delta);
+            RefreshAll();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void SelectTab(BankTab next)
+        {
+            tab = next;
+            RefreshAll();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         public override void Update()
@@ -263,34 +316,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshTabBody()
         {
+            RefreshTabButtons();
+            bool showAmount = tab != BankTab.Property;
+            if (amountLabel != null)
+                amountLabel.Enabled = showAmount;
+            for (int i = 0; i < amountButtons.Count; i++)
+            {
+                if (amountButtons[i] != null)
+                    amountButtons[i].Enabled = showAmount;
+            }
+
             switch (tab)
             {
                 case BankTab.Deposit:
-                    tabLabel.Text = "▸ Deposit   Withdraw   Loans   Property";
                     bodyLabel.Text = "Deposit gold into this region's bank account.\nA Deposit  ·  X Deposit all Letters of Credit";
-                    amountLabel.Text = string.Format("Amount: {0:N0}   ◂ ▸", amount);
-                    SetActionLabels("Deposit", "Deposit LOC", "Exit");
+                    amountLabel.Text = string.Format("Amount: {0:N0}", amount);
+                    SetActionLabels("Deposit", "Deposit LOC", "✕ Close");
                     break;
                 case BankTab.Withdraw:
-                    tabLabel.Text = "  Deposit  ▸ Withdraw   Loans   Property";
                     bodyLabel.Text = "Withdraw gold (weight applies) or buy a Letter of Credit from account (1% fee, min 100).\nA Withdraw Gold  ·  X Withdraw LOC";
-                    amountLabel.Text = string.Format("Amount: {0:N0}   ◂ ▸", amount);
-                    SetActionLabels("Withdraw", "Withdraw LOC", "Exit");
+                    amountLabel.Text = string.Format("Amount: {0:N0}", amount);
+                    SetActionLabels("Withdraw", "Withdraw LOC", "✕ Close");
                     break;
                 case BankTab.Loans:
-                    tabLabel.Text = "  Deposit   Withdraw  ▸ Loans   Property";
                     bodyLabel.Text = string.Format(
                         "Borrow up to {0:N0} gp (10% interest, 1 year).\nA Borrow  ·  X Repay loan from gold",
                         FormulaHelper.CalculateMaxBankLoan());
-                    amountLabel.Text = string.Format("Amount: {0:N0}   ◂ ▸", amount);
-                    SetActionLabels("Borrow", "Repay", "Exit");
+                    amountLabel.Text = string.Format("Amount: {0:N0}", amount);
+                    SetActionLabels("Borrow", "Repay", "✕ Close");
                     break;
                 case BankTab.Property:
-                    tabLabel.Text = "  Deposit   Withdraw   Loans  ▸ Property";
                     bodyLabel.Text = "Buy or sell a house in this town, or a ship in a port town.\nA House  ·  X Ship";
                     amountLabel.Text = string.Empty;
-                    SetActionLabels("House", "Ship", "Exit");
+                    SetActionLabels("House", "Ship", "✕ Close");
                     break;
+            }
+        }
+
+        void RefreshTabButtons()
+        {
+            for (int i = 0; i < tabButtons.Count; i++)
+            {
+                Button tb = tabButtons[i];
+                bool active = (int)tab == i;
+                tb.BackgroundColor = active ? ModernMenuStyle.FocusFill : new Color(0.12f, 0.14f, 0.18f, 0.95f);
+                tb.Label.TextColor = active ? ModernMenuStyle.FocusGold : ModernMenuStyle.MutedText;
+                tb.Outline.Color = active ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
             }
         }
 
@@ -309,7 +380,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "LB/RB Tabs  ·  ◂▸ Amount  ·  A/X Act  ·  Y →LOC  ·  B Close",
-                "Tabs  ·  Actions  ·  Convert LOC  ·  Close");
+                "Tabs  ·  Amount  ·  Actions  ·  Convert LOC  ·  Close");
         }
 
         void DoPrimaryAction()

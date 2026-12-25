@@ -34,6 +34,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel hpTrack, hpFill, stamTrack, stamFill, mpTrack, mpFill;
 
         Button restBtn, healBtn, shopsBtn, cancelBtn;
+        Button hoursMinusBtn, hoursPlusBtn;
         int hours = 8;
         bool modernBuilt;
         bool warnedIllegal;
@@ -92,6 +93,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 out mpNameLabel, out mpTrack, out mpFill, out mpValueLabel);
 
             hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), "Hours: 8", ModernMenuStyle.GoldSoft, 0.72f);
+            hoursMinusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 76, 18, 12), "−", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursMinusBtn.Label.TextScale = 0.7f;
+            hoursMinusBtn.OnMouseClick += (s, p) => AdjustHours(-1);
+            hoursPlusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 28, 76, 18, 12), "+", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursPlusBtn.Label.TextScale = 0.7f;
+            hoursPlusBtn.OnMouseClick += (s, p) => AdjustHours(1);
             wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 90), string.Empty, ModernMenuStyle.BodyText, 0.62f);
             questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 102), string.Empty, QuestTimerSafetyHelper.Amber, 0.52f);
             questWarningLabel.WrapText = true;
@@ -253,7 +260,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshVital(mpTrack, mpFill, mpValueLabel,
                 pe.CurrentMagicka, pe.MaxMagicka, mpGain);
 
-            hoursLabel.Text = string.Format("Hours: {0}   ◂ ▸", hours);
+            hoursLabel.Text = string.Format("Hours: {0}", hours);
 
             DaggerfallDateTime wake = new DaggerfallDateTime();
             wake.FromClassicDaggerfallTime(now.ToClassicDaggerfallTime());
@@ -302,8 +309,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Rest  ·  X Until Healed  ·  Y Until 9AM  ·  B Cancel",
-                "Rest  ·  Healed  ·  9AM  ·  Cancel");
+                "◂▸ Hours  ·  A Rest  ·  X Until Healed  ·  Y Until 9AM  ·  B Cancel",
+                "Hours  ·  Rest  ·  Healed  ·  9AM  ·  Cancel");
+        }
+
+        void AdjustHours(int delta)
+        {
+            hours = Mathf.Clamp(hours + delta, 1, 24);
+            RefreshHeader();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         bool MaybeWarnIllegal(System.Action proceed)

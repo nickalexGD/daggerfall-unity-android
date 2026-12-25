@@ -37,6 +37,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel pageCounter;
         TextLabel bodyLabel;
         TextLabel promptLabel;
+        Button closeBtn;
 
         readonly List<string> pages = new List<string>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
@@ -77,8 +78,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(card);
 
             titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 5), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
+            titleLabel.Size = new Vector2(width - 130, 11);
             authorLabel = ModernMenuStyle.Label(card, new Vector2(10, 16), string.Empty, ModernMenuStyle.Gold, 0.55f);
-            pageCounter = ModernMenuStyle.Label(card, new Vector2(width - 70, 5), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            authorLabel.Size = new Vector2(width - 62, 10);
+            pageCounter = ModernMenuStyle.Label(card, new Vector2(width - 118, 5), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            pageCounter.Size = new Vector2(64, 10);
+
+            closeBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 50, 3, 46, 12),
+                "✕ Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                CloseWindow();
+            };
 
             bodyPanel = new Panel
             {
@@ -383,7 +399,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "LB/← Prev  ·  RB/→ Next  ·  ↑↓ Scroll  ·  B Close",
-                "Tap Left Prev  ·  Tap Right Next  ·  Back Close");
+                "Tap Left Prev  ·  Tap Right Next  ·  Close");
         }
 
         #endregion
