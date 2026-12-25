@@ -345,5 +345,187 @@ namespace DaggerfallWorkshop.Game
                 return "…";
             return s.Substring(0, max - 1) + "…";
         }
+
+        // ── Progressive Combat Intel (real MobileEnemy / EnemyEntity fields) ──
+
+        public static bool IsClassEnemy(MobileTypes type)
+        {
+            int id = (int)type;
+            return id >= 128 && id <= (int)MobileTypes.Knight_CityWatch;
+        }
+
+        /// <summary>
+        /// Monster HP is Random.Range(MinHealth, MaxHealth+1) in EnemyEntity.SetEnemyCareer.
+        /// Class foes scale with player level — we surface that honestly.
+        /// </summary>
+        public static bool TryGetHealthRange(MobileTypes type, out int minHp, out int maxHp, out string scaleNote)
+        {
+            minHp = 0;
+            maxHp = 0;
+            scaleNote = null;
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return false;
+
+            if (IsClassEnemy(type))
+            {
+                scaleNote = "scales";
+                return true;
+            }
+
+            if (mobile.MinHealth <= 0 && mobile.MaxHealth <= 0)
+                return false;
+
+            minHp = mobile.MinHealth;
+            maxHp = Mathf.Max(mobile.MinHealth, mobile.MaxHealth);
+            return true;
+        }
+
+        public static bool TryGetLevel(MobileTypes type, out int level, out bool scalesWithPlayer)
+        {
+            level = 0;
+            scalesWithPlayer = false;
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return false;
+
+            if (IsClassEnemy(type))
+            {
+                scalesWithPlayer = true;
+                return true;
+            }
+
+            level = mobile.Level;
+            return level > 0;
+        }
+
+        /// <summary>
+        /// Overall min–max across non-zero MobileEnemy attack ranges
+        /// (MinDamage/MaxDamage, MinDamage2/MaxDamage2, MinDamage3/MaxDamage3).
+        /// </summary>
+        public static bool TryGetDamageRange(MobileTypes type, out int minDmg, out int maxDmg)
+        {
+            minDmg = int.MaxValue;
+            maxDmg = 0;
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return false;
+
+            AccumulateDamage(mobile.MinDamage, mobile.MaxDamage, ref minDmg, ref maxDmg);
+            AccumulateDamage(mobile.MinDamage2, mobile.MaxDamage2, ref minDmg, ref maxDmg);
+            AccumulateDamage(mobile.MinDamage3, mobile.MaxDamage3, ref minDmg, ref maxDmg);
+
+            if (maxDmg <= 0 || minDmg == int.MaxValue)
+            {
+                minDmg = 0;
+                maxDmg = 0;
+                return false;
+            }
+            return true;
+        }
+
+        static void AccumulateDamage(int min, int max, ref int minOut, ref int maxOut)
+        {
+            if (max <= 0 && min <= 0)
+                return;
+            if (min < minOut)
+                minOut = min;
+            if (max > maxOut)
+                maxOut = max;
+        }
+
+        public static List<string> GetCombatSpecialNotes(MobileTypes type)
+        {
+            List<string> notes = new List<string>();
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return notes;
+
+            if (mobile.CastsMagic || mobile.HasSpellAnimation)
+                notes.Add("Casts Spells");
+
+            // Career CriticalWeakness is defensive vulnerability, not an attack — skip.
+            // No MobileEnemy "causes disease/paralysis" flags exist; only surface verified CastsMagic / spell anims.
+            return notes;
+        }
+
+        /// <summary>
+        /// Builds the 2–3 Combat Intel lines for the detail card based on progressive tier.
+        /// </summary>
+        public static void BuildCombatIntelLines(
+            MobileTypes type,
+            BestiaryStore.CombatIntelTier tier,
+            out string line1,
+            out string line2,
+            out string line3)
+        {
+            line1 = string.Empty;
+            line2 = string.Empty;
+            line3 = string.Empty;
+
+            int enc = BestiaryStore.GetEncounters(type);
+            int kills = BestiaryStore.GetKills(type);
+
+            if (tier == BestiaryStore.CombatIntelTier.Tier0)
+            {
+                line1 = "Level: ???   HP: ???";
+                line2 = "Damage: ???";
+                line3 = "Fight more to uncover combat stats, or consult a scholar for weaknesses.";
+                return;
+            }
+
+            // Tier 1+: Level + HP
+            string levelPart;
+            int level;
+            bool levelScales;
+            if (TryGetLevel(type, out level, out levelScales))
+                levelPart = levelScales ? "Lv ~you" : ("Lv " + level);
+            else
+                levelPart = "Lv ???";
+
+            string hpPart;
+            int minHp, maxHp;
+            string hpScale;
+            if (TryGetHealthRange(type, out minHp, out maxHp, out hpScale))
+            {
+                if (hpScale != null)
+                    hpPart = "HP scales";
+                else
+                    hpPart = string.Format("HP {0}–{1}", minHp, maxHp);
+            }
+            else
+            {
+                hpPart = "HP ???";
+            }
+
+            line1 = levelPart + " · " + hpPart;
+
+            if (tier == BestiaryStore.CombatIntelTier.Tier1)
+            {
+                int needEnc = Mathf.Max(0, BestiaryStore.EncountersToAutoStudy - enc);
+                int needKill = Mathf.Max(0, BestiaryStore.KillsToAutoStudy - kills);
+                line2 = string.Format("Damage: ??? ({0} encounters or {1} kills)",
+                    BestiaryStore.EncountersToAutoStudy, BestiaryStore.KillsToAutoStudy);
+                line3 = needEnc > 0 || needKill > 0
+                    ? string.Format("Need {0} more fights or {1} more kills for damage intel.", needEnc, needKill)
+                    : string.Empty;
+                return;
+            }
+
+            // Tier 2+: Damage + special notes
+            int minDmg, maxDmg;
+            if (TryGetDamageRange(type, out minDmg, out maxDmg))
+                line2 = string.Format("DMG {0}–{1}", minDmg, maxDmg);
+            else
+                line2 = IsClassEnemy(type) ? "DMG (weapon)" : "DMG ???";
+
+            List<string> specials = GetCombatSpecialNotes(type);
+            if (specials.Count > 0)
+                line3 = string.Join(" · ", specials.ToArray());
+            else if (tier == BestiaryStore.CombatIntelTier.Tier3)
+                line3 = "Mastered through battle.";
+            else
+                line3 = string.Empty;
+        }
     }
 }

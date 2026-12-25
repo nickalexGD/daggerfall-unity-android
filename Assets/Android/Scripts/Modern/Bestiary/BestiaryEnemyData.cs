@@ -1,0 +1,214 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using System;
+using System.Collections.Generic;
+using DaggerfallConnect;
+using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Utility;
+using UnityEngine;
+
+namespace DaggerfallWorkshop.Game
+{
+    /// <summary>
+    /// Bestiary eligibility, portrait loading, and search helpers.
+    /// Verified against MobileEnemy (DaggerfallUnityStructs): only MinMetalToHit / MaleTexture /
+    /// FemaleTexture exist on the struct — elemental immunities live on DFCareer (MONSTER.BSA / CLASS*.CFG),
+    /// not as NoDamageFrom* fields on MobileEnemy.
+    /// </summary>
+    public static class BestiaryEnemyData
+    {
+        static readonly Dictionary<MobileTypes, Texture2D> portraitCache = new Dictionary<MobileTypes, Texture2D>();
+        static readonly HashSet<MobileTypes> portraitAttempted = new HashSet<MobileTypes>();
+
+        /// <summary>
+        /// True when this foe is worth a Bestiary entry: special weapon metal requirement
+        /// and/or career immunity/resistance to Fire/Frost/Shock/Poison/Magic/Paralysis/Disease.
+        /// </summary>
+        public static bool HasSpecialImmunityOrResistance(MobileTypes type)
+        {
+            if (type == MobileTypes.None || type == MobileTypes.Horse_Invalid)
+                return false;
+
+            MobileEnemy enemy;
+            if (!EnemyBasics.GetEnemy(type, out enemy))
+                return false;
+
+            // Steel+ and above (Iron=0 is mundane; None=-1 means any weapon).
+            if (enemy.MinMetalToHit > WeaponMaterialTypes.Iron)
+                return true;
+
+            // Elemental / status flags are on DFCareer, not MobileEnemy.
+            DFCareer career = BestiaryData.TryGetCareer(type);
+            if (career == null)
+                return false;
+
+            return IsSpecialTolerance(career.Fire)
+                || IsSpecialTolerance(career.Frost)
+                || IsSpecialTolerance(career.Shock)
+                || IsSpecialTolerance(career.Poison)
+                || IsSpecialTolerance(career.Magic)
+                || IsSpecialTolerance(career.Paralysis)
+                || IsSpecialTolerance(career.Disease);
+        }
+
+        static bool IsSpecialTolerance(DFCareer.Tolerance tolerance)
+        {
+            return tolerance == DFCareer.Tolerance.Immune
+                || tolerance == DFCareer.Tolerance.Resistant;
+        }
+
+        /// <summary>
+        /// Loads front-facing DFU sprite via TextureReader.GetTexture2D(archive, 0, 0, 0).
+        /// Uses MaleTexture, falling back to FemaleTexture when MaleTexture &lt;= 0. Cached per type.
+        /// </summary>
+        public static Texture2D GetPortrait(MobileTypes type)
+        {
+            Texture2D cached;
+            if (portraitCache.TryGetValue(type, out cached))
+                return cached;
+            if (portraitAttempted.Contains(type))
+                return null;
+
+            portraitAttempted.Add(type);
+            Texture2D tex = null;
+            try
+            {
+                MobileEnemy enemy;
+                if (!EnemyBasics.GetEnemy(type, out enemy))
+                {
+                    portraitCache[type] = null;
+                    return null;
+                }
+
+                int archive = enemy.MaleTexture;
+                if (archive <= 0)
+                    archive = enemy.FemaleTexture;
+                if (archive <= 0)
+                {
+                    portraitCache[type] = null;
+                    return null;
+                }
+
+                DaggerfallUnity dfu = DaggerfallUnity.Instance;
+                if (dfu == null || dfu.MaterialReader == null || dfu.MaterialReader.TextureReader == null)
+                {
+                    // Not ready yet — allow a later retry.
+                    portraitAttempted.Remove(type);
+                    return null;
+                }
+
+                tex = dfu.MaterialReader.TextureReader.GetTexture2D(archive, 0, 0, 0);
+                if (tex != null)
+                    tex.filterMode = FilterMode.Point;
+            }
+            catch (Exception)
+            {
+                tex = null;
+            }
+
+            portraitCache[type] = tex;
+            return tex;
+        }
+
+        /// <summary>
+        /// Live search: matches display name or material/weakness keywords (silver, fire, magic, …).
+        /// </summary>
+        public static bool MatchesSearch(MobileTypes type, string query)
+        {
+            if (string.IsNullOrEmpty(query))
+                return true;
+
+            string q = query.Trim().ToLowerInvariant();
+            if (q.Length == 0)
+                return true;
+
+            string name = BestiaryData.GetDisplayName(type);
+            if (!string.IsNullOrEmpty(name) && name.ToLowerInvariant().Contains(q))
+                return true;
+
+            string tier = BestiaryData.GetWeaponTierLabel(type);
+            if (!string.IsNullOrEmpty(tier) && tier.ToLowerInvariant().Contains(q))
+                return true;
+
+            WeaponMaterialTypes metal = BestiaryData.GetMinMetal(type);
+            if (metal.ToString().ToLowerInvariant().Contains(q))
+                return true;
+
+            // Keyword aliases for weapon tiers / elements.
+            if (KeywordHitsMetal(q, metal))
+                return true;
+
+            List<string> immunes = BestiaryData.GetImmunityLabels(type);
+            List<string> resists = BestiaryData.GetResistanceLabels(type);
+            if (LabelListContains(immunes, q) || LabelListContains(resists, q))
+                return true;
+
+            if (KeywordHitsElement(q, type))
+                return true;
+
+            return false;
+        }
+
+        static bool LabelListContains(List<string> labels, string q)
+        {
+            for (int i = 0; i < labels.Count; i++)
+            {
+                if (labels[i] != null && labels[i].ToLowerInvariant().Contains(q))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool KeywordHitsMetal(string q, WeaponMaterialTypes metal)
+        {
+            // Map common search terms onto the creature's required weapon tier.
+            if (q == "any" || q == "iron")
+                return metal == WeaponMaterialTypes.None || metal == WeaponMaterialTypes.Iron;
+            if (q == "steel")
+                return metal == WeaponMaterialTypes.Steel;
+            if (q == "silver")
+                return metal == WeaponMaterialTypes.Silver;
+            if (q == "elven")
+                return metal == WeaponMaterialTypes.Elven;
+            if (q == "dwarven")
+                return metal == WeaponMaterialTypes.Dwarven;
+            if (q == "mithril")
+                return metal == WeaponMaterialTypes.Mithril;
+            if (q == "adamantium" || q == "adamant")
+                return metal == WeaponMaterialTypes.Adamantium;
+            if (q == "ebony")
+                return metal == WeaponMaterialTypes.Ebony;
+            if (q == "orcish")
+                return metal == WeaponMaterialTypes.Orcish;
+            if (q == "daedric")
+                return metal == WeaponMaterialTypes.Daedric;
+            return false;
+        }
+
+        static bool KeywordHitsElement(string q, MobileTypes type)
+        {
+            DFCareer career = BestiaryData.TryGetCareer(type);
+            if (career == null)
+                return false;
+
+            if (q == "fire" && IsSpecialTolerance(career.Fire)) return true;
+            if ((q == "frost" || q == "cold" || q == "ice") && IsSpecialTolerance(career.Frost)) return true;
+            if ((q == "shock" || q == "lightning") && IsSpecialTolerance(career.Shock)) return true;
+            if ((q == "poison" || q == "disease") &&
+                (IsSpecialTolerance(career.Poison) || IsSpecialTolerance(career.Disease))) return true;
+            if (q == "magic" && IsSpecialTolerance(career.Magic)) return true;
+            if ((q == "paralysis" || q == "paralyze") && IsSpecialTolerance(career.Paralysis)) return true;
+            if (q == "immune" || q == "immunity")
+            {
+                return IsSpecialTolerance(career.Fire) || IsSpecialTolerance(career.Frost)
+                    || IsSpecialTolerance(career.Shock) || IsSpecialTolerance(career.Poison)
+                    || IsSpecialTolerance(career.Magic) || IsSpecialTolerance(career.Paralysis)
+                    || IsSpecialTolerance(career.Disease);
+            }
+            return false;
+        }
+    }
+}
