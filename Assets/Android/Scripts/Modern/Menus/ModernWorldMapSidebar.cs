@@ -32,6 +32,9 @@ namespace DaggerfallWorkshop.Game
         TextLabel headerLabel;
         TextLabel hintLabel;
         Button statusCycleBtn;
+        Button favoriteBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<Button> rows = new List<Button>();
         readonly List<TextLabel> rowSubtitles = new List<TextLabel>();
@@ -40,6 +43,8 @@ namespace DaggerfallWorkshop.Game
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         Tab tab = Tab.Quests;
         int focusIndex;
+        int scrollOffset;
+        const int VisibleRows = 8;
         bool expanded = true;
         bool sidebarOwnsInput;
 
@@ -86,6 +91,7 @@ namespace DaggerfallWorkshop.Game
                     int delta = AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB) ? 1 : -1;
                     tab = (Tab)(((int)tab + TabCount + delta) % TabCount);
                     focusIndex = 0;
+                    scrollOffset = 0;
                     RebuildList();
                 }
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxLB);
@@ -109,6 +115,7 @@ namespace DaggerfallWorkshop.Game
             if (navigator.TryGetNavigationStep(out dx, out dy) && dy != 0 && listCount > 0)
             {
                 focusIndex = (focusIndex + dy + listCount) % listCount;
+                EnsureVisible();
                 RefreshFocus();
             }
 
@@ -141,6 +148,7 @@ namespace DaggerfallWorkshop.Game
             expanded = true;
             tab = Tab.Quests;
             focusIndex = 0;
+            scrollOffset = 0;
 
             root = new Panel
             {
@@ -186,6 +194,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     tab = (Tab)capturedTab;
                     focusIndex = 0;
+                    scrollOffset = 0;
                     RebuildList();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 };
@@ -205,6 +214,24 @@ namespace DaggerfallWorkshop.Game
             };
             statusCycleBtn.Enabled = false;
 
+            favoriteBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 52, 156, 48, 12), "★ Favorite", Color.clear);
+            favoriteBtn.Label.TextScale = 0.42f;
+            favoriteBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            favoriteBtn.OnMouseClick += (s, p) => ToggleFavoriteFocused();
+            favoriteBtn.Enabled = false;
+
+            scrollUpBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 27, 11, 12), "▲", Color.clear);
+            scrollUpBtn.Label.TextScale = 0.5f;
+            scrollUpBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            scrollUpBtn.OnMouseClick += (s, p) => ScrollList(-1);
+            scrollUpBtn.Enabled = false;
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 27 + (VisibleRows - 1) * 15.5f, 11, 12), "▼", Color.clear);
+            scrollDownBtn.Label.TextScale = 0.5f;
+            scrollDownBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            scrollDownBtn.OnMouseClick += (s, p) => ScrollList(1);
+            scrollDownBtn.Enabled = false;
+
             collapsedTab = ModernMenuStyle.MakeButton(root, new Rect(2, 80, 16, 40), "▸", ModernMenuStyle.SidebarBg);
             collapsedTab.OnMouseClick += (s, p) =>
             {
@@ -217,18 +244,18 @@ namespace DaggerfallWorkshop.Game
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
             // Rows start below tab chips; dungeon rows use taller height for subtitle
-            const int rowCount = 8;
-            for (int i = 0; i < rowCount; i++)
+            for (int i = 0; i < VisibleRows; i++)
             {
                 float y = 27f + i * 15.5f;
-                Button row = DaggerfallUI.AddButton(new Rect(3, y, SideW - 6, 14.5f), sidebar);
+                Button row = DaggerfallUI.AddButton(new Rect(3, y, SideW - 18, 14.5f), sidebar);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
                 {
-                    if (captured < ActiveListCount())
+                    int abs = scrollOffset + captured;
+                    if (abs < ActiveListCount())
                     {
-                        focusIndex = captured;
+                        focusIndex = abs;
                         RefreshFocus();
                         ActivateFocused();
                     }
@@ -258,6 +285,9 @@ namespace DaggerfallWorkshop.Game
             headerLabel = null;
             hintLabel = null;
             statusCycleBtn = null;
+            favoriteBtn = null;
+            scrollUpBtn = null;
+            scrollDownBtn = null;
             tabButtons.Clear();
             rows.Clear();
             rowSubtitles.Clear();
@@ -265,6 +295,8 @@ namespace DaggerfallWorkshop.Game
             dungeonEntries.Clear();
             bound = null;
             sidebarOwnsInput = false;
+            scrollOffset = 0;
+            focusIndex = 0;
         }
 
         void RebuildList()
@@ -289,6 +321,7 @@ namespace DaggerfallWorkshop.Game
             int count = ActiveListCount();
             if (focusIndex >= count)
                 focusIndex = Mathf.Max(0, count - 1);
+            EnsureVisible();
             RefreshTabButtons();
             RefreshHint();
             RefreshFocus();
@@ -349,15 +382,54 @@ namespace DaggerfallWorkshop.Game
             bool dungeons = tab == Tab.Dungeons;
             if (statusCycleBtn != null)
                 statusCycleBtn.Enabled = dungeons;
+            if (favoriteBtn != null)
+                favoriteBtn.Enabled = !dungeons;
+            RefreshScrollButtons();
             if (dungeons)
             {
                 // Keep hint short so it never collides with the Status chip on the right
-                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  X  B Hide", "Tap Travel");
+                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  X  B Hide", "Tap · Stat");
             }
             else
             {
-                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  Y ★  B Hide", "Tap Travel · Y ★");
+                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  Y ★  B Hide", "Tap · ★ Fav");
             }
+        }
+
+        void RefreshScrollButtons()
+        {
+            int count = ActiveListCount();
+            bool canScroll = count > VisibleRows;
+            if (scrollUpBtn != null)
+                scrollUpBtn.Enabled = canScroll && scrollOffset > 0;
+            if (scrollDownBtn != null)
+                scrollDownBtn.Enabled = canScroll && scrollOffset + VisibleRows < count;
+        }
+
+        void EnsureVisible()
+        {
+            int count = ActiveListCount();
+            if (focusIndex < scrollOffset)
+                scrollOffset = focusIndex;
+            if (focusIndex >= scrollOffset + VisibleRows)
+                scrollOffset = focusIndex - VisibleRows + 1;
+            scrollOffset = Mathf.Clamp(scrollOffset, 0, Mathf.Max(0, count - VisibleRows));
+        }
+
+        void ScrollList(int delta)
+        {
+            int count = ActiveListCount();
+            int maxOffset = Mathf.Max(0, count - VisibleRows);
+            if (maxOffset <= 0)
+                return;
+            scrollOffset = Mathf.Clamp(scrollOffset + delta, 0, maxOffset);
+            if (focusIndex < scrollOffset)
+                focusIndex = scrollOffset;
+            if (focusIndex >= scrollOffset + VisibleRows)
+                focusIndex = Mathf.Min(count - 1, scrollOffset + VisibleRows - 1);
+            RefreshFocus();
+            RefreshHint();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         static string TabDisplayName(Tab t)
@@ -374,13 +446,16 @@ namespace DaggerfallWorkshop.Game
 
         void RefreshFocus()
         {
+            EnsureVisible();
+            RefreshScrollButtons();
             for (int i = 0; i < rows.Count; i++)
             {
                 Button row = rows[i];
                 TextLabel label = row.Tag as TextLabel;
                 TextLabel sub = i < rowSubtitles.Count ? rowSubtitles[i] : null;
+                int idx = scrollOffset + i;
 
-                if (i >= ActiveListCount())
+                if (idx >= ActiveListCount())
                 {
                     row.Enabled = false;
                     if (sub != null)
@@ -389,12 +464,12 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 row.Enabled = true;
-                bool focused = i == focusIndex;
+                bool focused = idx == focusIndex;
                 row.BackgroundColor = focused ? ModernMenuStyle.FocusFill : Color.clear;
 
                 if (tab == Tab.Dungeons)
                 {
-                    DungeonTrackEntry d = dungeonEntries[i];
+                    DungeonTrackEntry d = dungeonEntries[idx];
                     string name = DungeonTrackerStore.TruncateEllipsis(d.LocationName ?? string.Empty, 18);
                     string tag = DungeonTrackerStore.GetStatusTag(d);
                     Color statusCol = DungeonTrackerStore.GetStatusColor(d);
@@ -416,7 +491,7 @@ namespace DaggerfallWorkshop.Game
                 }
                 else
                 {
-                    ModernTravelDestEntry e = entries[i];
+                    ModernTravelDestEntry e = entries[idx];
                     string text = string.IsNullOrEmpty(e.RegionName)
                         ? e.LocationName
                         : string.Format("{0}, {1}", e.LocationName, e.RegionName);

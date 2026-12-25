@@ -85,10 +85,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel postCraftLabel;
 
         readonly Button[] slotButtons = new Button[MaxSlots];
+        readonly Button[] slotRemoveButtons = new Button[MaxSlots];
         readonly TextLabel[] slotNameLabels = new TextLabel[MaxSlots];
         readonly TextLabel[] slotMetaLabels = new TextLabel[MaxSlots];
         readonly List<Button> pickerRows = new List<Button>();
         readonly List<TextLabel> pickerRowLabels = new List<TextLabel>();
+        Button pickerScrollUpBtn;
+        Button pickerScrollDownBtn;
+        Button pickerBackBtn;
+        Button closeTouch;
+        Button craftTouch;
         readonly Dictionary<FocusKind, TextLabel> sliderValueLabels = new Dictionary<FocusKind, TextLabel>();
         readonly Dictionary<FocusKind, Button> sliderRows = new Dictionary<FocusKind, Button>();
         readonly List<IEntityEffect> allSpellmakerEffects = new List<IEntityEffect>();
@@ -184,7 +190,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, 0.55f);
 
             // Touch action buttons (hidden labels; prompt bar carries Xbox glyphs in gamepad mode)
-            Button craftTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 54, height - 28, 48, 12), "Craft", new Color(0.18f, 0.16f, 0.08f, 0.95f));
+            closeTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 108, height - 28, 50, 12), "✕ Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeTouch.OnMouseClick += (s, p) => CloseModern();
+            closeTouch.Label.TextScale = 0.52f;
+
+            craftTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 54, height - 28, 48, 12), "Craft", new Color(0.18f, 0.16f, 0.08f, 0.95f));
             craftTouch.OnMouseClick += (s, p) => CraftSpell();
             craftTouch.Label.TextScale = 0.55f;
 
@@ -208,6 +218,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 slotButtons[i] = row;
                 slotNameLabels[i] = ModernMenuStyle.Label(row, new Vector2(3, 3), "+ Add Effect", ModernMenuStyle.BodyText, 0.65f);
                 slotMetaLabels[i] = ModernMenuStyle.Label(row, new Vector2(3, 14), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+
+                Button remove = ModernMenuStyle.MakeButton(
+                    leftCol,
+                    new Rect(leftW - 20, y + 5, 14, 16),
+                    "✕",
+                    new Color(0.22f, 0.1f, 0.1f, 0.95f));
+                remove.Label.TextScale = 0.6f;
+                remove.OnMouseClick += (s, p) =>
+                {
+                    focusedSlot = captured;
+                    focus = SlotFocus(captured);
+                    ClearSlot(captured);
+                };
+                remove.Enabled = false;
+                slotRemoveButtons[i] = remove;
             }
         }
 
@@ -291,24 +316,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pickerPanel.Outline.Color = ModernMenuStyle.Gold;
             card.Components.Add(pickerPanel);
 
+            float pickerW = width - 16f;
             pickerHeader = ModernMenuStyle.Label(pickerPanel, new Vector2(20, 3), "Add Effect — Destruction", ModernMenuStyle.GoldSoft, 0.7f);
+            pickerHeader.MaxWidth = (int)(pickerW - 78);
             Button prevSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(4, 2, 14, 12), "◂", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             prevSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + SchoolOrder.Length - 1) % SchoolOrder.Length;
                 RebuildPickerList();
             };
-            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(width - 36, 2, 14, 12), "▸", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 54, 2, 14, 12), "▸", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             nextSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + 1) % SchoolOrder.Length;
                 RebuildPickerList();
             };
+            pickerBackBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 38, 2, 34, 12), "Back", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            pickerBackBtn.Label.TextScale = 0.52f;
+            pickerBackBtn.OnMouseClick += (s, p) => ClosePicker();
+
+            pickerScrollUpBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16, 12, 12), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollUpBtn.Label.TextScale = 0.55f;
+            pickerScrollUpBtn.OnMouseClick += (s, p) => ScrollPicker(-1);
+            pickerScrollDownBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16 + (VisiblePickerRows - 1) * 14f, 12, 12), "▼", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollDownBtn.Label.TextScale = 0.55f;
+            pickerScrollDownBtn.OnMouseClick += (s, p) => ScrollPicker(1);
 
             for (int i = 0; i < VisiblePickerRows; i++)
             {
                 float y = 16 + i * 14f;
-                Button row = DaggerfallUI.AddButton(new Rect(4, y, width - 28, 13), pickerPanel);
+                Button row = DaggerfallUI.AddButton(new Rect(4, y, pickerW - 22, 13), pickerPanel);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -990,8 +1027,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pickerFocus = 0;
             pickerScroll = 0;
             if (pickerHeader != null)
-                pickerHeader.Text = string.Format("Add Effect — {0}  (LB/RB)", SchoolName(school));
+            {
+                bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+                pickerHeader.Text = touch
+                    ? string.Format("Add Effect — {0}", SchoolName(school))
+                    : string.Format("Add Effect — {0}  (LB/RB)", SchoolName(school));
+            }
             RefreshPickerList();
+        }
+
+        void ScrollPicker(int delta)
+        {
+            int maxScroll = Mathf.Max(0, pickerEffects.Count - VisiblePickerRows);
+            if (maxScroll <= 0)
+                return;
+            pickerScroll = Mathf.Clamp(pickerScroll + delta, 0, maxScroll);
+            if (pickerFocus < pickerScroll)
+                pickerFocus = pickerScroll;
+            if (pickerFocus >= pickerScroll + VisiblePickerRows)
+                pickerFocus = Mathf.Min(pickerEffects.Count - 1, pickerScroll + VisiblePickerRows - 1);
+            RefreshPickerList();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         void EnsurePickerVisible()
@@ -1019,6 +1075,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 pickerRowLabels[i].Text = pickerEffects[idx].DisplayName ?? pickerEffects[idx].Key;
                 pickerRowLabels[i].TextColor = selected ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
             }
+
+            bool canScroll = pickerEffects.Count > VisiblePickerRows;
+            if (pickerScrollUpBtn != null)
+                pickerScrollUpBtn.Enabled = canScroll && pickerScroll > 0;
+            if (pickerScrollDownBtn != null)
+                pickerScrollDownBtn.Enabled = canScroll && pickerScroll + VisiblePickerRows < pickerEffects.Count;
         }
 
         void ConfirmPickerSelection()
@@ -1415,6 +1477,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 FocusKind slotFocus = SlotFocus(i);
                 slotButtons[i].BackgroundColor = (focus == slotFocus) ? ModernMenuStyle.FocusFill : Color.clear;
 
+                if (slotRemoveButtons[i] != null)
+                    slotRemoveButtons[i].Enabled = template != null && mode == UiMode.Main;
+
                 if (template == null)
                 {
                     slotNameLabels[i].Text = string.Format("Slot {0}: + Add Effect", i + 1);
@@ -1530,11 +1595,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
 
+            bool overlayOpen = mode != UiMode.Main;
+            if (closeTouch != null)
+                closeTouch.Enabled = !overlayOpen;
+            if (craftTouch != null)
+                craftTouch.Enabled = !overlayOpen;
+            for (int i = 0; i < MaxSlots; i++)
+            {
+                if (slotRemoveButtons[i] != null)
+                    slotRemoveButtons[i].Enabled = !overlayOpen && SlotFilled(i);
+            }
+
             if (mode == UiMode.Picker)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                     "A Add  ·  LB/RB School  ·  B Cancel",
-                    "Tap effect to add  ·  Back cancels");
+                    "Tap effect  ·  ▲▼ Scroll  ·  Back");
                 return;
             }
             if (mode == UiMode.PostCraft)
@@ -1547,7 +1623,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "A Select/Add  ·  Y Craft & Buy  ·  X Remove/Rename  ·  B Close",
-                "Tap slot / Craft  ·  X removes  ·  Back closes");
+                "Tap slot  ·  ✕ Remove  ·  Craft  ·  Close");
         }
 
         static string SliderTitle(FocusKind kind)

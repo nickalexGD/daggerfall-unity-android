@@ -21,11 +21,14 @@ namespace DaggerfallWorkshop.Game
         const float StickRepeatDelay = 0.28f;
         const float StickRepeatRate = 0.11f;
         const string FooterHints = "D-Pad Navigate · A Ask · LB/RB Category · Y Tone · X Local Leads · B Leave";
+        const string TouchFooterHints = "Tap topic · Ask · Category · Tone · Local Leads · Leave";
 
         float nextNavTime;
         int heldDy;
         int categoryMode;
         bool bound;
+        DaggerfallTalkWindow boundTalk;
+        Button localLeadsBtn;
 
         void Awake()
         {
@@ -37,6 +40,7 @@ namespace DaggerfallWorkshop.Game
             if (Instance == this)
                 Instance = null;
             SuppressVirtualCursor = false;
+            TeardownLocalLeadsButton();
         }
 
         void Update()
@@ -47,6 +51,7 @@ namespace DaggerfallWorkshop.Game
             {
                 bound = false;
                 SuppressVirtualCursor = false;
+                TeardownLocalLeadsButton();
                 return;
             }
 
@@ -55,13 +60,17 @@ namespace DaggerfallWorkshop.Game
             {
                 bound = false;
                 SuppressVirtualCursor = false;
+                TeardownLocalLeadsButton();
                 return;
             }
+
+            EnsureLocalLeadsButton(talk);
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
                 bound = false;
                 SuppressVirtualCursor = false;
+                talk.GamepadSetHints(TouchFooterHints);
                 return;
             }
 
@@ -177,6 +186,76 @@ namespace DaggerfallWorkshop.Game
                     InputManager.Instance.ConsumeBackButton();
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
             }
+        }
+
+        void LateUpdate()
+        {
+            if (DaggerfallUI.UIManager == null)
+                return;
+            DaggerfallTalkWindow talk = DaggerfallUI.UIManager.TopWindow as DaggerfallTalkWindow;
+            if (talk == null)
+                return;
+
+            EnsureLocalLeadsButton(talk);
+            bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            if (touch)
+                talk.GamepadSetHints(TouchFooterHints);
+            else if (AndroidXboxGamepadAdapter.IsGamepadConnected || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+                talk.GamepadSetHints(FooterHints);
+        }
+
+        void EnsureLocalLeadsButton(DaggerfallTalkWindow talk)
+        {
+            if (talk == null)
+                return;
+            if (boundTalk == talk && localLeadsBtn != null && localLeadsBtn.Parent != null)
+            {
+                localLeadsBtn.Enabled = true;
+                return;
+            }
+
+            TeardownLocalLeadsButton();
+            Panel host = FindTalkMainPanel(talk);
+            if (host == null)
+                return;
+
+            // Sits in the left column just above Okay, clear of topics, logbook, and conversation.
+            localLeadsBtn = DaggerfallUI.AddButton(new Rect(4, 175, 107, 10), host);
+            localLeadsBtn.BackgroundColor = new Color(0.12f, 0.14f, 0.18f, 0.92f);
+            localLeadsBtn.Outline.Enabled = true;
+            localLeadsBtn.Outline.Color = new Color(0.79f, 0.64f, 0.36f, 0.9f);
+            localLeadsBtn.Label.Text = "Local Leads";
+            localLeadsBtn.Label.TextColor = new Color(0.98f, 0.9f, 0.55f, 1f);
+            localLeadsBtn.Label.ShadowColor = Color.clear;
+            localLeadsBtn.Label.TextScale = 0.55f;
+            localLeadsBtn.OnMouseClick += (s, p) => OpenLocalLeads();
+            boundTalk = talk;
+        }
+
+        static Panel FindTalkMainPanel(DaggerfallTalkWindow talk)
+        {
+            if (talk == null || talk.NativePanel == null)
+                return null;
+            Panel native = talk.NativePanel;
+            for (int i = 0; i < native.Components.Count; i++)
+            {
+                Panel p = native.Components[i] as Panel;
+                if (p != null && Mathf.Approximately(p.Size.x, 320f) && Mathf.Approximately(p.Size.y, 200f))
+                    return p;
+            }
+            return null;
+        }
+
+        void TeardownLocalLeadsButton()
+        {
+            if (localLeadsBtn != null && localLeadsBtn.Parent != null)
+            {
+                Panel parent = localLeadsBtn.Parent as Panel;
+                if (parent != null)
+                    parent.Components.Remove(localLeadsBtn);
+            }
+            localLeadsBtn = null;
+            boundTalk = null;
         }
 
         void OpenLocalLeads()
