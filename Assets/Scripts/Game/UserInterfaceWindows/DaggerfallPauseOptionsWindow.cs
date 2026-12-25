@@ -29,6 +29,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected Texture2D nativeTexture;
         protected Panel optionsPanel = new Panel();
+        protected Panel customToolsPanel = new Panel();
         protected Panel fullScreenTick;
         protected Panel headBobbingTick;
         protected Panel musicBar;
@@ -37,6 +38,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected DaggerfallHUD hud;
         protected TextLabel versionTextLabel;
         protected PauseOptionsDropdown dropdown;
+        protected readonly System.Collections.Generic.List<Button> customToolButtons = new System.Collections.Generic.List<Button>();
 
         protected readonly Color versionTextColor = new Color(0.75f, 0.75f, 0.75f, 1);
         protected readonly Color versionShadowColor = new Color(0.15f, 0.15f, 0.15f, 1);
@@ -70,17 +72,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Always dim background
             ParentPanel.BackgroundColor = ScreenDimColor;
 
-            // Native options panel (taller to fit modern playtest / bestiary rows)
+            // Native options panel stays at the original texture size so SAVE/LOAD/EXIT
+            // hit boxes stay aligned with the vanilla art. Custom tools live in a
+            // separate dark panel below the pause box with zero overlap.
             optionsPanel.HorizontalAlignment = HorizontalAlignment.Center;
-            optionsPanel.Position = new Vector2(0, 32);
+            optionsPanel.Position = new Vector2(0, 18);
             Vector2 optSize = TextureReplacement.GetSize(nativeTexture, nativeImgName);
-            optionsPanel.Size = new Vector2(optSize.x, Mathf.Max(optSize.y, 136f));
+            optionsPanel.Size = optSize;
             optionsPanel.BackgroundColor = Color.black;
             optionsPanel.BackgroundTexture = nativeTexture;
+            optionsPanel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
             NativePanel.Components.Add(optionsPanel);
 
             dropdown = new PauseOptionsDropdown(uiManager);
             ParentPanel.Components.Add(dropdown);
+            RepositionPauseHamburger();
 
             // Exit game
             Button exitButton = DaggerfallUI.AddButton(new Rect(101, 4, 45, 16), optionsPanel);
@@ -152,58 +158,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             versionTextLabel.HorizontalAlignment = HorizontalAlignment.Right;
             ParentPanel.Components.Add(versionTextLabel);
 
-            // Phase-1: direct pause buttons (also remain in the top-left dropdown)
-            AddModernPauseButton(new Vector2(4, 78), new Vector2(70, 12), "Adventurer's Guide", () =>
+            // Dedicated tools column below the vanilla pause box (never covers SAVE/LOAD/EXIT/Continue)
+            customToolsPanel.HorizontalAlignment = HorizontalAlignment.Center;
+            customToolsPanel.Position = new Vector2(0, 18f + optSize.y + 4f);
+            customToolsPanel.Size = new Vector2(Mathf.Max(optSize.x, 196f), 56f);
+            customToolsPanel.BackgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.94f);
+            customToolsPanel.Outline.Enabled = true;
+            customToolsPanel.Outline.Color = new Color(0.75f, 0.65f, 0.3f, 0.9f);
+            NativePanel.Components.Add(customToolsPanel);
+
+            customToolButtons.Clear();
+            customToolButtons.Add(AddModernPauseButton(new Vector2(4, 4), new Vector2(92, 14), "Adventurer's Guide", () =>
             {
                 uiManager.PushWindow(new AdventurersGuideWindow(uiManager));
-            });
-            AddModernPauseButton(new Vector2(76, 78), new Vector2(70, 12), "Graphics Setup", () =>
+            }));
+            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 4), new Vector2(92, 14), "Graphics Setup", () =>
             {
                 uiManager.PushWindow(new AdvancedSettingsWindow(uiManager));
-            });
-            AddModernPauseButton(new Vector2(4, 92), new Vector2(70, 12), "Visual Showcase", () =>
+            }));
+            customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Visual Showcase", () =>
             {
                 uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
-            });
-            AddModernPauseButton(new Vector2(76, 92), new Vector2(70, 12), "Chronicle & Contracts", () =>
+            }));
+            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Chronicle & Contracts", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
-            });
-            // Prominent Bestiary — alongside Chronicle so players always find it
-            AddModernPauseButton(new Vector2(4, 106), new Vector2(70, 12), "Bestiary", () =>
+            }));
+            customToolButtons.Add(AddModernPauseButton(new Vector2(4, 36), new Vector2(92, 14), "Bestiary", () =>
             {
                 uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
-            });
-            AddModernPauseButton(new Vector2(76, 106), new Vector2(70, 12), "Playtest Lab", () =>
+            }));
+            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 36), new Vector2(92, 14), "Playtest Lab", () =>
             {
                 PlaytestLabLauncher.OpenLabFromPauseOrHud();
-            });
-            // Debug Log toggle — compact status beside lab tools
-            debugLogButton = AddModernPauseButton(new Vector2(4, 120), new Vector2(142, 12), DebugLogButtonLabel(), () =>
-            {
-                PlaytestTelemetryLogger.ToggleRecording();
-                if (PlaytestTelemetryLogger.IsRecording)
-                    PlaytestTelemetryLogger.ShowOnScreenOverlay = true;
-                if (debugLogButton != null)
-                    debugLogButton.Label.Text = DebugLogButtonLabel();
-            });
-        }
-
-        Button debugLogButton;
-
-        static string DebugLogButtonLabel()
-        {
-            return PlaytestTelemetryLogger.IsRecording ? "Debug Log: ON" : "Debug Log: OFF";
+            }));
         }
 
         Button AddModernPauseButton(Vector2 pos, Vector2 size, string label, Action action)
         {
-            Button b = DaggerfallUI.AddButton(pos, size, optionsPanel);
+            Button b = DaggerfallUI.AddButton(pos, size, customToolsPanel);
             b.Label.Text = label;
-            b.Label.TextScale = 0.7f;
+            b.Label.TextScale = 0.72f;
             b.Label.TextColor = new Color(0.95f, 0.9f, 0.7f);
             b.Label.ShadowColor = Color.clear;
-            b.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.85f);
+            b.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.92f);
             b.Outline.Enabled = true;
             b.Outline.Color = new Color(0.75f, 0.65f, 0.3f, 0.8f);
             Action captured = action;
@@ -216,6 +214,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return b;
         }
 
+        void RepositionPauseHamburger()
+        {
+            if (dropdown == null)
+                return;
+
+            // Keep the hamburger on the far top-left of the screen so it never covers SAVE/LOAD/EXIT.
+            dropdown.Position = Vector2.zero;
+            for (int i = 0; i < dropdown.Components.Count; i++)
+            {
+                Button toggle = dropdown.Components[i] as Button;
+                if (toggle != null)
+                {
+                    toggle.Position = new Vector2(4f, 4f);
+                    break;
+                }
+            }
+        }
+
         public override void OnPush()
         {
             base.OnPush();
@@ -225,8 +241,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hud = DaggerfallUI.Instance.DaggerfallHUD;
             if (fullScreenTick != null)
                 fullScreenTick.Enabled = !DaggerfallUnity.Settings.LargeHUD;
-            if (debugLogButton != null)
-                debugLogButton.Label.Text = DebugLogButtonLabel();
+            RepositionPauseHamburger();
+        }
+
+        public override void OnReturn()
+        {
+            base.OnReturn();
+            RepositionPauseHamburger();
+            if (dropdown != null)
+                dropdown.SetDropdownExpand(false);
+            if (UniversalMenuGamepadNav.Instance != null)
+                UniversalMenuGamepadNav.Instance.RestoreRememberedFocus(this);
         }
 
         public override void Update()

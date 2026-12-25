@@ -11,9 +11,10 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class GamepadMapInput
     {
-        public const float PanSpeed = 420f;
-        /// <summary>Local/Town map pan multiplier (~40% of prior feel) with quadratic stick curve.</summary>
-        public const float LocalMapPanSpeedScale = 0.4f;
+        // ~2.4x PR #51 dungeon pan (was 420) so full stick deflection crosses a dungeon briskly.
+        public const float PanSpeed = 1008f;
+        /// <summary>Local/Town map pan multiplier (~2.4x PR #51's 0.4 scale) with quadratic stick curve.</summary>
+        public const float LocalMapPanSpeedScale = 0.96f;
         public const float ZoomSpeed = 1.35f;
         public const float OrbitSpeed = 90f;
         public const float StickRepeatDelay = 0.28f;
@@ -197,5 +198,6 @@ namespace DaggerfallWorkshop.Game
         public const string FlipToWorldHint = "[Y] World Map";
         public const string FlipToLocalHint = "[Y] Local Map";
         public const string FocusOnMeHint = "[R3] Focus on Me";
+        public const string AutomapControllerHint = "X: 2D/3D View - R3: Focus on Me";
     }
 }

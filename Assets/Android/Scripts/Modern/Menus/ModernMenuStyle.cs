@@ -85,8 +85,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return button;
         }
 
-        /// <summary>Top-right ✕ Close / Back hit target for modern overlays.</summary>
-        public static Button MakeCloseButton(Panel parent, float cardWidth, string label = "✕ Close")
+        /// <summary>Top-right X Close / Back hit target for modern overlays (ASCII for DFU bitmap fonts).</summary>
+        public static Button MakeCloseButton(Panel parent, float cardWidth, string label = "X Close")
         {
             float btnW = label != null && label.Length <= 2 ? 16f : 46f;
             Button button = MakeCompactButton(parent, new Rect(cardWidth - btnW - 4f, 3f, btnW, 12f), label, 0.55f);

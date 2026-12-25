@@ -337,7 +337,14 @@ namespace DaggerfallWorkshop.Game
 
         public static bool GetButtonDown(int index)
         {
-            return index >= 0 && index < buttonDown.Length && buttonDown[index];
+            if (index < 0 || index >= buttonDown.Length || !buttonDown[index])
+                return false;
+            // Cascade-close guard: after PopWindow, swallow B-down for ~150ms
+            if (index == IdxB
+                && InputManager.Instance != null
+                && InputManager.Instance.IsBackButtonSuppressed)
+                return false;
+            return true;
         }
 
         public static bool GetButtonUp(int index)
@@ -491,8 +498,9 @@ namespace DaggerfallWorkshop.Game
             if (RightTriggerHeld || RightTriggerDown || ModernMeleeController.HasPendingSwing)
                 currentActions.RemoveAll(a => a == InputManager.Actions.ReadyWeapon);
 
-            if (SoftLockOnController.SuppressCenterView && GetButton(IdxR3))
-                currentActions.RemoveAll(a => a == InputManager.Actions.CenterView);
+            // Soft-lock toggle moved to LB (R3 is Sneak). Suppress Run if anything still maps LB→Run.
+            if (SoftLockOnController.SuppressCenterView && GetButton(IdxLB))
+                currentActions.RemoveAll(a => a == InputManager.Actions.Run);
 
             if (HUDQuickLoot.IsVisible)
             {
@@ -518,9 +526,10 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         /// <summary>
         /// Preferred Xbox layout (Fold 8 playtest):
-        /// Y=Jump, B=Crouch, L3=Sneak, LB=Sprint, RB=Draw/Sheathe, RT=Attack, LT=Cast.
+        /// Y=Jump, B=Crouch (Cancel in menus), L3=Sprint, R3=Sneak, X=Inventory,
+        /// RB=Draw/Sheathe, RT=Attack, LT=Cast. LB = Soft-Lock toggle (not Sprint).
         /// Hold Select/Back = Quick-Slot Radial (D-Pad Down is Rest — conflict-free).
-        /// Short-tap Select/Back = Journal (NoteBook). R3 = Center View / Focus on Me on maps.
+        /// Short-tap Select/Back = Journal (NoteBook). On maps, R3 still Focus on Me via GamepadMapInput.
         /// </summary>
         public static readonly Dictionary<int, int> DefaultXboxSecondaryBindings = new Dictionary<int, int>()
         {
@@ -528,12 +537,12 @@ namespace DaggerfallWorkshop.Game
             { (int)InputManager.Actions.Crouch, (int)KeyCode.JoystickButton1 },               // B
             { (int)InputManager.Actions.Inventory, (int)KeyCode.JoystickButton2 },            // X
             { (int)InputManager.Actions.Jump, (int)KeyCode.JoystickButton3 },                 // Y
-            { (int)InputManager.Actions.Run, (int)KeyCode.JoystickButton4 },                  // LB — Sprint only (radial moved off LB)
+            // LB intentionally unbound for Run — SoftLockOnController owns LB; Sprint is L3 only
             { (int)InputManager.Actions.ReadyWeapon, (int)KeyCode.JoystickButton5 },          // RB
             { (int)InputManager.Actions.NoteBook, (int)KeyCode.JoystickButton6 },             // Back — short tap journal; hold = radial
             { (int)InputManager.Actions.Escape, (int)KeyCode.JoystickButton7 },               // Start
-            { (int)InputManager.Actions.Sneak, (int)KeyCode.JoystickButton8 },                // L3 — works with ToggleSneak
-            { (int)InputManager.Actions.CenterView, (int)KeyCode.JoystickButton9 },           // R3
+            { (int)InputManager.Actions.Run, (int)KeyCode.JoystickButton8 },                  // L3 — Sprint (hold)
+            { (int)InputManager.Actions.Sneak, (int)KeyCode.JoystickButton9 },                // R3 — works with ToggleSneak
             // D-pad also bound so Controls UI can show names; injection still handles held state
             { (int)InputManager.Actions.SmartMap, (int)KeyCode.JoystickButton10 },
             { (int)InputManager.Actions.Rest, (int)KeyCode.JoystickButton11 },

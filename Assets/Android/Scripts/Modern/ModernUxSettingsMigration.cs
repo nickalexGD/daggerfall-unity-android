@@ -10,12 +10,15 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// One-time migration of modern UX defaults onto existing Android installs that already
-    /// have a saved settings.ini (defaults.ini.txt alone would not apply). Guarded by
+    /// have a saved settings.ini / KeyBinds.txt (defaults alone would not apply). Guarded by
     /// PlayerPrefs so the user can freely change any setting afterward without overwrite.
     /// </summary>
     public static class ModernUxSettingsMigration
     {
-        const string MigrationKey = "ModernUxSettingsMigration_v1";
+        // v1 = GUI/controls/map/climbing defaults
+        // v2 = snappier look sensitivity + Xbox layout rewrite (Y Jump, L3 Sprint, R3 Sneak)
+        const string MigrationKey = "ModernUxSettingsMigration_v2";
+        const string MigrationKeyV1 = "ModernUxSettingsMigration_v1";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
@@ -29,28 +32,49 @@ namespace DaggerfallWorkshop.Game
                     return;
 
                 var settings = DaggerfallUnity.Settings;
+                bool alreadyDidV1 = PlayerPrefs.GetInt(MigrationKeyV1, 0) != 0;
 
-                // GUI
-                settings.SwapHealthAndFatigueColors = true;
-                settings.ShowQuestJournalClocksAsCountdown = true;
-                settings.EnableGeographicBackgrounds = true;
-                settings.TravelMapLocationsOutline = true;
-                // 0 = classic popup, 1 = HUD text (clean on Fold/phone), 2 = hide
-                settings.ShopQualityPresentation = 1;
+                if (!alreadyDidV1)
+                {
+                    // GUI
+                    settings.SwapHealthAndFatigueColors = true;
+                    settings.ShowQuestJournalClocksAsCountdown = true;
+                    settings.EnableGeographicBackgrounds = true;
+                    settings.TravelMapLocationsOutline = true;
+                    // 0 = classic popup, 1 = HUD text (clean on Fold/phone), 2 = hide
+                    settings.ShopQualityPresentation = 1;
 
-                // Controls
-                settings.ToggleSneak = true;
-                settings.AllowMagicRepairs = true;
-                settings.BowDrawback = true;
+                    // Controls
+                    settings.ToggleSneak = true;
+                    settings.AllowMagicRepairs = true;
+                    settings.BowDrawback = true;
 
-                // Map — raise floor to 20 without lowering a higher user value
-                settings.AutomapNumberOfDungeons = Math.Max(20, settings.AutomapNumberOfDungeons);
-                settings.AutomapRememberSliceLevel = true;
+                    // Map — raise floor to 20 without lowering a higher user value
+                    settings.AutomapNumberOfDungeons = Math.Max(20, settings.AutomapNumberOfDungeons);
+                    settings.AutomapRememberSliceLevel = true;
 
-                // Enhancements
-                settings.AdvancedClimbing = true;
+                    // Enhancements
+                    settings.AdvancedClimbing = true;
+                }
+
+                // v2: snappier controller look (~1.9x prior default of 0.85)
+                settings.JoystickLookSensitivity = 1.65f;
+
+                // AO intentionally NOT enabled here — VisualPresetApplier / thermal profiles force
+                // AmbientOcclusionEnable=false on Android for GLES3/Vulkan thermals. See PR notes.
 
                 settings.SaveSettings();
+
+                // Live look scale if PlayerMouseLook already applied the old value
+                try
+                {
+                    if (GameManager.Instance != null && GameManager.Instance.PlayerMouseLook != null)
+                        GameManager.Instance.PlayerMouseLook.joystickSensitivityScale = settings.JoystickLookSensitivity;
+                }
+                catch (Exception lookEx)
+                {
+                    Debug.LogWarning("ModernUxSettingsMigration: look scale skipped — " + lookEx.Message);
+                }
 
                 // Live HUD refresh if vitals already constructed with pre-migration colors
                 try
@@ -66,14 +90,70 @@ namespace DaggerfallWorkshop.Game
                     Debug.LogWarning("ModernUxSettingsMigration: HUD refresh skipped — " + hudEx.Message);
                 }
 
+                // Rewrite Xbox secondary KeyBinds so Phase-1 Y=Crouch / B=Jump / L3=ToggleRun installs
+                // pick up Y=Jump, L3=Sprint, R3=Sneak (ResetDefaults autofill will not overwrite).
+                try
+                {
+                    MigrateXboxSecondaryBindings();
+                }
+                catch (Exception bindEx)
+                {
+                    Debug.LogWarning("ModernUxSettingsMigration: keybind rewrite skipped — " + bindEx.Message);
+                }
+
+                PlayerPrefs.SetInt(MigrationKeyV1, 1);
                 PlayerPrefs.SetInt(MigrationKey, 1);
                 PlayerPrefs.Save();
-                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v1).");
+                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v2).");
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("ModernUxSettingsMigration failed — " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Force-apply DefaultXboxSecondaryBindings onto secondary KeyBinds and clear stale
+        /// Phase-1 mappings (Jump on B, Crouch on Y, Run on LB, ToggleRun/Sneak on L3, CenterView on R3).
+        /// </summary>
+        static void MigrateXboxSecondaryBindings()
+        {
+            if (InputManager.Instance == null)
+                return;
+
+            InputManager im = InputManager.Instance;
+
+            // Clear secondary bindings for joystick face/stick buttons we own, then re-apply defaults.
+            KeyCode[] xboxButtons =
+            {
+                KeyCode.JoystickButton0, // A
+                KeyCode.JoystickButton1, // B
+                KeyCode.JoystickButton2, // X
+                KeyCode.JoystickButton3, // Y
+                KeyCode.JoystickButton4, // LB — leave unbound for Run (soft-lock owns it)
+                KeyCode.JoystickButton5, // RB
+                KeyCode.JoystickButton6, // Back
+                KeyCode.JoystickButton7, // Start
+                KeyCode.JoystickButton8, // L3
+                KeyCode.JoystickButton9, // R3
+            };
+
+            foreach (KeyCode code in xboxButtons)
+                im.ClearBinding(code, false);
+
+            // Also clear secondary action slots that may sit on wrong keys (ToggleRun leftover)
+            im.ClearBinding(InputManager.Actions.Jump, false);
+            im.ClearBinding(InputManager.Actions.Crouch, false);
+            im.ClearBinding(InputManager.Actions.Run, false);
+            im.ClearBinding(InputManager.Actions.Sneak, false);
+            im.ClearBinding(InputManager.Actions.CenterView, false);
+            im.ClearBinding(InputManager.Actions.ToggleRun, false);
+
+            foreach (var kvp in AndroidXboxGamepadAdapter.DefaultXboxSecondaryBindings)
+                im.SetBinding((KeyCode)kvp.Value, (InputManager.Actions)kvp.Key, false);
+
+            im.SaveKeyBinds();
+            Debug.Log("ModernUxSettingsMigration: Xbox secondary bindings rewritten (Y=Jump, L3=Sprint, R3=Sneak).");
         }
     }
 }

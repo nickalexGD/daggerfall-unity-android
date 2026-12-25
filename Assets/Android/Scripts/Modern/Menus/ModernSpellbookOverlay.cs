@@ -18,6 +18,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     public class ModernSpellbookOverlay : DaggerfallSpellBookWindow
     {
         Panel card;
+        Panel headerPanel;
         Panel listPanel;
         Panel detailPanel;
         Panel promptBar;
@@ -73,10 +74,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 4), "Spellbook", ModernMenuStyle.GoldSoft, 0.85f);
+            headerPanel = new Panel
+            {
+                Position = new Vector2(4, 3),
+                Size = new Vector2(width - 8, 16),
+                BackgroundColor = new Color(0.08f, 0.09f, 0.13f, 0.98f),
+            };
+            headerPanel.Outline.Enabled = true;
+            headerPanel.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.55f);
+            card.Components.Add(headerPanel);
 
-            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.5f;
+            titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 3), "Spellbook", ModernMenuStyle.GoldSoft, 0.9f);
+            titleLabel.Size = new Vector2(width - 70, 12);
+
+            closeBtn = ModernMenuStyle.MakeButton(headerPanel, new Rect(width - 62, 2, 46, 12), "Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.55f;
             closeBtn.OnMouseClick += (s, p) => CloseModern();
 
             float leftW = width * 0.56f - 10f;
@@ -84,16 +96,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             listPanel = new Panel
             {
-                Position = new Vector2(6, 18),
-                Size = new Vector2(leftW, height - 50),
+                Position = new Vector2(6, 22),
+                Size = new Vector2(leftW, height - 54),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             card.Components.Add(listPanel);
 
             detailPanel = new Panel
             {
-                Position = new Vector2(leftW + 10f, 18),
-                Size = new Vector2(rightW, height - 36),
+                Position = new Vector2(leftW + 10f, 22),
+                Size = new Vector2(rightW, height - 40),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             detailPanel.Outline.Enabled = true;
@@ -144,7 +156,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RefreshActionButtons();
             };
 
-            float scrollY = 18f + (height - 50f) + 1f;
+            float scrollY = 22f + (height - 54f) + 1f;
             scrollUpBtn = ModernMenuStyle.MakeButton(card, new Rect(6, scrollY, 16, 12), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) => ScrollSpells(-1);
@@ -231,6 +243,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Touch uses row buttons; still allow B/back close
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                 {
+                    ModernMenuStyle.ConsumeBAndBack();
                     if (confirmDelete)
                     {
                         confirmDelete = false;
@@ -301,7 +314,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void CloseModern()
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.PageTurn);
-            DaggerfallUI.Instance.PopToHUD();
+            CloseWindow();
         }
 
         EffectBundleSettings[] GetSpellArray()
@@ -468,13 +481,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (confirmDelete)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Confirm Delete  ·  B Cancel",
-                    "Confirm  ·  Cancel  ·  Close");
+                    "A Confirm Delete  B Cancel",
+                    "Confirm  Cancel  Close");
                 return;
             }
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Equip (LB Quick-Cast)  ·  Y Pin Wheel  ·  X Delete  ·  B Close",
-                "Equip  ·  Pin  ·  Delete  ·  ▲▼  ·  Close");
+                "A Equip (LB Quick-Cast)  Y Pin Wheel  X Delete  B Close",
+                "Equip  Pin  Delete  Scroll  Close");
         }
 
         void RefreshActionButtons()
@@ -516,7 +529,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int first = scrollOffset + 1;
                     int last = Mathf.Min(count, scrollOffset + VisibleRows);
-                    scrollRangeLabel.Text = string.Format("{0}–{1} of {2}", first, last, count);
+                    scrollRangeLabel.Text = string.Format("{0}-{1} of {2}", first, last, count);
                 }
             }
         }
@@ -540,7 +553,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernQuestToast.Show(string.Format("Equipped: {0}", settings.Name), 3.2f);
             else
                 DaggerfallUI.AddHUDText(string.Format("Equipped: {0}", settings.Name));
-            DaggerfallUI.Instance.PopToHUD();
+            CloseWindow();
         }
 
         void PinFocused()

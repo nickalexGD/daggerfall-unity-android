@@ -75,6 +75,7 @@ namespace DaggerfallWorkshop.Game
         Panel legendBar;
         TextLabel legendLabel;
         IUserInterfaceWindow boundWindow;
+        readonly Dictionary<IUserInterfaceWindow, BaseScreenComponent> rememberedFocus = new Dictionary<IUserInterfaceWindow, BaseScreenComponent>();
         bool prevLeftTrigger;
         bool prevRightTrigger;
         bool prevRightStickActive;
@@ -215,10 +216,12 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is BestiaryScholarOverlay)
                 return false;
-            // Visual Showcase / Playtest Lab own their own deterministic grid navigators
+            // Visual Showcase / Playtest Lab / Adventurer's Guide own their own navigators
             if (top is VisualShowcaseWindow)
                 return false;
             if (top is PlaytestLabWindow)
+                return false;
+            if (top is AdventurersGuideWindow)
                 return false;
             // Title / wizard screens still benefit from focus nav
             if (top is DaggerfallBaseWindow || top is DaggerfallPopupWindow)
@@ -231,18 +234,45 @@ namespace DaggerfallWorkshop.Game
             ReleaseWindow();
             boundWindow = window;
             focused = null;
+            BaseScreenComponent remembered;
+            if (window != null && rememberedFocus.TryGetValue(window, out remembered))
+                focused = remembered;
             navigator.Reset();
             prevLeftTrigger = prevRightTrigger = false;
         }
 
         void ReleaseWindow()
         {
+            if (boundWindow != null && focused != null)
+                rememberedFocus[boundWindow] = focused;
+
             ClearFocusVisuals();
             TearDownOverlay();
             boundWindow = null;
             focused = null;
             focusables.Clear();
             SuppressVirtualCursor = false;
+        }
+
+        /// <summary>Restore the last focused pause/menu control after returning from a child window.</summary>
+        public void RestoreRememberedFocus(IUserInterfaceWindow window)
+        {
+            if (window == null)
+                return;
+
+            BaseScreenComponent remembered;
+            if (!rememberedFocus.TryGetValue(window, out remembered) || remembered == null)
+                return;
+
+            focused = remembered;
+            UserInterfaceWindow uiWindow = window as UserInterfaceWindow;
+            if (uiWindow != null)
+            {
+                RebuildFocusables(uiWindow);
+                EnsureValidFocus();
+                if (focused != null)
+                    uiWindow.SetFocus(focused);
+            }
         }
 
         void RebuildFocusables(UserInterfaceWindow window)
@@ -342,13 +372,73 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            BaseScreenComponent next = GamepadMenuNavigator.FindNext(focusables, focused, dx, dy, wrap: false);
+            BaseScreenComponent next;
+            if (window is DaggerfallPauseOptionsWindow)
+                next = FindPauseNext(focusables, focused, dx, dy);
+            else
+                next = GamepadMenuNavigator.FindNext(focusables, focused, dx, dy, wrap: false);
             if (next == null)
                 return;
 
             focused = next;
             window.SetFocus(focused);
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>
+        /// Pause-menu D-pad: stay on the current row for Left/Right so Right never
+        /// jumps to the bottom tools. Up/Down prefers the same column.
+        /// </summary>
+        static BaseScreenComponent FindPauseNext(List<BaseScreenComponent> list, BaseScreenComponent current, int dx, int dy)
+        {
+            if (list == null || current == null || (dx == 0 && dy == 0))
+                return null;
+
+            Vector2 origin = GamepadMenuNavigator.GetCenter(current);
+            BaseScreenComponent best = null;
+            float bestScore = float.MaxValue;
+            float rowSlop = Mathf.Max(10f, current.Size.y * 0.85f);
+            float colSlop = Mathf.Max(28f, current.Size.x * 0.7f);
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                BaseScreenComponent candidate = list[i];
+                if (candidate == null || candidate == current || !candidate.Enabled)
+                    continue;
+
+                Vector2 c = GamepadMenuNavigator.GetCenter(candidate);
+                Vector2 delta = c - origin;
+
+                if (dx != 0)
+                {
+                    if (delta.x * dx <= 1f)
+                        continue;
+                    if (Mathf.Abs(delta.y) > rowSlop)
+                        continue;
+                    float score = Mathf.Abs(delta.x) + Mathf.Abs(delta.y) * 2.5f;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+                else
+                {
+                    if (delta.y * dy <= 1f)
+                        continue;
+                    float lateral = Mathf.Abs(delta.x);
+                    float score = Mathf.Abs(delta.y) + lateral * 1.4f;
+                    if (lateral <= colSlop)
+                        score -= 36f;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+            }
+
+            return best;
         }
 
         void HandleActions(UserInterfaceWindow window)
@@ -599,7 +689,10 @@ namespace DaggerfallWorkshop.Game
 
         void EnsureOverlay(UserInterfaceWindow window)
         {
-            if (legendBar != null && legendBar.Parent == window.ParentPanel)
+            // Always parent the legend to ParentPanel (full screen). NativePanel is the
+            // classic 320x200 art; a bottom ribbon there covers DIALOG / NOTES / EXIT.
+            if (legendBar != null && legendBar.Parent == window.ParentPanel
+                && focusRing != null && focusRing.Parent == window.ParentPanel)
                 return;
 
             TearDownOverlay();
@@ -637,12 +730,7 @@ namespace DaggerfallWorkshop.Game
                 Text = "A Select  |  B Back  |  LB/RB Tabs  |  LT/RT Scroll"
             };
             legendBar.Components.Add(legendLabel);
-
-            DaggerfallBaseWindow baseWin = window as DaggerfallBaseWindow;
-            if (baseWin != null)
-                baseWin.NativePanel.Components.Add(legendBar);
-            else
-                window.ParentPanel.Components.Add(legendBar);
+            window.ParentPanel.Components.Add(legendBar);
         }
 
         void TearDownOverlay()

@@ -215,6 +215,9 @@ namespace DaggerfallWorkshop.Game
         // GetBackButtonUp and suppress Jump until B is fully released (then pressed fresh).
         bool suppressBackButtonUp;
         bool suppressJumpUntilBackRelease;
+        // After a window pops on B, keep swallowing Back/B for a short window so one press
+        // cannot cascade-close Playtest Lab / Pause underneath (Fold 8 playtest).
+        float suppressBackButtonUntil;
         float inputWaitTimer;
         float horizontal;
         float vertical;
@@ -1321,6 +1324,23 @@ namespace DaggerfallWorkshop.Game
         {
             suppressBackButtonUp = true;
             suppressJumpUntilBackRelease = true;
+            // ~150ms cooldown covers the same physical press across stacked PopWindow calls
+            suppressBackButtonUntil = Time.unscaledTime + 0.15f;
+        }
+
+        /// <summary>
+        /// Call from PopWindow / CloseWindow so a single B cannot cascade through multiple layers.
+        /// </summary>
+        public void ConsumeBackButtonAfterPop()
+        {
+            ConsumeBackButton();
+            AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+        }
+
+        /// <summary>True while the ~150ms post-pop Back/B cooldown is active.</summary>
+        public bool IsBackButtonSuppressed
+        {
+            get { return Time.unscaledTime < suppressBackButtonUntil || suppressBackButtonUp; }
         }
 
         static bool ShouldBlockControllerMouseClick()
@@ -1364,11 +1384,19 @@ namespace DaggerfallWorkshop.Game
 
         public bool GetBackButtonDown()
         {
+            if (Time.unscaledTime < suppressBackButtonUntil)
+                return false;
             return Input.GetKeyDown(KeyCode.Escape) || (EnableController && GetKeyDown(joystickUICache[3], false));
         }
 
         public bool GetBackButtonUp()
         {
+            if (Time.unscaledTime < suppressBackButtonUntil)
+            {
+                // Drain the latch so a late Up after the cooldown window does not double-close
+                suppressBackButtonUp = false;
+                return false;
+            }
             bool up = Input.GetKeyUp(KeyCode.Escape) || (EnableController && GetKeyUp(joystickUICache[3], false));
             if (suppressBackButtonUp)
             {
@@ -1382,6 +1410,8 @@ namespace DaggerfallWorkshop.Game
 
         public bool GetBackButton()
         {
+            if (Time.unscaledTime < suppressBackButtonUntil)
+                return false;
             return Input.GetKey(KeyCode.Escape) || (EnableController && GetKey(joystickUICache[3], false));
         }
 

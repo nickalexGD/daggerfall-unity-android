@@ -31,6 +31,10 @@ namespace DaggerfallWorkshop.Game
         static Panel compareStrip;
         static TextLabel compareLabel;
         static Button sendToWagonBtn;
+        static Panel legendBar;
+        static TextLabel legendLabel;
+        static DaggerfallInventoryWindow boundWindow;
+        static bool seededForBoundWindow;
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
@@ -73,17 +77,35 @@ namespace DaggerfallWorkshop.Game
             if (remote != null)
                 remote.SelectionHighlightEnabled = true;
 
+            if (boundWindow != window)
+            {
+                boundWindow = window;
+                seededForBoundWindow = false;
+                focusRemote = window.ModernHasRemoteItems && remote != null && remote.Items != null && remote.Items.Count > 0;
+            }
+
+            // Seed SelectedIndex=0 on push when grid nav is on
+            if (!seededForBoundWindow)
+            {
+                if (local.Items != null && local.Items.Count > 0)
+                    local.SelectedIndex = 0;
+                if (remote != null && remote.Items != null && remote.Items.Count > 0)
+                    remote.SelectedIndex = 0;
+                seededForBoundWindow = true;
+            }
+
             // Ensure a valid selection exists on the focused pane
             ItemListScroller focused = GetFocused(window, local, remote);
             if (focused.SelectedIndex < 0 && focused.Items != null && focused.Items.Count > 0)
                 focused.SelectedIndex = 0;
 
+            HandleColumnSwitch(window, local, remote);
             HandleTabCycle(window);
-            HandlePaneSwitch(window, local, remote);
-            HandleGridNavigate(focused);
+            HandleGridNavigate(window, local, remote, focused);
             HandleActions(window, local, remote, focused);
             UpdateCompareStrip(window, focused != null ? focused.SelectedItem : null);
             UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
+            UpdateLegend(window, focused == local);
         }
 
         public static void OnWindowClose()
@@ -93,10 +115,16 @@ namespace DaggerfallWorkshop.Game
             nextNavTime = 0f;
             heldDx = heldDy = 0;
             prevLeftTrigger = prevRightTrigger = false;
+            boundWindow = null;
+            seededForBoundWindow = false;
             if (compareStrip != null)
                 compareStrip.Enabled = false;
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
+            if (legendBar != null)
+                legendBar.Enabled = false;
+            legendBar = null;
+            legendLabel = null;
         }
 
         static ItemListScroller GetFocused(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
@@ -107,38 +135,38 @@ namespace DaggerfallWorkshop.Game
             return (focusRemote && remoteOk) ? remote : local;
         }
 
-        static void HandleTabCycle(DaggerfallInventoryWindow window)
+        static void HandleColumnSwitch(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
         {
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
-            {
-                window.ModernCycleTab(-1);
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
-            {
-                window.ModernCycleTab(1);
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            }
-        }
-
-        static void HandlePaneSwitch(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
-        {
-            bool lt = AndroidXboxGamepadAdapter.LeftTrigger >= TriggerEdge;
-            bool rt = AndroidXboxGamepadAdapter.RightTrigger >= TriggerEdge;
             bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems;
-
-            if (lt && !prevLeftTrigger && remoteOk)
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
                 focusRemote = false;
                 if (local.SelectedIndex < 0 && local.Items != null && local.Items.Count > 0)
                     local.SelectedIndex = 0;
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
-            else if (rt && !prevRightTrigger && remoteOk)
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB) && remoteOk)
             {
                 focusRemote = true;
                 if (remote.SelectedIndex < 0 && remote.Items != null && remote.Items.Count > 0)
                     remote.SelectedIndex = 0;
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+        }
+
+        static void HandleTabCycle(DaggerfallInventoryWindow window)
+        {
+            bool lt = AndroidXboxGamepadAdapter.LeftTrigger >= TriggerEdge;
+            bool rt = AndroidXboxGamepadAdapter.RightTrigger >= TriggerEdge;
+
+            if (lt && !prevLeftTrigger)
+            {
+                window.ModernCycleTab(-1);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+            else if (rt && !prevRightTrigger)
+            {
+                window.ModernCycleTab(1);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
 
@@ -146,7 +174,7 @@ namespace DaggerfallWorkshop.Game
             prevRightTrigger = rt;
         }
 
-        static void HandleGridNavigate(ItemListScroller focused)
+        static void HandleGridNavigate(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote, ItemListScroller focused)
         {
             if (focused == null)
                 return;
@@ -201,7 +229,29 @@ namespace DaggerfallWorkshop.Game
             if (dx != 0 || dy != 0)
             {
                 if (focused.Navigate(dx, dy))
+                {
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
+                else if (dx != 0)
+                {
+                    // Cross from player inventory into loot/ground (and back) at the grid edge
+                    bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems
+                        && remote.Items != null && remote.Items.Count > 0;
+                    if (dx > 0 && focused == local && remoteOk)
+                    {
+                        focusRemote = true;
+                        if (remote.SelectedIndex < 0)
+                            remote.SelectedIndex = 0;
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
+                    else if (dx < 0 && focused == remote)
+                    {
+                        focusRemote = false;
+                        if (local.SelectedIndex < 0 && local.Items != null && local.Items.Count > 0)
+                            local.SelectedIndex = 0;
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
+                }
             }
         }
 
@@ -209,10 +259,11 @@ namespace DaggerfallWorkshop.Game
         {
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
-                window.ModernCloseWindow();
+                // AllowCancel is false on inventory; one B path closes and consumes so Escape/back cannot double-fire.
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
                 if (InputManager.Instance != null)
                     InputManager.Instance.ConsumeBackButton();
-                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                window.ModernCloseWindow();
                 return;
             }
 
@@ -221,11 +272,16 @@ namespace DaggerfallWorkshop.Game
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && item != null)
             {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 window.ModernActivateItem(item, isLocal);
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX) && item != null)
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
-                window.ModernInspectItem(item);
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                if (!isLocal)
+                    window.ModernLootAll();
+                else if (item != null)
+                    window.ModernDropItem(item);
             }
 
             // Sell Junk (Y) — trade sell mode only
@@ -277,7 +333,7 @@ namespace DaggerfallWorkshop.Game
 
             compareStrip = new Panel
             {
-                Position = new Vector2(4, 188),
+                Position = new Vector2(4, 176),
                 Size = new Vector2(210, 12),
                 BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
             };
@@ -320,7 +376,7 @@ namespace DaggerfallWorkshop.Game
             if (sendToWagonBtn != null || window == null || window.ModernNativePanel == null)
                 return;
 
-            sendToWagonBtn = DaggerfallUI.AddButton(new Rect(216, 188, 100, 12), window.ModernNativePanel);
+            sendToWagonBtn = DaggerfallUI.AddButton(new Rect(216, 176, 100, 12), window.ModernNativePanel);
             sendToWagonBtn.BackgroundColor = new Color(0.12f, 0.14f, 0.1f, 0.9f);
             sendToWagonBtn.Outline.Enabled = true;
             sendToWagonBtn.Outline.Color = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
@@ -336,6 +392,46 @@ namespace DaggerfallWorkshop.Game
                     WagonQuickTransfer.TrySendToWagon(window, selected);
             };
             sendToWagonBtn.Enabled = false;
+        }
+
+        static void UpdateLegend(DaggerfallInventoryWindow window, bool localFocused)
+        {
+            EnsureLegend(window);
+            if (legendBar == null || legendLabel == null)
+                return;
+
+            legendBar.Enabled = true;
+            bool lootOpen = window.ModernHasRemoteItems;
+            string xAction = localFocused ? "X Drop" : "X Loot All";
+            if (!lootOpen && localFocused)
+                xAction = "X Drop";
+            legendLabel.Text = "D-Pad Move  |  LB/RB Columns  |  LT/RT Tabs  |  A Take/Equip  |  " + xAction + "  |  B Close";
+        }
+
+        static void EnsureLegend(DaggerfallInventoryWindow window)
+        {
+            if (legendBar != null || window == null || window.ModernNativePanel == null)
+                return;
+
+            legendBar = new Panel
+            {
+                Position = new Vector2(2, 189),
+                Size = new Vector2(218, 10),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.88f)
+            };
+            legendBar.Outline.Enabled = true;
+            legendBar.Outline.Color = new Color(0.85f, 0.72f, 0.28f, 0.9f);
+            legendLabel = new TextLabel
+            {
+                Position = new Vector2(3, 1),
+                Size = new Vector2(212, 8),
+                TextScale = 0.55f,
+                TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            legendBar.Components.Add(legendLabel);
+            window.ModernNativePanel.Components.Add(legendBar);
         }
     }
 
@@ -436,9 +532,9 @@ namespace DaggerfallWorkshop.Game
                 mat = string.Empty;
             }
 
-            string enchant = item.IsEnchanted ? "  ★Enchanted" : string.Empty;
+            string enchant = item.IsEnchanted ? "  Enchanted" : string.Empty;
             if (!string.IsNullOrEmpty(mat))
-                return string.Format("  · {0}{1}", mat, enchant);
+                return string.Format("  | {0}{1}", mat, enchant);
             return enchant;
         }
 

@@ -8,6 +8,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.MagicAndEffects;
@@ -20,6 +21,7 @@ namespace DaggerfallWorkshop.Game
     /// Compact newline-delimited JSON telemetry for Android playtesting sessions.
     /// Idle when <see cref="IsRecording"/> is false — no file I/O, no heavy polling.
     /// </summary>
+    [DefaultExecutionOrder(-200)]
     public class PlaytestTelemetryLogger : MonoBehaviour
     {
         public static PlaytestTelemetryLogger Instance { get; private set; }
@@ -73,6 +75,13 @@ namespace DaggerfallWorkshop.Game
 
         static float sessionStartRealtime;
         static readonly object writeLock = new object();
+        static bool applicationQuitting;
+        static bool persistAcrossReload;
+        static string persistedPath;
+        static string persistedFileName;
+        static float persistedSessionStart;
+        static int persistedEventCount;
+        static bool deathMarkerPending;
 
         StreamWriter writer;
         StringBuilder lineBuf = new StringBuilder(512);
@@ -92,6 +101,8 @@ namespace DaggerfallWorkshop.Game
         bool lastPendingSwing;
         string lastToastText = string.Empty;
         float[] buttonDownAt = new float[16];
+        readonly bool[] sampledButtonDown = new bool[16];
+        readonly bool[] prevSampledHeld = new bool[16];
         float ltDownAt;
         float rtDownAt;
         readonly Queue<string> pressTrail = new Queue<string>(4);
@@ -110,11 +121,22 @@ namespace DaggerfallWorkshop.Game
         {
             Instance = this;
             windowsField = typeof(UserInterfaceManager).GetField("windows", BindingFlags.Instance | BindingFlags.NonPublic);
+            TryResumePersistedSession();
         }
 
         void OnDestroy()
         {
-            StopRecording(flush: true);
+            // Death / scene reload must keep the same .jsonl. Only quit (or explicit stop) ends the file.
+            if (applicationQuitting)
+            {
+                StopRecording(flush: true);
+            }
+            else if (IsRecording)
+            {
+                PersistSessionForReload();
+                Flush();
+                CloseWriter();
+            }
             if (Instance == this)
                 Instance = null;
         }
@@ -125,6 +147,8 @@ namespace DaggerfallWorkshop.Game
             PopupText.OnTextAdded += OnPopupText;
             ModernQuestToast.OnToastShown += OnQuestToast;
             CombatFeedback.OnCombatResolved += OnCombatResolved;
+            PlayerDeath.OnPlayerDeath += OnPlayerDeathMarker;
+            SceneManager.sceneLoaded += OnSceneLoadedMarker;
         }
 
         void OnDisable()
@@ -133,6 +157,8 @@ namespace DaggerfallWorkshop.Game
             PopupText.OnTextAdded -= OnPopupText;
             ModernQuestToast.OnToastShown -= OnQuestToast;
             CombatFeedback.OnCombatResolved -= OnCombatResolved;
+            PlayerDeath.OnPlayerDeath -= OnPlayerDeathMarker;
+            SceneManager.sceneLoaded -= OnSceneLoadedMarker;
         }
 
         void OnApplicationPause(bool pauseStatus)
@@ -143,6 +169,8 @@ namespace DaggerfallWorkshop.Game
 
         void OnApplicationQuit()
         {
+            applicationQuitting = true;
+            persistAcrossReload = false;
             StopRecording(flush: true);
         }
 
@@ -151,6 +179,10 @@ namespace DaggerfallWorkshop.Game
             if (!IsRecording)
                 return;
 
+            if (writer == null)
+                TryResumePersistedSession();
+
+            SnapshotButtonEdges();
             SampleButtons();
             SampleTriggers();
             SampleSticks();
@@ -185,6 +217,13 @@ namespace DaggerfallWorkshop.Game
             EnsureInstance();
             if (Instance == null)
                 return;
+            if (IsRecording)
+            {
+                ShowOnScreenOverlay = enableOverlay || ShowOnScreenOverlay;
+                if (Instance.writer == null)
+                    Instance.TryResumePersistedSession();
+                return;
+            }
             Instance.BeginSession(enableOverlay);
         }
 
@@ -192,7 +231,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (Instance != null)
                 Instance.EndSession(flush);
-            else
+            else if (!persistAcrossReload)
                 IsRecording = false;
         }
 
@@ -225,7 +264,11 @@ namespace DaggerfallWorkshop.Game
         void BeginSession(bool enableOverlay)
         {
             if (IsRecording)
-                EndSession(flush: true);
+            {
+                if (writer == null)
+                    TryResumePersistedSession();
+                return;
+            }
 
             try
             {
@@ -253,6 +296,7 @@ namespace DaggerfallWorkshop.Game
                 trackedWindowStack.Clear();
                 ResetButtonTimers();
 
+                persistAcrossReload = false;
                 WriteSessionStart();
                 Flush();
             }
@@ -264,8 +308,95 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        void PersistSessionForReload()
+        {
+            persistAcrossReload = IsRecording && !string.IsNullOrEmpty(CurrentLogPath);
+            persistedPath = CurrentLogPath;
+            persistedFileName = CurrentLogFileName;
+            persistedSessionStart = sessionStartRealtime;
+            persistedEventCount = EventCount;
+        }
+
+        void TryResumePersistedSession()
+        {
+            if (!persistAcrossReload || string.IsNullOrEmpty(persistedPath))
+                return;
+            if (writer != null)
+                return;
+
+            try
+            {
+                if (!File.Exists(persistedPath))
+                {
+                    persistAcrossReload = false;
+                    IsRecording = false;
+                    return;
+                }
+
+                CurrentLogPath = persistedPath;
+                CurrentLogFileName = persistedFileName;
+                sessionStartRealtime = persistedSessionStart;
+                EventCount = persistedEventCount;
+                writer = new StreamWriter(CurrentLogPath, true, Encoding.UTF8) { AutoFlush = false };
+                IsRecording = true;
+                persistAcrossReload = false;
+                nextFlushAt = Time.unscaledTime + FlushIntervalSeconds;
+                nextSnapshotAt = Time.unscaledTime + SnapshotIntervalSeconds;
+                WriteEvent("session_resume", sb =>
+                {
+                    AppendField(sb, "reason", "host_recreated");
+                    AppendLocationFields(sb);
+                });
+                if (deathMarkerPending)
+                {
+                    deathMarkerPending = false;
+                    WriteEvent("marker", sb =>
+                    {
+                        AppendField(sb, "note", "player_respawn");
+                        AppendLocationFields(sb);
+                    });
+                }
+                Flush();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[PlaytestTelemetry] Failed to resume session: " + ex.Message);
+            }
+        }
+
+        void OnPlayerDeathMarker(object sender, EventArgs e)
+        {
+            if (!IsRecording)
+                return;
+            deathMarkerPending = true;
+            WriteEvent("marker", sb =>
+            {
+                AppendField(sb, "note", "player_death");
+                AppendLocationFields(sb);
+                AppendPlayerVitals(sb);
+            });
+            Flush();
+        }
+
+        void OnSceneLoadedMarker(Scene scene, LoadSceneMode mode)
+        {
+            if (!IsRecording)
+                return;
+            WriteEvent("marker", sb =>
+            {
+                AppendField(sb, "note", deathMarkerPending ? "player_respawn" : "scene_loaded");
+                AppendField(sb, "scene", scene.name ?? string.Empty);
+                AppendLocationFields(sb);
+            });
+            if (deathMarkerPending)
+                deathMarkerPending = false;
+            Flush();
+        }
+
         void EndSession(bool flush)
         {
+            persistAcrossReload = false;
+            deathMarkerPending = false;
             if (!IsRecording && writer == null)
                 return;
             IsRecording = false;
@@ -353,11 +484,26 @@ namespace DaggerfallWorkshop.Game
             AppendBool(sb, "ephemeralPreview", ModernQuestStateStore.IsEphemeralPreviewSession);
         }
 
+        /// <summary>
+        /// Capture rising edges from held state before menus ConsumeButtonDown.
+        /// GetButton stays true after consume; GetButtonDown does not.
+        /// </summary>
+        void SnapshotButtonEdges()
+        {
+            for (int i = 0; i < FaceButtonLabels.Length; i++)
+            {
+                bool held = AndroidXboxGamepadAdapter.GetButton(i);
+                sampledButtonDown[i] = (held && !prevSampledHeld[i])
+                    || AndroidXboxGamepadAdapter.GetButtonDown(i);
+                prevSampledHeld[i] = held;
+            }
+        }
+
         void SampleButtons()
         {
             for (int i = 0; i < FaceButtonLabels.Length; i++)
             {
-                if (AndroidXboxGamepadAdapter.GetButtonDown(i))
+                if (sampledButtonDown[i])
                 {
                     buttonDownAt[i] = Time.unscaledTime;
                     RememberPress(FaceButtonLabels[i]);
@@ -1021,7 +1167,7 @@ namespace DaggerfallWorkshop.Game
                 if (lineBuf.Length > 0) lineBuf.Append('+');
                 lineBuf.Append("RT");
             }
-            return lineBuf.Length > 0 ? lineBuf.ToString() : "—";
+            return lineBuf.Length > 0 ? lineBuf.ToString() : "-";
         }
 
         string BuildPressTrail()
@@ -1031,7 +1177,7 @@ namespace DaggerfallWorkshop.Game
             lineBuf.Length = 0;
             foreach (string p in pressTrail)
             {
-                if (lineBuf.Length > 0) lineBuf.Append(" → ");
+                if (lineBuf.Length > 0) lineBuf.Append(" -> ");
                 lineBuf.Append(p);
             }
             return lineBuf.ToString();
@@ -1043,7 +1189,12 @@ namespace DaggerfallWorkshop.Game
                 buttonDownAt[i] = 0f;
             ltDownAt = 0f;
             rtDownAt = 0f;
-            touchActive = false;
+            for (int i = 0; i < sampledButtonDown.Length; i++)
+            {
+                sampledButtonDown[i] = false;
+                prevSampledHeld[i] = false;
+            }
+            touchActive = false
             lastPendingSwing = false;
             lastHasReadySpell = false;
             lastSpellName = string.Empty;

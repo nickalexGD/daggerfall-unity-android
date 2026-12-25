@@ -8,7 +8,8 @@ using DaggerfallWorkshop.Game.Entity;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Soft lock-on via R3: gently steers camera toward nearest living enemy in forward cone.
+    /// Soft lock-on via LB: gently steers camera toward nearest living enemy in forward cone.
+    /// (R3 is Sneak in the Fold 8 Xbox layout; LB was freed when Sprint moved to L3.)
     /// </summary>
     public class SoftLockOnController : MonoBehaviour
     {
@@ -32,6 +33,7 @@ namespace DaggerfallWorkshop.Game
                 Instance = null;
         }
 
+        /// <summary>True when soft-lock owns LB and Run should not fire from that button.</summary>
         public static bool SuppressCenterView
         {
             get
@@ -67,7 +69,7 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxR3))
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
                 if (LockedTarget != null)
                     LockedTarget = null;

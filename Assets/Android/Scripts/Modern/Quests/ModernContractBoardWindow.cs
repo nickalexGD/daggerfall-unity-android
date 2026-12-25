@@ -52,14 +52,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             title.TextColor = new Color(0.98f, 0.9f, 0.55f);
             title.ShadowColor = Color.clear;
 
-            closeBtn = ModernMenuStyle.MakeButton(panel, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn = ModernMenuStyle.MakeButton(panel, new Rect(width - 50, 2, 46, 12), "Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) => CloseWindow();
 
             detailLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 86), string.Empty, panel);
             detailLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
             detailLabel.ShadowColor = Color.clear;
-            detailLabel.TextScale = 0.62f;
+            detailLabel.TextScale = 0.78f;
             detailLabel.WrapText = true;
             detailLabel.WrapWords = true;
             detailLabel.MaxWidth = (int)(width - 16);
@@ -79,7 +79,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, height - 12), string.Empty, panel);
             hint.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hint.ShadowColor = Color.clear;
-            hint.TextScale = 0.55f;
+            hint.TextScale = 0.62f;
             RefreshHint();
 
             if (DynamicQuestDirector.Instance != null
@@ -109,13 +109,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int idx = i;
                 Button b = DaggerfallUI.AddButton(new Vector2(10, y), new Vector2(width - 20, 18), panel);
                 b.Label.Text = label;
-                b.Label.TextScale = 0.7f;
+                b.Label.TextScale = 0.78f;
                 b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
                 b.Label.ShadowColor = Color.clear;
                 b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.92f);
                 b.Outline.Enabled = true;
                 b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
-                b.OnMouseClick += (s, p) => SelectContract(idx);
+                b.OnMouseClick += (s, p) =>
+                {
+                    SelectContract(idx);
+                    AcceptSelectedContract();
+                };
                 buttons.Add(b);
                 y += 22f;
             }
@@ -145,6 +149,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
         }
 
+        void AcceptSelectedContract()
+        {
+            if (selected < 0 || selected >= contracts.Count)
+                SelectContract(focusIndex);
+            if (selected < 0 || selected >= contracts.Count)
+                return;
+            ModernContractState c = contracts[selected];
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
+            string msg = "Accepted: " + c.Title + ". Tracked on compass.";
+            detailLabel.Text = c.Body + "\n" + c.ObjectiveHint
+                + (string.IsNullOrEmpty(c.ArmorRewardId) ? string.Empty : "\nPossible unique armor reward.")
+                + "\n" + msg;
+            if (ModernQuestToast.Instance != null)
+                ModernQuestToast.Show(msg, 3.2f);
+            else
+                DaggerfallUI.AddHUDText(msg);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
         public override void Update()
         {
             base.Update();
@@ -166,7 +190,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
-                SelectContract(focusIndex);
+                AcceptSelectedContract();
             }
 
             // X = spare twist turn-in, Y = full bounty
@@ -209,8 +233,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (hint == null)
                 return;
             hint.Text = ModernMenuStyle.GamepadPrompt(
-                "A Select/Accept   X Spare Twist   Y Full Bounty   B Back",
-                "Tap contract  ·  Spare  ·  Claim  ·  Close");
+                "A Accept   X Spare Twist   Y Full Bounty   B Back",
+                "Tap contract   Spare   Claim   Close");
         }
     }
 }

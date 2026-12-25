@@ -22,13 +22,13 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Forced swing direction consumed by WeaponManager (None = unused).</summary>
         public static WeaponManager.MouseDirections ForcedSwingDirection { get; private set; }
 
+        // Skip left-to-right (Right / DownRight) — Fold 8 playtest found that swing confusing.
+        // Keep right-to-left slash, stab, and overhead (heavy) only.
         static readonly WeaponManager.MouseDirections[] LightCycle =
         {
-            WeaponManager.MouseDirections.Right,
             WeaponManager.MouseDirections.Left,
-            WeaponManager.MouseDirections.DownRight,
+            WeaponManager.MouseDirections.Down,
             WeaponManager.MouseDirections.DownLeft,
-            WeaponManager.MouseDirections.UpRight,
             WeaponManager.MouseDirections.UpLeft,
         };
 

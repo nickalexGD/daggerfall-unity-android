@@ -29,8 +29,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel tokenLabel;
         readonly List<Button> focusButtons = new List<Button>();
         readonly List<BaseScreenComponent> focusables = new List<BaseScreenComponent>();
+        readonly List<int> focusCol = new List<int>();
+        readonly List<int> focusRow = new List<int>();
+        readonly List<int> focusSub = new List<int>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         int focusIndex;
+        int lastNavColumn;
         bool gamepadFocusActive;
         string statusMessage = string.Empty;
 
@@ -45,53 +49,59 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = ScreenDimColor;
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 318f : 300f;
-            float height = unfolded ? 188f : 182f;
+            float width = unfolded ? 318f : 312f;
+            float height = 198f;
+            const float footerTop = 182f;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), "Playtest Lab", ModernMenuStyle.GoldSoft, 0.9f);
-            Button closeBtn = ModernMenuStyle.MakeCloseButton(card, width);
-            WireButton(closeBtn, CloseWindow);
+            focusButtons.Clear();
+            focusables.Clear();
+            focusCol.Clear();
+            focusRow.Clear();
+            focusSub.Clear();
 
-            // Left column header
-            ModernMenuStyle.Label(card, new Vector2(8, 16), "Instant Menu Launchers", ModernMenuStyle.MutedText, 0.62f);
-            // Right column header
-            ModernMenuStyle.Label(card, new Vector2(width * 0.52f, 16), "Sandbox & Telemetry", ModernMenuStyle.MutedText, 0.62f);
+            titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 2), "Playtest Lab", ModernMenuStyle.GoldSoft, 0.95f);
+            Button closeBtn = ModernMenuStyle.MakeCompactButton(card, new Rect(width - 54f, 2f, 50f, 13f), "X Close", 0.72f);
+            closeBtn.BackgroundColor = new Color(0.22f, 0.1f, 0.1f, 0.95f);
+            WireButton(closeBtn, CloseWindow, 0, -1, 0);
+
+            ModernMenuStyle.Label(card, new Vector2(8, 15), "Instant Menu Launchers", ModernMenuStyle.MutedText, 0.72f);
+            ModernMenuStyle.Label(card, new Vector2(width * 0.52f, 15), "Sandbox & Telemetry", ModernMenuStyle.MutedText, 0.72f);
 
             float leftX = 6f;
             float rightX = width * 0.52f;
             float bw = width * 0.45f;
             float rw = width * 0.46f;
-            float bh = 11f;
+            float bh = 11.4f;
             float y = 26f;
-            float gap = 12.2f;
+            float gap = 12.0f;
+            int row = 0;
 
-            // Left — menu launchers
-            AddLabButton(leftX, y, bw, bh, "Chronicle & Contracts", OpenChronicle); y += gap;
-            AddLabButton(leftX, y, bw * 0.62f, bh, "Bestiary", OpenBestiary);
-            AddLabButton(leftX + bw * 0.64f, y, bw * 0.34f, bh, "Seed", SeedBestiary); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Rest / Wait", () => Post(DaggerfallUIMessages.dfuiOpenRestWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Spellbook", () => Post(DaggerfallUIMessages.dfuiOpenSpellBookWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Spellmaker", () => Post(DaggerfallUIMessages.dfuiOpenSpellMakerWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Inventory", () => Post(DaggerfallUIMessages.dfuiOpenInventoryWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Character Sheet", () => Post(DaggerfallUIMessages.dfuiOpenCharacterSheetWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Quest Journal", () => Post(DaggerfallUIMessages.dfuiOpenQuestJournalWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Save / Load", OpenSaveLoad); y += gap;
-            AddLabButton(leftX, y, bw, bh, "World Map", () => Post(DaggerfallUIMessages.dfuiOpenTravelMapWindow)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Local / Dungeon Map", () => Post(DaggerfallUIMessages.dfuiOpenAutomap)); y += gap;
-            AddLabButton(leftX, y, bw, bh, "Adventurer's Guide", () => uiManager.PushWindow(new AdventurersGuideWindow(uiManager))); y += gap;
-            AddLabButton(leftX, y, bw * 0.32f, bh, "Potion", () => Post(DaggerfallUIMessages.dfuiOpenPotionMakerWindow));
-            AddLabButton(leftX + bw * 0.34f, y, bw * 0.32f, bh, "Item", () => Post(DaggerfallUIMessages.dfuiOpenItemMakerWindow));
-            AddLabButton(leftX + bw * 0.68f, y, bw * 0.3f, bh, "Bank", OpenBanking);
+            AddLabButton(leftX, y, bw, bh, "Chronicle & Contracts", OpenChronicle, 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw * 0.62f, bh, "Bestiary", OpenBestiary, 0, row, 0);
+            AddLabButton(leftX + bw * 0.64f, y, bw * 0.34f, bh, "Seed", SeedBestiary, 0, row, 1); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Rest / Wait", () => Post(DaggerfallUIMessages.dfuiOpenRestWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Spellbook", () => Post(DaggerfallUIMessages.dfuiOpenSpellBookWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Spellmaker", () => Post(DaggerfallUIMessages.dfuiOpenSpellMakerWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Inventory", () => Post(DaggerfallUIMessages.dfuiOpenInventoryWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Character Sheet", () => Post(DaggerfallUIMessages.dfuiOpenCharacterSheetWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Quest Journal", () => Post(DaggerfallUIMessages.dfuiOpenQuestJournalWindow), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Save / Load", OpenSaveLoad, 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "World Map", OpenWorldMap, 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Local / Dungeon Map", () => Post(DaggerfallUIMessages.dfuiOpenAutomap), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw, bh, "Adventurer's Guide", () => uiManager.PushWindow(new AdventurersGuideWindow(uiManager)), 0, row, 0); y += gap; row++;
+            AddLabButton(leftX, y, bw * 0.32f, bh, "Potion", () => Post(DaggerfallUIMessages.dfuiOpenPotionMakerWindow), 0, row, 0);
+            AddLabButton(leftX + bw * 0.34f, y, bw * 0.32f, bh, "Item", () => Post(DaggerfallUIMessages.dfuiOpenItemMakerWindow), 0, row, 1);
+            AddLabButton(leftX + bw * 0.68f, y, bw * 0.3f, bh, "Bank", OpenBanking, 0, row, 2);
 
-            // Right — sandbox & telemetry
             y = 26f;
-            AddLabButton(rightX, y, rw, bh, "Spawn: Dungeon Entrance", () => TeleportDungeonEntrance()); y += gap;
-            AddLabButton(rightX, y, rw, bh, "Spawn: Town (Daggerfall)", () => TeleportTown()); y += gap;
-            AddLabButton(rightX, y, rw, bh, "Telemetry Logging: toggle", ToggleTelemetry); y += gap;
-            AddLabButton(rightX, y, rw, bh, "On-Screen Input Pill: toggle", ToggleOverlay); y += gap;
+            row = 0;
+            AddLabButton(rightX, y, rw, bh, "Spawn: Dungeon Entrance", () => TeleportDungeonEntrance(), 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw, bh, "Spawn: Town (Daggerfall)", () => TeleportTown(), 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw, bh, "Telemetry Logging: toggle", ToggleTelemetry, 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw, bh, "On-Screen Input Pill: toggle", ToggleOverlay, 1, row, 0); y += gap; row++;
             AddLabButton(rightX, y, rw, bh, "Drop Timestamp Marker", () =>
             {
                 if (!PlaytestTelemetryLogger.IsRecording)
@@ -101,44 +111,54 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 PlaytestTelemetryLogger.DropMarker();
                 SetStatus("Marker dropped at t=" + PlaytestTelemetryLogger.SessionElapsedSeconds.ToString("0.00"));
-            }); y += gap;
-            AddLabButton(rightX, y, rw, bh, "Copy / Share Log", ExportLog); y += gap;
-            AddLabButton(rightX, y, rw, bh, "Upload Log to GitHub", UploadLog); y += gap;
-            AddLabButton(rightX, y, rw * 0.58f, bh, "Paste GitHub Token", PasteToken);
-            AddLabButton(rightX + rw * 0.6f, y, rw * 0.38f, bh, "Clear Token", ClearToken); y += gap + 2f;
+            }, 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw, bh, "Copy / Share Log", ExportLog, 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw, bh, "Upload Log to GitHub", UploadLog, 1, row, 0); y += gap; row++;
+            AddLabButton(rightX, y, rw * 0.58f, bh, "Paste GitHub Token", PasteToken, 1, row, 0);
+            AddLabButton(rightX + rw * 0.6f, y, rw * 0.38f, bh, "Clear Token", ClearToken, 1, row, 1);
+            y += gap + 2f;
 
-            telemetryLabel = ModernMenuStyle.Label(card, new Vector2(rightX, y), string.Empty, ModernMenuStyle.BodyText, 0.55f);
+            telemetryLabel = ModernMenuStyle.Label(card, new Vector2(rightX, y), string.Empty, ModernMenuStyle.BodyText, 0.70f);
             telemetryLabel.WrapText = true;
             telemetryLabel.WrapWords = true;
             telemetryLabel.MaxWidth = (int)rw;
-            y += 18f;
+            y += 22f;
 
-            tokenLabel = ModernMenuStyle.Label(card, new Vector2(rightX, y), PlaytestGitHubUploader.MaskedTokenStatus, ModernMenuStyle.MutedText, 0.55f);
-            y += 12f;
+            tokenLabel = ModernMenuStyle.Label(card, new Vector2(rightX, y), PlaytestGitHubUploader.MaskedTokenStatus, ModernMenuStyle.MutedText, 0.70f);
 
-            statusLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 14f), string.Empty, new Color(0.75f, 0.88f, 1f), 0.55f);
+            // Reserved footer strip sits below every button so upload status never covers Potion/Item/Bank.
+            Panel footer = new Panel
+            {
+                Position = new Vector2(4, footerTop),
+                Size = new Vector2(width - 8f, height - footerTop - 2f),
+                BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.92f)
+            };
+            card.Components.Add(footer);
+
+            ModernMenuStyle.Label(footer, new Vector2(4, 1),
+                ModernMenuStyle.GamepadPrompt("A Activate   B Close   D-Pad Navigate", "Tap any button  |  X Close"),
+                ModernMenuStyle.MutedText, 0.62f);
+
+            statusLabel = ModernMenuStyle.Label(footer, new Vector2(4, 9), string.Empty, new Color(0.75f, 0.88f, 1f), 0.70f);
             statusLabel.WrapText = true;
             statusLabel.WrapWords = true;
             statusLabel.MaxWidth = (int)(width - 16);
-
-            ModernMenuStyle.Label(card, new Vector2(8, height - 24f),
-                ModernMenuStyle.GamepadPrompt("A Activate   B Close   D-Pad Navigate", "Tap any button  ·  ✕ Close"),
-                ModernMenuStyle.MutedText, 0.5f);
 
             focusables.Clear();
             for (int i = 0; i < focusButtons.Count; i++)
                 focusables.Add(focusButtons[i]);
 
-            focusIndex = 0;
+            focusIndex = 1;
+            lastNavColumn = 0;
             gamepadFocusActive = false;
             navigator.Reset();
             ApplyFocusHighlight();
             RefreshTelemetryLabels();
         }
 
-        void AddLabButton(float x, float y, float w, float h, string label, System.Action action)
+        void AddLabButton(float x, float y, float w, float h, string label, System.Action action, int col, int row, int sub)
         {
-            Button b = ModernMenuStyle.MakeCompactButton(card, new Rect(x, y, w, h), label, 0.52f);
+            Button b = ModernMenuStyle.MakeCompactButton(card, new Rect(x, y, w, h), label, 0.74f);
             b.UseFocus = true;
             b.HasFocusOutlineColor = ModernMenuStyle.FocusGold;
             b.LostFocusOutlineColor = ModernMenuStyle.Gold;
@@ -147,6 +167,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             b.OnMouseClick += (s, p) =>
             {
                 focusIndex = buttonIndex;
+                if (col >= 0)
+                    lastNavColumn = col;
                 gamepadFocusActive = AndroidXboxGamepadAdapter.IsGamepadMode;
                 ApplyFocusHighlight();
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -155,12 +177,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RefreshTelemetryLabels();
             };
             focusButtons.Add(b);
+            focusCol.Add(col);
+            focusRow.Add(row);
+            focusSub.Add(sub);
         }
 
-        void WireButton(Button b, System.Action action)
+        void WireButton(Button b, System.Action action, int col, int row, int sub)
         {
             int buttonIndex = focusButtons.Count;
             System.Action captured = action;
+            b.UseFocus = true;
             b.OnMouseClick += (s, p) =>
             {
                 focusIndex = buttonIndex;
@@ -171,6 +197,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     captured();
             };
             focusButtons.Add(b);
+            focusCol.Add(col);
+            focusRow.Add(row);
+            focusSub.Add(sub);
         }
 
         public override void Update()
@@ -218,10 +247,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy))
             {
-                int next = GamepadMenuNavigator.FindNextIndex(focusables, focusIndex, dx, dy, wrap: true);
+                int next = MoveLabFocus(dx, dy);
                 if (next != focusIndex)
                 {
                     focusIndex = next;
+                    if (focusIndex >= 0 && focusIndex < focusCol.Count && focusCol[focusIndex] >= 0)
+                        lastNavColumn = focusCol[focusIndex];
                     ApplyFocusHighlight();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 }
@@ -233,6 +264,77 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (focusIndex >= 0 && focusIndex < focusButtons.Count && focusButtons[focusIndex] != null)
                     focusButtons[focusIndex].TriggerMouseClick();
             }
+        }
+
+        int MoveLabFocus(int dx, int dy)
+        {
+            if (focusButtons.Count == 0)
+                return focusIndex;
+            if (focusIndex < 0 || focusIndex >= focusButtons.Count)
+                focusIndex = 0;
+
+            int col = focusCol[focusIndex];
+            int row = focusRow[focusIndex];
+            int sub = focusSub[focusIndex];
+
+            if (row < 0)
+            {
+                if (dy > 0)
+                    return FindSlot(lastNavColumn, 0, 0);
+                return focusIndex;
+            }
+
+            if (dy != 0)
+            {
+                int nextRow = row + dy;
+                int maxRow = MaxRowInColumn(col);
+                if (nextRow < 0)
+                    return 0; // Close
+                if (nextRow > maxRow)
+                    return focusIndex;
+                int found = FindSlot(col, nextRow, 0);
+                return found >= 0 ? found : focusIndex;
+            }
+
+            if (dx != 0)
+            {
+                int sameRow = FindSlot(col, row, sub + dx);
+                if (sameRow >= 0)
+                    return sameRow;
+
+                int other = col == 0 ? 1 : 0;
+                int targetRow = row;
+                int otherMax = MaxRowInColumn(other);
+                if (otherMax < 0)
+                    return focusIndex;
+                if (targetRow > otherMax)
+                    targetRow = otherMax;
+                int match = FindSlot(other, targetRow, 0);
+                return match >= 0 ? match : focusIndex;
+            }
+
+            return focusIndex;
+        }
+
+        int FindSlot(int col, int row, int sub)
+        {
+            for (int i = 0; i < focusButtons.Count; i++)
+            {
+                if (focusCol[i] == col && focusRow[i] == row && focusSub[i] == sub)
+                    return i;
+            }
+            return -1;
+        }
+
+        int MaxRowInColumn(int col)
+        {
+            int max = -1;
+            for (int i = 0; i < focusRow.Count; i++)
+            {
+                if (focusCol[i] == col && focusRow[i] > max)
+                    max = focusRow[i];
+            }
+            return max;
         }
 
         void ApplyFocusHighlight()
@@ -248,6 +350,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     : new Color(0.12f, 0.14f, 0.18f, 0.95f);
                 b.Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
             }
+
+            if (gamepadFocusActive && focusIndex >= 0 && focusIndex < focusButtons.Count && focusButtons[focusIndex] != null)
+                SetFocus(focusButtons[focusIndex]);
         }
 
         void ClearFocusHighlight()
@@ -268,9 +373,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 string onOff = PlaytestTelemetryLogger.IsRecording ? "ON" : "OFF";
                 string pill = PlaytestTelemetryLogger.ShowOnScreenOverlay ? "ON" : "OFF";
-                string file = PlaytestTelemetryLogger.CurrentLogFileName ?? "—";
+                string file = PlaytestTelemetryLogger.CurrentLogFileName ?? "-";
                 telemetryLabel.Text = string.Format(
-                    "Log: {0}  ·  Pill: {1}\nEvents: {2}  ·  {3}",
+                    "Log: {0}  |  Pill: {1}\nEvents: {2}  |  {3}",
                     onOff, pill, PlaytestTelemetryLogger.EventCount, file);
             }
             if (tokenLabel != null)
@@ -288,6 +393,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void Post(string message)
         {
             DaggerfallUI.PostMessage(message);
+        }
+
+        void OpenWorldMap()
+        {
+            if (GameManager.Instance != null && GameManager.Instance.IsPlayerInside)
+            {
+                SetStatus("World Map is unavailable indoors or in a dungeon. Exit to the exterior first.");
+                return;
+            }
+
+            CloseToHud();
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
         }
 
         void OpenChronicle()
@@ -351,7 +468,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (PlaytestTelemetryLogger.IsRecording)
                 PlaytestTelemetryLogger.ShowOnScreenOverlay = true;
             SetStatus(PlaytestTelemetryLogger.IsRecording
-                ? "Telemetry Logging: ON — " + (PlaytestTelemetryLogger.CurrentLogFileName ?? string.Empty)
+                ? "Telemetry Logging: ON - " + (PlaytestTelemetryLogger.CurrentLogFileName ?? string.Empty)
                 : "Telemetry Logging: OFF");
         }
 
@@ -512,7 +629,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (DaggerfallUI.UIManager == null)
                 return;
 
-            PlaytestTelemetryLogger.StartRecording(enableOverlay: true);
+            PlaytestTelemetryLogger.EnsureInstance();
+            if (!PlaytestTelemetryLogger.IsRecording)
+                PlaytestTelemetryLogger.StartRecording(enableOverlay: true);
             PlaytestTelemetryLogger.ShowOnScreenOverlay = true;
             BoostStarterResources();
             DaggerfallUI.UIManager.PushWindow(new PlaytestLabWindow(DaggerfallUI.UIManager));
@@ -522,6 +641,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (DaggerfallUI.UIManager == null)
                 return;
+            PlaytestTelemetryLogger.EnsureInstance();
             if (!PlaytestTelemetryLogger.IsRecording && ModernQuestStateStore.IsEphemeralPreviewSession)
                 PlaytestTelemetryLogger.StartRecording(enableOverlay: true);
             DaggerfallUI.UIManager.PushWindow(new PlaytestLabWindow(DaggerfallUI.UIManager));
