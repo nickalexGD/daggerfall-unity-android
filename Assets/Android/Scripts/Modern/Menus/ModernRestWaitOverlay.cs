@@ -46,6 +46,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int focusRow = 1;
         int focusCol;
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
+        bool waitForNavRelease;
 
         public ModernRestWaitOverlay(IUserInterfaceManager uiManager, bool ignoreAllocatedBed = false)
             : base(uiManager, ignoreAllocatedBed)
@@ -59,6 +60,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             warnedIllegal = false;
             focusRow = 1;
             focusCol = 0;
+            navigator.Reset();
+            waitForNavRelease = true;
         }
 
         protected override void Setup()
@@ -71,44 +74,43 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = new Color(0, 0, 0, 0.72f);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 230f : 210f;
-            float height = unfolded ? 176f : 166f;
+            float width = unfolded ? 248f : 228f;
+            float height = unfolded ? 188f : 180f;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
             ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, ModernMenuStyle.TitleScale);
-            headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, ModernMenuStyle.BodyScale);
-            headerDate = ModernMenuStyle.Label(card, new Vector2(8, 26), string.Empty, ModernMenuStyle.MutedText, ModernMenuStyle.MutedScale);
+            headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.82f);
+            headerDate = ModernMenuStyle.Label(card, new Vector2(8, 28), string.Empty, ModernMenuStyle.MutedText, 0.74f);
 
-            // Vitals rows: [Label] [====bar====] [cur/max +gain]
-            // Numbers sit to the RIGHT of the bar on dark charcoal — never over the fill.
+            // Vitals rows: Label | Colored Bar | Current/Max
             float rowW = width - 16f;
-            float labelW = 42f;
-            float valueW = 72f;
+            float labelW = 52f;
+            float valueW = 78f;
             float barW = rowW - labelW - valueW - 8f;
             float barX = 8f + labelW + 2f;
             float valueX = barX + barW + 4f;
 
-            BuildVitalRow(card, 38f, labelW, barX, barW, valueX, valueW,
+            BuildVitalRow(card, 42f, labelW, barX, barW, valueX, valueW,
                 "Health", ModernMenuStyle.HpBar,
                 out hpNameLabel, out hpTrack, out hpFill, out hpValueLabel);
-            BuildVitalRow(card, 50f, labelW, barX, barW, valueX, valueW,
+            BuildVitalRow(card, 56f, labelW, barX, barW, valueX, valueW,
                 "Stamina", ModernMenuStyle.StaminaBar,
                 out stamNameLabel, out stamTrack, out stamFill, out stamValueLabel);
-            BuildVitalRow(card, 62f, labelW, barX, barW, valueX, valueW,
+            BuildVitalRow(card, 70f, labelW, barX, barW, valueX, valueW,
                 "Magicka", ModernMenuStyle.MpBar,
                 out mpNameLabel, out mpTrack, out mpFill, out mpValueLabel);
 
-            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), "Hours: 8", ModernMenuStyle.GoldSoft, ModernMenuStyle.BodyScale);
-            hoursMinusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 76, 18, 12), "−", new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            hoursMinusBtn.Label.TextScale = 0.7f;
+            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 86), "Hours: 8", ModernMenuStyle.GoldSoft, 0.82f);
+            hoursMinusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 54, 84, 20, 14), "-", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursMinusBtn.Label.TextScale = 0.8f;
             hoursMinusBtn.OnMouseClick += (s, p) => AdjustHours(-1);
-            hoursPlusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 28, 76, 18, 12), "+", new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            hoursPlusBtn.Label.TextScale = 0.7f;
+            hoursPlusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 30, 84, 20, 14), "+", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursPlusBtn.Label.TextScale = 0.8f;
             hoursPlusBtn.OnMouseClick += (s, p) => AdjustHours(1);
-            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 90), string.Empty, ModernMenuStyle.BodyText, 0.62f);
-            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 102), string.Empty, QuestTimerSafetyHelper.Amber, 0.52f);
+            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 100), string.Empty, ModernMenuStyle.BodyText, 0.74f);
+            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 112), string.Empty, QuestTimerSafetyHelper.Amber, 0.72f);
             questWarningLabel.WrapText = true;
             questWarningLabel.WrapWords = true;
             questWarningLabel.MaxWidth = (int)(width - 16);
@@ -132,7 +134,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             actionButtons.Add(shopsBtn);
             actionButtons.Add(cancelBtn);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 10), string.Empty, ModernMenuStyle.MutedText, ModernMenuStyle.MutedScale);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             modernBuilt = true;
             focusRow = 1;
             focusCol = 0;
@@ -156,13 +158,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             out Panel fill,
             out TextLabel valueLabel)
         {
-            nameLabel = ModernMenuStyle.Label(parent, new Vector2(8, y - 1f), name, VitalLabelColor, 0.55f);
-            nameLabel.Size = new Vector2(labelW, 10);
+            nameLabel = ModernMenuStyle.Label(parent, new Vector2(8, y - 1f), name, VitalLabelColor, 0.74f);
+            nameLabel.Size = new Vector2(labelW, 12);
 
             track = new Panel
             {
-                Position = new Vector2(barX, y + 1f),
-                Size = new Vector2(barW, 7f),
+                Position = new Vector2(barX, y + 2f),
+                Size = new Vector2(barW, 8f),
                 BackgroundColor = ModernMenuStyle.BarTrack
             };
             track.Outline.Enabled = true;
@@ -172,13 +174,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             fill = new Panel
             {
                 Position = Vector2.zero,
-                Size = new Vector2(barW, 7f),
+                Size = new Vector2(barW, 8f),
                 BackgroundColor = fillColor
             };
             track.Components.Add(fill);
 
-            valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, y - 1f), string.Empty, VitalValueColor, 0.52f);
-            valueLabel.Size = new Vector2(valueW, 10);
+            valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, y - 1f), string.Empty, VitalValueColor, 0.74f);
+            valueLabel.Size = new Vector2(valueW, 12);
             valueLabel.HorizontalAlignment = HorizontalAlignment.None;
         }
 
@@ -222,12 +224,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
+            if (waitForNavRelease)
+            {
+                if (!IsNavHeld())
+                    waitForNavRelease = false;
+            }
+
             int dx, dy;
-            if (navigator.TryGetNavigationStep(out dx, out dy))
+            if (!waitForNavRelease && navigator.TryGetNavigationStep(out dx, out dy))
             {
                 if (dy != 0)
                 {
-                    focusRow = Mathf.Clamp(focusRow + dy, 0, 1);
+                    // 0 = hours, 1 = Rest/Until Healed, 2 = Until 9 AM / Cancel
+                    focusRow = Mathf.Clamp(focusRow + dy, 0, 2);
+                    if (focusRow > 0)
+                        focusCol = Mathf.Clamp(focusCol, 0, 1);
                     ApplyFocus();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 }
@@ -240,9 +251,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         ApplyFocus();
                         DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     }
-                    else if (actionButtons.Count > 0)
+                    else
                     {
-                        focusCol = (focusCol + dx + actionButtons.Count) % actionButtons.Count;
+                        focusCol = Mathf.Clamp(focusCol + dx, 0, 1);
                         ApplyFocus();
                         DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     }
@@ -270,9 +281,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            if (focusCol < 0 || focusCol >= actionButtons.Count || actionButtons[focusCol] == null)
+            int index = FocusedActionIndex();
+            if (index < 0 || index >= actionButtons.Count || actionButtons[index] == null)
                 return;
-            actionButtons[focusCol].TriggerMouseClick();
+            actionButtons[index].TriggerMouseClick();
+        }
+
+        int FocusedActionIndex()
+        {
+            if (focusRow <= 0)
+                return -1;
+            int col = Mathf.Clamp(focusCol, 0, 1);
+            return (focusRow - 1) * 2 + col;
+        }
+
+        static bool IsNavHeld()
+        {
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
+                return true;
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            return stick.sqrMagnitude >= GamepadMenuNavigator.StickDeadzone * GamepadMenuNavigator.StickDeadzone;
         }
 
         void ApplyFocus()
@@ -282,13 +313,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (hoursLabel != null)
                 hoursLabel.TextColor = focusRow == 0 ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+            HighlightHoursButton(hoursMinusBtn, focusRow == 0);
+            HighlightHoursButton(hoursPlusBtn, focusRow == 0);
 
+            int focusedAction = FocusedActionIndex();
             for (int i = 0; i < actionButtons.Count; i++)
             {
                 Button b = actionButtons[i];
                 if (b == null)
                     continue;
-                bool on = focusRow == 1 && i == focusCol;
+                bool on = i == focusedAction;
                 b.Outline.Enabled = true;
                 b.Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
                 Color baseBg = i == 0 ? new Color(0.15f, 0.2f, 0.12f, 0.95f)
@@ -299,6 +333,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (b.Label != null)
                     b.Label.TextColor = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
             }
+        }
+
+        static void HighlightHoursButton(Button button, bool on)
+        {
+            if (button == null)
+                return;
+            button.Outline.Enabled = true;
+            button.Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+            button.BackgroundColor = on ? ModernMenuStyle.FocusFill : new Color(0.12f, 0.14f, 0.18f, 0.95f);
         }
 
         void RefreshHeader()
@@ -372,8 +415,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "↑↓ Row  ·  ←→ Hours/Buttons  ·  A Confirm  ·  B Cancel",
-                "Hours −/+  ·  Rest  ·  Healed  ·  9AM  ·  Cancel");
+                "Up/Down Row  |  Left/Right Hours/Buttons  |  A Confirm  |  B Cancel",
+                "Hours -/+  |  Rest  |  Healed  |  9AM  |  Cancel");
         }
 
         void AdjustHours(int delta)

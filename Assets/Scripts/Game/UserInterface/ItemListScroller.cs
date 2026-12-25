@@ -114,7 +114,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         int selectedIndex = -1;
         bool selectionHighlightEnabled = false;
-        static readonly Color selectionOutlineColor = new Color(0.95f, 0.82f, 0.25f, 1f);
+        static readonly Color selectionOutlineColor = new Color(1f, 0.84f, 0.22f, 1f);
+        static readonly Color selectionFillTint = new Color(0.92f, 0.72f, 0.18f, 0.42f);
+        const int selectionOutlineThickness = 3;
 
         #endregion
 
@@ -401,6 +403,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 bool selected = selectionHighlightEnabled
                     && selectedIndex >= 0
+                    && items != null
                     && (scrollIndex + i) == selectedIndex
                     && selectedIndex < items.Count;
 
@@ -408,7 +411,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 if (selected)
                 {
                     itemButtons[i].Outline.Color = selectionOutlineColor;
+                    itemButtons[i].Outline.Thickness = selectionOutlineThickness;
+                    Color baseFill = itemButtons[i].BackgroundColor;
+                    if (baseFill.a < 0.05f)
+                        baseFill = new Color(0.08f, 0.07f, 0.04f, 0.35f);
+                    itemButtons[i].BackgroundColor = Color.Lerp(baseFill, selectionFillTint, 0.72f);
+                    itemButtons[i].BackgroundColor = new Color(
+                        itemButtons[i].BackgroundColor.r,
+                        itemButtons[i].BackgroundColor.g,
+                        itemButtons[i].BackgroundColor.b,
+                        Mathf.Max(itemButtons[i].BackgroundColor.a, 0.42f));
+                }
+                else
+                {
                     itemButtons[i].Outline.Thickness = 1;
+                    int itemIndex = scrollIndex + i;
+                    if (items != null && itemIndex >= 0 && itemIndex < items.Count && backgroundColourHandler != null)
+                        itemButtons[i].BackgroundColor = backgroundColourHandler(items[itemIndex]);
+                    else
+                        itemButtons[i].BackgroundColor = Color.clear;
                 }
             }
         }

@@ -403,6 +403,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             CloseWindow();
         }
 
+        /// <summary>Gamepad X on loot/ground: take every remote item the player can carry.</summary>
+        public void ModernLootAll()
+        {
+            if (remoteItems == null || localItems == null || chooseOne)
+                return;
+            if (remoteItems.Count <= 0)
+                return;
+
+            var snapshot = new System.Collections.Generic.List<DaggerfallUnityItem>(remoteItems.Count);
+            for (int i = 0; i < remoteItems.Count; i++)
+            {
+                DaggerfallUnityItem item = remoteItems.GetItem(i);
+                if (item != null)
+                    snapshot.Add(item);
+            }
+
+            ActionModes previous = selectedActionMode;
+            SelectActionMode(ActionModes.Remove);
+            for (int i = 0; i < snapshot.Count; i++)
+                RemoteItemListScroller_OnItemClick(snapshot[i], ActionModes.Remove);
+            SelectActionMode(previous);
+            Refresh(false);
+        }
+
+        /// <summary>Gamepad X on player inventory: drop / remove the selected local item.</summary>
+        public void ModernDropItem(DaggerfallUnityItem item)
+        {
+            if (item == null || localItems == null)
+                return;
+
+            ActionModes previous = selectedActionMode;
+            SelectActionMode(ActionModes.Remove);
+            LocalItemListScroller_OnItemClick(item, ActionModes.Remove);
+            SelectActionMode(previous);
+        }
+
         /// <summary>True when dungeon wagon access has been granted (near exit or explicitly allowed).</summary>
         public bool ModernDungeonWagonAccessAllowed
         {
