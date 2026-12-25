@@ -886,6 +886,9 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "BowDrawback", BowDrawback);
 
             SetInt(sectionMap, "AutomapNumberOfDungeons", AutomapNumberOfDungeons);
+            SetBool(sectionMap, "AutomapDisableMicroMap", AutomapDisableMicroMap);
+            SetBool(sectionMap, "AutomapRememberSliceLevel", AutomapRememberSliceLevel);
+            SetBool(sectionMap, "AutomapAlwaysMaxOutSliceLevel", AutomapAlwaysMaxOutSliceLevel);
             SetColor(sectionMap, "AutomapTempleColor", AutomapTempleColor);
             SetColor(sectionMap, "AutomapShopColor", AutomapShopColor);
             SetColor(sectionMap, "AutomapTavernColor", AutomapTavernColor);

@@ -24,6 +24,12 @@ namespace DaggerfallWorkshop.Game
 
         const float BannerProximityPollInterval = 0.25f;
 
+        /// <summary>Show banner when within this distance of the exterior dungeon entrance.</summary>
+        const float BannerShowDistanceMeters = 18f;
+
+        /// <summary>Hide banner once beyond this distance (hysteresis above show radius).</summary>
+        const float BannerHideDistanceMeters = 22f;
+
         // Active dungeon run identity (cached — exit args do not carry DaggerfallDungeon)
         bool inDungeonRun;
         int runRegionIndex = -1;
@@ -36,6 +42,18 @@ namespace DaggerfallWorkshop.Game
         DaggerfallEntityBehaviour trackedBoss;
         int lastSeenImmunePrefs = -1;
         float nextBannerProximityCheck;
+
+        // Cached exterior dungeon-entrance anchor for tight proximity (not whole location rect)
+        int cachedDoorRegionIndex = -1;
+        string cachedDoorLocationName = string.Empty;
+        Vector3 cachedDoorWorldPos;
+        bool hasCachedDoorPos;
+        bool bannerProximityLatched;
+        // Exit-position fallback (kept across door-cache invalidation for the same location)
+        int fallbackRegionIndex = -1;
+        string fallbackLocationName = string.Empty;
+        Vector3 fallbackExitAnchor;
+        bool hasFallbackExitAnchor;
 
         void Awake()
         {
@@ -110,7 +128,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Continuous proximity: show banner while exterior + inside a tracked dungeon
-        /// location rect; hide when leaving the rect, entering, or not tracked.
+        /// location rect AND within a tight radius of the exterior dungeon entrance door.
         /// </summary>
         void RefreshBannerProximity()
         {
@@ -136,6 +154,7 @@ namespace DaggerfallWorkshop.Game
 
                 if (!gps.IsPlayerInLocationRect || !gps.HasCurrentLocation)
                 {
+                    InvalidateDoorCache();
                     ClearBanner();
                     return;
                 }
@@ -143,6 +162,7 @@ namespace DaggerfallWorkshop.Game
                 DFLocation loc = gps.CurrentLocation;
                 if (!loc.Loaded || !loc.HasDungeon)
                 {
+                    InvalidateDoorCache();
                     ClearBanner();
                     return;
                 }
@@ -156,6 +176,43 @@ namespace DaggerfallWorkshop.Game
                     return;
                 }
 
+                Vector3 anchor;
+                if (!TryGetBannerAnchor(loc, out anchor))
+                {
+                    // No door and no exit fallback yet — keep hidden rather than whole-rect show
+                    ClearBanner();
+                    return;
+                }
+
+                Transform playerTransform = GameManager.Instance.PlayerObject != null
+                    ? GameManager.Instance.PlayerObject.transform
+                    : null;
+                if (playerTransform == null)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                float distance = Vector3.Distance(playerTransform.position, anchor);
+                if (bannerProximityLatched)
+                {
+                    if (distance > BannerHideDistanceMeters)
+                    {
+                        bannerProximityLatched = false;
+                        ClearBanner();
+                        return;
+                    }
+                }
+                else if (distance > BannerShowDistanceMeters)
+                {
+                    ClearBanner();
+                    return;
+                }
+                else
+                {
+                    bannerProximityLatched = true;
+                }
+
                 DungeonEntranceScrollBanner.Instance.SetActiveEntry(entry);
             }
             catch (Exception ex)
@@ -165,8 +222,121 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Resolves the exterior dungeon entrance world position for the current location,
+        /// caching by (regionIndex, locationName). Falls back to the last dungeon-exit
+        /// player position when no DoorTypes.DungeonEntrance static door is found.
+        /// </summary>
+        bool TryGetBannerAnchor(DFLocation loc, out Vector3 anchor)
+        {
+            anchor = Vector3.zero;
+            int regionIndex = loc.RegionIndex;
+            string locationName = loc.Name ?? string.Empty;
+
+            bool cacheMatches = hasCachedDoorPos
+                && cachedDoorRegionIndex == regionIndex
+                && string.Equals(cachedDoorLocationName, locationName, StringComparison.Ordinal);
+
+            if (cacheMatches)
+            {
+                anchor = cachedDoorWorldPos;
+                return true;
+            }
+
+            // Cache miss / stale — try to resolve the lowest ground-level dungeon entrance
+            Vector3 doorPos;
+            if (TryFindDungeonEntranceDoor(out doorPos))
+            {
+                cachedDoorRegionIndex = regionIndex;
+                cachedDoorLocationName = locationName;
+                cachedDoorWorldPos = doorPos;
+                hasCachedDoorPos = true;
+                anchor = doorPos;
+                return true;
+            }
+
+            // Rare layouts with no DungeonEntrance door: use exit/entry fallback for this location
+            if (hasFallbackExitAnchor
+                && fallbackRegionIndex == regionIndex
+                && string.Equals(fallbackLocationName, locationName, StringComparison.Ordinal))
+            {
+                cachedDoorRegionIndex = regionIndex;
+                cachedDoorLocationName = locationName;
+                cachedDoorWorldPos = fallbackExitAnchor;
+                hasCachedDoorPos = true;
+                anchor = fallbackExitAnchor;
+                return true;
+            }
+
+            // Keep trying next poll (doors may stream in); do not latch a bad whole-rect show
+            return false;
+        }
+
+        /// <summary>
+        /// Lowest ground-level DoorTypes.DungeonEntrance — same heuristic as StreamingWorld /
+        /// TownRegionalDressing. Uses CurrentPlayerLocationObject; no FindObjectsOfType per tick.
+        /// </summary>
+        static bool TryFindDungeonEntranceDoor(out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            try
+            {
+                StreamingWorld sw = GameManager.Instance != null ? GameManager.Instance.StreamingWorld : null;
+                DaggerfallLocation dfLoc = sw != null ? sw.CurrentPlayerLocationObject : null;
+                if (dfLoc == null)
+                    return false;
+
+                DaggerfallStaticDoors[] doors = dfLoc.StaticDoorCollections;
+                if (doors == null || doors.Length == 0)
+                    doors = dfLoc.GetComponentsInChildren<DaggerfallStaticDoors>(true);
+                if (doors == null || doors.Length == 0)
+                    return false;
+
+                int foundIndex = -1;
+                float lowestHeight = float.MaxValue;
+                DaggerfallStaticDoors foundCollection = null;
+                for (int s = 0; s < doors.Length; s++)
+                {
+                    DaggerfallStaticDoors collection = doors[s];
+                    if (collection == null || collection.Doors == null)
+                        continue;
+                    for (int i = 0; i < collection.Doors.Length; i++)
+                    {
+                        if (collection.Doors[i].doorType != DoorTypes.DungeonEntrance)
+                            continue;
+                        Vector3 pos = collection.GetDoorPosition(i);
+                        if (pos.y < lowestHeight)
+                        {
+                            lowestHeight = pos.y;
+                            foundCollection = collection;
+                            foundIndex = i;
+                        }
+                    }
+                }
+
+                if (foundCollection == null || foundIndex < 0)
+                    return false;
+
+                worldPos = foundCollection.GetDoorPosition(foundIndex);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        void InvalidateDoorCache()
+        {
+            hasCachedDoorPos = false;
+            cachedDoorRegionIndex = -1;
+            cachedDoorLocationName = string.Empty;
+            bannerProximityLatched = false;
+        }
+
         void ClearBanner()
         {
+            bannerProximityLatched = false;
             if (DungeonEntranceScrollBanner.Instance != null)
                 DungeonEntranceScrollBanner.Instance.SetActiveEntry(null);
         }
@@ -243,6 +413,9 @@ namespace DaggerfallWorkshop.Game
                 int blockId = runBlockingEnemyId;
                 string blockName = runBlockingEnemyName;
 
+                // Record exit position as fallback proximity anchor when no static door exists
+                RecordExitFallbackAnchor(regionIndex, locationName);
+
                 if (!cleared && !string.IsNullOrEmpty(locationName))
                 {
                     DungeonTrackEntry existing = DungeonTrackerStore.Get(regionIndex, locationName);
@@ -275,7 +448,7 @@ namespace DaggerfallWorkshop.Game
                         }
                     }
 
-                    // Proximity poll will pick up the entry once exterior + in location rect
+                    // Proximity poll will pick up the entry once exterior + near entrance door
                 }
 
                 ClearRunState(showBanner: false);
@@ -285,6 +458,44 @@ namespace DaggerfallWorkshop.Game
             {
                 Debug.LogWarning("DungeonTrackerController HandleDungeonExit: " + ex.Message);
                 ClearRunState(showBanner: false);
+            }
+        }
+
+        void RecordExitFallbackAnchor(int regionIndex, string locationName)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(locationName))
+                    return;
+                Transform playerTransform = GameManager.Instance != null && GameManager.Instance.PlayerObject != null
+                    ? GameManager.Instance.PlayerObject.transform
+                    : null;
+                if (playerTransform == null)
+                    return;
+
+                fallbackExitAnchor = playerTransform.position;
+                fallbackRegionIndex = regionIndex;
+                fallbackLocationName = locationName ?? string.Empty;
+                hasFallbackExitAnchor = true;
+                cachedDoorRegionIndex = regionIndex;
+                cachedDoorLocationName = locationName ?? string.Empty;
+                // Prefer a real door if present; otherwise seed cache with exit position now
+                Vector3 doorPos;
+                if (TryFindDungeonEntranceDoor(out doorPos))
+                {
+                    cachedDoorWorldPos = doorPos;
+                    hasCachedDoorPos = true;
+                }
+                else
+                {
+                    cachedDoorWorldPos = fallbackExitAnchor;
+                    hasCachedDoorPos = true;
+                }
+                bannerProximityLatched = false;
+            }
+            catch
+            {
+                // Non-fatal — proximity poll can still resolve later
             }
         }
 
@@ -383,6 +594,7 @@ namespace DaggerfallWorkshop.Game
 
         void OnExitLocationRect()
         {
+            InvalidateDoorCache();
             ClearBanner();
             nextBannerProximityCheck = Time.unscaledTime + BannerProximityPollInterval;
         }
