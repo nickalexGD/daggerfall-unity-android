@@ -51,7 +51,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
         }
 
-        public bool IsBookOpen { get; private set; }
+        public bool IsBookOpen { get; protected set; }
 
         protected override void Setup()
         {
@@ -139,12 +139,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Draw();
         }
 
-        public void OpenBook(int id)
+        public virtual void OpenBook(int id)
         {   
             OpenBook(DaggerfallUnity.Instance.ItemHelper.GetBookFileName(id));
         }
 
-        public void OpenBook(DaggerfallUnityItem target)
+        public virtual void OpenBook(DaggerfallUnityItem target)
         {
             if (target == null || target.ItemGroup != ItemGroups.Books || target.IsArtifact)
                 throw new Exception("Item is not a valid book for book reader UI.");
@@ -152,7 +152,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             OpenBook(DaggerfallUnity.Instance.ItemHelper.GetBookFileName(target.message));
         }
 
-        public void OpenBook(string filename)
+        public virtual void OpenBook(string filename)
         {
             // Book filename cannot be null or empty
             if (string.IsNullOrEmpty(filename))
