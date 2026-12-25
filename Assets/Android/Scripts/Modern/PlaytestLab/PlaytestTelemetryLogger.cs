@@ -172,10 +172,10 @@ namespace DaggerfallWorkshop.Game
 
         static void PlaytestLabBootstrap_Ensure()
         {
-            if (Object.FindObjectOfType<PlaytestTelemetryLogger>() != null)
+            if (UnityEngine.Object.FindObjectOfType<PlaytestTelemetryLogger>() != null)
                 return;
             var go = new GameObject("PlaytestLabHost");
-            Object.DontDestroyOnLoad(go);
+            UnityEngine.Object.DontDestroyOnLoad(go);
             go.AddComponent<PlaytestTelemetryLogger>();
             go.AddComponent<PlaytestInputOverlay>();
         }

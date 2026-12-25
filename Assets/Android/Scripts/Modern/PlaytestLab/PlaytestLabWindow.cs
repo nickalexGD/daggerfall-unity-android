@@ -404,7 +404,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             TownRegionalDressing.ClearShowcaseArchetypeOverride();
             var host = new GameObject("PlaytestLabDungeonEntrance");
-            Object.DontDestroyOnLoad(host);
+            UnityEngine.Object.DontDestroyOnLoad(host);
             host.AddComponent<LabTeleportRunner>().Begin(DungeonEntranceRoutine(host));
         }
 
@@ -453,7 +453,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (TownRegionalDressing.EnsureInstance() != null)
                 SetStatus("Spawned at Privateer's Hold exterior entrance.");
             if (host != null)
-                Object.Destroy(host);
+                UnityEngine.Object.Destroy(host);
         }
 
         static void EnsureExterior()
@@ -541,7 +541,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static void WatchForSpawn()
         {
             var go = new GameObject("PlaytestLabLauncher");
-            Object.DontDestroyOnLoad(go);
+            UnityEngine.Object.DontDestroyOnLoad(go);
             go.AddComponent<Watcher>();
         }
 
