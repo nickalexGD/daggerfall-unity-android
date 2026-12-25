@@ -121,33 +121,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float detailBtnW = rightW - 8f;
             float detailBtnH = 11f;
             float detailBtnY = detailPanel.Size.y - 36f;
-            equipBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY, detailBtnW, detailBtnH), "Equip", new Color(0.12f, 0.18f, 0.12f, 0.95f));
-            equipBtn.Label.TextScale = 0.5f;
+            equipBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY, detailBtnW, detailBtnH), "[A] Equip", new Color(0.12f, 0.18f, 0.12f, 0.95f));
+            equipBtn.Label.TextScale = 0.55f;
             equipBtn.OnMouseClick += (s, p) =>
             {
                 if (!confirmDelete)
                     EquipFocused();
             };
 
-            pinBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "Pin to Wheel", new Color(0.12f, 0.14f, 0.22f, 0.95f));
-            pinBtn.Label.TextScale = 0.5f;
+            pinBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "[Y] Pin to Wheel", new Color(0.12f, 0.14f, 0.22f, 0.95f));
+            pinBtn.Label.TextScale = 0.55f;
             pinBtn.OnMouseClick += (s, p) =>
             {
                 if (!confirmDelete)
                     PinFocused();
             };
 
-            deleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "Delete", new Color(0.2f, 0.1f, 0.1f, 0.95f));
-            deleteBtn.Label.TextScale = 0.5f;
+            deleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "[X] Delete", new Color(0.2f, 0.1f, 0.1f, 0.95f));
+            deleteBtn.Label.TextScale = 0.55f;
             deleteBtn.OnMouseClick += (s, p) => RequestDeleteFocused();
 
-            confirmDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "Confirm", new Color(0.28f, 0.1f, 0.1f, 0.95f));
-            confirmDeleteBtn.Label.TextScale = 0.5f;
+            confirmDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "[A] Confirm", new Color(0.28f, 0.1f, 0.1f, 0.95f));
+            confirmDeleteBtn.Label.TextScale = 0.55f;
             confirmDeleteBtn.Enabled = false;
             confirmDeleteBtn.OnMouseClick += (s, p) => RequestDeleteFocused();
 
-            cancelDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "Cancel", new Color(0.14f, 0.14f, 0.18f, 0.95f));
-            cancelDeleteBtn.Label.TextScale = 0.5f;
+            cancelDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "[B] Cancel", new Color(0.14f, 0.14f, 0.18f, 0.95f));
+            cancelDeleteBtn.Label.TextScale = 0.55f;
             cancelDeleteBtn.Enabled = false;
             cancelDeleteBtn.OnMouseClick += (s, p) =>
             {
@@ -157,13 +157,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
 
             float scrollY = 22f + (height - 54f) + 1f;
-            scrollUpBtn = ModernMenuStyle.MakeButton(card, new Rect(6, scrollY, 16, 12), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn = ModernMenuStyle.MakeButton(card, new Rect(6, scrollY, 16, 12), "^", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) => ScrollSpells(-1);
 
             scrollRangeLabel = ModernMenuStyle.Label(card, new Vector2(24, scrollY + 2), string.Empty, ModernMenuStyle.MutedText, 0.5f);
 
-            scrollDownBtn = ModernMenuStyle.MakeButton(card, new Rect(leftW - 10, scrollY, 16, 12), "▼", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn = ModernMenuStyle.MakeButton(card, new Rect(leftW - 10, scrollY, 16, 12), "v", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) => ScrollSpells(1);
 
@@ -481,13 +481,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (confirmDelete)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Confirm Delete  B Cancel",
-                    "Confirm  Cancel  Close");
+                    "A Confirm  B Cancel",
+                    "Confirm  Cancel");
                 return;
             }
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Equip (LB Quick-Cast)  Y Pin Wheel  X Delete  B Close",
-                "Equip  Pin  Delete  Scroll  Close");
+                "Up/Dn Scroll  B Close",
+                "Scroll  Close");
         }
 
         void RefreshActionButtons()

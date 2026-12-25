@@ -806,8 +806,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         forward = cameraAutomap.transform.up;
                     }
-                    Vector3 translation = right * dragSpeedCompensated * pan.x * 0.045f
-                        + forward * dragSpeedCompensated * pan.y * 0.045f;
+                    // 3D pan was ~0.045 * dragSpeed — still felt sluggish on controller.
+                    // ~3.5x prior gamepad 3D pan (0.045 → 0.16) so stick deflection crosses rooms quickly.
+                    float panScale = (automapViewMode == AutomapViewMode.View3D) ? 0.16f : 0.045f;
+                    Vector3 translation = right * dragSpeedCompensated * pan.x * panScale
+                        + forward * dragSpeedCompensated * pan.y * panScale;
                     cameraAutomap.transform.position += translation;
                     UpdateAutomapView();
                 }

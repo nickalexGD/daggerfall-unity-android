@@ -39,6 +39,16 @@ namespace DaggerfallWorkshop.Game
         public float DownloadProgress { get; private set; }
         public bool IsBusy { get; private set; }
 
+        /// <summary>
+        /// True while the OnGUI update card is visible. Menu navigators must swallow B/Back
+        /// so dismissing "You're up to date!" does not also CloseWindow() the title screen
+        /// (which leaves a blank/white UI stack).
+        /// </summary>
+        public bool IsOverlayVisible
+        {
+            get { return overlayState != OverlayState.Hidden; }
+        }
+
         public event Action<bool, string> OnUpdateAvailabilityChanged;
         public event Action<string> OnStatusMessage;
 
@@ -372,10 +382,16 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            // Tap / A / B dismisses up-to-date or checking idle
+            // Tap / A / B dismisses up-to-date or install confirmation
             if (overlayState == OverlayState.UpToDate || overlayState == OverlayState.Installing)
             {
                 if (WasDismissInput())
+                    DismissOverlay();
+            }
+            // Checking: B / Esc / Back cancels the card without popping the title screen
+            else if (overlayState == OverlayState.Checking)
+            {
+                if (WasCancelInput() || Input.GetKeyDown(KeyCode.Backspace))
                     DismissOverlay();
             }
         }

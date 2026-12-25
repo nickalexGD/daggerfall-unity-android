@@ -51,6 +51,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         float textScale = 1.0f;
 
+        // Controller hint under parchment ("[A] Continue") — ASCII for DFU bitmap fonts
+        TextLabel controllerPromptLabel;
+        bool controllerPromptAdded;
+
         /// <summary>
         /// Change the scale of text inside message box.
         /// Must set custom TextScale immediately after creating messagebox and before setting text/tokens.
@@ -307,12 +311,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            EnsureControllerPrompt();
+            HandleGamepadScroll();
 
             if (DaggerfallUI.Instance.HotkeySequenceProcessed == HotkeySequence.HotkeySequenceProcessStatus.NotFound)
             {
+                bool gamepadProceed = false;
+                // A / B / Start dismiss buttonless click-to-close parchment (intro scroll, notes)
+                if (buttons.Count == 0
+                    && (clickAnywhereToClose || AllowCancel)
+                    && Time.realtimeSinceStartup - presentationTime >= minTimePresented)
+                {
+                    if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
+                        || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxStart)
+                        || Input.GetKeyDown(KeyCode.JoystickButton0)
+                        || Input.GetKeyDown(KeyCode.JoystickButton7))
+                    {
+                        gamepadProceed = true;
+                        AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                        AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxStart);
+                    }
+                    else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                        || Input.GetKeyDown(KeyCode.JoystickButton1))
+                    {
+                        gamepadProceed = true;
+                        AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                        if (InputManager.Instance != null)
+                            InputManager.Instance.ConsumeBackButton();
+                    }
+                }
+
                 if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || InputManager.Instance.GetKeyDown(extraProceedBinding))
                     isNextMessageDeferred = true;
-                else if ((Input.GetKeyUp(KeyCode.Return) || Input.GetKeyUp(KeyCode.KeypadEnter) || InputManager.Instance.GetKeyUp(extraProceedBinding)) && isNextMessageDeferred || TouchscreenKeyboardManager.SubmittedInput)
+                else if (gamepadProceed
+                    || ((Input.GetKeyUp(KeyCode.Return) || Input.GetKeyUp(KeyCode.KeypadEnter) || InputManager.Instance.GetKeyUp(extraProceedBinding)) && isNextMessageDeferred)
+                    || TouchscreenKeyboardManager.SubmittedInput)
                 {
                     isNextMessageDeferred = false;
                     // Special handling for message boxes with buttons
@@ -351,6 +384,56 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (nextMessageBox != null)
                     nextMessageBox.Show();
             }
+        }
+
+        void EnsureControllerPrompt()
+        {
+            bool show = buttons.Count == 0
+                && (clickAnywhereToClose || AllowCancel)
+                && AndroidXboxGamepadAdapter.IsGamepadMode;
+
+            if (!show)
+            {
+                if (controllerPromptLabel != null)
+                    controllerPromptLabel.Enabled = false;
+                return;
+            }
+
+            if (!controllerPromptAdded)
+            {
+                controllerPromptLabel = new TextLabel
+                {
+                    Text = "[A] Continue",
+                    TextScale = 0.85f,
+                    TextColor = new Color(0.95f, 0.92f, 0.78f, 0.95f),
+                    ShadowColor = new Color(0f, 0f, 0f, 0.85f),
+                    ShadowPosition = new Vector2(0.6f, 0.6f),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Position = new Vector2(0, -4f),
+                    Size = new Vector2(160f, 12f)
+                };
+                ParentPanel.Components.Add(controllerPromptLabel);
+                controllerPromptAdded = true;
+            }
+
+            if (controllerPromptLabel != null)
+                controllerPromptLabel.Enabled = true;
+        }
+
+        void HandleGamepadScroll()
+        {
+            if (!scrollBar.Enabled || !AndroidXboxGamepadAdapter.IsGamepadMode)
+                return;
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp))
+                scrollBar.ScrollIndex -= 6;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown))
+                scrollBar.ScrollIndex += 6;
+
+            float stickY = AndroidXboxGamepadAdapter.LeftStick.y;
+            if (Mathf.Abs(stickY) > 0.45f)
+                scrollBar.ScrollIndex -= Mathf.RoundToInt(stickY * 4f * Time.unscaledDeltaTime * 60f);
         }
 
         public Button AddButton(MessageBoxButtons messageBoxButton, bool defaultButton = false)

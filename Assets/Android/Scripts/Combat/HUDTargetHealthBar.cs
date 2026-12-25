@@ -151,7 +151,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            if (GameManager.Instance.PlayerMouseLook != null && GameManager.Instance.PlayerMouseLook.cursorActive)
+            // Virtual cursor / ActivateCursor must not hide the bar during gamepad combat —
+            // Android often leaves cursorActive sticky after UI closes.
+            bool hideForCursor = GameManager.Instance.PlayerMouseLook != null
+                && GameManager.Instance.PlayerMouseLook.cursorActive
+                && AndroidXboxGamepadAdapter.IsTouchMode;
+            if (hideForCursor)
             {
                 Enabled = false;
                 return;
@@ -181,8 +186,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            float y = (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableCompassBar) ? 18f : 6f;
+            // Sit just under the dungeon compass banner (top-center), never overlapping it
+            float y = (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableCompassBar) ? 22f : 8f;
             Position = new Vector2(0, y);
+            HorizontalAlignment = HorizontalAlignment.Center;
 
             Enabled = true;
             EnemyEntity enemy = currentTarget.Entity as EnemyEntity;

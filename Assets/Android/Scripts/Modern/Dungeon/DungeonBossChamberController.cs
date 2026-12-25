@@ -48,13 +48,13 @@ namespace DaggerfallWorkshop.Game
         {
             "Someone chalked three arrows on the stone here. The third points deeper, then stops as if the writer thought better of it.",
             "A cold draft slips through a crack in the masonry. The air beyond smells of wet iron and old incense.",
-            "Bootprints circle this landing twice before continuing on. Whoever passed was careful — or lost.",
+            "Bootprints circle this landing twice before continuing on. Whoever passed was careful - or lost.",
             "Wax puddles mark where a traveler rested. The stubs burned down to the stone.",
             "Scratches on the wall form a rough tally. Fourteen marks. The last is deeper than the rest.",
             "A rope end is knotted around a jut of rock, cut clean a handspan later. The rest is gone.",
             "Water beads along the ceiling and falls in a slow rhythm. The puddle below never seems to grow.",
             "An old camp ring of stones sits cold. Ash still holds the shape of a last ember.",
-            "The floor tiles here are worn smoother than the rest — a path worn by many feet, all going the same way.",
+            "The floor tiles here are worn smoother than the rest - a path worn by many feet, all going the same way.",
             "A prayer is carved shallowly into the lintel. The words are worn; only the habit of hope remains.",
             "Something heavy was dragged through this corridor. The gouges fade after a dozen paces.",
             "A discarded waterskin lies flat. Empty. The leather is still soft.",
@@ -366,7 +366,7 @@ namespace DaggerfallWorkshop.Game
             // Flat parchment quad standing slightly up — billboarded
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = "NoteBillboard";
-            Object.Destroy(quad.GetComponent<Collider>());
+            UnityEngine.Object.Destroy(quad.GetComponent<Collider>());
             quad.transform.SetParent(go.transform, false);
             quad.transform.localPosition = new Vector3(0f, 0.55f, 0f);
             quad.transform.localScale = new Vector3(0.28f, 0.36f, 0.28f);
@@ -386,11 +386,12 @@ namespace DaggerfallWorkshop.Game
             light.intensity = 0.4f;
             light.shadows = LightShadows.None;
 
-            // Interaction collider
+            // Interaction collider — trigger so the player CharacterController walks through
+            // (same as corpses / NPC billboards) while Activate raycasts still hit for [A] Read.
             var col = go.AddComponent<SphereCollider>();
             col.radius = 0.45f;
             col.center = new Vector3(0f, 0.5f, 0f);
-            col.isTrigger = false;
+            col.isTrigger = true;
 
             var note = go.AddComponent<DungeonAdventurerNote>();
             note.NoteText = text;
@@ -402,13 +403,68 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(NoteText))
                 return;
 
-            // Short message box — 2–3 sentences max already enforced by NotePool copy
-            DaggerfallMessageBox box = new DaggerfallMessageBox(DaggerfallUI.UIManager, DaggerfallUI.UIManager.TopWindow);
-            box.SetText(new[] { "Adventurer's Note", string.Empty, NoteText });
+            // Parchment letter: wrapText + scroll for long bodies; click / [A] dismisses.
+            DaggerfallMessageBox box = new DaggerfallMessageBox(DaggerfallUI.UIManager, DaggerfallUI.UIManager.TopWindow, true);
+            box.EnableVerticalScrolling(80);
+            box.SetText(BuildLetterLines(NoteText));
             box.ClickAnywhereToClose = true;
             box.AllowCancel = true;
-            DaggerfallUI.UIManager.PushWindow(box);
+            box.Show();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>Handwritten letter framing for DFU bitmap fonts (ASCII only).</summary>
+        static string[] BuildLetterLines(string body)
+        {
+            var lines = new List<string>(12);
+            lines.Add("Adventurer's Note");
+            lines.Add("-----------------");
+            lines.Add("Found in the dungeon:");
+            lines.Add(string.Empty);
+            WrapAscii(body, 42, lines);
+            lines.Add(string.Empty);
+            lines.Add("[A] Continue");
+            return lines.ToArray();
+        }
+
+        static void WrapAscii(string text, int width, List<string> dest)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            if (width < 8)
+                width = 8;
+
+            string[] words = text.Replace('\n', ' ').Split(' ');
+            var line = new System.Text.StringBuilder(width + 8);
+            for (int i = 0; i < words.Length; i++)
+            {
+                string word = words[i];
+                if (string.IsNullOrEmpty(word))
+                    continue;
+                while (word.Length > width && line.Length == 0)
+                {
+                    dest.Add(word.Substring(0, width));
+                    word = word.Substring(width);
+                }
+                if (string.IsNullOrEmpty(word))
+                    continue;
+                if (line.Length == 0)
+                {
+                    line.Append(word);
+                    continue;
+                }
+                if (line.Length + 1 + word.Length <= width)
+                {
+                    line.Append(' ');
+                    line.Append(word);
+                    continue;
+                }
+                dest.Add(line.ToString());
+                line.Length = 0;
+                line.Append(word);
+            }
+            if (line.Length > 0)
+                dest.Add(line.ToString());
         }
 
         static void EnsureSharedVisuals()

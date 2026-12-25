@@ -405,7 +405,7 @@ namespace DaggerfallWorkshop.Game
             string xAction = localFocused ? "X Drop" : "X Loot All";
             if (!lootOpen && localFocused)
                 xAction = "X Drop";
-            legendLabel.Text = "D-Pad Move  |  LB/RB Columns  |  LT/RT Tabs  |  A Take/Equip  |  " + xAction + "  |  B Close";
+            legendLabel.Text = "LB/RB Switch Column  |  LT/RT Category Tabs  |  A Take/Equip  |  " + xAction + "  |  B Close";
         }
 
         static void EnsureLegend(DaggerfallInventoryWindow window)
@@ -415,17 +415,17 @@ namespace DaggerfallWorkshop.Game
 
             legendBar = new Panel
             {
-                Position = new Vector2(2, 189),
-                Size = new Vector2(218, 10),
-                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.88f)
+                Position = new Vector2(2, 182),
+                Size = new Vector2(316, 16),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.92f)
             };
             legendBar.Outline.Enabled = true;
             legendBar.Outline.Color = new Color(0.85f, 0.72f, 0.28f, 0.9f);
             legendLabel = new TextLabel
             {
-                Position = new Vector2(3, 1),
-                Size = new Vector2(212, 8),
-                TextScale = 0.55f,
+                Position = new Vector2(4, 2),
+                Size = new Vector2(308, 12),
+                TextScale = 0.82f,
                 TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center

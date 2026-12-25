@@ -11,8 +11,8 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class GamepadMapInput
     {
-        // ~2.4x PR #51 dungeon pan (was 420) so full stick deflection crosses a dungeon briskly.
-        public const float PanSpeed = 1008f;
+        // ~3x PR #51 dungeon pan (was 420). 3D scale is also boosted in AutomapWindow.
+        public const float PanSpeed = 1260f;
         /// <summary>Local/Town map pan multiplier (~2.4x PR #51's 0.4 scale) with quadratic stick curve.</summary>
         public const float LocalMapPanSpeedScale = 0.96f;
         public const float ZoomSpeed = 1.35f;

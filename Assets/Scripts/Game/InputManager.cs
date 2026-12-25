@@ -737,13 +737,18 @@ namespace DaggerfallWorkshop.Game
             }
             if (EnableController)
             {
-                // Prefer Input System / adapter right stick with non-linear look curve
+                // Prefer Input System / adapter right stick with non-linear look curve.
+                // Adapter stick polarity is already correct (stick up = look up). Do NOT also
+                // apply CameraVertical axis inversion here — that default was for Legacy Axis4
+                // and double-flips Input System sticks so Right-Stick Up looks Down.
+                bool usedAdapterStick = false;
                 Vector2 lookStick = AndroidXboxGamepadAdapter.RightStick;
                 if (lookStick.sqrMagnitude > 0.0001f)
                 {
                     lookStick = AndroidXboxGamepadAdapter.ApplyLookResponseCurve(lookStick);
                     joyLookX = lookStick.x;
                     joyLookY = lookStick.y;
+                    usedAdapterStick = true;
                 }
                 else if (!String.IsNullOrEmpty(cameraAxisBindingCache[0]))
                 {
@@ -760,10 +765,14 @@ namespace DaggerfallWorkshop.Game
                     }
                 }
 
-                if (GetAxisActionInversion(AxisActions.CameraHorizontal))
-                    joyLookX *= -1;
-                if (GetAxisActionInversion(AxisActions.CameraVertical))
-                    joyLookY *= -1;
+                // Legacy axis path only — adapter already applied inversion when falling back
+                if (!usedAdapterStick)
+                {
+                    if (GetAxisActionInversion(AxisActions.CameraHorizontal))
+                        joyLookX *= -1;
+                    if (GetAxisActionInversion(AxisActions.CameraVertical))
+                        joyLookY *= -1;
+                }
             }
 
             if (ToggleAutorun)

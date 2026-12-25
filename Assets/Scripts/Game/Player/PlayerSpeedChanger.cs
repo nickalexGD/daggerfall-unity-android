@@ -49,6 +49,8 @@ namespace DaggerfallWorkshop.Game
         private float previousBaseWalkSpeed;
         private float previousBaseRunSpeed;
         private float baseSpeed = 0;
+        // L3 ToggleRun: only auto-clear after the player actually moved while sprinting
+        bool sprintToggleHadMovement;
 
         private void Start()
         {
@@ -89,6 +91,37 @@ namespace DaggerfallWorkshop.Game
             // If the run toggle is toggled on, then always run
             if (InputManager.Instance.ToggleRun)
                 runningMode = !playerMotor.IsClimbing;
+
+            // L3 sprint toggle: clear when movement stops, but only after the player actually moved
+            // (so pressing L3 while standing still does not immediately cancel).
+            if (InputManager.Instance.ToggleRun)
+            {
+                if (HasMoveInput())
+                    sprintToggleHadMovement = true;
+                else if (sprintToggleHadMovement)
+                {
+                    InputManager.Instance.ToggleRun = false;
+                    runningMode = false;
+                    sprintToggleHadMovement = false;
+                }
+            }
+            else
+            {
+                sprintToggleHadMovement = false;
+            }
+        }
+
+        static bool HasMoveInput()
+        {
+            if (InputManager.Instance == null)
+                return false;
+            if (InputManager.Instance.HasAction(InputManager.Actions.MoveForwards)
+                || InputManager.Instance.HasAction(InputManager.Actions.MoveBackwards)
+                || InputManager.Instance.HasAction(InputManager.Actions.MoveLeft)
+                || InputManager.Instance.HasAction(InputManager.Actions.MoveRight))
+                return true;
+            Vector2 ls = AndroidXboxGamepadAdapter.LeftStick;
+            return ls.sqrMagnitude > 0.04f;
         }
 
         /// <summary>

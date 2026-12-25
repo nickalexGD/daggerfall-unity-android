@@ -1440,7 +1440,8 @@ namespace DaggerfallWorkshop.Game
             if (hud == null || hud.ContextPrompt == null)
                 return;
 
-            if (!DaggerfallUnity.Settings.ContextualInteract || GameManager.IsGamePaused)
+            if (!DaggerfallUnity.Settings.ContextualInteract || GameManager.IsGamePaused
+                || !AndroidXboxGamepadAdapter.IsGamepadMode)
             {
                 hud.ContextPrompt.SetPrompt(string.Empty);
                 return;
@@ -1477,6 +1478,8 @@ namespace DaggerfallWorkshop.Game
             MobilePersonNPC mobileNpc;
             if (MobilePersonMotorCheck(hit, out mobileNpc))
             {
+                if (hit.distance > MobileNPCActivationDistance)
+                    return PlayerActivateModes.Grab;
                 if (sneak)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
@@ -1489,6 +1492,8 @@ namespace DaggerfallWorkshop.Game
             StaticNPC npc;
             if (NPCCheck(hit, out npc))
             {
+                if (hit.distance > StaticNPCActivationDistance)
+                    return PlayerActivateModes.Grab;
                 if (sneak)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
@@ -1498,16 +1503,48 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Talk;
             }
 
-            // Enemies → Info normally; Steal/pickpocket classes when sneaking
+            // Adventurer notes / bookshelves / bulletin boards → Read
+            DungeonAdventurerNote note = hit.transform.GetComponent<DungeonAdventurerNote>();
+            if (note == null)
+                note = hit.transform.GetComponentInParent<DungeonAdventurerNote>();
+            if (note != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Read");
+                return PlayerActivateModes.Grab;
+            }
+
+            DaggerfallBookshelf bookshelf = hit.transform.GetComponent<DaggerfallBookshelf>();
+            if (bookshelf == null)
+                bookshelf = hit.transform.GetComponentInParent<DaggerfallBookshelf>();
+            if (bookshelf != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Read");
+                return PlayerActivateModes.Grab;
+            }
+
+            DaggerfallBulletinBoard bulletinBoard;
+            if (BulletinBoardCheck(hit, out bulletinBoard))
+            {
+                if (hit.distance > MobileNPCActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Read");
+                return PlayerActivateModes.Grab;
+            }
+
+            // Enemies: pickpocket classes when sneaking; otherwise no prompt
             DaggerfallEntityBehaviour mobileEnemyBehaviour;
             if (MobileEnemyCheck(hit, out mobileEnemyBehaviour))
             {
-                if (sneak && mobileEnemyBehaviour.EntityType == EntityTypes.EnemyClass)
+                if (sneak && mobileEnemyBehaviour.EntityType == EntityTypes.EnemyClass
+                    && hit.distance <= PickpocketDistance)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
                     return PlayerActivateModes.Steal;
                 }
-                prompt = XboxButtonNames.FormatPrompt(btn, "Inspect");
                 return PlayerActivateModes.Info;
             }
 
@@ -1515,67 +1552,103 @@ namespace DaggerfallWorkshop.Game
             DaggerfallLoot loot;
             if (LootCheck(hit, out loot))
             {
+                float lootRange = loot.ContainerType == LootContainerTypes.CorpseMarker
+                    ? CorpseActivationDistance
+                    : TreasureActivationDistance;
+                if (hit.distance > lootRange)
+                    return PlayerActivateModes.Grab;
                 if (sneak && loot.ContainerType == LootContainerTypes.ShopShelves)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Steal");
                     return PlayerActivateModes.Steal;
                 }
-                if (DaggerfallUnity.Settings.EnableQuickLoot
-                    && loot.ContainerType != LootContainerTypes.ShopShelves
-                    && loot.ContainerType != LootContainerTypes.HouseContainers
-                    && loot.Items != null && loot.Items.Count > 0)
-                {
-                    prompt = "[A] Take  [X] All  [Y] Full";
-                    return PlayerActivateModes.Grab;
-                }
-                prompt = XboxButtonNames.FormatPrompt(btn, loot.ContainerType == LootContainerTypes.CorpseMarker ? "Loot" : "Open");
+                prompt = XboxButtonNames.FormatPrompt(btn, VerbForLoot(loot));
                 return PlayerActivateModes.Grab;
             }
 
-            // Doors / switches / actions → Open / Activate
+            // Action doors (chests-style interior doors) → Open
             DaggerfallActionDoor actionDoor;
             if (ActionDoorCheck(hit, out actionDoor))
             {
+                if (hit.distance > DoorActivationDistance)
+                    return PlayerActivateModes.Grab;
                 prompt = XboxButtonNames.FormatPrompt(btn, "Open");
                 return PlayerActivateModes.Grab;
             }
 
+            // Switches / levers → Activate
             DaggerfallAction action;
             if (ActionCheck(hit, out action))
             {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
                 prompt = XboxButtonNames.FormatPrompt(btn, "Activate");
                 return PlayerActivateModes.Grab;
             }
 
+            // Building / dungeon portals / static doors that transition → Enter
             Transform doorOwner;
             DaggerfallStaticDoors doors = GetDoors(hit.transform, out doorOwner);
-            if (doors)
+            StaticDoor staticDoor;
+            if ((CustomDoor.HasHit(hit, out staticDoor) || (doors && doors.HasHit(hit.point, out staticDoor)))
+                && hit.distance <= DoorActivationDistance)
             {
-                prompt = XboxButtonNames.FormatPrompt(btn, "Open");
-                return PlayerActivateModes.Grab;
+                if (staticDoor.doorType == DoorTypes.Building
+                    || staticDoor.doorType == DoorTypes.DungeonEntrance
+                    || staticDoor.doorType == DoorTypes.DungeonExit)
+                {
+                    prompt = XboxButtonNames.FormatPrompt(btn, "Enter");
+                    return PlayerActivateModes.Grab;
+                }
             }
 
-            // Buildings / signs → Inspect
-            Transform buildingOwner;
-            DaggerfallStaticBuildings buildings = GetBuildings(hit.transform, out buildingOwner);
-            StaticBuilding building;
-            if (buildings && buildings.HasHit(hit.point, out building))
+            DaggerfallLadder ladder = hit.transform.GetComponent<DaggerfallLadder>();
+            if (ladder == null)
+                ladder = hit.transform.GetComponentInParent<DaggerfallLadder>();
+            if (ladder != null)
             {
-                prompt = XboxButtonNames.FormatPrompt(btn, "Inspect");
-                return PlayerActivateModes.Info;
-            }
-
-            // Furniture / misc activables
-            if (hit.transform.GetComponent<DaggerfallLadder>() || hit.transform.GetComponent<DaggerfallBookshelf>()
-                || hit.transform.GetComponent<IPlayerActivable>() != null)
-            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
                 prompt = XboxButtonNames.FormatPrompt(btn, "Activate");
                 return PlayerActivateModes.Grab;
             }
 
-            // Default grab / interact
-            prompt = XboxButtonNames.FormatPrompt(btn, "Interact");
+            IPlayerActivable playerActivable = hit.transform.GetComponent<IPlayerActivable>();
+            if (playerActivable == null)
+                playerActivable = hit.transform.GetComponentInParent<IPlayerActivable>();
+            if (playerActivable != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, VerbForActivable(playerActivable));
+                return PlayerActivateModes.Grab;
+            }
+
             return PlayerActivateModes.Grab;
+        }
+
+        static string VerbForLoot(DaggerfallLoot loot)
+        {
+            if (loot == null)
+                return "Open";
+            if (loot.ContainerType == LootContainerTypes.CorpseMarker)
+                return "Loot";
+            if (loot.ContainerType == LootContainerTypes.ShopShelves
+                || loot.ContainerType == LootContainerTypes.HouseContainers
+                || loot.ContainerImage == InventoryContainerImages.Chest)
+                return "Open";
+            if (loot.ContainerType == LootContainerTypes.RandomTreasure
+                || loot.ContainerType == LootContainerTypes.DroppedLoot
+                || loot.ContainerImage == InventoryContainerImages.Ground)
+                return "Pick up";
+            return "Open";
+        }
+
+        static string VerbForActivable(IPlayerActivable activable)
+        {
+            if (activable is DungeonAdventurerNote)
+                return "Read";
+            return "Activate";
         }
 
         /// <summary>

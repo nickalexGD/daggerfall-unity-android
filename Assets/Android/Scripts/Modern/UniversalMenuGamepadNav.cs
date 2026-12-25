@@ -375,6 +375,17 @@ namespace DaggerfallWorkshop.Game
             BaseScreenComponent next;
             if (window is DaggerfallPauseOptionsWindow)
                 next = FindPauseNext(focusables, focused, dx, dy);
+            else if (window is DaggerfallStartWindow)
+            {
+                // Main menu is a vertical stack — Left/Right must not jump Up/Down.
+                // Only allow horizontal moves when a true same-row neighbor exists.
+                if (dx != 0 && dy == 0)
+                    next = FindStartHorizontal(focusables, focused, dx);
+                else if (dy != 0)
+                    next = FindPauseNext(focusables, focused, 0, dy);
+                else
+                    next = null;
+            }
             else
                 next = GamepadMenuNavigator.FindNext(focusables, focused, dx, dy, wrap: false);
             if (next == null)
@@ -383,6 +394,45 @@ namespace DaggerfallWorkshop.Game
             focused = next;
             window.SetFocus(focused);
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>
+        /// Start-menu Left/Right: only move when a neighbor shares the same row.
+        /// Prevents D-pad Left/Right from selecting the next vertical button.
+        /// </summary>
+        static BaseScreenComponent FindStartHorizontal(List<BaseScreenComponent> list, BaseScreenComponent current, int dx)
+        {
+            if (list == null || current == null || dx == 0)
+                return null;
+
+            Vector2 origin = GamepadMenuNavigator.GetCenter(current);
+            float rowSlop = Mathf.Max(10f, current.Size.y * 0.85f);
+            BaseScreenComponent best = null;
+            float bestScore = float.MaxValue;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                BaseScreenComponent c = list[i];
+                if (c == null || c == current || !c.Enabled)
+                    continue;
+                Vector2 center = GamepadMenuNavigator.GetCenter(c);
+                float ddx = center.x - origin.x;
+                float ddy = center.y - origin.y;
+                if (Mathf.Abs(ddy) > rowSlop)
+                    continue;
+                if (dx > 0 && ddx <= 2f)
+                    continue;
+                if (dx < 0 && ddx >= -2f)
+                    continue;
+                float score = Mathf.Abs(ddx) + Mathf.Abs(ddy) * 0.35f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = c;
+                }
+            }
+
+            return best;
         }
 
         /// <summary>
@@ -490,6 +540,12 @@ namespace DaggerfallWorkshop.Game
             // A — activate
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
+                // Buttonless click-to-close parchment (intro scroll, notes): leave A for
+                // DaggerfallMessageBox.Update so "[A] Continue" actually dismisses.
+                DaggerfallMessageBox msgBox = window as DaggerfallMessageBox;
+                if (msgBox != null && msgBox.ClickAnywhereToClose && !(focused is Button))
+                    return;
+
                 DaggerfallQuestJournalWindow journalActivate = window as DaggerfallQuestJournalWindow;
                 if (journalActivate != null)
                     journalActivate.ModernActivateFocused();
@@ -502,9 +558,25 @@ namespace DaggerfallWorkshop.Game
             // B — back / close. Skip AllowCancel popups (DaggerfallPopupWindow already closes on GetBackButtonUp).
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
+                // Update overlay owns B while visible — never pop the title/start window behind it
+                // (that white-screens the UI stack after "You're up to date!").
+                if (GitHubReleaseUpdater.Instance != null && GitHubReleaseUpdater.Instance.IsOverlayVisible)
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                    if (InputManager.Instance != null)
+                        InputManager.Instance.ConsumeBackButton();
+                    return;
+                }
+
                 DaggerfallPopupWindow popup = window as DaggerfallPopupWindow;
                 if (popup != null && popup.AllowCancel)
                     return;
+                // Never CloseWindow() the root title screen — nothing sits under it
+                if (window is DaggerfallStartWindow)
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                    return;
+                }
                 TryClose(window);
                 if (InputManager.Instance != null)
                     InputManager.Instance.ConsumeBackButton();

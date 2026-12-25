@@ -274,7 +274,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Compact mid-fight recall tag, max ~34 chars. Example: "Steel+ · Immune: Magic"
+        /// Compact mid-fight recall tag, max ~34 chars. Example: "Steel+ / Immune: Magic"
         /// </summary>
         public static string BuildTargetBarTag(MobileTypes type)
         {
@@ -288,18 +288,18 @@ namespace DaggerfallWorkshop.Game
                 string chip = immunes[0];
                 if (chip.StartsWith("Immune: "))
                     chip = "Immune: " + chip.Substring("Immune: ".Length);
-                string candidate = sb.ToString() + " · " + chip;
+                string candidate = sb.ToString() + " / " + chip;
                 if (candidate.Length <= 34)
                 {
-                    sb.Append(" · ").Append(chip);
+                    sb.Append(" / ").Append(chip);
                 }
                 else
                 {
                     // Fall back to shorter form.
                     string shortChip = chip.Replace("Immune: ", "Imm:");
-                    candidate = sb.ToString() + " · " + shortChip;
+                    candidate = sb.ToString() + " / " + shortChip;
                     if (candidate.Length <= 34)
-                        sb.Append(" · ").Append(shortChip);
+                        sb.Append(" / ").Append(shortChip);
                 }
             }
 
@@ -341,7 +341,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             if (!string.IsNullOrEmpty(metalPart) && !string.IsNullOrEmpty(immunePart))
-                return metalPart + " · " + immunePart;
+                return metalPart + " / " + immunePart;
             if (!string.IsNullOrEmpty(metalPart))
                 return metalPart;
             if (!string.IsNullOrEmpty(immunePart))
@@ -372,7 +372,7 @@ namespace DaggerfallWorkshop.Game
             if (metal == WeaponMaterialTypes.None || metal == WeaponMaterialTypes.Iron)
                 sb.Append("Common arms will wound it.");
             else
-                sb.Append("Bring ").Append(FormatWeaponTier(metal)).Append(" weapons — lesser metal glances away.");
+                sb.Append("Bring ").Append(FormatWeaponTier(metal)).Append(" weapons - lesser metal glances away.");
 
             List<string> immunes = GetImmunityLabels(type);
             List<string> resists = GetResistanceLabels(type);
@@ -429,12 +429,12 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(s) || s.Length <= max)
                 return s ?? string.Empty;
-            if (max <= 1)
-                return "…";
-            return s.Substring(0, max - 1) + "…";
+            if (max <= 3)
+                return new string('.', Mathf.Max(1, max));
+            return s.Substring(0, max - 3) + "...";
         }
 
-        // ── Progressive Combat Intel (real MobileEnemy / EnemyEntity fields) ──
+        // Progressive Combat Intel (real MobileEnemy / EnemyEntity fields)
 
         public static bool IsClassEnemy(MobileTypes type)
         {
@@ -551,14 +551,11 @@ namespace DaggerfallWorkshop.Game
             line2 = string.Empty;
             line3 = string.Empty;
 
-            int enc = BestiaryStore.GetEncounters(type);
-            int kills = BestiaryStore.GetKills(type);
-
             if (tier == BestiaryStore.CombatIntelTier.Tier0)
             {
                 line1 = "Level: ???   HP: ???";
                 line2 = "Damage: ???";
-                line3 = "Fight more to uncover combat stats, or consult a scholar for weaknesses.";
+                line3 = "Unknown - observe more in combat";
                 return;
             }
 
@@ -579,37 +576,32 @@ namespace DaggerfallWorkshop.Game
                 if (hpScale != null)
                     hpPart = "HP scales";
                 else
-                    hpPart = string.Format("HP {0}–{1}", minHp, maxHp);
+                    hpPart = string.Format("HP {0}-{1}", minHp, maxHp);
             }
             else
             {
                 hpPart = "HP ???";
             }
 
-            line1 = levelPart + " · " + hpPart;
+            line1 = levelPart + " - " + hpPart;
 
             if (tier == BestiaryStore.CombatIntelTier.Tier1)
             {
-                int needEnc = Mathf.Max(0, BestiaryStore.EncountersToAutoStudy - enc);
-                int needKill = Mathf.Max(0, BestiaryStore.KillsToAutoStudy - kills);
-                line2 = string.Format("Damage: ??? ({0} encounters or {1} kills)",
-                    BestiaryStore.EncountersToAutoStudy, BestiaryStore.KillsToAutoStudy);
-                line3 = needEnc > 0 || needKill > 0
-                    ? string.Format("Need {0} more fights or {1} more kills for damage intel.", needEnc, needKill)
-                    : string.Empty;
+                line2 = "Damage: ???";
+                line3 = "Unknown - observe more in combat";
                 return;
             }
 
             // Tier 2+: Damage + special notes
             int minDmg, maxDmg;
             if (TryGetDamageRange(type, out minDmg, out maxDmg))
-                line2 = string.Format("DMG {0}–{1}", minDmg, maxDmg);
+                line2 = string.Format("DMG {0}-{1}", minDmg, maxDmg);
             else
                 line2 = IsClassEnemy(type) ? "DMG (weapon)" : "DMG ???";
 
             List<string> specials = GetCombatSpecialNotes(type);
             if (specials.Count > 0)
-                line3 = string.Join(" · ", specials.ToArray());
+                line3 = string.Join(" / ", specials.ToArray());
             else if (tier == BestiaryStore.CombatIntelTier.Tier3)
                 line3 = "Mastered through battle.";
             else

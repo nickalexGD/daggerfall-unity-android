@@ -22,8 +22,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         const float RowHeight = 16f;
         const float RowGap = 3f;
         const int MaxVisibleRows = 4;
-        const float PortraitFrameSize = 64f;
-        const float PortraitPad = 4f;
+        const float PortraitFrameSize = 72f;
+        const float PortraitPad = 1f;
+        const float IntelBlockH = 28f;
+        const float CardBottomPad = 3f;
+        const float PromptH = 11f;
 
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.95f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
@@ -146,8 +149,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 CloseWindow();
             };
 
-            float contentTop = 28f;
-            float contentBottom = height - 14f;
+            float contentTop = 26f;
+            float contentBottom = height - PromptH - CardBottomPad;
             float contentH = contentBottom - contentTop;
             float leftW = Mathf.Floor(width * 0.40f) - 6f;
             float rightW = width - leftW - 20f;
@@ -170,7 +173,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             listHost = new Panel
             {
                 Position = new Vector2(0, listTop),
-                Size = new Vector2(leftW, Mathf.Max(90f, contentH - listTop - scrollRowH)),
+                Size = new Vector2(leftW, Mathf.Max(40f, contentH - listTop - scrollRowH)),
                 BackgroundColor = Color.clear,
             };
             leftColumn.Components.Add(listHost);
@@ -181,7 +184,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 leftColumn,
                 new Rect(leftW - 30, contentH - 11, 13, 10),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) =>
@@ -193,7 +196,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollDownBtn = ModernMenuStyle.MakeButton(
                 leftColumn,
                 new Rect(leftW - 15, contentH - 11, 13, 10),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) =>
@@ -214,8 +217,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             BuildDetailHeader(rightW, contentH);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.58f);
-            promptLabel.Size = new Vector2(width - 16, 10);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            promptLabel.Size = new Vector2(width - 16, PromptH);
 
             built = true;
             Rebuild();
@@ -288,24 +291,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildDetailHeader(float rightW, float contentH)
         {
-            float nameWidth = rightW - PortraitFrameSize - 18f;
+            float nameWidth = rightW - PortraitFrameSize - 14f;
 
-            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 4), string.Empty, ModernMenuStyle.GoldSoft, 0.82f);
-            detailNameLabel.Size = new Vector2(nameWidth, 12);
+            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.78f);
+            detailNameLabel.Size = new Vector2(nameWidth, 11);
 
-            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 16), string.Empty, AmberText, 0.58f);
-            immunityPillLabel.Size = new Vector2(nameWidth, 10);
+            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 14), string.Empty, AmberText, 0.54f);
+            immunityPillLabel.Size = new Vector2(nameWidth, 9);
 
-            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 26), string.Empty, AmberText, 0.56f);
-            detailBadgeLabel.Size = new Vector2(nameWidth, 9);
+            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 23), string.Empty, AmberText, 0.52f);
+            detailBadgeLabel.Size = new Vector2(nameWidth, 8);
 
-            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 35), string.Empty, ModernMenuStyle.MutedText, 0.56f);
-            detailTallyLabel.Size = new Vector2(nameWidth, 9);
+            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 31), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            detailTallyLabel.Size = new Vector2(nameWidth, 8);
+            detailTallyLabel.WrapText = true;
+            detailTallyLabel.WrapWords = true;
+            detailTallyLabel.MaxWidth = (int)nameWidth;
 
-            // Portrait frame — top-right charcoal recess, gold border, ScaleToFit (never stretched).
+            // Portrait fills its gold frame: larger recess, 1px pad, ScaleToFit (never stretched).
             portraitFrame = new Panel
             {
-                Position = new Vector2(rightW - PortraitFrameSize - 6f, 5f),
+                Position = new Vector2(rightW - PortraitFrameSize - 4f, 3f),
                 Size = new Vector2(PortraitFrameSize, PortraitFrameSize),
                 BackgroundColor = PortraitRecess,
             };
@@ -322,57 +328,61 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             portraitFrame.Components.Add(portraitImage);
 
-            // Weakness / body block sits below the portrait with a clear gap.
-            float bodyTop = PortraitFrameSize + 12f;
+            // Weapon sits left of the portrait so the block below can stay short.
+            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.GoldSoft, 0.54f);
+            detailTierLabel.Size = new Vector2(nameWidth, 9);
 
-            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.GoldSoft, 0.62f);
-            detailTierLabel.Size = new Vector2(rightW - 16, 10);
+            // Reserve Combat Intel at the bottom of the card; never push it past contentH.
+            float intelTop = contentH - IntelBlockH - 2f;
+            if (intelTop < 0f)
+                intelTop = 0f;
 
-            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ImmunePillColor, 0.6f);
-            detailImmuneLine.Size = new Vector2(rightW - 16, 10);
+            float bodyTop = PortraitFrameSize + 5f;
+            float midBudget = Mathf.Max(0f, intelTop - bodyTop - 2f);
+            float pillH = 8f;
+            float notesY = bodyTop + pillH * 3f;
+            float notesH = Mathf.Max(0f, intelTop - notesY - 2f);
 
-            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 21), string.Empty, ResistPillColor, 0.6f);
-            detailResistLine.Size = new Vector2(rightW - 16, 10);
+            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ImmunePillColor, 0.52f);
+            detailImmuneLine.Size = new Vector2(rightW - 12, pillH);
 
-            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 31), string.Empty, WeakPillColor, 0.6f);
-            detailWeakLine.Size = new Vector2(rightW - 16, 10);
+            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop + pillH), string.Empty, ResistPillColor, 0.52f);
+            detailResistLine.Size = new Vector2(rightW - 12, pillH);
 
-            // Legacy combined chip line kept disabled — replaced by colored Imm/Resist/Weak pills.
-            detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            detailResistsLabel.Size = new Vector2(rightW - 16, 18);
+            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop + pillH * 2f), string.Empty, WeakPillColor, 0.52f);
+            detailWeakLine.Size = new Vector2(rightW - 12, pillH);
+
+            // Legacy combined chip line kept disabled - replaced by colored Imm/Resist/Weak pills.
+            detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.52f);
+            detailResistsLabel.Size = new Vector2(rightW - 12, 10);
             detailResistsLabel.Enabled = false;
 
-            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 42), string.Empty, ModernMenuStyle.BodyText, 0.58f);
-            detailNotesLabel.Size = new Vector2(rightW - 16, 16);
-            detailNotesLabel.WrapText = true;
-            detailNotesLabel.WrapWords = true;
-            detailNotesLabel.MaxWidth = (int)(rightW - 16);
+            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, notesY), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+            detailNotesLabel.Size = new Vector2(rightW - 12, Mathf.Max(1f, notesH));
+            detailNotesLabel.WrapText = notesH >= 8f;
+            detailNotesLabel.WrapWords = notesH >= 8f;
+            detailNotesLabel.MaxWidth = (int)(rightW - 12);
+            detailNotesLabel.Enabled = notesH >= 8f;
 
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.62f);
-            detailBodyLabel.Size = new Vector2(rightW - 16, 36);
+            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.54f);
+            detailBodyLabel.Size = new Vector2(rightW - 12, Mathf.Max(8f, midBudget));
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
-            detailBodyLabel.MaxWidth = (int)(rightW - 16);
+            detailBodyLabel.MaxWidth = (int)(rightW - 12);
 
-            // Combat Intel — 2-3 spaced lines below weakness/mystery block (never crowds portrait).
-            float intelTop = contentH - 46f;
-            if (intelTop < bodyTop + 52f)
-                intelTop = bodyTop + 52f;
+            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.58f);
+            combatIntelHeader.Size = new Vector2(rightW - 12, 7);
 
-            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.78f);
-            combatIntelHeader.Size = new Vector2(rightW - 16, 10);
+            combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 7), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+            combatIntelLine1.Size = new Vector2(rightW - 12, 7);
 
-            combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            combatIntelLine1.Size = new Vector2(rightW - 16, 10);
+            combatIntelLine2 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 14), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+            combatIntelLine2.Size = new Vector2(rightW - 12, 7);
 
-            combatIntelLine2 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 21), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            combatIntelLine2.Size = new Vector2(rightW - 16, 10);
-
-            combatIntelLine3 = ModernMenuStyle.Label(detailPanel, new Vector2(8, intelTop + 31), string.Empty, ModernMenuStyle.MutedText, 0.56f);
-            combatIntelLine3.Size = new Vector2(rightW - 16, 11);
-            combatIntelLine3.WrapText = true;
-            combatIntelLine3.WrapWords = true;
-            combatIntelLine3.MaxWidth = (int)(rightW - 16);
+            combatIntelLine3 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 21), string.Empty, ModernMenuStyle.MutedText, 0.46f);
+            combatIntelLine3.Size = new Vector2(rightW - 12, 7);
+            combatIntelLine3.WrapText = false;
+            combatIntelLine3.MaxWidth = (int)(rightW - 12);
         }
 
         public override void OnPush()
@@ -752,11 +762,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             MobileTypes type = visible[focusIndex];
             BestiaryStore.CreatureState state = BestiaryStore.GetState(type);
             BestiaryStore.CombatIntelTier intelTier = BestiaryStore.GetCombatIntelTier(type);
-            int enc = BestiaryStore.GetEncounters(type);
-            int kills = BestiaryStore.GetKills(type);
             bool mastered = BestiaryStore.IsMastered(type);
 
-            float nameWidth = detailPanel.Size.x - PortraitFrameSize - 18f;
+            float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
             // Fixed-width title left of portrait — truncate so names never touch the frame.
             int maxChars = Mathf.Max(8, Mathf.FloorToInt(nameWidth / 4.2f));
             string title = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), mastered ? maxChars - 4 : maxChars);
@@ -769,12 +777,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 if (BestiaryEnemyData.HasTrueImmunity(type))
                 {
-                    immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), 42);
+                    immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), maxChars);
                     immunityPillLabel.TextColor = ImmunePillColor;
                 }
                 else
                 {
-                    immunityPillLabel.Text = "Logged quietly - resist / weakness only";
+                    immunityPillLabel.Text = BestiaryData.Truncate("Logged quietly - resist / weakness only", maxChars);
                     immunityPillLabel.TextColor = ResistPillColor;
                 }
             }
@@ -795,7 +803,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBadgeLabel.TextColor = AmberText;
             }
 
-            detailTallyLabel.Text = string.Format("Encounters: {0}  Slain: {1}", enc, kills);
+            if (mastered)
+                detailTallyLabel.Text = "Known";
+            else if (state == BestiaryStore.CreatureState.Studied)
+                detailTallyLabel.Text = "Catalogued";
+            else
+                detailTallyLabel.Text = "Unknown";
 
             // Portrait stays visible for Unstudied — you've seen them in the field.
             SetPortrait(BestiaryEnemyData.GetPortrait(type));
@@ -815,7 +828,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTierLabel.Text = string.Empty;
                 detailNotesLabel.Text = string.Empty;
                 detailBodyLabel.Text =
-                    "Encountered in the field. Visit a Mages Guild, Temple, or Bookshop scholar, or fight until combat intel unlocks details.";
+                    "Unknown - observe more in combat. A Mages Guild, Temple, or Bookshop scholar may know its nature.";
                 return;
             }
 
@@ -823,13 +836,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailBodyLabel.Text = string.Empty;
             detailTierLabel.Enabled = true;
             detailResistsLabel.Enabled = false;
-            detailNotesLabel.Enabled = true;
+            detailNotesLabel.Enabled = detailNotesLabel.Size.y >= 8f;
 
-            detailTierLabel.Text = "Weapon: " + BestiaryData.GetWeaponTierLabel(type);
+            detailTierLabel.Text = BestiaryData.Truncate("Weapon: " + BestiaryData.GetWeaponTierLabel(type), maxChars);
             ApplyTolerancePills(type);
 
-            // Keep tactical notes short so Combat Intel below stays uncrowded.
-            detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), 96);
+            // Keep tactical notes short so Combat Intel below stays inside the card.
+            int noteCap = detailNotesLabel != null ? Mathf.Max(28, Mathf.FloorToInt(detailNotesLabel.Size.x / 3.2f) * 2) : 56;
+            detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), noteCap);
         }
 
         void ClearTolerancePills()
@@ -900,8 +914,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (combatIntelLine3 != null)
             {
-                combatIntelLine3.Enabled = visibleIntel && !string.IsNullOrEmpty(line3);
-                combatIntelLine3.Text = line3 ?? string.Empty;
+                string clipped = BestiaryData.Truncate(line3 ?? string.Empty, 42);
+                combatIntelLine3.Enabled = visibleIntel && !string.IsNullOrEmpty(clipped);
+                combatIntelLine3.Text = clipped;
             }
         }
 
