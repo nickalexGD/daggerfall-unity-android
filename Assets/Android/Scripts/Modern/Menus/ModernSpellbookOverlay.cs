@@ -25,6 +25,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailTitle;
         TextLabel detailBody;
         TextLabel promptLabel;
+        TextLabel scrollRangeLabel;
+        Button closeBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
+        Button equipBtn;
+        Button pinBtn;
+        Button deleteBtn;
+        Button confirmDeleteBtn;
+        Button cancelDeleteBtn;
         readonly List<Button> spellButtons = new List<Button>();
         readonly List<TextLabel> costPills = new List<TextLabel>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
@@ -33,6 +42,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         const int VisibleRows = 10;
         bool modernBuilt;
         bool confirmDelete;
+
+        public bool IsUsingClassicFallback
+        {
+            get { return buyMode; }
+        }
 
         public ModernSpellbookOverlay(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null, bool buyMode = false)
             : base(uiManager, previous, buyMode)
@@ -61,13 +75,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 4), "Spellbook", ModernMenuStyle.GoldSoft, 0.85f);
 
+            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.5f;
+            closeBtn.OnMouseClick += (s, p) => CloseModern();
+
             float leftW = width * 0.56f - 10f;
             float rightW = width * 0.44f - 10f;
 
             listPanel = new Panel
             {
                 Position = new Vector2(6, 18),
-                Size = new Vector2(leftW, height - 36),
+                Size = new Vector2(leftW, height - 50),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             card.Components.Add(listPanel);
@@ -82,11 +100,60 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.45f);
             card.Components.Add(detailPanel);
 
-            detailTitle = ModernMenuStyle.Label(detailPanel, new Vector2(4, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.75f);
-            detailBody = ModernMenuStyle.Label(detailPanel, new Vector2(4, 16), string.Empty, ModernMenuStyle.BodyText, 0.62f);
+            detailTitle = ModernMenuStyle.Label(detailPanel, new Vector2(4, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
+            detailBody = ModernMenuStyle.Label(detailPanel, new Vector2(4, 15), string.Empty, ModernMenuStyle.BodyText, 0.55f);
             detailBody.WrapText = true;
             detailBody.WrapWords = true;
             detailBody.MaxWidth = (int)(rightW - 8);
+
+            float detailBtnW = rightW - 8f;
+            float detailBtnH = 11f;
+            float detailBtnY = detailPanel.Size.y - 36f;
+            equipBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY, detailBtnW, detailBtnH), "Equip", new Color(0.12f, 0.18f, 0.12f, 0.95f));
+            equipBtn.Label.TextScale = 0.5f;
+            equipBtn.OnMouseClick += (s, p) =>
+            {
+                if (!confirmDelete)
+                    EquipFocused();
+            };
+
+            pinBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "Pin to Wheel", new Color(0.12f, 0.14f, 0.22f, 0.95f));
+            pinBtn.Label.TextScale = 0.5f;
+            pinBtn.OnMouseClick += (s, p) =>
+            {
+                if (!confirmDelete)
+                    PinFocused();
+            };
+
+            deleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "Delete", new Color(0.2f, 0.1f, 0.1f, 0.95f));
+            deleteBtn.Label.TextScale = 0.5f;
+            deleteBtn.OnMouseClick += (s, p) => RequestDeleteFocused();
+
+            confirmDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 12f, detailBtnW, detailBtnH), "Confirm", new Color(0.28f, 0.1f, 0.1f, 0.95f));
+            confirmDeleteBtn.Label.TextScale = 0.5f;
+            confirmDeleteBtn.Enabled = false;
+            confirmDeleteBtn.OnMouseClick += (s, p) => RequestDeleteFocused();
+
+            cancelDeleteBtn = ModernMenuStyle.MakeButton(detailPanel, new Rect(4, detailBtnY + 24f, detailBtnW, detailBtnH), "Cancel", new Color(0.14f, 0.14f, 0.18f, 0.95f));
+            cancelDeleteBtn.Label.TextScale = 0.5f;
+            cancelDeleteBtn.Enabled = false;
+            cancelDeleteBtn.OnMouseClick += (s, p) =>
+            {
+                confirmDelete = false;
+                RefreshPrompt();
+                RefreshActionButtons();
+            };
+
+            float scrollY = 18f + (height - 50f) + 1f;
+            scrollUpBtn = ModernMenuStyle.MakeButton(card, new Rect(6, scrollY, 16, 12), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.OnMouseClick += (s, p) => ScrollSpells(-1);
+
+            scrollRangeLabel = ModernMenuStyle.Label(card, new Vector2(24, scrollY + 2), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(card, new Rect(leftW - 10, scrollY, 16, 12), "▼", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.OnMouseClick += (s, p) => ScrollSpells(1);
 
             promptBar = new Panel
             {
@@ -95,12 +162,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = ModernMenuStyle.PromptBg
             };
             card.Components.Add(promptBar);
-            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, 0.6f);
+            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, 0.55f);
 
             for (int i = 0; i < VisibleRows; i++)
             {
-                float y = 2 + i * 14f;
-                Button row = DaggerfallUI.AddButton(new Rect(2, y, leftW - 4, 13), listPanel);
+                float y = 2 + i * 11.5f;
+                Button row = DaggerfallUI.AddButton(new Rect(2, y, leftW - 4, 11), listPanel);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -109,8 +176,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     RefreshList();
                     RefreshDetail();
                 };
-                TextLabel name = ModernMenuStyle.Label(row, new Vector2(2, 2), string.Empty, ModernMenuStyle.BodyText, 0.65f);
-                TextLabel pill = ModernMenuStyle.Label(row, new Vector2(leftW - 42, 2), string.Empty, Color.white, 0.6f);
+                TextLabel name = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.58f);
+                TextLabel pill = ModernMenuStyle.Label(row, new Vector2(leftW - 42, 1), string.Empty, Color.white, 0.52f);
                 spellButtons.Add(row);
                 costPills.Add(pill);
                 row.Tag = name;
@@ -156,13 +223,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.Update();
 
             RefreshPrompt();
+            RefreshActionButtons();
+            RefreshScrollChrome();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
                 // Touch uses row buttons; still allow B/back close
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                 {
-                    CloseModern();
+                    if (confirmDelete)
+                    {
+                        confirmDelete = false;
+                        RefreshPrompt();
+                        RefreshActionButtons();
+                    }
+                    else
+                        CloseModern();
                 }
                 return;
             }
@@ -188,6 +264,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     confirmDelete = false;
                     RefreshPrompt();
+                    RefreshActionButtons();
                 }
                 else
                 {
@@ -212,6 +289,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     confirmDelete = false;
                     RefreshPrompt();
+                    RefreshActionButtons();
                 }
                 else
                 {
@@ -240,6 +318,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             EnsureVisible();
             RefreshList();
             RefreshDetail();
+            RefreshScrollChrome();
+            RefreshActionButtons();
         }
 
         void EnsureVisible()
@@ -255,6 +335,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (focusIndex >= scrollOffset + VisibleRows)
                 scrollOffset = focusIndex - VisibleRows + 1;
             scrollOffset = Mathf.Clamp(scrollOffset, 0, Mathf.Max(0, spells.Length - VisibleRows));
+        }
+
+        void ScrollSpells(int delta)
+        {
+            EffectBundleSettings[] spells = GetSpellArray();
+            if (spells.Length <= VisibleRows)
+                return;
+            scrollOffset = Mathf.Clamp(scrollOffset + delta, 0, Mathf.Max(0, spells.Length - VisibleRows));
+            if (focusIndex < scrollOffset)
+                focusIndex = scrollOffset;
+            if (focusIndex >= scrollOffset + VisibleRows)
+                focusIndex = Mathf.Min(spells.Length - 1, scrollOffset + VisibleRows - 1);
+            EnsureVisible();
+            RefreshList();
+            RefreshDetail();
+            RefreshScrollChrome();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         void RefreshList()
@@ -293,6 +390,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 row.BackgroundColor = idx == focusIndex ? ModernMenuStyle.FocusFill : Color.clear;
             }
+            RefreshScrollChrome();
         }
 
         void RefreshDetail()
@@ -302,6 +400,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailTitle.Text = "No Spells";
                 detailBody.Text = "Learn spells from guilds, or craft them at a Spellmaker.";
+                RefreshActionButtons();
                 return;
             }
 
@@ -338,6 +437,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
             detailBody.Text = sb.ToString();
+            RefreshActionButtons();
         }
 
         static string FormatTarget(TargetTypes t)
@@ -369,12 +469,56 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                     "A Confirm Delete  ·  B Cancel",
-                    "Tap Confirm / Cancel");
+                    "Confirm  ·  Cancel  ·  Close");
                 return;
             }
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "A Equip (LB Quick-Cast)  ·  Y Pin Wheel  ·  X Delete  ·  B Close",
-                "Equip  ·  Pin  ·  Delete  ·  Close");
+                "Equip  ·  Pin  ·  Delete  ·  ▲▼  ·  Close");
+        }
+
+        void RefreshActionButtons()
+        {
+            if (!modernBuilt)
+                return;
+            EffectBundleSettings[] spells = GetSpellArray();
+            bool hasSpell = spells.Length > 0 && focusIndex >= 0 && focusIndex < spells.Length;
+            if (equipBtn != null)
+                equipBtn.Enabled = hasSpell && !confirmDelete;
+            if (pinBtn != null)
+                pinBtn.Enabled = hasSpell && !confirmDelete;
+            if (deleteBtn != null)
+                deleteBtn.Enabled = hasSpell && !confirmDelete;
+            if (confirmDeleteBtn != null)
+                confirmDeleteBtn.Enabled = confirmDelete;
+            if (cancelDeleteBtn != null)
+                cancelDeleteBtn.Enabled = confirmDelete;
+        }
+
+        void RefreshScrollChrome()
+        {
+            if (!modernBuilt)
+                return;
+            EffectBundleSettings[] spells = GetSpellArray();
+            int count = spells.Length;
+            bool canScroll = count > VisibleRows;
+            if (scrollUpBtn != null)
+                scrollUpBtn.Enabled = canScroll && scrollOffset > 0;
+            if (scrollDownBtn != null)
+                scrollDownBtn.Enabled = canScroll && scrollOffset + VisibleRows < count;
+            if (scrollRangeLabel != null)
+            {
+                if (count <= 0)
+                    scrollRangeLabel.Text = string.Empty;
+                else if (!canScroll)
+                    scrollRangeLabel.Text = string.Format("{0} spells", count);
+                else
+                {
+                    int first = scrollOffset + 1;
+                    int last = Mathf.Min(count, scrollOffset + VisibleRows);
+                    scrollRangeLabel.Text = string.Format("{0}–{1} of {2}", first, last, count);
+                }
+            }
         }
 
         void EquipFocused()
@@ -443,6 +587,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 confirmDelete = true;
                 RefreshPrompt();
+                RefreshActionButtons();
                 return;
             }
 

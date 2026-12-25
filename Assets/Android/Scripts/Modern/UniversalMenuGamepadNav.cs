@@ -149,13 +149,15 @@ namespace DaggerfallWorkshop.Game
             if (top is ModernContractBoardWindow)
                 return false;
             // Modern Android menu overlays own their own A/B / D-Pad handlers
-            if (top is ModernSpellbookOverlay)
+            ModernSpellbookOverlay spellbook = top as ModernSpellbookOverlay;
+            if (spellbook != null && !spellbook.IsUsingClassicFallback)
                 return false;
             if (top is ModernSpellmakerOverlay)
                 return false;
             if (top is ModernRestWaitOverlay)
                 return false;
-            if (top is ModernCharacterStatusWindow)
+            ModernCharacterStatusWindow characterStatus = top as ModernCharacterStatusWindow;
+            if (characterStatus != null && !characterStatus.IsUsingClassicFallback)
                 return false;
             if (top is ModernSaveLoadOverlay)
                 return false;

@@ -23,9 +23,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         Panel modernRoot;
         Panel card;
-        TextLabel tabLabel;
         TextLabel bodyLabel;
         TextLabel promptLabel;
+        Button closeBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
+        readonly Button[] tabButtons = new Button[3];
         Panel hpTrack, hpFill, mpTrack, mpFill, fatTrack, fatFill, encTrack, encFill;
         TextLabel vitalsLabel;
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
@@ -33,6 +36,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool classicMode;
         bool modernBuilt;
         int scroll;
+        int bodyLineCount;
+
+        public bool IsUsingClassicFallback
+        {
+            get { return classicMode || HasStatsRollout(); }
+        }
 
         public ModernCharacterStatusWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -59,6 +68,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         bool HasStatsRollout()
         {
+            if (NativePanel == null)
+                return false;
             for (int i = 0; i < NativePanel.Components.Count; i++)
             {
                 if (NativePanel.Components[i] is StatsRollout)
@@ -89,11 +100,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             modernRoot.Components.Add(card);
 
             PlayerEntity pe = GameManager.Instance.PlayerEntity;
-            ModernMenuStyle.Label(card, new Vector2(8, 3),
+            TextLabel nameLabel = ModernMenuStyle.Label(card, new Vector2(8, 3),
                 string.Format("{0}  ·  Lvl {1}", pe != null ? pe.Name : "Character", pe != null ? pe.Level : 0),
-                ModernMenuStyle.GoldSoft, 0.8f);
+                ModernMenuStyle.GoldSoft, 0.72f);
+            nameLabel.MaxWidth = (int)(width - 62);
 
-            tabLabel = ModernMenuStyle.Label(card, new Vector2(8, 15), string.Empty, ModernMenuStyle.BodyText, 0.65f);
+            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.5f;
+            closeBtn.OnMouseClick += (s, p) => CloseModern();
+
+            string[] tabNames = { "Stats & Skills", "Effects", "Reputation" };
+            float tabGap = 3f;
+            float tabW = (width - 16f - tabGap * 2f) / 3f;
+            for (int i = 0; i < 3; i++)
+            {
+                int captured = i;
+                tabButtons[i] = ModernMenuStyle.MakeButton(
+                    card,
+                    new Rect(8f + i * (tabW + tabGap), 15, tabW, 11),
+                    tabNames[i],
+                    new Color(0.1f, 0.12f, 0.18f, 0.95f));
+                tabButtons[i].Label.TextScale = 0.48f;
+                tabButtons[i].OnMouseClick += (s, p) => SelectTab((Tab)captured);
+            }
 
             hpTrack = MakeTrack(card, new Vector2(8, 28), 90);
             hpFill = MakeFill(hpTrack, ModernMenuStyle.HpBar);
@@ -108,9 +137,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bodyLabel = ModernMenuStyle.Label(card, new Vector2(8, 58), string.Empty, ModernMenuStyle.BodyText, 0.62f);
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
-            bodyLabel.MaxWidth = (int)(width - 16);
+            bodyLabel.MaxWidth = (int)(width - 32);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            scrollUpBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 20, 58, 14, 14), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.OnMouseClick += (s, p) => ScrollBody(-1);
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 20, height - 30, 14, 14), "▼", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.OnMouseClick += (s, p) => ScrollBody(1);
+
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.52f);
             modernBuilt = true;
         }
 
@@ -197,6 +234,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.Update();
             RefreshVitals();
             RefreshPrompt();
+            RefreshTab();
+            RefreshScrollButtons();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
@@ -219,8 +258,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy) && dy != 0)
             {
-                scroll = Mathf.Max(0, scroll + dy);
-                RefreshBody();
+                ScrollBody(dy);
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
@@ -237,11 +275,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             CloseWindow();
         }
 
+        void SelectTab(Tab next)
+        {
+            if (tab == next)
+                return;
+            tab = next;
+            scroll = 0;
+            RefreshAll();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
         void CycleTab(int delta)
         {
             tab = (Tab)(((int)tab + 3 + delta) % 3);
             scroll = 0;
             RefreshAll();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void ScrollBody(int delta)
+        {
+            int maxScroll = Mathf.Max(0, bodyLineCount - 12);
+            int next = Mathf.Clamp(scroll + delta, 0, maxScroll);
+            if (next == scroll)
+                return;
+            scroll = next;
+            RefreshBody();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
@@ -251,6 +310,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshTab();
             RefreshBody();
             RefreshPrompt();
+            RefreshScrollButtons();
         }
 
         void RefreshVitals()
@@ -280,13 +340,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshTab()
         {
-            if (tabLabel == null)
+            if (!modernBuilt)
                 return;
-            tabLabel.Text = tab == Tab.StatsSkills
-                ? "▸ Stats & Skills   Effects   Reputation"
-                : (tab == Tab.Effects
-                    ? "  Stats & Skills  ▸ Effects   Reputation"
-                    : "  Stats & Skills   Effects  ▸ Reputation");
+            for (int i = 0; i < tabButtons.Length; i++)
+            {
+                if (tabButtons[i] == null)
+                    continue;
+                bool on = (int)tab == i;
+                tabButtons[i].Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+                tabButtons[i].BackgroundColor = on ? ModernMenuStyle.FocusFill : new Color(0.1f, 0.12f, 0.18f, 0.95f);
+                tabButtons[i].Label.TextColor = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+            }
         }
 
         void RefreshBody()
@@ -312,11 +376,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             string full = sb.ToString();
             string[] lines = full.Split('\n');
-            int start = Mathf.Clamp(scroll, 0, Mathf.Max(0, lines.Length - 1));
+            bodyLineCount = lines.Length;
+            int maxScroll = Mathf.Max(0, bodyLineCount - 12);
+            scroll = Mathf.Clamp(scroll, 0, maxScroll);
+            int start = scroll;
             StringBuilder view = new StringBuilder();
             for (int i = start; i < lines.Length && i < start + 12; i++)
                 view.AppendLine(lines[i]);
             bodyLabel.Text = view.ToString();
+            RefreshScrollButtons();
+        }
+
+        void RefreshScrollButtons()
+        {
+            if (!modernBuilt)
+                return;
+            int maxScroll = Mathf.Max(0, bodyLineCount - 12);
+            bool canScroll = maxScroll > 0;
+            if (scrollUpBtn != null)
+                scrollUpBtn.Enabled = canScroll && scroll > 0;
+            if (scrollDownBtn != null)
+                scrollDownBtn.Enabled = canScroll && scroll < maxScroll;
         }
 
         static void AppendStats(StringBuilder sb, PlayerEntity pe)
@@ -423,7 +503,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "LB/RB Tabs  ·  D-Pad Scroll  ·  B Close",
-                "LB/RB Tabs  ·  B Close");
+                "Tap tabs  ·  ▲▼ Scroll  ·  Close");
         }
     }
 }

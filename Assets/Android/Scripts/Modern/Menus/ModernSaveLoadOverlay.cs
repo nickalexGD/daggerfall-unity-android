@@ -26,6 +26,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel card;
         TextLabel headerLabel;
         TextLabel promptHint;
+        Button newSaveBtn;
+        Button deleteBtn;
+        Button confirmDeleteBtn;
+        Button cancelDeleteBtn;
+        Button prevPageBtn;
+        Button nextPageBtn;
+        Button closeBtn;
         readonly List<Button> cards = new List<Button>();
         readonly List<SaveCard> saves = new List<SaveCard>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
@@ -53,17 +60,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
-            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.72f);
+            headerLabel.MaxWidth = (int)(width - 62);
+            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.5f);
 
+            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = 0.5f;
+            closeBtn.OnMouseClick += (s, p) =>
+            {
+                if (confirmDelete)
+                {
+                    confirmDelete = false;
+                    RefreshPrompt();
+                    RefreshActionButtons();
+                    return;
+                }
+                CloseWindow();
+            };
+
+            // Shrink cards so the action row sits above the footer without overlapping.
             float cardW = (width - 24) / 2f;
-            float cardH = 40f;
+            float cardH = unfolded ? 34f : 32f;
+            float cardGap = 3f;
+            float cardsTop = 16f;
             for (int i = 0; i < CardsPerPage; i++)
             {
                 int col = i % 2;
                 int row = i / 2;
                 float x = 8 + col * (cardW + 8);
-                float y = 18 + row * (cardH + 4);
+                float y = cardsTop + row * (cardH + cardGap);
                 Button btn = DaggerfallUI.AddButton(new Rect(x, y, cardW, cardH), card);
                 btn.BackgroundColor = new Color(0.06f, 0.07f, 0.1f, 0.95f);
                 btn.Outline.Enabled = true;
@@ -71,18 +96,85 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int captured = i;
                 btn.OnMouseClick += (s, p) =>
                 {
+                    if (confirmDelete)
+                        return;
+                    if (saves.Count == 0 && Mode == Modes.SaveGame && captured == 0)
+                    {
+                        QuickNewSave();
+                        return;
+                    }
                     focusIndex = page * CardsPerPage + captured;
                     if (focusIndex < saves.Count)
                         ActivateFocused(false);
                     RefreshCards();
                 };
-                TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.65f);
-                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 12), string.Empty, ModernMenuStyle.BodyText, 0.55f);
-                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 22), string.Empty, ModernMenuStyle.MutedText, 0.55f);
-                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.55f);
+                TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.6f);
+                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 11), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 20), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.5f);
                 btn.Tag = new TextLabel[] { line1, line2, line3, pill };
                 cards.Add(btn);
             }
+
+            float actionY = cardsTop + 3f * (cardH + cardGap) + 1f;
+            float btnH = 12f;
+            newSaveBtn = ModernMenuStyle.MakeButton(card, new Rect(6, actionY, 62, btnH), "+ New Save", new Color(0.12f, 0.16f, 0.12f, 0.95f));
+            newSaveBtn.Label.TextScale = 0.48f;
+            newSaveBtn.OnMouseClick += (s, p) =>
+            {
+                if (Mode == Modes.SaveGame && !confirmDelete)
+                    QuickNewSave();
+            };
+
+            deleteBtn = ModernMenuStyle.MakeButton(card, new Rect(70, actionY, 46, btnH), "Delete", new Color(0.2f, 0.1f, 0.1f, 0.95f));
+            deleteBtn.Label.TextScale = 0.5f;
+            deleteBtn.OnMouseClick += (s, p) =>
+            {
+                if (confirmDelete || saves.Count == 0)
+                    return;
+                confirmDelete = true;
+                RefreshPrompt();
+                RefreshActionButtons();
+            };
+
+            confirmDeleteBtn = ModernMenuStyle.MakeButton(card, new Rect(6, actionY, 78, btnH), "Confirm Delete", new Color(0.28f, 0.1f, 0.1f, 0.95f));
+            confirmDeleteBtn.Label.TextScale = 0.48f;
+            confirmDeleteBtn.Enabled = false;
+            confirmDeleteBtn.OnMouseClick += (s, p) =>
+            {
+                if (!confirmDelete)
+                    return;
+                DoDeleteFocused();
+                confirmDelete = false;
+                RefreshPrompt();
+                RefreshActionButtons();
+            };
+
+            cancelDeleteBtn = ModernMenuStyle.MakeButton(card, new Rect(88, actionY, 50, btnH), "Cancel", new Color(0.14f, 0.14f, 0.18f, 0.95f));
+            cancelDeleteBtn.Label.TextScale = 0.5f;
+            cancelDeleteBtn.Enabled = false;
+            cancelDeleteBtn.OnMouseClick += (s, p) =>
+            {
+                confirmDelete = false;
+                RefreshPrompt();
+                RefreshActionButtons();
+            };
+
+            prevPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 108, actionY, 48, btnH), "◂ Prev", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            prevPageBtn.Label.TextScale = 0.48f;
+            prevPageBtn.OnMouseClick += (s, p) =>
+            {
+                if (!confirmDelete)
+                    ChangePage(-1);
+            };
+
+            nextPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 56, actionY, 50, btnH), "Next ▸", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            nextPageBtn.Label.TextScale = 0.48f;
+            nextPageBtn.OnMouseClick += (s, p) =>
+            {
+                if (!confirmDelete)
+                    ChangePage(1);
+            };
 
             // Keep a hidden text box so protected helpers that touch saveNameTextBox stay safe
             saveNameTextBox.Position = new Vector2(-1000, -1000);
@@ -96,6 +188,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RebuildSaves();
             RefreshHeader();
             RefreshPrompt();
+            RefreshActionButtons();
         }
 
         public override void OnPush()
@@ -124,6 +217,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RebuildSaves();
                 RefreshHeader();
                 RefreshPrompt();
+                RefreshActionButtons();
             }
         }
 
@@ -145,6 +239,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             ParentPanel.Update();
             RefreshPrompt();
+            RefreshActionButtons();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
@@ -154,6 +249,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         confirmDelete = false;
                         RefreshPrompt();
+                        RefreshActionButtons();
                     }
                     else
                         CloseWindow();
@@ -188,6 +284,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     DoDeleteFocused();
                     confirmDelete = false;
                     RefreshPrompt();
+                    RefreshActionButtons();
                 }
                 else
                 {
@@ -206,6 +303,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     confirmDelete = true;
                     RefreshPrompt();
+                    RefreshActionButtons();
                 }
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
@@ -216,6 +314,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     confirmDelete = false;
                     RefreshPrompt();
+                    RefreshActionButtons();
                 }
                 else
                 {
@@ -309,7 +408,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TextLabel[] labels = btn.Tag as TextLabel[];
                 if (idx < 0 || idx >= saves.Count)
                 {
-                    btn.Enabled = false;
+                    bool createFirst = saves.Count == 0 && Mode == Modes.SaveGame && i == 0 && page == 0;
+                    btn.Enabled = createFirst;
+                    if (createFirst)
+                    {
+                        btn.BackgroundColor = ModernMenuStyle.FocusFill;
+                        btn.Outline.Color = ModernMenuStyle.FocusGold;
+                        if (labels != null && labels.Length >= 4)
+                        {
+                            labels[0].Text = "+ Create First Save";
+                            labels[0].TextColor = ModernMenuStyle.FocusGold;
+                            labels[1].Text = "Tap to write a new manual save";
+                            labels[2].Text = string.Empty;
+                            labels[3].Text = string.Empty;
+                        }
+                    }
+                    else if (labels != null && labels.Length >= 4)
+                    {
+                        labels[0].Text = string.Empty;
+                        labels[1].Text = string.Empty;
+                        labels[2].Text = string.Empty;
+                        labels[3].Text = string.Empty;
+                    }
                     continue;
                 }
                 btn.Enabled = true;
@@ -346,6 +466,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     labels[3].TextColor = isAuto ? ModernMenuStyle.AutoPill : ModernMenuStyle.ManualPill;
                 }
             }
+            RefreshActionButtons();
         }
 
         static bool IsAutoSaveName(string name)
@@ -362,21 +483,53 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             if (confirmDelete)
             {
-                promptHint.Text = ModernMenuStyle.GamepadPrompt("A Confirm Delete  ·  B Cancel", "Confirm / Cancel");
+                promptHint.Text = ModernMenuStyle.GamepadPrompt("A Confirm Delete  ·  B Cancel", "Confirm Delete  ·  Cancel  ·  Close");
                 return;
             }
             if (Mode == Modes.SaveGame)
             {
                 promptHint.Text = ModernMenuStyle.GamepadPrompt(
                     "A Save/Overwrite  ·  Y New Manual  ·  X Delete  ·  B Back",
-                    "Save  ·  New  ·  Delete  ·  Back");
+                    "Tap slot  ·  + New Save  ·  Delete  ·  Prev/Next  ·  Close");
             }
             else
             {
                 promptHint.Text = ModernMenuStyle.GamepadPrompt(
                     "A Load  ·  X Delete  ·  LB/RB Page  ·  B Back",
-                    "Load  ·  Delete  ·  Back");
+                    "Tap slot  ·  Delete  ·  Prev/Next  ·  Close");
             }
+        }
+
+        void RefreshActionButtons()
+        {
+            if (!modernBuilt)
+                return;
+
+            int pageCount = Mathf.Max(1, (saves.Count + CardsPerPage - 1) / CardsPerPage);
+            bool hasSaves = saves.Count > 0;
+
+            if (newSaveBtn != null)
+                newSaveBtn.Enabled = Mode == Modes.SaveGame && !confirmDelete;
+            if (deleteBtn != null)
+                deleteBtn.Enabled = hasSaves && !confirmDelete;
+            if (confirmDeleteBtn != null)
+                confirmDeleteBtn.Enabled = confirmDelete;
+            if (cancelDeleteBtn != null)
+                cancelDeleteBtn.Enabled = confirmDelete;
+            if (prevPageBtn != null)
+                prevPageBtn.Enabled = !confirmDelete && page > 0;
+            if (nextPageBtn != null)
+                nextPageBtn.Enabled = !confirmDelete && page < pageCount - 1;
+            if (closeBtn != null)
+                closeBtn.Enabled = true;
+
+            // Hide confirm pair unless needed so they don't cover New/Delete.
+            if (confirmDeleteBtn != null)
+                confirmDeleteBtn.Enabled = confirmDelete;
+            if (newSaveBtn != null && confirmDelete)
+                newSaveBtn.Enabled = false;
+            if (deleteBtn != null && confirmDelete)
+                deleteBtn.Enabled = false;
         }
 
         void ActivateFocused(bool forceNew)
