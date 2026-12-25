@@ -101,6 +101,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             // Remove window
             RemoveWindow();
 
+            // One B press must only close the topmost window (Fold 8: Lab under Spellbook/Inventory)
+            if (InputManager.Instance != null)
+                InputManager.Instance.ConsumeBackButtonAfterPop();
+
             // Raise event
             if (OnWindowChange != null)
                 OnWindowChange(this, null);

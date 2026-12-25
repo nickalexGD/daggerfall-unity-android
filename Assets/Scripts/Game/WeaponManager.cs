@@ -357,7 +357,16 @@ namespace DaggerfallWorkshop.Game
                 }
                 else if (isClickAttack)
                 {
-                    attackDirection = (MouseDirections)UnityEngine.Random.Range((int)MouseDirections.UpRight, (int)MouseDirections.DownRight + 1);
+                    // Skip left-to-right (Right / DownRight) — confusing on Fold 8; keep RTL / stab / overhead.
+                    MouseDirections[] safeDirs =
+                    {
+                        MouseDirections.Left,
+                        MouseDirections.Down,
+                        MouseDirections.DownLeft,
+                        MouseDirections.UpLeft,
+                        MouseDirections.Up,
+                    };
+                    attackDirection = safeDirs[UnityEngine.Random.Range(0, safeDirs.Length)];
                     isClickAttack = false;
                 }
                 else

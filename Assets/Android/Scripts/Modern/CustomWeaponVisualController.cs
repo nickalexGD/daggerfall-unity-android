@@ -622,11 +622,8 @@ namespace DaggerfallWorkshop.Game
                     followAng = -64f; followOff = new Vector2(-215f, -35f); followScale = 1.02f;
                     break;
                 case WeaponStates.StrikeRight:
-                    // Left-to-right backhand: wind up left of center, slash back across — never +55 off-screen.
-                    windAng = -62f; windOff = new Vector2(-235f, -25f);
-                    peakAng = -10f; peakOff = new Vector2(-35f, -40f); peakScale = 1.06f;
-                    followAng = -4f; followOff = new Vector2(-15f, -32f); followScale = 1.02f;
-                    break;
+                    // Remap left-to-right to the clean right-to-left slash (Fold 8 playtest).
+                    goto case WeaponStates.StrikeLeft;
                 case WeaponStates.StrikeUp:
                     // Forward center thrust / lunge into the reticle.
                     windAng = -12f; windOff = new Vector2(-30f, 25f);
