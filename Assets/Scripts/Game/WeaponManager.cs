@@ -646,6 +646,7 @@ namespace DaggerfallWorkshop.Game
                     if (CombatFeedback.LastHitWasIneffective)
                     {
                         CombatFeedback.Spawn(floatPos, 0, CombatTextKind.Ineffective);
+                        BestiaryCombatHooks.OnImmuneHit(entityBehaviour);
                     }
                     else if (damage <= 0)
                     {

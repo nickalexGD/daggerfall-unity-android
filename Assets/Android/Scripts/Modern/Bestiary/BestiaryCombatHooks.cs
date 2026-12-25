@@ -1,0 +1,61 @@
+// Project:         Daggerfall Unity (Android)
+// Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
+// License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
+
+using UnityEngine;
+using DaggerfallWorkshop.Game.Entity;
+
+namespace DaggerfallWorkshop.Game
+{
+    /// <summary>
+    /// Wires combat events into BestiaryStore: kills, encounters, immune hits.
+    /// Lightweight MonoBehaviour owned by BestiaryBootstrap.
+    /// </summary>
+    public class BestiaryCombatHooks : MonoBehaviour
+    {
+        void OnEnable()
+        {
+            EnemyDeath.OnEnemyDeath += OnEnemyDeath;
+        }
+
+        void OnDisable()
+        {
+            EnemyDeath.OnEnemyDeath -= OnEnemyDeath;
+        }
+
+        void OnEnemyDeath(object sender, System.EventArgs e)
+        {
+            EnemyDeath death = sender as EnemyDeath;
+            if (death == null)
+                return;
+
+            DaggerfallEntityBehaviour beh = death.GetComponent<DaggerfallEntityBehaviour>();
+            if (beh == null)
+                return;
+
+            EnemyEntity slain = beh.Entity as EnemyEntity;
+            if (slain == null)
+                return;
+
+            BestiaryStore.RecordKill((MobileTypes)slain.MobileEnemy.ID);
+        }
+
+        /// <summary>Called from CombatFeedback.MarkEnemyDamaged when player damages a foe.</summary>
+        public static void OnEnemyDamaged(DaggerfallEntityBehaviour enemy)
+        {
+            BestiaryStore.NotifyEnemyEngaged(enemy);
+        }
+
+        /// <summary>Called from WeaponManager when material is ineffective.</summary>
+        public static void OnImmuneHit(DaggerfallEntityBehaviour enemy)
+        {
+            BestiaryStore.NotifyImmuneAgainst(enemy);
+        }
+
+        /// <summary>Called when an enemy successfully engages / hits the player.</summary>
+        public static void OnPlayerAttackedBy(DaggerfallEntityBehaviour source)
+        {
+            BestiaryStore.NotifyEnemyEngaged(source);
+        }
+    }
+}

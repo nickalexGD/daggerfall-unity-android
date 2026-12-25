@@ -69,6 +69,11 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallUI.UIManager.PushWindow(new VisualShowcaseWindow(DaggerfallUI.UIManager));
                 });
 
+                DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Bestiary", () =>
+                {
+                    DaggerfallUI.UIManager.PushWindow(new ModernBestiaryWindow(DaggerfallUI.UIManager));
+                });
+
                 registered = true;
                 Destroy(gameObject);
             }

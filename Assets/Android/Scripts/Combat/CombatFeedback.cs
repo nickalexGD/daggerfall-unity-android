@@ -56,6 +56,9 @@ namespace DaggerfallWorkshop.Game
                 return;
             DamagedEnemyTimes[enemy.GetInstanceID()] = Time.unscaledTime;
 
+            // Bestiary encounter logging (Witcher-style discovery)
+            BestiaryCombatHooks.OnEnemyDamaged(enemy);
+
             // Keep fixed HUD target bar in sync with recent hits
             if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DaggerfallHUD != null
                 && DaggerfallUI.Instance.DaggerfallHUD.TargetHealthBar != null)

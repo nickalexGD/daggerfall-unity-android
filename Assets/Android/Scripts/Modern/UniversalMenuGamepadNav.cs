@@ -168,6 +168,11 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is ModernBankingOverlay)
                 return false;
+            // Bestiary overlays own their own A/B / D-Pad / LB-RB handlers
+            if (top is ModernBestiaryWindow)
+                return false;
+            if (top is BestiaryScholarOverlay)
+                return false;
             // Visual Showcase owns its own deterministic grid navigator
             if (top is VisualShowcaseWindow)
                 return false;
