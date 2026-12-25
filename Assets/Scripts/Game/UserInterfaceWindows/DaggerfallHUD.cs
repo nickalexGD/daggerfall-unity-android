@@ -240,7 +240,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             quickLoot.Size = new Vector2(130, 90);
             NativePanel.Components.Add(quickLoot);
 
-            questTracker.Size = new Vector2(120, 42);
+            questTracker.Size = new Vector2(120, 52); // room for SystemsQoL timer badge
             NativePanel.Components.Add(questTracker);
 
             damageDirection.Size = NativePanel.Size;

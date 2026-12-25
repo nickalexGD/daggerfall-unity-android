@@ -30,6 +30,7 @@ namespace DaggerfallWorkshop.Game
         static bool focusRemote;
         static Panel compareStrip;
         static TextLabel compareLabel;
+        static Button sendToWagonBtn;
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
@@ -44,6 +45,9 @@ namespace DaggerfallWorkshop.Game
             {
                 SuppressVirtualCursor = false;
                 HideCompare(window);
+                // Still show SystemsQoL Send-to-Wagon for touch users.
+                ItemListScroller touchLocal = window.ModernLocalScroller;
+                UpdateSendToWagonButton(window, touchLocal != null ? touchLocal.SelectedItem : null, true);
                 return;
             }
 
@@ -51,6 +55,8 @@ namespace DaggerfallWorkshop.Game
             {
                 SuppressVirtualCursor = false;
                 HideCompare(window);
+                ItemListScroller idleLocal = window.ModernLocalScroller;
+                UpdateSendToWagonButton(window, idleLocal != null ? idleLocal.SelectedItem : null, true);
                 return;
             }
 
@@ -77,6 +83,7 @@ namespace DaggerfallWorkshop.Game
             HandleGridNavigate(focused);
             HandleActions(window, local, remote, focused);
             UpdateCompareStrip(window, focused != null ? focused.SelectedItem : null);
+            UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
         }
 
         public static void OnWindowClose()
@@ -88,6 +95,8 @@ namespace DaggerfallWorkshop.Game
             prevLeftTrigger = prevRightTrigger = false;
             if (compareStrip != null)
                 compareStrip.Enabled = false;
+            if (sendToWagonBtn != null)
+                sendToWagonBtn.Enabled = false;
         }
 
         static ItemListScroller GetFocused(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
@@ -222,7 +231,20 @@ namespace DaggerfallWorkshop.Game
             // Sell Junk (Y) — trade sell mode only
             var trade = window as DaggerfallTradeWindow;
             if (trade != null && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+            {
                 trade.ModernSellJunk();
+                return;
+            }
+
+            // Send to Wagon (Y) — inventory only, when player owns a cart and access is allowed
+            if (trade == null
+                && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
+                && item != null
+                && isLocal)
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
+                WagonQuickTransfer.TrySendToWagon(window, item);
+            }
         }
 
         static void UpdateCompareStrip(DaggerfallInventoryWindow window, DaggerfallUnityItem highlighted)
@@ -277,6 +299,43 @@ namespace DaggerfallWorkshop.Game
         {
             if (compareStrip != null)
                 compareStrip.Enabled = false;
+        }
+
+        static void UpdateSendToWagonButton(DaggerfallInventoryWindow window, DaggerfallUnityItem item, bool isLocal)
+        {
+            EnsureSendToWagonButton(window);
+            if (sendToWagonBtn == null)
+                return;
+
+            bool show = WagonQuickTransfer.CanAccessWagon(window)
+                && isLocal
+                && item != null
+                && !item.IsEquipped
+                && item.ItemGroup != ItemGroups.Transportation;
+            sendToWagonBtn.Enabled = show;
+        }
+
+        static void EnsureSendToWagonButton(DaggerfallInventoryWindow window)
+        {
+            if (sendToWagonBtn != null || window == null || window.ModernNativePanel == null)
+                return;
+
+            sendToWagonBtn = DaggerfallUI.AddButton(new Rect(216, 188, 100, 12), window.ModernNativePanel);
+            sendToWagonBtn.BackgroundColor = new Color(0.12f, 0.14f, 0.1f, 0.9f);
+            sendToWagonBtn.Outline.Enabled = true;
+            sendToWagonBtn.Outline.Color = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
+            sendToWagonBtn.Label.Text = "Send to Wagon";
+            sendToWagonBtn.Label.TextColor = new Color(0.98f, 0.9f, 0.55f, 1f);
+            sendToWagonBtn.Label.ShadowColor = Color.clear;
+            sendToWagonBtn.Label.TextScale = 0.6f;
+            sendToWagonBtn.OnMouseClick += (s, p) =>
+            {
+                ItemListScroller local = window.ModernLocalScroller;
+                DaggerfallUnityItem selected = local != null ? local.SelectedItem : null;
+                if (selected != null)
+                    WagonQuickTransfer.TrySendToWagon(window, selected);
+            };
+            sendToWagonBtn.Enabled = false;
         }
     }
 

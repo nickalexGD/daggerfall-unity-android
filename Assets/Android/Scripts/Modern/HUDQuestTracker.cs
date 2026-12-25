@@ -3,24 +3,26 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using UnityEngine;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
 namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
-    /// Compact pinned quest objective box (top-right).
+    /// Compact pinned quest objective box (top-right) with remaining-time badge for timed quests.
     /// </summary>
     public class HUDQuestTracker : Panel
     {
         readonly Panel bg = new Panel();
         readonly TextLabel titleLabel = new TextLabel();
         readonly TextLabel bodyLabel = new TextLabel();
+        readonly TextLabel timerBadge = new TextLabel();
 
         public HUDQuestTracker()
         {
             HorizontalAlignment = HorizontalAlignment.Right;
             VerticalAlignment = VerticalAlignment.None;
             Position = new Vector2(0, 24);
-            Size = new Vector2(120, 42);
+            Size = new Vector2(120, 52);
             BackgroundColor = Color.clear;
 
             bg.Position = Vector2.zero;
@@ -45,6 +47,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
             bodyLabel.WrapWords = true;
             bodyLabel.MaxWidth = 112;
             Components.Add(bodyLabel);
+
+            timerBadge.Position = new Vector2(4, 40);
+            timerBadge.Size = new Vector2(112, 10);
+            timerBadge.TextScale = 0.6f;
+            timerBadge.TextColor = QuestTimerSafetyHelper.GoldWarm;
+            timerBadge.ShadowColor = Color.clear;
+            timerBadge.Text = string.Empty;
+            Components.Add(timerBadge);
 
             Enabled = false;
         }
@@ -85,6 +95,27 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Enabled = true;
             titleLabel.Text = Truncate(title, 22);
             bodyLabel.Text = Truncate(body, 90);
+
+            RefreshTimerBadge();
+        }
+
+        void RefreshTimerBadge()
+        {
+            ulong uid = QuestPinStore.Instance.PinnedQuestUid;
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (uid != 0 && QuestTimerSafetyHelper.TryGetTimedQuest(uid, out info))
+            {
+                timerBadge.Text = QuestTimerSafetyHelper.FormatCompactRemaining(info.RemainingSeconds);
+                timerBadge.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
+                Size = new Vector2(120, 52);
+                bg.Size = Size;
+            }
+            else
+            {
+                timerBadge.Text = string.Empty;
+                Size = new Vector2(120, 42);
+                bg.Size = Size;
+            }
         }
 
         static string Truncate(string s, int max)

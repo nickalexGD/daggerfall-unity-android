@@ -48,6 +48,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Button serviceButton = new Button();
         protected Button exitButton = new Button();
         protected TextLabel serviceLabel = new TextLabel();
+        protected Panel rankProgressStrip;
+        protected TextLabel rankProgressLabel;
 
         #endregion
 
@@ -152,6 +154,60 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.OnKeyboardEvent += ExitButton_OnKeyboardEvent;
 
             NativePanel.Components.Add(mainPanel);
+            BuildRankProgressStrip();
+        }
+
+        void BuildRankProgressStrip()
+        {
+            if (rankProgressStrip != null)
+                return;
+
+            rankProgressStrip = new Panel
+            {
+                Position = new Vector2(20, 8),
+                Size = new Vector2(280, 22),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.88f),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            rankProgressStrip.Outline.Enabled = true;
+            rankProgressStrip.Outline.Color = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 0.85f);
+
+            rankProgressLabel = new TextLabel
+            {
+                Position = new Vector2(4, 3),
+                Size = new Vector2(272, 16),
+                TextScale = 0.6f,
+                TextColor = new Color(0.92f, 0.9f, 0.75f, 1f),
+                ShadowColor = Color.clear,
+                WrapText = true,
+                WrapWords = true,
+                MaxWidth = 272
+            };
+            rankProgressStrip.Components.Add(rankProgressLabel);
+            NativePanel.Components.Add(rankProgressStrip);
+            RefreshRankProgressStrip();
+        }
+
+        void RefreshRankProgressStrip()
+        {
+            if (rankProgressLabel == null || guild == null || !guild.IsMember())
+            {
+                if (rankProgressStrip != null)
+                    rankProgressStrip.Enabled = false;
+                return;
+            }
+
+            rankProgressStrip.Enabled = true;
+            GuildRankProgressHelper.RankProgress progress = GuildRankProgressHelper.Evaluate(guild, playerEntity);
+            rankProgressLabel.Text = GuildRankProgressHelper.FormatCompactStrip(progress);
+            if (progress.ReadyForPromotion)
+                rankProgressLabel.TextColor = new Color(0.4f, 0.9f, 0.45f, 1f);
+            else if (!progress.IsMaxRank && progress.CooldownDaysRemaining > 0 && progress.ReputationMet && progress.SkillsMet)
+                rankProgressLabel.TextColor = new Color(0.95f, 0.7f, 0.2f, 1f);
+            else if (!progress.IsMaxRank && (!progress.ReputationMet || !progress.SkillsMet))
+                rankProgressLabel.TextColor = new Color(0.9f, 0.45f, 0.4f, 1f);
+            else
+                rankProgressLabel.TextColor = new Color(0.92f, 0.9f, 0.75f, 1f);
         }
 
         public override void OnPush()
@@ -202,6 +258,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Refill magicka
                 playerEntity.SetMagicka(playerEntity.MaxMagicka);
             }
+
+            // Refresh SystemsQoL rank progress after possible UpdateRank changes.
+            if (rankProgressStrip == null)
+                BuildRankProgressStrip();
+            else
+                RefreshRankProgressStrip();
         }
 
         protected virtual void ConfirmStatReset_OnButtonClick(DaggerfallMessageBox sender, DaggerfallMessageBox.MessageBoxButtons messageBoxButton)

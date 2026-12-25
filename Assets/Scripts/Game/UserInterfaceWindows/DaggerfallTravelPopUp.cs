@@ -74,8 +74,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected TextLabel availableGoldLabel;
         protected TextLabel tripCostLabel;
         protected TextLabel travelTimeLabel;
+        protected TextLabel questTimerWarningLabel;
 
         protected int travelTimeTotalMins;
+        bool warnedQuestTimer;
         protected int countdownValueTravelTimeDays; // used for remaining days in fast travel countdown
         protected bool doFastTravel = false; // flag used to indicate Update() function that fast travel should happen
         protected float waitTimer = 0;
@@ -149,6 +151,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SetToggleLook(transportToggleColorPanel);
 
             SetupButtons();
+
+            // Quest Timer Safety banner — below classic travel art.
+            questTimerWarningLabel = DaggerfallUI.AddTextLabel(
+                DaggerfallUI.DefaultFont,
+                new Vector2(40, 126),
+                string.Empty,
+                NativePanel);
+            questTimerWarningLabel.TextScale = 0.6f;
+            questTimerWarningLabel.TextColor = new Color(0.95f, 0.7f, 0.2f, 1f);
+            questTimerWarningLabel.ShadowColor = Color.clear;
+            questTimerWarningLabel.MaxCharacters = 72;
+
             Refresh();
         }
 
@@ -212,6 +226,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void OnPush()
         {
             base.OnPush();
+            warnedQuestTimer = false;
 
             Items.ItemCollection inventory = GameManager.Instance.PlayerEntity.Items;
             hasHorse = inventory.Contains(Items.ItemGroups.Transportation, (int)Items.Transportation.Horse);
@@ -300,6 +315,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             tripCostLabel.Text = travelTimeCalculator.TotalCost.ToString();
 
             countdownValueTravelTimeDays = travelTimeDaysTotal;
+
+            RefreshQuestTimerWarning(travelTimeDaysTotal);
+        }
+
+        void RefreshQuestTimerWarning(int travelTimeDaysTotal)
+        {
+            if (questTimerWarningLabel == null)
+                return;
+
+            int plannedSeconds = travelTimeTotalMins * DaggerfallDateTime.SecondsPerMinute;
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (QuestTimerSafetyHelper.TryGetExpiringQuest(plannedSeconds, out info))
+            {
+                questTimerWarningLabel.Text = QuestTimerSafetyHelper.BuildTravelWarning(travelTimeDaysTotal, info);
+                questTimerWarningLabel.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
+            }
+            else
+            {
+                questTimerWarningLabel.Text = string.Empty;
+            }
         }
 
         protected virtual bool TickCountdown()
@@ -415,6 +450,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Refresh();
 
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+
+            // Quest Timer Safety — confirm before a trip that would expire an active quest.
+            if (!warnedQuestTimer)
+            {
+                int plannedSeconds = travelTimeTotalMins * DaggerfallDateTime.SecondsPerMinute;
+                QuestTimerSafetyHelper.TimedQuestInfo info;
+                if (QuestTimerSafetyHelper.TryGetExpiringQuest(plannedSeconds, out info))
+                {
+                    warnedQuestTimer = true;
+                    int travelDays = Mathf.Max(1, countdownValueTravelTimeDays);
+                    DaggerfallMessageBox questBox = new DaggerfallMessageBox(uiManager, this);
+                    questBox.SetText(QuestTimerSafetyHelper.BuildTravelWarning(travelDays, info) + " Continue?");
+                    questBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+                    questBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+                    questBox.OnButtonClick += ConfirmTravelPopupQuestTimerButtonClick;
+                    uiManager.PushWindow(questBox);
+                    return;
+                }
+            }
+
+            ContinueBeginTravelAfterQuestWarn();
+        }
+
+        protected virtual void ConfirmTravelPopupQuestTimerButtonClick(DaggerfallMessageBox sender, DaggerfallMessageBox.MessageBoxButtons messageBoxButton)
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            sender.CloseWindow();
+            if (messageBoxButton == DaggerfallMessageBox.MessageBoxButtons.Yes)
+                ContinueBeginTravelAfterQuestWarn();
+            else
+                warnedQuestTimer = false;
+        }
+
+        void ContinueBeginTravelAfterQuestWarn()
+        {
             // Warns player if they have a disease
             if (GameManager.Instance.PlayerEffectManager.DiseaseCount > 0 || GameManager.Instance.PlayerEffectManager.PoisonCount > 0)
             {

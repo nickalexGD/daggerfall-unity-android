@@ -66,6 +66,12 @@ namespace DaggerfallWorkshop.Game
             get { return pinnedQuestUid != 0; }
         }
 
+        /// <summary>UID of the currently pinned quest, or 0 when none.</summary>
+        public ulong PinnedQuestUid
+        {
+            get { return pinnedQuestUid; }
+        }
+
         public bool IsPinnedQuest(ulong questUid)
         {
             return pinnedQuestUid != 0 && pinnedQuestUid == questUid;

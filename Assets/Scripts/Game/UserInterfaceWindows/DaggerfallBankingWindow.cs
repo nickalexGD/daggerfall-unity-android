@@ -296,7 +296,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         //generates pop-ups, either to indicate failed transaction
         //or to prompt with yes / no option
-        void GeneratePopup(TransactionResult result, int amount = 0)
+        protected void GeneratePopup(TransactionResult result, int amount = 0)
         {
             if (result == TransactionResult.NONE)
                 return;
