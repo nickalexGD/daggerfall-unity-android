@@ -17,7 +17,9 @@ namespace DaggerfallWorkshop.Game
     {
         // v1 = GUI/controls/map/climbing defaults
         // v2 = snappier look sensitivity + Xbox layout rewrite (Y Jump, L3 Sprint, R3 Sneak)
-        const string MigrationKey = "ModernUxSettingsMigration_v2";
+        // v3 = L3=ToggleRun, look polarity (stick up = look up), InvertMouseVertical=false
+        const string MigrationKey = "ModernUxSettingsMigration_v3";
+        const string MigrationKeyV2 = "ModernUxSettingsMigration_v2";
         const string MigrationKeyV1 = "ModernUxSettingsMigration_v1";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -33,6 +35,7 @@ namespace DaggerfallWorkshop.Game
 
                 var settings = DaggerfallUnity.Settings;
                 bool alreadyDidV1 = PlayerPrefs.GetInt(MigrationKeyV1, 0) != 0;
+                bool alreadyDidV2 = PlayerPrefs.GetInt(MigrationKeyV2, 0) != 0;
 
                 if (!alreadyDidV1)
                 {
@@ -57,19 +60,31 @@ namespace DaggerfallWorkshop.Game
                     settings.AdvancedClimbing = true;
                 }
 
-                // v2: snappier controller look (~1.9x prior default of 0.85)
-                settings.JoystickLookSensitivity = 1.65f;
+                if (!alreadyDidV2)
+                {
+                    // v2: snappier controller look (~1.9x prior default of 0.85)
+                    settings.JoystickLookSensitivity = 1.65f;
+                }
+
+                // v3: Right-Stick Up = Look Up. InvertMouseVertical remains the user-facing toggle.
+                // Do not overwrite if the player already flipped Invert Look in settings after v2 —
+                // only force false on first v3 migration from the known-bad default.
+                settings.InvertMouseVertical = false;
+                settings.ToggleSneak = true;
 
                 // AO intentionally NOT enabled here — VisualPresetApplier / thermal profiles force
                 // AmbientOcclusionEnable=false on Android for GLES3/Vulkan thermals. See PR notes.
 
                 settings.SaveSettings();
 
-                // Live look scale if PlayerMouseLook already applied the old value
+                // Live look scale / invert if PlayerMouseLook already applied the old value
                 try
                 {
                     if (GameManager.Instance != null && GameManager.Instance.PlayerMouseLook != null)
+                    {
                         GameManager.Instance.PlayerMouseLook.joystickSensitivityScale = settings.JoystickLookSensitivity;
+                        GameManager.Instance.PlayerMouseLook.invertMouseY = settings.InvertMouseVertical;
+                    }
                 }
                 catch (Exception lookEx)
                 {
@@ -91,7 +106,7 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 // Rewrite Xbox secondary KeyBinds so Phase-1 Y=Crouch / B=Jump / L3=ToggleRun installs
-                // pick up Y=Jump, L3=Sprint, R3=Sneak (ResetDefaults autofill will not overwrite).
+                // pick up Y=Jump, L3=ToggleRun (sprint toggle), R3=Sneak (ResetDefaults autofill will not overwrite).
                 try
                 {
                     MigrateXboxSecondaryBindings();
@@ -102,9 +117,10 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 PlayerPrefs.SetInt(MigrationKeyV1, 1);
+                PlayerPrefs.SetInt(MigrationKeyV2, 1);
                 PlayerPrefs.SetInt(MigrationKey, 1);
                 PlayerPrefs.Save();
-                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v2).");
+                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v3).");
             }
             catch (Exception ex)
             {
@@ -153,7 +169,7 @@ namespace DaggerfallWorkshop.Game
                 im.SetBinding((KeyCode)kvp.Value, (InputManager.Actions)kvp.Key, false);
 
             im.SaveKeyBinds();
-            Debug.Log("ModernUxSettingsMigration: Xbox secondary bindings rewritten (Y=Jump, L3=Sprint, R3=Sneak).");
+            Debug.Log("ModernUxSettingsMigration: Xbox secondary bindings rewritten (Y=Jump, L3=ToggleRun, R3=Sneak).");
         }
     }
 }

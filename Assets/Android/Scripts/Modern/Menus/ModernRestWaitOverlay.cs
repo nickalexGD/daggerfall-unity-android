@@ -75,7 +75,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float width = unfolded ? 248f : 228f;
-            float height = unfolded ? 188f : 180f;
+            // Extra height so the bottom prompt does not crowd Until 9 AM / Cancel.
+            float height = unfolded ? 196f : 188f;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
@@ -95,27 +96,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             BuildVitalRow(card, 42f, labelW, barX, barW, valueX, valueW,
                 "Health", ModernMenuStyle.HpBar,
                 out hpNameLabel, out hpTrack, out hpFill, out hpValueLabel);
-            BuildVitalRow(card, 56f, labelW, barX, barW, valueX, valueW,
+            BuildVitalRow(card, 57f, labelW, barX, barW, valueX, valueW,
                 "Stamina", ModernMenuStyle.StaminaBar,
                 out stamNameLabel, out stamTrack, out stamFill, out stamValueLabel);
-            BuildVitalRow(card, 70f, labelW, barX, barW, valueX, valueW,
+            BuildVitalRow(card, 72f, labelW, barX, barW, valueX, valueW,
                 "Magicka", ModernMenuStyle.MpBar,
                 out mpNameLabel, out mpTrack, out mpFill, out mpValueLabel);
 
-            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 86), "Hours: 8", ModernMenuStyle.GoldSoft, 0.82f);
-            hoursMinusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 54, 84, 20, 14), "-", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursLabel = ModernMenuStyle.Label(card, new Vector2(8, 88), "Hours: 8", ModernMenuStyle.GoldSoft, 0.82f);
+            hoursMinusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 54, 86, 20, 14), "-", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             hoursMinusBtn.Label.TextScale = 0.8f;
             hoursMinusBtn.OnMouseClick += (s, p) => AdjustHours(-1);
-            hoursPlusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 30, 84, 20, 14), "+", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            hoursPlusBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 30, 86, 20, 14), "+", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             hoursPlusBtn.Label.TextScale = 0.8f;
             hoursPlusBtn.OnMouseClick += (s, p) => AdjustHours(1);
-            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 100), string.Empty, ModernMenuStyle.BodyText, 0.74f);
-            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 112), string.Empty, QuestTimerSafetyHelper.Amber, 0.72f);
+            wakeLabel = ModernMenuStyle.Label(card, new Vector2(8, 102), string.Empty, ModernMenuStyle.BodyText, 0.74f);
+            questWarningLabel = ModernMenuStyle.Label(card, new Vector2(8, 114), string.Empty, QuestTimerSafetyHelper.Amber, 0.72f);
             questWarningLabel.WrapText = true;
             questWarningLabel.WrapWords = true;
             questWarningLabel.MaxWidth = (int)(width - 16);
 
-            float btnY = height - 46;
+            float btnY = height - 54;
             float btnW = (width - 20) / 2f;
             float btnH = 16f;
             restBtn = ModernMenuStyle.MakeButton(card, new Rect(8, btnY, btnW - 2, btnH), "Rest / Wait", new Color(0.15f, 0.2f, 0.12f, 0.95f));
@@ -134,7 +135,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             actionButtons.Add(shopsBtn);
             actionButtons.Add(cancelBtn);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 10), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             modernBuilt = true;
             focusRow = 1;
             focusCol = 0;
@@ -158,13 +159,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             out Panel fill,
             out TextLabel valueLabel)
         {
-            nameLabel = ModernMenuStyle.Label(parent, new Vector2(8, y - 1f), name, VitalLabelColor, 0.74f);
-            nameLabel.Size = new Vector2(labelW, 12);
+            const float rowH = 12f;
+            const float barH = 8f;
+            float barY = y + (rowH - barH) * 0.5f;
+
+            nameLabel = ModernMenuStyle.Label(parent, new Vector2(8, barY), name, VitalLabelColor, 0.74f);
+            nameLabel.Size = new Vector2(labelW, rowH);
 
             track = new Panel
             {
-                Position = new Vector2(barX, y + 2f),
-                Size = new Vector2(barW, 8f),
+                Position = new Vector2(barX, barY),
+                Size = new Vector2(barW, barH),
                 BackgroundColor = ModernMenuStyle.BarTrack
             };
             track.Outline.Enabled = true;
@@ -174,14 +179,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             fill = new Panel
             {
                 Position = Vector2.zero,
-                Size = new Vector2(barW, 8f),
+                Size = new Vector2(barW, barH),
                 BackgroundColor = fillColor
             };
             track.Components.Add(fill);
 
-            valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, y - 1f), string.Empty, VitalValueColor, 0.74f);
-            valueLabel.Size = new Vector2(valueW, 12);
+            valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, barY), string.Empty, VitalValueColor, 0.74f);
+            valueLabel.Size = new Vector2(valueW, rowH);
+            valueLabel.MaxWidth = (int)valueW;
+            valueLabel.WrapText = true;
+            valueLabel.WrapWords = false;
             valueLabel.HorizontalAlignment = HorizontalAlignment.None;
+            valueLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
         }
 
         public override void Update()

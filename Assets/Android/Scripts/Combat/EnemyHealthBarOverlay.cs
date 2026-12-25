@@ -15,8 +15,9 @@ namespace DaggerfallWorkshop.Game
     {
         public static EnemyHealthBarOverlay Instance { get; private set; }
 
-        const float MaxShowDistance = 28f;
-        const float SphereRadius = 0.35f;
+        const float MaxShowDistance = 32f;
+        // Forgiving reticle for short enemies (rats/bats) on Fold 8 / controller aim
+        const float SphereRadius = 0.65f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()

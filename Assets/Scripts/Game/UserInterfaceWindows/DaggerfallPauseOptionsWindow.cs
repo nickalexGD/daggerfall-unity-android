@@ -258,13 +258,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Update();
 
-            // Update pause-persistent HUD elements
+            // Update pause-persistent HUD elements. Skip vitals and active-spell
+            // icons so they cannot cover SAVE/LOAD/EXIT and the pause hamburger.
             if (hud != null)
             {
                 hud.LargeHUD.Update();
-                hud.ActiveSpells.Update();
                 hud.EscortingFaces.Update();
-                hud.HUDVitals.Update();
             }
 
             // Scale version text based on native panel scaling
@@ -283,13 +282,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Draw();
 
-            // Draw pause-persistent HUD elements
+            // Draw pause-persistent HUD elements (not vitals / active spells)
             if (hud != null)
             {
                 hud.LargeHUD.Draw();
-                hud.ActiveSpells.Draw();
                 hud.EscortingFaces.Draw();
-                hud.HUDVitals.Draw();
             }
         }
 

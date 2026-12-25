@@ -21,10 +21,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
             label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.TextColor = new Color(0.95f, 0.95f, 0.85f, 0.9f);
-            label.ShadowColor = new Color(0, 0, 0, 0.7f);
-            label.ShadowPosition = new Vector2(0.6f, 0.6f);
-            label.TextScale = 0.9f;
+            label.TextColor = new Color(0.95f, 0.95f, 0.85f, 0.95f);
+            label.ShadowColor = new Color(0, 0, 0, 0.85f);
+            label.ShadowPosition = new Vector2(0.8f, 0.8f);
+            label.TextScale = 1.0f;
             Components.Add(label);
             Enabled = false;
         }
@@ -37,6 +37,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public override void Update()
         {
             base.Update();
+
+            if (!AndroidXboxGamepadAdapter.IsGamepadMode)
+            {
+                Enabled = false;
+                return;
+            }
 
             if (GameManager.Instance != null && GameManager.Instance.PlayerMouseLook != null
                 && GameManager.Instance.PlayerMouseLook.cursorActive)
@@ -53,9 +59,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             Enabled = true;
             label.Text = pendingText;
-            Position = new Vector2(0, 110f);
-            Size = new Vector2(320f, 16f);
+            // Slightly below native 320x200 center (100) so it sits under the crosshair.
+            Position = new Vector2(0, 114f);
+            Size = new Vector2(320f, 18f);
             label.Size = Size;
+            label.TextScale = 1.0f;
         }
     }
 }

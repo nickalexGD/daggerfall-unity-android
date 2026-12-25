@@ -149,7 +149,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -179,7 +179,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             rightCol.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.45f);
             card.Components.Add(rightCol);
 
-            Button pickItemBtn = ModernMenuStyle.MakeButton(leftCol, new Rect(3, 3, leftW - 6, 12), "A · Pick Item", new Color(0.12f, 0.13f, 0.18f, 0.95f));
+            Button pickItemBtn = ModernMenuStyle.MakeButton(leftCol, new Rect(3, 3, leftW - 6, 12), "A - Pick Item", new Color(0.12f, 0.13f, 0.18f, 0.95f));
             pickItemBtn.OnMouseClick += (s, p) => OpenItemPick();
             pickItemBtn.Label.TextScale = 0.55f;
 
@@ -216,7 +216,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             catalogScrollUpBtn = ModernMenuStyle.MakeButton(
                 rightCol,
                 new Rect(rightW - 30, 15, 13, 10),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             catalogScrollUpBtn.Label.TextScale = 0.5f;
             catalogScrollUpBtn.OnMouseClick += (s, p) =>
@@ -227,7 +227,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             catalogScrollDownBtn = ModernMenuStyle.MakeButton(
                 rightCol,
                 new Rect(rightW - 15, 15, 13, 10),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             catalogScrollDownBtn.Label.TextScale = 0.5f;
             catalogScrollDownBtn.OnMouseClick += (s, p) =>
@@ -304,7 +304,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             overlayScrollUpBtn = ModernMenuStyle.MakeButton(
                 overlayPanel,
                 new Rect(width - 78, 4, 13, 11),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             overlayScrollUpBtn.Label.TextScale = 0.5f;
             overlayScrollUpBtn.OnMouseClick += (s, p) =>
@@ -315,7 +315,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             overlayScrollDownBtn = ModernMenuStyle.MakeButton(
                 overlayPanel,
                 new Rect(width - 63, 4, 13, 11),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             overlayScrollDownBtn.Label.TextScale = 0.5f;
             overlayScrollDownBtn.OnMouseClick += (s, p) =>
@@ -1028,7 +1028,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = catalogScroll + 1;
                     int end = Mathf.Min(catalogEffects.Count, catalogScroll + VisibleCatalogRows);
-                    catalogRangeLabel.Text = string.Format("{0}–{1}", start, end);
+                    catalogRangeLabel.Text = string.Format("{0}-{1}", start, end);
                 }
                 else
                     catalogRangeLabel.Text = string.Format("{0}", catalogEffects.Count);
@@ -1052,7 +1052,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = scroll + 1;
                     int end = Mathf.Min(count, scroll + VisibleItemRows);
-                    overlayRangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, count);
+                    overlayRangeLabel.Text = string.Format("{0}-{1} of {2}", start, end, count);
                 }
                 else
                     overlayRangeLabel.Text = string.Format("{0}", count);
@@ -1078,7 +1078,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (selectedItem == null)
             {
                 nameLabel.Text = "Select an item";
-                capacityLabel.Text = "— pts";
+                capacityLabel.Text = "- pts";
                 goldPill.Text = "0 gp";
                 ModernMenuStyle.DrawBar(capacityTrack, capacityFill, 0f);
                 capacityFill.BackgroundColor = ModernMenuStyle.MutedText;
@@ -1114,7 +1114,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 : new Color(0.12f, 0.13f, 0.18f, 0.95f);
             catalogHeader.Text = catalogTab == CatalogTab.Powers
                 ? "Powers (LB/RB)"
-                : "Side Effects — refund pts!";
+                : "Side Effects - refund pts!";
         }
 
         void RefreshSelectedList()
@@ -1143,7 +1143,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ? e.PrimaryDisplayName
                     : string.Format("{0}: {1}", e.PrimaryDisplayName, e.SecondaryDisplayName);
                 if (label != null && label.Length > 28)
-                    label = label.Substring(0, 27) + "…";
+                    label = label.Substring(0, 27) + "...";
                 selectedLabels[i].Text = string.Format("{0}  {1}", label, pts);
                 selectedLabels[i].TextColor = e.EnchantCost > 0 ? ModernMenuStyle.GoldSoft : ModernMenuStyle.Better;
             }
@@ -1210,15 +1210,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 IEntityEffect effect = catalogEffects[catalogFocus];
                 string tip = catalogTab == CatalogTab.Powers
-                    ? string.Format("{0} — adds magical power (costs capacity & gold).", effect.GroupName)
-                    : string.Format("{0} — side effect that refunds capacity (negative pts).", effect.GroupName);
+                    ? string.Format("{0} - adds magical power (costs capacity & gold).", effect.GroupName)
+                    : string.Format("{0} - side effect that refunds capacity (negative pts).", effect.GroupName);
                 int used = TotalEnchantmentCost();
                 int max = selectedItem.GetEnchantmentPower();
-                summaryLabel.Text = string.Format("{0}\nBalance {1}/{2} · Cost {3} gp", tip, used, max, TotalGoldCost());
+                summaryLabel.Text = string.Format("{0}\nBalance {1}/{2} - Cost {3} gp", tip, used, max, TotalGoldCost());
             }
             else
             {
-                summaryLabel.Text = string.Format("{0}\n{1}/{2} pts · {3} gp to enchant",
+                summaryLabel.Text = string.Format("{0}\n{1}/{2} pts - {3} gp to enchant",
                     customName, TotalEnchantmentCost(), selectedItem.GetEnchantmentPower(), TotalGoldCost());
             }
         }
@@ -1294,15 +1294,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             switch (mode)
             {
                 case UiMode.ItemPick:
-                    promptLabel.Text = ModernMenuStyle.GamepadPrompt("A Select Item  ·  B Back", "Tap item · ▲▼ Scroll · Back");
+                    promptLabel.Text = ModernMenuStyle.GamepadPrompt("A Select Item  -  B Back", "Tap item - ^ v Scroll - Back");
                     break;
                 case UiMode.Secondary:
-                    promptLabel.Text = ModernMenuStyle.GamepadPrompt("A Add Variant  ·  B Back", "Tap variant · ▲▼ Scroll · Back");
+                    promptLabel.Text = ModernMenuStyle.GamepadPrompt("A Add Variant  -  B Back", "Tap variant - ^ v Scroll - Back");
                     break;
                 default:
                     promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                        "A Add/Select  ·  Y Enchant  ·  X Remove/Rename  ·  LB/RB Tab  ·  B Close",
-                        "Pick · Catalog · Enchant · ▲▼ Scroll · Close");
+                        "A Add/Select  -  Y Enchant  -  X Remove/Rename  -  LB/RB Tab  -  B Close",
+                        "Pick - Catalog - Enchant - ^ v Scroll - Close");
                     break;
             }
         }

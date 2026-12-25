@@ -160,8 +160,8 @@ namespace DaggerfallWorkshop.Game
 
             if (hud.ContextPrompt != null)
             {
-                hud.ContextPrompt.Position = new Vector2(0, 110f);
-                hud.ContextPrompt.Size = new Vector2(320f, 16f * sx);
+                hud.ContextPrompt.Position = new Vector2(0, 114f);
+                hud.ContextPrompt.Size = new Vector2(320f, 18f * sx);
             }
         }
 

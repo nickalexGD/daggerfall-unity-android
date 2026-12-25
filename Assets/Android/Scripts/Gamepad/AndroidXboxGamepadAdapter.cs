@@ -541,8 +541,8 @@ namespace DaggerfallWorkshop.Game
             { (int)InputManager.Actions.ReadyWeapon, (int)KeyCode.JoystickButton5 },          // RB
             { (int)InputManager.Actions.NoteBook, (int)KeyCode.JoystickButton6 },             // Back — short tap journal; hold = radial
             { (int)InputManager.Actions.Escape, (int)KeyCode.JoystickButton7 },               // Start
-            { (int)InputManager.Actions.Run, (int)KeyCode.JoystickButton8 },                  // L3 — Sprint (hold)
-            { (int)InputManager.Actions.Sneak, (int)KeyCode.JoystickButton9 },                // R3 — works with ToggleSneak
+            { (int)InputManager.Actions.ToggleRun, (int)KeyCode.JoystickButton8 },            // L3 — Sprint toggle
+            { (int)InputManager.Actions.Sneak, (int)KeyCode.JoystickButton9 },                // R3 — Sneak toggle (ToggleSneak)
             // D-pad also bound so Controls UI can show names; injection still handles held state
             { (int)InputManager.Actions.SmartMap, (int)KeyCode.JoystickButton10 },
             { (int)InputManager.Actions.Rest, (int)KeyCode.JoystickButton11 },

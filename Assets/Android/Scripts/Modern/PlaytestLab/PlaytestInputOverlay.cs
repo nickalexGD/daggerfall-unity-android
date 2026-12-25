@@ -14,6 +14,8 @@ namespace DaggerfallWorkshop.Game
     {
         GUIStyle style;
         Texture2D pixel;
+        int styleForWidth;
+        int styleForHeight;
 
         void Awake()
         {
@@ -27,17 +29,22 @@ namespace DaggerfallWorkshop.Game
             if (Event.current.type != EventType.Repaint && Event.current.type != EventType.Layout)
                 return;
 
-            if (style == null)
+            if (style == null || styleForWidth != Screen.width || styleForHeight != Screen.height)
             {
+                float dpi = Screen.dpi > 1f ? Screen.dpi : 160f;
+                float fromDpi = dpi * 0.14f;
+                float fromHeight = Screen.height / 42f;
                 style = new GUIStyle(GUI.skin.label)
                 {
-                    fontSize = Mathf.RoundToInt(Mathf.Clamp(Screen.dpi > 1f ? Screen.dpi * 0.085f : 14f, 12f, 22f)),
+                    fontSize = Mathf.RoundToInt(Mathf.Clamp(Mathf.Max(fromDpi, fromHeight), 16f, 38f)),
                     alignment = TextAnchor.MiddleLeft,
                     wordWrap = false,
                     clipping = TextClipping.Overflow,
                     richText = false,
                 };
                 style.normal.textColor = new Color(0.95f, 0.93f, 0.85f, 0.95f);
+                styleForWidth = Screen.width;
+                styleForHeight = Screen.height;
             }
 
             float elapsed = PlaytestTelemetryLogger.SessionElapsedSeconds;
@@ -59,12 +66,12 @@ namespace DaggerfallWorkshop.Game
 
             Vector2 s1 = style.CalcSize(new GUIContent(line1));
             Vector2 s2 = style.CalcSize(new GUIContent(line2));
-            float padX = 12f;
-            float padY = 8f;
+            float padX = 20f;
+            float padY = 14f;
             float w = Mathf.Max(s1.x, s2.x) + padX * 2f;
-            float h = s1.y + s2.y + padY * 2f + 2f;
+            float h = s1.y + s2.y + padY * 2f + 4f;
 
-            float margin = Mathf.Max(10f, Screen.dpi > 1f ? Screen.dpi * 0.06f : 10f);
+            float margin = Mathf.Max(16f, Screen.dpi > 1f ? Screen.dpi * 0.08f : 16f);
             float x = Screen.width - w - margin;
             float y = Screen.height - h - margin;
 
@@ -87,7 +94,7 @@ namespace DaggerfallWorkshop.Game
 
             GUI.Label(new Rect(x + padX, y + padY, w - padX * 2f, s1.y), line1, style);
             style.normal.textColor = new Color(0.95f, 0.93f, 0.85f, 0.95f);
-            GUI.Label(new Rect(x + padX, y + padY + s1.y + 2f, w - padX * 2f, s2.y), line2, style);
+            GUI.Label(new Rect(x + padX, y + padY + s1.y + 4f, w - padX * 2f, s2.y), line2, style);
         }
     }
 }

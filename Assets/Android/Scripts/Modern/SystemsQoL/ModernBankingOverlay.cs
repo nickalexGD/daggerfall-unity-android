@@ -24,6 +24,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         const int LoanDueWarnDays = 10;
 
         enum BankTab { Deposit, Withdraw, Loans, Property }
+        enum BankFocusRow { Convert, Tabs, Amount, Actions }
 
         Panel card;
         TextLabel titleLabel;
@@ -41,6 +42,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
 
         BankTab tab = BankTab.Deposit;
+        BankFocusRow focusRow = BankFocusRow.Actions;
+        int focusCol;
         int amount = 100;
         bool modernBuilt;
 
@@ -56,6 +59,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.OnPush();
             tab = BankTab.Deposit;
             amount = 100;
+            focusRow = BankFocusRow.Actions;
+            focusCol = 0;
             if (modernBuilt)
                 RefreshAll();
         }
@@ -89,11 +94,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             loanLabel = ModernMenuStyle.Label(card, new Vector2(8, 36), string.Empty, ModernMenuStyle.BodyText, 0.6f);
             loanDueLabel = ModernMenuStyle.Label(card, new Vector2(160, 36), string.Empty, ModernMenuStyle.MutedText, 0.6f);
 
-            // Quick Convert → LOC
             convertLocBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(8, 48, width - 16, 14),
-                "Y  Convert Heavy Gold → Letter of Credit",
+                "Y  Convert Heavy Gold to Letter of Credit",
                 new Color(0.22f, 0.18f, 0.08f, 0.95f));
             convertLocBtn.OnMouseClick += (s, p) => ConvertHeavyGoldToLoc();
 
@@ -127,8 +131,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float adjW = 32f;
             float adjH = 12f;
             float adjStart = width - 8f - adjW * 4f - 6f;
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart, adjY, adjW, adjH), "−1000", -1000));
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + adjW + 2f, adjY, adjW, adjH), "−100", -100));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart, adjY, adjW, adjH), "-1000", -1000));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + adjW + 2f, adjY, adjW, adjH), "-100", -100));
             amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 2f, adjY, adjW, adjH), "+100", 100));
             amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 3f, adjY, adjW, adjH), "+1000", 1000));
 
@@ -137,7 +141,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             actionButtons.Clear();
             actionButtons.Add(MakeAction(card, new Rect(8, btnY, btnW - 2, 14), "Primary", () => DoPrimaryAction()));
             actionButtons.Add(MakeAction(card, new Rect(10 + btnW, btnY, btnW - 2, 14), "Secondary", () => DoSecondaryAction()));
-            actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "✕ Close", () => CloseModern()));
+            actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "X Close", () => CloseModern()));
 
             promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
 
@@ -204,19 +208,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy))
             {
-                if (dx != 0)
-                {
-                    int step = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxLB)
-                        || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxRB)
-                        ? 1000 : 100;
-                    amount = Mathf.Max(1, amount + dx * step);
-                    RefreshAll();
-                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                }
                 if (dy != 0)
                 {
-                    CycleTab(dy > 0 ? 1 : -1);
+                    MoveFocusRow(dy);
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
+                else if (dx != 0)
+                {
+                    bool amountAdjust = focusRow == BankFocusRow.Amount && tab != BankTab.Property;
+                    HandleFocusHorizontal(dx);
+                    if (!amountAdjust)
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
+            }
+
+            if (focusRow == BankFocusRow.Amount && tab != BankTab.Property)
+            {
+                if (AndroidXboxGamepadAdapter.LeftTriggerDown)
+                {
+                    AdjustAmount(-1000);
+                }
+                else if (AndroidXboxGamepadAdapter.RightTriggerDown)
+                {
+                    AdjustAmount(1000);
                 }
             }
 
@@ -240,7 +254,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 ModernMenuStyle.ConsumeA();
-                DoPrimaryAction();
+                ActivateFocused();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
@@ -253,6 +267,117 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernMenuStyle.ConsumeBAndBack();
                 CloseModern();
             }
+        }
+
+        void MoveFocusRow(int dy)
+        {
+            int r = (int)focusRow + dy;
+            r = Mathf.Clamp(r, 0, (int)BankFocusRow.Actions);
+            if (tab == BankTab.Property && r == (int)BankFocusRow.Amount)
+                r += dy > 0 ? 1 : -1;
+            r = Mathf.Clamp(r, 0, (int)BankFocusRow.Actions);
+            focusRow = (BankFocusRow)r;
+            if (focusRow == BankFocusRow.Tabs)
+                focusCol = (int)tab;
+            else if (focusRow == BankFocusRow.Actions)
+                focusCol = Mathf.Clamp(focusCol, 0, 2);
+            ApplyFocus();
+            RefreshPrompt();
+        }
+
+        void HandleFocusHorizontal(int dx)
+        {
+            switch (focusRow)
+            {
+                case BankFocusRow.Tabs:
+                    CycleTab(dx);
+                    focusCol = (int)tab;
+                    ApplyFocus();
+                    break;
+                case BankFocusRow.Amount:
+                    if (tab != BankTab.Property)
+                        AdjustAmount(dx * 100);
+                    break;
+                case BankFocusRow.Actions:
+                    focusCol = Mathf.Clamp(focusCol + dx, 0, 2);
+                    ApplyFocus();
+                    RefreshPrompt();
+                    break;
+            }
+        }
+
+        void ActivateFocused()
+        {
+            switch (focusRow)
+            {
+                case BankFocusRow.Convert:
+                    ConvertHeavyGoldToLoc();
+                    break;
+                case BankFocusRow.Amount:
+                    DoPrimaryAction();
+                    break;
+                case BankFocusRow.Actions:
+                    if (focusCol == 0)
+                        DoPrimaryAction();
+                    else if (focusCol == 1)
+                        DoSecondaryAction();
+                    else
+                        CloseModern();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void ApplyFocus()
+        {
+            if (!modernBuilt)
+                return;
+
+            HighlightButton(convertLocBtn, focusRow == BankFocusRow.Convert, new Color(0.22f, 0.18f, 0.08f, 0.95f));
+
+            for (int i = 0; i < tabButtons.Count; i++)
+            {
+                Button tb = tabButtons[i];
+                if (tb == null)
+                    continue;
+                bool selected = (int)tab == i;
+                bool focused = focusRow == BankFocusRow.Tabs && selected;
+                tb.BackgroundColor = selected ? ModernMenuStyle.FocusFill : new Color(0.12f, 0.14f, 0.18f, 0.95f);
+                tb.Label.TextColor = selected ? ModernMenuStyle.FocusGold : ModernMenuStyle.MutedText;
+                tb.Outline.Color = focused || selected ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+            }
+
+            bool amountOn = focusRow == BankFocusRow.Amount && tab != BankTab.Property;
+            if (amountLabel != null)
+            {
+                amountLabel.TextColor = amountOn ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+                if (amountLabel.Enabled)
+                {
+                    amountLabel.Text = amountOn
+                        ? string.Format("< {0:N0} >", amount)
+                        : string.Format("Amount: {0:N0}", amount);
+                }
+            }
+            for (int i = 0; i < amountButtons.Count; i++)
+                HighlightButton(amountButtons[i], amountOn, new Color(0.12f, 0.14f, 0.18f, 0.95f));
+
+            for (int i = 0; i < actionButtons.Count; i++)
+            {
+                bool on = focusRow == BankFocusRow.Actions && i == focusCol;
+                HighlightButton(actionButtons[i], on, new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            }
+        }
+
+        static void HighlightButton(Button button, bool on, Color baseBg)
+        {
+            if (button == null)
+                return;
+            button.Outline.Enabled = true;
+            button.Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
+            button.BackgroundColor = on ? ModernMenuStyle.FocusFill : baseBg;
+            if (button.Label != null)
+                button.Label.TextColor = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
         }
 
         void CycleTab(int delta)
@@ -268,8 +393,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (!modernBuilt)
                 return;
+            if (tab == BankTab.Property && focusRow == BankFocusRow.Amount)
+                focusRow = BankFocusRow.Actions;
             RefreshSummary();
             RefreshTabBody();
+            ApplyFocus();
             RefreshPrompt();
         }
 
@@ -309,8 +437,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             int excess = pe.GoldPieces - PocketGoldReserve;
             convertLocBtn.Label.Text = excess >= LocMinimum
-                ? string.Format("Y  Convert {0:N0} gp → Letter of Credit (keep {1})", excess, PocketGoldReserve)
-                : string.Format("Y  Convert Heavy Gold → LOC (need {0}+ above reserve)", LocMinimum);
+                ? string.Format("Y  Convert {0:N0} gp to Letter of Credit (keep {1})", excess, PocketGoldReserve)
+                : string.Format("Y  Convert Heavy Gold to LOC (need {0}+ above reserve)", LocMinimum);
         }
 
         void RefreshTabBody()
@@ -328,26 +456,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             switch (tab)
             {
                 case BankTab.Deposit:
-                    bodyLabel.Text = "Deposit gold into this region's bank account.\nA Deposit  ·  X Deposit all Letters of Credit";
+                    bodyLabel.Text = "Deposit gold into this region's bank account. A Deposit  |  X Deposit all Letters of Credit";
                     amountLabel.Text = string.Format("Amount: {0:N0}", amount);
-                    SetActionLabels("Deposit", "Deposit LOC", "✕ Close");
+                    SetActionLabels("Deposit", "Deposit LOC", "X Close");
                     break;
                 case BankTab.Withdraw:
-                    bodyLabel.Text = "Withdraw gold (weight applies) or buy a Letter of Credit from account (1% fee, min 100).\nA Withdraw Gold  ·  X Withdraw LOC";
+                    bodyLabel.Text = "Withdraw gold (weight applies) or buy a Letter of Credit from account (1% fee, min 100). A Withdraw Gold  |  X Withdraw LOC";
                     amountLabel.Text = string.Format("Amount: {0:N0}", amount);
-                    SetActionLabels("Withdraw", "Withdraw LOC", "✕ Close");
+                    SetActionLabels("Withdraw", "Withdraw LOC", "X Close");
                     break;
                 case BankTab.Loans:
                     bodyLabel.Text = string.Format(
-                        "Borrow up to {0:N0} gp (10% interest, 1 year).\nA Borrow  ·  X Repay loan from gold",
+                        "Borrow up to {0:N0} gp (10% interest, 1 year). A Borrow  |  X Repay loan from gold",
                         FormulaHelper.CalculateMaxBankLoan());
                     amountLabel.Text = string.Format("Amount: {0:N0}", amount);
-                    SetActionLabels("Borrow", "Repay", "✕ Close");
+                    SetActionLabels("Borrow", "Repay", "X Close");
                     break;
                 case BankTab.Property:
-                    bodyLabel.Text = "Buy or sell a house in this town, or a ship in a port town.\nA House  ·  X Ship";
+                    bodyLabel.Text = "Buy or sell a house in this town, or a ship in a port town. A House  |  X Ship";
                     amountLabel.Text = string.Empty;
-                    SetActionLabels("House", "Ship", "✕ Close");
+                    SetActionLabels("House", "Ship", "X Close");
                     break;
             }
         }
@@ -377,9 +505,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (promptLabel == null)
                 return;
+            string gamepad;
+            switch (focusRow)
+            {
+                case BankFocusRow.Convert:
+                    gamepad = "A Convert to LOC  |  Up/Down Focus  |  B Close";
+                    break;
+                case BankFocusRow.Tabs:
+                    gamepad = "Left/Right Tab  |  Up/Down Focus  |  B Close";
+                    break;
+                case BankFocusRow.Amount:
+                    gamepad = "[Left/Right] or [LT/RT] Adjust  |  A Confirm  |  B Close";
+                    break;
+                default:
+                    gamepad = "Left/Right Select  |  A Confirm  |  B Close";
+                    break;
+            }
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "LB/RB Tabs  ·  ◂▸ Amount  ·  A/X Act  ·  Y →LOC  ·  B Close",
-                "Tabs  ·  Amount  ·  Actions  ·  Convert LOC  ·  Close");
+                gamepad,
+                "Tabs  |  Amount  |  Actions  |  Convert LOC  |  Close");
         }
 
         void DoPrimaryAction()
@@ -455,7 +599,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float savedKg = excess * DaggerfallBankManager.goldUnitWeightInKg;
             ModernQuestToast.Show(string.Format(
-                "Converted {0:N0} gp → Letter of Credit (−{1:0.###} kg)", excess, savedKg));
+                "Converted {0:N0} gp to Letter of Credit (-{1:0.###} kg)", excess, savedKg));
             DaggerfallUI.Instance.PlayOneShot(SoundClips.GoldPieces);
             RefreshAll();
         }

@@ -47,6 +47,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int focusIndex;
         int scrollOffset;
         bool modernBuilt;
+        bool waitForNavRelease;
+        float ignoreInputUntil;
 
         public ModernPotionMakerOverlay(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null)
             : base(uiManager, previous)
@@ -75,7 +77,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -101,7 +103,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 leftCol,
                 new Rect(leftW - 30, 1, 13, 11),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) =>
@@ -113,7 +115,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollDownBtn = ModernMenuStyle.MakeButton(
                 leftCol,
                 new Rect(leftW - 15, 1, 13, 11),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) =>
@@ -188,6 +190,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public override void OnPush()
         {
+            waitForNavRelease = true;
+            ignoreInputUntil = Time.unscaledTime + 0.2f;
             if (!IsSetup)
                 return;
             focusIndex = 0;
@@ -433,7 +437,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 row.Outline.Enabled = focused;
                 row.Outline.Color = ModernMenuStyle.FocusGold;
 
-                recipeChecks[i].Text = can ? "✓" : "·";
+                recipeChecks[i].Text = can ? "*" : "-";
                 recipeChecks[i].TextColor = can ? ModernMenuStyle.Better : ModernMenuStyle.MutedText;
                 recipeLabels[i].Text = recipe.DisplayName;
                 recipeLabels[i].TextColor = can
@@ -477,7 +481,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = scrollOffset + 1;
                     int end = Mathf.Min(knownRecipes.Count, scrollOffset + VisibleRecipeRows);
-                    rangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, knownRecipes.Count);
+                    rangeLabel.Text = string.Format("{0}-{1} of {2}", start, end, knownRecipes.Count);
                 }
                 else
                     rangeLabel.Text = string.Format("{0}", knownRecipes.Count);
@@ -515,7 +519,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             IEntityEffect effect = GameManager.Instance.EntityEffectBroker.GetPotionRecipeEffect(recipe);
             if (effect != null)
-                detailEffect.Text = string.Format("{0} — drink to apply this effect.", effect.DisplayName);
+                detailEffect.Text = string.Format("{0} - drink to apply this effect.", effect.DisplayName);
             else
                 detailEffect.Text = "A crafted alchemical potion.";
 
@@ -574,8 +578,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A/Y Brew Potion  ·  ↑↓ Select  ·  B Close",
-                "Tap recipe · Brew · ▲▼ Scroll · Close");
+                "A/Y Brew Potion  -  ^ v Select  -  B Close",
+                "Tap recipe - Brew - ^ v Scroll - Close");
         }
 
         #endregion
@@ -584,6 +588,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void HandleGamepad()
         {
+            if (Time.unscaledTime < ignoreInputUntil)
+                return;
+
+            if (waitForNavRelease)
+            {
+                if (!PotionNavHeld())
+                    waitForNavRelease = false;
+                else
+                    return;
+            }
+
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy) && dy != 0 && knownRecipes.Count > 0)
             {
@@ -606,6 +621,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernMenuStyle.ConsumeBAndBack();
                 CloseWindow();
             }
+        }
+
+        static bool PotionNavHeld()
+        {
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxA)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxY)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp)
+                || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
+                return true;
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            return stick.sqrMagnitude >= GamepadMenuNavigator.StickDeadzone * GamepadMenuNavigator.StickDeadzone;
         }
 
         #endregion
