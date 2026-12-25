@@ -15,6 +15,12 @@ namespace DaggerfallWorkshop.Game
     {
         public static ModernQuestToast Instance { get; private set; }
 
+        /// <summary>True while a toast banner is actively displayed (not merely queued).</summary>
+        public static bool IsShowing
+        {
+            get { return Instance != null && Instance.hasCurrent; }
+        }
+
         struct Toast
         {
             public string Text;
@@ -54,9 +60,7 @@ namespace DaggerfallWorkshop.Game
                 Text = text,
                 Duration = Mathf.Max(MinSeconds, seconds)
             });
-            // Mirror short line to HUD for accessibility — never replaces the queue
-            string hud = text.Length > 90 ? text.Substring(0, 87) + "…" : text;
-            DaggerfallUI.AddHUDText(hud);
+            // Banner IS the notification — never mirror into DFU yellow HUDText.
         }
 
         void Update()
@@ -92,7 +96,6 @@ namespace DaggerfallWorkshop.Game
             float dpiScale = Mathf.Clamp(Screen.dpi > 1f ? Screen.dpi / 160f : 1f, 0.85f, 2.4f);
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float widthFrac = unfolded ? 0.62f : 0.78f;
-            float heightFrac = unfolded ? 0.075f : 0.09f;
 
             if (style == null)
             {
@@ -101,12 +104,24 @@ namespace DaggerfallWorkshop.Game
                 style.alignment = TextAnchor.MiddleCenter;
                 style.normal.textColor = new Color(0.98f, 0.92f, 0.7f);
                 style.fontStyle = FontStyle.Bold;
+                style.clipping = TextClipping.Overflow;
             }
             style.fontSize = Mathf.RoundToInt(Screen.height * (unfolded ? 0.018f : 0.022f) * Mathf.Min(dpiScale, 1.6f));
+            style.wordWrap = true;
+            style.clipping = TextClipping.Overflow;
 
             float w = Screen.width * widthFrac;
-            float h = Mathf.Max(Screen.height * heightFrac, style.fontSize * 2.6f);
-            Rect r = new Rect((Screen.width - w) * 0.5f, Screen.height * 0.07f, w, h);
+            Vector2 textSize = style.CalcSize(new GUIContent(current.Text ?? string.Empty));
+            // Word-wrap estimate: allow up to ~2 lines within banner width.
+            float innerW = w - 24f;
+            float textH = textSize.x > innerW
+                ? style.CalcHeight(new GUIContent(current.Text ?? string.Empty), innerW)
+                : textSize.y;
+            float h = Mathf.Max(textH + 20f, style.fontSize * 2.4f);
+
+            // Below DFU yellow HUDText (y≈4) and the top compass bar — never overlap either.
+            float topY = Screen.height * 0.135f;
+            Rect r = new Rect((Screen.width - w) * 0.5f, topY, w, h);
 
             float border = Mathf.Max(2f, 2f * dpiScale);
             Color prev = GUI.color;

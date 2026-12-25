@@ -68,27 +68,132 @@ namespace DaggerfallWorkshop.Game
     /// <summary>
     /// JSON persistence for Phase 3 questlines / contracts / loot discovery.
     /// Lives beside vanilla saves — never mutates DFU .sav binaries.
+    /// Visual Preview uses an ephemeral in-memory slate that never touches disk.
     /// </summary>
     public class ModernQuestStateStore : MonoBehaviour
     {
         public static ModernQuestStateStore Instance { get; private set; }
 
+        /// <summary>
+        /// When true (Visual Showcase / Jacari preview), quest/bestiary/dungeon-tracker
+        /// state stays in memory only — never load or overwrite the player's persistent files.
+        /// </summary>
+        public static bool IsEphemeralPreviewSession { get; private set; }
+
+        /// <summary>
+        /// Set by EnterEphemeralPreviewSession; consumed by the next OnNewGame so only the
+        /// Showcase NewCharacter keeps ephemeral mode (title / real NG / death clear it).
+        /// </summary>
+        static bool pendingEphemeralNewGame;
+
         ModernQuestSaveBlob blob = new ModernQuestSaveBlob();
         float nextAutosave;
         string boundCharacter = string.Empty;
+        bool eventsHooked;
 
         public ModernQuestSaveBlob Data { get { return blob; } }
 
         void Awake()
         {
             Instance = this;
+            HookLifecycleEvents();
         }
 
         void OnDestroy()
         {
+            UnhookLifecycleEvents();
             if (Instance == this)
                 Instance = null;
             Save();
+        }
+
+        void HookLifecycleEvents()
+        {
+            if (eventsHooked)
+                return;
+            eventsHooked = true;
+            DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnNewGame += OnNewGame;
+            DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnLoad += OnSaveLoad;
+        }
+
+        void UnhookLifecycleEvents()
+        {
+            if (!eventsHooked)
+                return;
+            eventsHooked = false;
+            DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnNewGame -= OnNewGame;
+            DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnLoad -= OnSaveLoad;
+        }
+
+        void OnNewGame()
+        {
+            // Showcase path: EnterEphemeral ran just before NewCharacter.
+            if (pendingEphemeralNewGame)
+            {
+                pendingEphemeralNewGame = false;
+                IsEphemeralPreviewSession = true;
+                UseCleanInMemorySlate();
+                BestiaryStore.EnterEphemeralMode();
+                DungeonTrackerStore.EnterEphemeralMode();
+                return;
+            }
+
+            // Title menu, death return, or genuine New Game — never stay in preview mode.
+            ExitEphemeralPreviewSession();
+            UseCleanInMemorySlate();
+        }
+
+        void OnSaveLoad(DaggerfallWorkshop.Game.Serialization.SaveData_v1 saveData)
+        {
+            // Loading a real save always ends preview mode and reloads from disk.
+            pendingEphemeralNewGame = false;
+            ExitEphemeralPreviewSession();
+            ReloadForCharacter();
+        }
+
+        /// <summary>
+        /// Enter Visual Preview mode: clean in-memory slate, no disk I/O for quests
+        /// (and matching bestiary / dungeon-tracker stores).
+        /// </summary>
+        public static void EnterEphemeralPreviewSession()
+        {
+            IsEphemeralPreviewSession = true;
+            pendingEphemeralNewGame = true;
+            if (Instance != null)
+                Instance.UseCleanInMemorySlate();
+            BestiaryStore.EnterEphemeralMode();
+            DungeonTrackerStore.EnterEphemeralMode();
+        }
+
+        /// <summary>Leave Visual Preview and allow normal disk persistence again.</summary>
+        public static void ExitEphemeralPreviewSession()
+        {
+            pendingEphemeralNewGame = false;
+            if (!IsEphemeralPreviewSession)
+                return;
+            IsEphemeralPreviewSession = false;
+            BestiaryStore.ExitEphemeralMode();
+            DungeonTrackerStore.ExitEphemeralMode();
+        }
+
+        /// <summary>
+        /// Genuine New Game: wipe custom quest state so the playthrough matches vanilla
+        /// (0 Chronicle arcs). Does not run when loading an existing save.
+        /// </summary>
+        public void ResetForNewGame()
+        {
+            ExitEphemeralPreviewSession();
+            UseCleanInMemorySlate();
+        }
+
+        void UseCleanInMemorySlate()
+        {
+            string name = GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
+                ? GameManager.Instance.PlayerEntity.Name
+                : string.Empty;
+            boundCharacter = name ?? string.Empty;
+            blob = new ModernQuestSaveBlob { CharacterName = boundCharacter };
+            nextAutosave = Time.unscaledTime + 20f;
         }
 
         void Update()
@@ -114,6 +219,14 @@ namespace DaggerfallWorkshop.Game
                 ? GameManager.Instance.PlayerEntity.Name
                 : "Unknown";
             boundCharacter = name;
+
+            // Visual Preview must never reload Jacari's prior quest JSON.
+            if (IsEphemeralPreviewSession)
+            {
+                blob = new ModernQuestSaveBlob { CharacterName = name };
+                return;
+            }
+
             blob = LoadBlob(name) ?? new ModernQuestSaveBlob { CharacterName = name };
             if (string.IsNullOrEmpty(blob.CharacterName))
                 blob.CharacterName = name;
@@ -122,6 +235,12 @@ namespace DaggerfallWorkshop.Game
         public void Save()
         {
             if (blob == null)
+                return;
+            // Never pollute the player's persistent quest files during Visual Preview.
+            if (IsEphemeralPreviewSession)
+                return;
+            // Skip disk write when no character is bound (title menu wipe, etc.).
+            if (string.IsNullOrEmpty(blob.CharacterName) || blob.CharacterName == "Unknown")
                 return;
             try
             {
@@ -133,6 +252,36 @@ namespace DaggerfallWorkshop.Game
             {
                 Debug.LogWarning("ModernQuestStateStore save failed: " + ex.Message);
             }
+        }
+
+        /// <summary>True while the player is inside Privateer's Hold (starter dungeon).</summary>
+        public static bool IsInPrivateersHold()
+        {
+            try
+            {
+                if (GameManager.Instance == null)
+                    return false;
+                var pee = GameManager.Instance.PlayerEnterExit;
+                if (pee != null && pee.IsPlayerInsideDungeon && pee.Dungeon != null
+                    && !string.IsNullOrEmpty(pee.Dungeon.Summary.LocationName))
+                {
+                    string n = pee.Dungeon.Summary.LocationName;
+                    if (n.IndexOf("Privateer", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+                if (GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                {
+                    string loc = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
+                    if (!string.IsNullOrEmpty(loc)
+                        && loc.IndexOf("Privateer", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            catch
+            {
+                // Mid-transition dungeon summary may be unavailable.
+            }
+            return false;
         }
 
         static ModernQuestSaveBlob LoadBlob(string characterName)

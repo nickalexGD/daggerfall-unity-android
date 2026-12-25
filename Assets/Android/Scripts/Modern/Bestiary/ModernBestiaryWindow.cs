@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
@@ -35,11 +36,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color PortraitRecess = new Color(0.04f, 0.045f, 0.06f, 0.98f);
         static readonly Color AmberText = new Color(0.95f, 0.82f, 0.45f, 1f);
         static readonly Color SageText = new Color(0.7f, 0.9f, 0.72f, 1f);
+        static readonly Color ImmunePillColor = new Color(0.95f, 0.55f, 0.35f, 1f);
+        static readonly Color ResistPillColor = new Color(0.55f, 0.75f, 0.95f, 1f);
+        static readonly Color WeakPillColor = new Color(0.55f, 0.88f, 0.55f, 1f);
 
         Panel card;
         TextLabel titleLabel;
+        TextLabel subtitleLabel;
         TextLabel progressLabel;
         TextLabel promptLabel;
+        TextLabel immunityPillLabel;
 
         Panel leftColumn;
         readonly Button[] filterChips = new Button[TabCount];
@@ -56,6 +62,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailTallyLabel;
         TextLabel detailBodyLabel;
         TextLabel detailTierLabel;
+        TextLabel detailImmuneLine;
+        TextLabel detailResistLine;
+        TextLabel detailWeakLine;
         TextLabel detailResistsLabel;
         TextLabel detailNotesLabel;
         TextLabel combatIntelHeader;
@@ -97,11 +106,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card.Outline.Color = Gold;
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 4), "Bestiary", ModernMenuStyle.GoldSoft, 0.85f);
-            progressLabel = ModernMenuStyle.Label(card, new Vector2(72, 5), string.Empty, ModernMenuStyle.MutedText, 0.5f);
-            progressLabel.Size = new Vector2(width - 82, 10);
+            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 3), "Bestiary", ModernMenuStyle.GoldSoft, 0.82f);
+            subtitleLabel = ModernMenuStyle.Label(card, new Vector2(10, 12),
+                "Field Guide — Tracks foes with immunities, resistances, or weaknesses (alerts on immunities).",
+                ModernMenuStyle.MutedText, 0.42f);
+            subtitleLabel.Size = new Vector2(width - 20, 10);
+            subtitleLabel.WrapText = true;
+            subtitleLabel.WrapWords = true;
+            progressLabel = ModernMenuStyle.Label(card, new Vector2(width - 88, 3), string.Empty, ModernMenuStyle.MutedText, 0.48f);
+            progressLabel.Size = new Vector2(78, 10);
 
-            float contentTop = 18f;
+            float contentTop = 24f;
             float contentBottom = height - 14f;
             float contentH = contentBottom - contentTop;
             float leftW = Mathf.Floor(width * 0.40f) - 6f;
@@ -217,14 +232,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             float nameWidth = rightW - PortraitFrameSize - 18f;
 
-            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 5), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
+            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 4), string.Empty, ModernMenuStyle.GoldSoft, 0.7f);
             detailNameLabel.Size = new Vector2(nameWidth, 11);
 
-            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 16), string.Empty, AmberText, 0.48f);
-            detailBadgeLabel.Size = new Vector2(nameWidth, 9);
+            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 14), string.Empty, AmberText, 0.48f);
+            immunityPillLabel.Size = new Vector2(nameWidth, 9);
 
-            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 26), string.Empty, ModernMenuStyle.MutedText, 0.48f);
-            detailTallyLabel.Size = new Vector2(nameWidth, 9);
+            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 23), string.Empty, AmberText, 0.46f);
+            detailBadgeLabel.Size = new Vector2(nameWidth, 8);
+
+            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, 31), string.Empty, ModernMenuStyle.MutedText, 0.46f);
+            detailTallyLabel.Size = new Vector2(nameWidth, 8);
 
             // Portrait frame — top-right charcoal recess, gold border, ScaleToFit (never stretched).
             portraitFrame = new Panel
@@ -249,17 +267,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Weakness / body block sits below the portrait with a clear gap.
             float bodyTop = PortraitFrameSize + 10f;
 
-            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.GoldSoft, 0.52f);
-            detailTierLabel.Size = new Vector2(rightW - 16, 10);
+            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop), string.Empty, ModernMenuStyle.GoldSoft, 0.5f);
+            detailTierLabel.Size = new Vector2(rightW - 16, 9);
 
+            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 10), string.Empty, ImmunePillColor, 0.48f);
+            detailImmuneLine.Size = new Vector2(rightW - 16, 9);
+
+            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 19), string.Empty, ResistPillColor, 0.48f);
+            detailResistLine.Size = new Vector2(rightW - 16, 9);
+
+            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 28), string.Empty, WeakPillColor, 0.48f);
+            detailWeakLine.Size = new Vector2(rightW - 16, 9);
+
+            // Legacy combined chip line kept disabled — replaced by colored Imm/Resist/Weak pills.
             detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 11), string.Empty, ModernMenuStyle.BodyText, 0.48f);
             detailResistsLabel.Size = new Vector2(rightW - 16, 18);
-            detailResistsLabel.WrapText = true;
-            detailResistsLabel.WrapWords = true;
-            detailResistsLabel.MaxWidth = (int)(rightW - 16);
+            detailResistsLabel.Enabled = false;
 
-            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 30), string.Empty, ModernMenuStyle.BodyText, 0.48f);
-            detailNotesLabel.Size = new Vector2(rightW - 16, 16);
+            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(8, bodyTop + 38), string.Empty, ModernMenuStyle.BodyText, 0.46f);
+            detailNotesLabel.Size = new Vector2(rightW - 16, 14);
             detailNotesLabel.WrapText = true;
             detailNotesLabel.WrapWords = true;
             detailNotesLabel.MaxWidth = (int)(rightW - 16);
@@ -588,6 +614,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (visible.Count == 0)
             {
                 detailNameLabel.Text = "No matching foes";
+                if (immunityPillLabel != null)
+                    immunityPillLabel.Text = string.Empty;
                 detailBadgeLabel.Text = string.Empty;
                 detailTallyLabel.Text = string.Empty;
                 detailTierLabel.Text = string.Empty;
@@ -598,7 +626,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailResistsLabel.Enabled = false;
                 detailNotesLabel.Enabled = false;
                 detailBodyLabel.Text =
-                    "Only foes with special weapon tiers or immunities appear here. Engage them, then research with a town scholar—or defeat three of a kind.";
+                    "Foes with immunities, resistances, or weaknesses appear here. Immunity foes alert on first sight—research them at a town scholar.";
+                ClearTolerancePills();
                 SetCombatIntel(string.Empty, string.Empty, string.Empty, false);
                 SetPortrait(null);
                 return;
@@ -619,6 +648,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 title = BestiaryData.Truncate(title, maxChars - 10) + "  MASTERED";
             detailNameLabel.Text = title;
             detailNameLabel.TextColor = mastered ? ModernMenuStyle.GoldSoft : ModernMenuStyle.GoldSoft;
+
+            if (immunityPillLabel != null)
+            {
+                if (BestiaryEnemyData.HasTrueImmunity(type))
+                {
+                    immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), 42);
+                    immunityPillLabel.TextColor = ImmunePillColor;
+                }
+                else
+                {
+                    immunityPillLabel.Text = "Logged quietly — resist / weakness only";
+                    immunityPillLabel.TextColor = ResistPillColor;
+                }
+            }
 
             if (mastered)
             {
@@ -652,31 +695,77 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTierLabel.Enabled = false;
                 detailResistsLabel.Enabled = false;
                 detailNotesLabel.Enabled = false;
+                ClearTolerancePills();
                 detailTierLabel.Text = string.Empty;
-                detailResistsLabel.Text = string.Empty;
                 detailNotesLabel.Text = string.Empty;
                 detailBodyLabel.Text =
-                    "Encountered in the field. Visit a Mages Guild, Temple, or Bookshop scholar—or fight until combat intel unlocks weaknesses.";
+                    "Encountered in the field. Visit a Mages Guild, Temple, or Bookshop scholar—or fight until combat intel unlocks details.";
                 return;
             }
 
             detailBodyLabel.Enabled = false;
             detailBodyLabel.Text = string.Empty;
             detailTierLabel.Enabled = true;
-            detailResistsLabel.Enabled = true;
+            detailResistsLabel.Enabled = false;
             detailNotesLabel.Enabled = true;
 
             detailTierLabel.Text = "Weapon: " + BestiaryData.GetWeaponTierLabel(type);
-
-            List<string> chips = new List<string>();
-            chips.AddRange(BestiaryData.GetImmunityLabels(type));
-            chips.AddRange(BestiaryData.GetResistanceLabels(type));
-            detailResistsLabel.Text = chips.Count > 0
-                ? BestiaryData.Truncate(string.Join(" · ", chips.ToArray()), 72)
-                : "No special immunities recorded.";
+            ApplyTolerancePills(type);
 
             // Keep tactical notes short so Combat Intel below stays uncrowded.
-            detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), 110);
+            detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), 96);
+        }
+
+        void ClearTolerancePills()
+        {
+            if (detailImmuneLine != null)
+            {
+                detailImmuneLine.Enabled = false;
+                detailImmuneLine.Text = string.Empty;
+            }
+            if (detailResistLine != null)
+            {
+                detailResistLine.Enabled = false;
+                detailResistLine.Text = string.Empty;
+            }
+            if (detailWeakLine != null)
+            {
+                detailWeakLine.Enabled = false;
+                detailWeakLine.Text = string.Empty;
+            }
+        }
+
+        void ApplyTolerancePills(MobileTypes type)
+        {
+            string immune = BestiaryData.FormatNamedList("Immune", BestiaryData.GetImmunityLabels(type));
+            WeaponMaterialTypes metal = BestiaryData.GetMinMetal(type);
+            if (metal > WeaponMaterialTypes.Iron)
+            {
+                string req = "Requires " + BestiaryData.FormatWeaponTier(metal);
+                immune = string.IsNullOrEmpty(immune) ? req : (req + " · " + immune);
+            }
+
+            string resist = BestiaryData.FormatNamedList("Resist", BestiaryData.GetResistanceLabels(type));
+            string weak = BestiaryData.FormatNamedList("Weak", BestiaryData.GetWeaknessLabels(type));
+
+            if (detailImmuneLine != null)
+            {
+                detailImmuneLine.Enabled = !string.IsNullOrEmpty(immune);
+                detailImmuneLine.Text = immune;
+                detailImmuneLine.TextColor = ImmunePillColor;
+            }
+            if (detailResistLine != null)
+            {
+                detailResistLine.Enabled = !string.IsNullOrEmpty(resist);
+                detailResistLine.Text = resist;
+                detailResistLine.TextColor = ResistPillColor;
+            }
+            if (detailWeakLine != null)
+            {
+                detailWeakLine.Enabled = !string.IsNullOrEmpty(weak);
+                detailWeakLine.Text = weak;
+                detailWeakLine.TextColor = WeakPillColor;
+            }
         }
 
         void SetCombatIntel(string line1, string line2, string line3, bool visibleIntel)

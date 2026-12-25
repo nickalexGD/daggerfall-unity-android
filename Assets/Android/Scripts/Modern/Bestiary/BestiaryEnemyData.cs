@@ -24,10 +24,19 @@ namespace DaggerfallWorkshop.Game
         static readonly HashSet<MobileTypes> portraitAttempted = new HashSet<MobileTypes>();
 
         /// <summary>
-        /// True when this foe is worth a Bestiary entry: special weapon metal requirement
-        /// and/or career immunity/resistance to Fire/Frost/Shock/Poison/Magic/Paralysis/Disease.
+        /// True when this foe belongs in the Bestiary: weapon-material gate above Iron,
+        /// or any non-normal tolerance (Immune / Resistant / LowTolerance / CriticalWeakness).
+        /// Plain foes with none of those stay out. Legacy name kept for API compatibility.
         /// </summary>
         public static bool HasSpecialImmunityOrResistance(MobileTypes type)
+        {
+            return IsBestiaryEligible(type);
+        }
+
+        /// <summary>
+        /// Listing eligibility: MinMetalToHit &gt; Iron, OR any Immune/Resistant/LowTolerance/CriticalWeakness.
+        /// </summary>
+        public static bool IsBestiaryEligible(MobileTypes type)
         {
             if (type == MobileTypes.None || type == MobileTypes.Horse_Invalid)
                 return false;
@@ -40,24 +49,66 @@ namespace DaggerfallWorkshop.Game
             if (enemy.MinMetalToHit > WeaponMaterialTypes.Iron)
                 return true;
 
-            // Elemental / status flags are on DFCareer, not MobileEnemy.
             DFCareer career = BestiaryData.TryGetCareer(type);
             if (career == null)
                 return false;
 
-            return IsSpecialTolerance(career.Fire)
-                || IsSpecialTolerance(career.Frost)
-                || IsSpecialTolerance(career.Shock)
-                || IsSpecialTolerance(career.Poison)
-                || IsSpecialTolerance(career.Magic)
-                || IsSpecialTolerance(career.Paralysis)
-                || IsSpecialTolerance(career.Disease);
+            return IsListedTolerance(career.Fire)
+                || IsListedTolerance(career.Frost)
+                || IsListedTolerance(career.Shock)
+                || IsListedTolerance(career.Poison)
+                || IsListedTolerance(career.Magic)
+                || IsListedTolerance(career.Paralysis)
+                || IsListedTolerance(career.Disease);
         }
 
-        static bool IsSpecialTolerance(DFCareer.Tolerance tolerance)
+        /// <summary>
+        /// True immunity only: material gate above Iron, or any DFCareer.Tolerance.Immune.
+        /// Used to decide whether first Bestiary add shows a HUD toast.
+        /// </summary>
+        public static bool HasTrueImmunity(MobileTypes type)
+        {
+            if (type == MobileTypes.None || type == MobileTypes.Horse_Invalid)
+                return false;
+
+            MobileEnemy enemy;
+            if (!EnemyBasics.GetEnemy(type, out enemy))
+                return false;
+
+            if (enemy.MinMetalToHit > WeaponMaterialTypes.Iron)
+                return true;
+
+            DFCareer career = BestiaryData.TryGetCareer(type);
+            if (career == null)
+                return false;
+
+            return IsTrueImmune(career.Fire)
+                || IsTrueImmune(career.Frost)
+                || IsTrueImmune(career.Shock)
+                || IsTrueImmune(career.Poison)
+                || IsTrueImmune(career.Magic)
+                || IsTrueImmune(career.Paralysis)
+                || IsTrueImmune(career.Disease);
+        }
+
+        static bool IsTrueImmune(DFCareer.Tolerance tolerance)
+        {
+            return tolerance == DFCareer.Tolerance.Immune;
+        }
+
+        /// <summary>Any non-normal tolerance that qualifies a foe for the Field Guide.</summary>
+        static bool IsListedTolerance(DFCareer.Tolerance tolerance)
         {
             return tolerance == DFCareer.Tolerance.Immune
-                || tolerance == DFCareer.Tolerance.Resistant;
+                || tolerance == DFCareer.Tolerance.Resistant
+                || tolerance == DFCareer.Tolerance.LowTolerance
+                || tolerance == DFCareer.Tolerance.CriticalWeakness;
+        }
+
+        /// <summary>Search helper — any listed tolerance (immune / resist / weakness).</summary>
+        static bool IsSpecialTolerance(DFCareer.Tolerance tolerance)
+        {
+            return IsListedTolerance(tolerance);
         }
 
         /// <summary>
@@ -143,7 +194,8 @@ namespace DaggerfallWorkshop.Game
 
             List<string> immunes = BestiaryData.GetImmunityLabels(type);
             List<string> resists = BestiaryData.GetResistanceLabels(type);
-            if (LabelListContains(immunes, q) || LabelListContains(resists, q))
+            List<string> weaks = BestiaryData.GetWeaknessLabels(type);
+            if (LabelListContains(immunes, q) || LabelListContains(resists, q) || LabelListContains(weaks, q))
                 return true;
 
             if (KeywordHitsElement(q, type))

@@ -721,6 +721,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
+            // Preview must never reload or overwrite the player's persistent quest /
+            // bestiary / dungeon-tracker files (Jacari Vincent always reuses the same name).
+            ModernQuestStateStore.EnterEphemeralPreviewSession();
+
             OpenShowcaseAfterSpawn = true;
             var start = GameManager.Instance.StartGameBehaviour;
             start.CharacterDocument = JacariVincentPreset.Build();

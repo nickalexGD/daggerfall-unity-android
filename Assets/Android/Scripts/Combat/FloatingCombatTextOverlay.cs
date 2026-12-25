@@ -158,17 +158,25 @@ namespace DaggerfallWorkshop.Game
                 float x = screen.x + e.driftX * t;
                 float y = Screen.height - screen.y - rise;
 
-                style.fontSize = Mathf.RoundToInt(Mathf.Clamp(Screen.height * 0.028f * size, 14f, 42f));
+                style.fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height * 0.024f * size), 14, 34);
+                style.wordWrap = false;
+                style.clipping = TextClipping.Overflow;
+                style.alignment = TextAnchor.MiddleCenter;
+
+                Vector2 textSize = style.CalcSize(new GUIContent(e.text ?? string.Empty));
+                float boxW = textSize.x + 24f;
+                float boxH = textSize.y + 12f;
+                Rect rect = new Rect(x - boxW * 0.5f, y - boxH * 0.5f, boxW, boxH);
+
                 Color c = e.color;
                 c.a = alpha;
-                style.normal.textColor = c;
 
                 // Soft shadow
                 Color shadow = new Color(0f, 0f, 0f, alpha * 0.7f);
                 style.normal.textColor = shadow;
-                GUI.Label(new Rect(x - 60f + 1.5f, y + 1.5f, 120f, 40f), e.text, style);
+                GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), e.text, style);
                 style.normal.textColor = c;
-                GUI.Label(new Rect(x - 60f, y, 120f, 40f), e.text, style);
+                GUI.Label(rect, e.text, style);
             }
         }
 

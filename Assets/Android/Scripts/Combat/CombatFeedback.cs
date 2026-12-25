@@ -38,7 +38,7 @@ namespace DaggerfallWorkshop.Game
         public static readonly System.Collections.Generic.Dictionary<int, float> DamagedEnemyTimes =
             new System.Collections.Generic.Dictionary<int, float>();
 
-        public const float DamagedEnemyShowSeconds = 4.5f;
+        public const float DamagedEnemyShowSeconds = 6.0f;
 
         /// <summary>When true, DecreaseHealth will not emit floating combat text (caller already did).</summary>
         public static bool SuppressNextHealthFeedback;
@@ -50,7 +50,11 @@ namespace DaggerfallWorkshop.Game
             LastHitWasIneffective = false;
         }
 
-        public static void MarkEnemyDamaged(DaggerfallEntityBehaviour enemy)
+        /// <summary>
+        /// Any melee/spell combat contact (hit, BLOCKED, MISS, IMMUNE) or when an enemy
+        /// hits the player — keeps the target health bar engaged.
+        /// </summary>
+        public static void MarkEnemyEngaged(DaggerfallEntityBehaviour enemy)
         {
             if (enemy == null)
                 return;
@@ -59,12 +63,18 @@ namespace DaggerfallWorkshop.Game
             // Bestiary encounter logging (Witcher-style discovery)
             BestiaryCombatHooks.OnEnemyDamaged(enemy);
 
-            // Keep fixed HUD target bar in sync with recent hits
+            // Keep fixed HUD target bar in sync with recent combat contact
             if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DaggerfallHUD != null
                 && DaggerfallUI.Instance.DaggerfallHUD.TargetHealthBar != null)
             {
                 DaggerfallUI.Instance.DaggerfallHUD.TargetHealthBar.NotifyDamaged(enemy);
             }
+        }
+
+        /// <summary>Alias for damage hits — same engagement window as MarkEnemyEngaged.</summary>
+        public static void MarkEnemyDamaged(DaggerfallEntityBehaviour enemy)
+        {
+            MarkEnemyEngaged(enemy);
         }
 
         public static bool WasRecentlyDamaged(DaggerfallEntityBehaviour enemy)

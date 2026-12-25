@@ -202,6 +202,24 @@ namespace DaggerfallWorkshop.Game
             return CollectToleranceLabels(type, DFCareer.Tolerance.Resistant, "Resist");
         }
 
+        /// <summary>LowTolerance + CriticalWeakness element names (no prefix).</summary>
+        public static List<string> GetWeaknessLabels(MobileTypes type)
+        {
+            List<string> list = new List<string>();
+            DFCareer career = TryGetCareer(type);
+            if (career == null)
+                return list;
+
+            AppendWeak(list, "Fire", career.Fire);
+            AppendWeak(list, "Frost", career.Frost);
+            AppendWeak(list, "Shock", career.Shock);
+            AppendWeak(list, "Poison", career.Poison);
+            AppendWeak(list, "Magic", career.Magic);
+            AppendWeak(list, "Paralysis", career.Paralysis);
+            AppendWeak(list, "Disease", career.Disease);
+            return list;
+        }
+
         static List<string> CollectToleranceLabels(MobileTypes type, DFCareer.Tolerance match, string prefix)
         {
             List<string> list = new List<string>();
@@ -223,6 +241,36 @@ namespace DaggerfallWorkshop.Game
         {
             if (value == match)
                 list.Add(prefix + ": " + name);
+        }
+
+        static void AppendWeak(List<string> list, string name, DFCareer.Tolerance value)
+        {
+            if (value == DFCareer.Tolerance.LowTolerance || value == DFCareer.Tolerance.CriticalWeakness)
+                list.Add(name);
+        }
+
+        /// <summary>Format "Immune: Fire, Poison" / "Resist: Magic" / "Weak: Shock" style chips.</summary>
+        public static string FormatNamedList(string prefix, List<string> names, int maxLen = 48)
+        {
+            if (names == null || names.Count == 0)
+                return string.Empty;
+            StringBuilder parts = new StringBuilder();
+            for (int i = 0; i < names.Count; i++)
+            {
+                string n = names[i] ?? string.Empty;
+                // Strip "Immune: "/"Resist: " prefixes if present.
+                int colon = n.IndexOf(':');
+                if (colon >= 0 && colon + 1 < n.Length)
+                    n = n.Substring(colon + 1).Trim();
+                if (string.IsNullOrEmpty(n))
+                    continue;
+                if (parts.Length > 0)
+                    parts.Append(", ");
+                parts.Append(n);
+            }
+            if (parts.Length == 0)
+                return string.Empty;
+            return Truncate(prefix + ": " + parts, maxLen);
         }
 
         /// <summary>
@@ -259,6 +307,46 @@ namespace DaggerfallWorkshop.Game
             if (result.Length > 34)
                 result = Truncate(result, 34);
             return result;
+        }
+
+        /// <summary>
+        /// Prominent Bestiary detail pill, e.g. "Requires Silver+" or "Immune: Poison, Disease".
+        /// </summary>
+        public static string BuildImmunityPill(MobileTypes type)
+        {
+            WeaponMaterialTypes metal = GetMinMetal(type);
+            List<string> immunes = GetImmunityLabels(type);
+
+            string metalPart = string.Empty;
+            if (metal > WeaponMaterialTypes.Iron)
+                metalPart = "Requires " + FormatWeaponTier(metal);
+
+            string immunePart = string.Empty;
+            if (immunes.Count > 0)
+            {
+                StringBuilder names = new StringBuilder();
+                for (int i = 0; i < immunes.Count; i++)
+                {
+                    string chip = immunes[i] ?? string.Empty;
+                    if (chip.StartsWith("Immune: "))
+                        chip = chip.Substring("Immune: ".Length);
+                    if (string.IsNullOrEmpty(chip))
+                        continue;
+                    if (names.Length > 0)
+                        names.Append(", ");
+                    names.Append(chip);
+                }
+                if (names.Length > 0)
+                    immunePart = "Immune: " + names;
+            }
+
+            if (!string.IsNullOrEmpty(metalPart) && !string.IsNullOrEmpty(immunePart))
+                return metalPart + " · " + immunePart;
+            if (!string.IsNullOrEmpty(metalPart))
+                return metalPart;
+            if (!string.IsNullOrEmpty(immunePart))
+                return immunePart;
+            return "Special immunities";
         }
 
         /// <summary>1–2 sentence tactical note built only from verified DFU fields.</summary>

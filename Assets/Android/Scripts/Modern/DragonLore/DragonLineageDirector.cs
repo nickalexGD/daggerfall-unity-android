@@ -104,6 +104,14 @@ namespace DaggerfallWorkshop.Game
 
         void TryDungeonSanctumHook()
         {
+            // Starter dungeon: suppress kill-count / sanctum auto-start so Privateer's Hold
+            // is not bombarded with Chronicle arcs in the first minutes.
+            if (ModernQuestStateStore.IsInPrivateersHold())
+            {
+                dungeonSanctumChecked = false;
+                return;
+            }
+
             dungeonSanctumChecked = true;
             bool dragonsDen = false;
             try
