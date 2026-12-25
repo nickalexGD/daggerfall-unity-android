@@ -19,6 +19,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     /// </summary>
     public class ModernBookReaderOverlay : DaggerfallBookReaderWindow
     {
+        // Base window has no ScreenDimColor; match ModernRestWaitOverlay.
+        static readonly Color ScreenDim = new Color(0, 0, 0, 0.72f);
         static readonly Color ParchmentBg = new Color(0x18 / 255f, 0x15 / 255f, 0x12 / 255f, 0.96f);
         static readonly Color IvoryText = new Color(0xED / 255f, 0xE6 / 255f, 0xD6 / 255f, 1f);
 
@@ -55,7 +57,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected override void Setup()
         {
-            ParentPanel.BackgroundColor = ScreenDimColor;
+            ParentPanel.BackgroundColor = ScreenDim;
             NativePanel.BackgroundColor = Color.clear;
             NativePanel.BackgroundTexture = null;
 
