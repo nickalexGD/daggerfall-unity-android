@@ -22,6 +22,9 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class CombatFeedback
     {
+        /// <summary>Raised when floating combat text resolves a hit/miss/block/immune (playtest telemetry).</summary>
+        public static event System.Action<DaggerfallEntityBehaviour, int, CombatTextKind> OnCombatResolved;
+
         /// <summary>Set by FormulaHelper when Critical Strike to-hit roll succeeds this attack.</summary>
         public static bool LastHitWasCriticalStrike;
 
@@ -89,6 +92,9 @@ namespace DaggerfallWorkshop.Game
 
         public static void Spawn(Vector3 worldPosition, int amount, CombatTextKind kind)
         {
+            if (OnCombatResolved != null)
+                OnCombatResolved(ReticleTarget ?? SoftLockOnController.LockedTarget, amount, kind);
+
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.ShowFloatingCombatText)
                 return;
 

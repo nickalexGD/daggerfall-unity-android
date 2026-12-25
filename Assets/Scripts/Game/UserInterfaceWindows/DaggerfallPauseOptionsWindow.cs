@@ -70,10 +70,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Always dim background
             ParentPanel.BackgroundColor = ScreenDimColor;
 
-            // Native options panel
+            // Native options panel (taller to fit modern playtest / bestiary rows)
             optionsPanel.HorizontalAlignment = HorizontalAlignment.Center;
-            optionsPanel.Position = new Vector2(0, 40);
-            optionsPanel.Size = TextureReplacement.GetSize(nativeTexture, nativeImgName);
+            optionsPanel.Position = new Vector2(0, 32);
+            Vector2 optSize = TextureReplacement.GetSize(nativeTexture, nativeImgName);
+            optionsPanel.Size = new Vector2(optSize.x, Mathf.Max(optSize.y, 136f));
             optionsPanel.BackgroundColor = Color.black;
             optionsPanel.BackgroundTexture = nativeTexture;
             NativePanel.Components.Add(optionsPanel);
@@ -173,9 +174,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
             });
+            AddModernPauseButton(new Vector2(76, 106), new Vector2(70, 12), "Playtest Lab", () =>
+            {
+                PlaytestLabLauncher.OpenLabFromPauseOrHud();
+            });
+            // Debug Log toggle — compact status beside lab tools
+            debugLogButton = AddModernPauseButton(new Vector2(4, 120), new Vector2(142, 12), DebugLogButtonLabel(), () =>
+            {
+                PlaytestTelemetryLogger.ToggleRecording();
+                if (PlaytestTelemetryLogger.IsRecording)
+                    PlaytestTelemetryLogger.ShowOnScreenOverlay = true;
+                if (debugLogButton != null)
+                    debugLogButton.Label.Text = DebugLogButtonLabel();
+            });
         }
 
-        void AddModernPauseButton(Vector2 pos, Vector2 size, string label, Action action)
+        Button debugLogButton;
+
+        static string DebugLogButtonLabel()
+        {
+            return PlaytestTelemetryLogger.IsRecording ? "Debug Log: ON" : "Debug Log: OFF";
+        }
+
+        Button AddModernPauseButton(Vector2 pos, Vector2 size, string label, Action action)
         {
             Button b = DaggerfallUI.AddButton(pos, size, optionsPanel);
             b.Label.Text = label;
@@ -192,6 +213,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (captured != null)
                     captured();
             };
+            return b;
         }
 
         public override void OnPush()
@@ -203,6 +225,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hud = DaggerfallUI.Instance.DaggerfallHUD;
             if (fullScreenTick != null)
                 fullScreenTick.Enabled = !DaggerfallUnity.Settings.LargeHUD;
+            if (debugLogButton != null)
+                debugLogButton.Label.Text = DebugLogButtonLabel();
         }
 
         public override void Update()
