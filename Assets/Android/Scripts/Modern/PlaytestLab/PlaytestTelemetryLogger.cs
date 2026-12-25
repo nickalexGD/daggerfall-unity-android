@@ -1194,7 +1194,7 @@ namespace DaggerfallWorkshop.Game
                 sampledButtonDown[i] = false;
                 prevSampledHeld[i] = false;
             }
-            touchActive = false
+            touchActive = false;
             lastPendingSwing = false;
             lastHasReadySpell = false;
             lastSpellName = string.Empty;
