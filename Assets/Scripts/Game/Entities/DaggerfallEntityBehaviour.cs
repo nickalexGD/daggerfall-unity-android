@@ -214,6 +214,15 @@ namespace DaggerfallWorkshop.Game.Entity
             if (sourceEntityBehaviour && sourceEntityBehaviour.Entity.IsMagicallyConcealedNormalPower)
                 EntityEffectManager.BreakNormalPowerConcealmentEffects(sourceEntityBehaviour);
 
+            // Bestiary: player engaged by an enemy (hit / attacked)
+            if (GameManager.Instance != null
+                && this == GameManager.Instance.PlayerEntityBehaviour
+                && sourceEntityBehaviour != null
+                && sourceEntityBehaviour.Entity is EnemyEntity)
+            {
+                BestiaryCombatHooks.OnPlayerAttackedBy(sourceEntityBehaviour);
+            }
+
             // When source is player
             if (sourceEntityBehaviour == GameManager.Instance.PlayerEntityBehaviour)
             {

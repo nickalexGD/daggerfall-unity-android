@@ -32,6 +32,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Button serviceButton = new Button();
         protected Button exitButton = new Button();
         protected TextLabel serviceLabel = new TextLabel();
+        protected Button researchBestiaryButton;
+        protected TextLabel researchBestiaryLabel;
 
         #endregion
 
@@ -103,6 +105,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
             NativePanel.Components.Add(mainPanel);
+            BuildResearchBestiaryButton();
+        }
+
+        void BuildResearchBestiaryButton()
+        {
+            if (researchBestiaryButton != null)
+                return;
+            if (!BestiaryScholarService.IsBooksellerBuilding())
+                return;
+
+            researchBestiaryButton = new Button
+            {
+                Position = new Vector2(20, 8),
+                Size = new Vector2(280, 14),
+                BackgroundColor = new Color(0.06f, 0.07f, 0.1f, 0.92f),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            researchBestiaryButton.Outline.Enabled = true;
+            researchBestiaryButton.Outline.Color = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 0.85f);
+            researchBestiaryButton.OnMouseClick += ResearchBestiaryButton_OnMouseClick;
+
+            researchBestiaryLabel = new TextLabel
+            {
+                Position = new Vector2(4, 2),
+                Size = new Vector2(272, 10),
+                TextScale = 0.6f,
+                TextColor = new Color(0.98f, 0.9f, 0.55f, 1f),
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Text = BestiaryScholarService.ResearchButtonLabel()
+            };
+            researchBestiaryButton.Components.Add(researchBestiaryLabel);
+            NativePanel.Components.Add(researchBestiaryButton);
+        }
+
+        protected virtual void ResearchBestiaryButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            BestiaryScholarService.OpenFromBookseller();
         }
 
         #endregion

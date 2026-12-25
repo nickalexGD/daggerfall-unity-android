@@ -57,7 +57,7 @@ namespace DaggerfallWorkshop.Game
                     text = "BLOCKED";
                     break;
                 case CombatTextKind.Ineffective:
-                    text = "INEFFECTIVE";
+                    text = "Immune";
                     break;
                 case CombatTextKind.CriticalOrBackstab:
                     text = amount.ToString() + "!";
