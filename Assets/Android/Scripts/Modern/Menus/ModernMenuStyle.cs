@@ -71,6 +71,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return button;
         }
 
+        /// <summary>Compact charcoal/gold action button (touch parity chrome).</summary>
+        public static Button MakeCompactButton(Panel parent, Rect rect, string text, float textScale = 0.55f)
+        {
+            Button button = MakeButton(parent, rect, text, new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            button.Label.TextScale = textScale;
+            return button;
+        }
+
+        /// <summary>Top-right ✕ Close / Back hit target for modern overlays.</summary>
+        public static Button MakeCloseButton(Panel parent, float cardWidth, string label = "✕ Close")
+        {
+            float btnW = label != null && label.Length <= 2 ? 16f : 46f;
+            Button button = MakeCompactButton(parent, new Rect(cardWidth - btnW - 4f, 3f, btnW, 12f), label, 0.55f);
+            button.BackgroundColor = new Color(0.22f, 0.1f, 0.1f, 0.95f);
+            return button;
+        }
+
+        /// <summary>Small ▲ / ▼ scroll chip. Caller wires OnMouseClick and Enabled/dimming.</summary>
+        public static Button MakeScrollButton(Panel parent, Rect rect, string glyph)
+        {
+            Button button = MakeCompactButton(parent, rect, glyph, 0.6f);
+            button.BackgroundColor = new Color(0.1f, 0.12f, 0.16f, 0.95f);
+            return button;
+        }
+
+        public static void SetButtonDimmed(Button button, bool dimmed)
+        {
+            if (button == null)
+                return;
+            button.Enabled = !dimmed;
+            if (!dimmed)
+            {
+                button.BackgroundColor = new Color(0.12f, 0.14f, 0.18f, 0.95f);
+                button.Label.TextColor = GoldSoft;
+            }
+        }
+
+        public static string FormatRange(int offset, int visible, int total)
+        {
+            if (total <= 0)
+                return string.Empty;
+            int start = Mathf.Clamp(offset + 1, 1, total);
+            int end = Mathf.Clamp(offset + visible, 1, total);
+            return string.Format("{0}–{1} of {2}", start, end, total);
+        }
+
         public static void DrawBar(Panel track, Panel fill, float ratio)
         {
             if (track == null || fill == null)
