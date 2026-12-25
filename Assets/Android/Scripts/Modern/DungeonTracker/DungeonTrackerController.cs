@@ -22,6 +22,8 @@ namespace DaggerfallWorkshop.Game
 
         const float LowHpRetreatThreshold = 0.35f;
 
+        const float BannerProximityPollInterval = 0.25f;
+
         // Active dungeon run identity (cached — exit args do not carry DaggerfallDungeon)
         bool inDungeonRun;
         int runRegionIndex = -1;
@@ -33,6 +35,7 @@ namespace DaggerfallWorkshop.Game
         string runBlockingEnemyName = string.Empty;
         DaggerfallEntityBehaviour trackedBoss;
         int lastSeenImmunePrefs = -1;
+        float nextBannerProximityCheck;
 
         void Awake()
         {
@@ -49,6 +52,7 @@ namespace DaggerfallWorkshop.Game
             QuestMachine.OnQuestEnded += OnQuestEnded;
             EnemyDeath.OnEnemyDeath += OnEnemyDeath;
             PlayerGPS.OnEnterLocationRect += OnEnterLocationRect;
+            PlayerGPS.OnExitLocationRect += OnExitLocationRect;
         }
 
         void OnDisable()
@@ -60,6 +64,7 @@ namespace DaggerfallWorkshop.Game
             QuestMachine.OnQuestEnded -= OnQuestEnded;
             EnemyDeath.OnEnemyDeath -= OnEnemyDeath;
             PlayerGPS.OnEnterLocationRect -= OnEnterLocationRect;
+            PlayerGPS.OnExitLocationRect -= OnExitLocationRect;
         }
 
         void OnDestroy()
@@ -70,9 +75,24 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            if (!inDungeonRun || runCleared)
-                return;
             if (GameManager.Instance == null || !GameManager.Instance.IsPlayingGame())
+            {
+                if (Time.unscaledTime >= nextBannerProximityCheck)
+                {
+                    nextBannerProximityCheck = Time.unscaledTime + BannerProximityPollInterval;
+                    ClearBanner();
+                }
+                return;
+            }
+
+            // Lightweight proximity poll: keep banner visible at tracked dungeon exteriors
+            if (Time.unscaledTime >= nextBannerProximityCheck)
+            {
+                nextBannerProximityCheck = Time.unscaledTime + BannerProximityPollInterval;
+                RefreshBannerProximity();
+            }
+
+            if (!inDungeonRun || runCleared)
                 return;
 
             // Watch Bestiary immune bounce (PlayerPrefs written by parallel Bestiary PR)
@@ -86,6 +106,69 @@ namespace DaggerfallWorkshop.Game
 
             // Track boss chamber guardian while nearby
             TryTrackBoss();
+        }
+
+        /// <summary>
+        /// Continuous proximity: show banner while exterior + inside a tracked dungeon
+        /// location rect; hide when leaving the rect, entering, or not tracked.
+        /// </summary>
+        void RefreshBannerProximity()
+        {
+            if (DungeonEntranceScrollBanner.Instance == null)
+                return;
+
+            try
+            {
+                var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+                var gps = GameManager.Instance != null ? GameManager.Instance.PlayerGPS : null;
+                if (pee == null || gps == null)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                // Hide while inside any interior (dungeon/building)
+                if (pee.IsPlayerInside)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                if (!gps.IsPlayerInLocationRect || !gps.HasCurrentLocation)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                DFLocation loc = gps.CurrentLocation;
+                if (!loc.Loaded || !loc.HasDungeon)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                DungeonTrackEntry entry = DungeonTrackerStore.Get(loc.RegionIndex, loc.Name);
+                if (entry == null)
+                    entry = DungeonTrackerStore.GetByMapId(loc.MapTableData.MapId);
+                if (entry == null)
+                {
+                    ClearBanner();
+                    return;
+                }
+
+                DungeonEntranceScrollBanner.Instance.SetActiveEntry(entry);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("DungeonTrackerController RefreshBannerProximity: " + ex.Message);
+                ClearBanner();
+            }
+        }
+
+        void ClearBanner()
+        {
+            if (DungeonEntranceScrollBanner.Instance != null)
+                DungeonEntranceScrollBanner.Instance.SetActiveEntry(null);
         }
 
         void OnEnterDungeon(PlayerEnterExit.TransitionEventArgs args)
@@ -123,6 +206,9 @@ namespace DaggerfallWorkshop.Game
                 lastSeenImmunePrefs = DungeonTrackerStore.GetLastImmuneEnemyId();
 
                 DungeonTrackerStore.UpsertVisited(regionIndex, regionName, locationName, mapId);
+
+                // Entering dungeon — hide entrance scroll immediately
+                ClearBanner();
             }
             catch (Exception ex)
             {
@@ -189,13 +275,11 @@ namespace DaggerfallWorkshop.Game
                         }
                     }
 
-                    // Banner after status is finalized so readiness text is accurate
-                    DungeonTrackEntry entry = DungeonTrackerStore.Get(regionIndex, locationName);
-                    if (entry != null && DungeonEntranceScrollBanner.Instance != null)
-                        DungeonEntranceScrollBanner.Instance.TryShow(entry);
+                    // Proximity poll will pick up the entry once exterior + in location rect
                 }
 
                 ClearRunState(showBanner: false);
+                nextBannerProximityCheck = 0f; // force immediate proximity refresh
             }
             catch (Exception ex)
             {
@@ -292,26 +376,15 @@ namespace DaggerfallWorkshop.Game
 
         void OnEnterLocationRect(DFLocation location)
         {
-            try
-            {
-                if (!location.Loaded || !location.HasDungeon)
-                    return;
-                if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon)
-                    return;
+            // Immediate refresh — don't wait for the next poll tick
+            nextBannerProximityCheck = 0f;
+            RefreshBannerProximity();
+        }
 
-                DungeonTrackEntry entry = DungeonTrackerStore.Get(location.RegionIndex, location.Name);
-                if (entry == null)
-                    entry = DungeonTrackerStore.GetByMapId(location.MapTableData.MapId);
-                if (entry == null)
-                    return; // Only banner already-visited dungeons
-
-                if (DungeonEntranceScrollBanner.Instance != null)
-                    DungeonEntranceScrollBanner.Instance.TryShow(entry);
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("DungeonTrackerController OnEnterLocationRect: " + ex.Message);
-            }
+        void OnExitLocationRect()
+        {
+            ClearBanner();
+            nextBannerProximityCheck = Time.unscaledTime + BannerProximityPollInterval;
         }
 
         /// <summary>Called after leaving a dungeon so the exit-site banner can unfurl.</summary>
@@ -319,7 +392,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (entry == null || DungeonEntranceScrollBanner.Instance == null)
                 return;
-            DungeonEntranceScrollBanner.Instance.TryShow(entry);
+            DungeonEntranceScrollBanner.Instance.SetActiveEntry(entry);
         }
 
         void TryTrackBoss()
@@ -350,12 +423,9 @@ namespace DaggerfallWorkshop.Game
 
         void ClearRunState(bool showBanner = true)
         {
+            // Banner visibility is proximity-driven; optional show is a no-op hint
             if (showBanner && !runCleared && !string.IsNullOrEmpty(runLocationName))
-            {
-                DungeonTrackEntry entry = DungeonTrackerStore.Get(runRegionIndex, runLocationName);
-                if (entry != null && DungeonEntranceScrollBanner.Instance != null)
-                    DungeonEntranceScrollBanner.Instance.TryShow(entry);
-            }
+                nextBannerProximityCheck = 0f;
 
             inDungeonRun = false;
             runRegionIndex = -1;
