@@ -687,7 +687,10 @@ namespace DaggerfallWorkshop.Game
 
         void EnsureOverlay(UserInterfaceWindow window)
         {
-            if (legendBar != null && legendBar.Parent == window.ParentPanel)
+            // Always parent the legend to ParentPanel (full screen). NativePanel is the
+            // classic 320x200 art; a bottom ribbon there covers DIALOG / NOTES / EXIT.
+            if (legendBar != null && legendBar.Parent == window.ParentPanel
+                && focusRing != null && focusRing.Parent == window.ParentPanel)
                 return;
 
             TearDownOverlay();
@@ -725,12 +728,7 @@ namespace DaggerfallWorkshop.Game
                 Text = "A Select  |  B Back  |  LB/RB Tabs  |  LT/RT Scroll"
             };
             legendBar.Components.Add(legendLabel);
-
-            DaggerfallBaseWindow baseWin = window as DaggerfallBaseWindow;
-            if (baseWin != null)
-                baseWin.NativePanel.Components.Add(legendBar);
-            else
-                window.ParentPanel.Components.Add(legendBar);
+            window.ParentPanel.Components.Add(legendBar);
         }
 
         void TearDownOverlay()

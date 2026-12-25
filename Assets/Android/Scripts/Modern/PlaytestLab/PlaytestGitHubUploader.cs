@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace DaggerfallWorkshop.Game
     public static class PlaytestGitHubUploader
     {
         public const string TokenPrefsKey = "PlaytestLab_GitHubToken";
+        const string UploadedPrefsKey = "PlaytestLab_UploadedLogs";
         const string OwnerRepo = "nickalexGD/daggerfall-unity-android";
         const string LogsBranch = "playtest-logs";
         const string BaseBranch = "android";
@@ -35,7 +37,7 @@ namespace DaggerfallWorkshop.Game
                 string t = GetToken();
                 if (string.IsNullOrEmpty(t))
                     return "GitHub Token: Not set";
-                return "GitHub Token: Saved ✓";
+                return "GitHub Token: Saved [OK]";
             }
         }
 
@@ -53,7 +55,7 @@ namespace DaggerfallWorkshop.Game
             clip = (clip ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(clip))
             {
-                status = "Clipboard empty — copy a GitHub PAT first.";
+                status = "Clipboard empty - copy a GitHub PAT first.";
                 return false;
             }
 
@@ -66,7 +68,7 @@ namespace DaggerfallWorkshop.Game
 
             PlayerPrefs.SetString(TokenPrefsKey, clip);
             PlayerPrefs.Save();
-            status = "GitHub Token: Saved ✓";
+            status = "GitHub Token: Saved [OK]";
             return true;
         }
 
@@ -92,7 +94,7 @@ namespace DaggerfallWorkshop.Game
             string token = GetToken();
             if (string.IsNullOrEmpty(token))
             {
-                Report(onStatus, "Token missing — Paste GitHub Token first.");
+                Report(onStatus, "Token missing - Paste GitHub Token first.");
                 yield break;
             }
 
@@ -120,13 +122,6 @@ namespace DaggerfallWorkshop.Game
             }
 
             string fileName = Path.GetFileName(path);
-            string content;
-            try { content = File.ReadAllText(path, Encoding.UTF8); }
-            catch (Exception ex)
-            {
-                Report(onStatus, "Read failed: " + ex.Message);
-                yield break;
-            }
 
             Report(onStatus, "Uploading...");
 
@@ -145,6 +140,63 @@ namespace DaggerfallWorkshop.Game
                 yield break;
             }
 
+            bool latestOk = false;
+            string latestError = null;
+            yield return UploadOneFile(token, path, (ok, err) =>
+            {
+                latestOk = ok;
+                latestError = err;
+            });
+
+            if (!latestOk)
+            {
+                Report(onStatus, latestError ?? "Upload failed.");
+                yield break;
+            }
+
+            // Keep the live recording file unmarked so a later Upload Latest can resend growth.
+            if (!(PlaytestTelemetryLogger.IsRecording
+                && string.Equals(fileName, PlaytestTelemetryLogger.CurrentLogFileName, StringComparison.OrdinalIgnoreCase)))
+                MarkUploaded(fileName);
+
+            int extraOk = 0;
+            int extraFail = 0;
+            List<string> pending = CollectUnuploadedLogs(fileName);
+            for (int i = 0; i < pending.Count; i++)
+            {
+                string extraPath = pending[i];
+                string extraName = Path.GetFileName(extraPath);
+                Report(onStatus, string.Format("Uploaded {0} [OK]. Sending {1}...", fileName, extraName));
+                bool extraSuccess = false;
+                yield return UploadOneFile(token, extraPath, (ok, err) => { extraSuccess = ok; });
+                if (extraSuccess)
+                {
+                    MarkUploaded(extraName);
+                    extraOk++;
+                }
+                else
+                    extraFail++;
+            }
+
+            if (extraOk == 0 && extraFail == 0)
+                Report(onStatus, string.Format("Uploaded to playtest-logs/{0} [OK]", fileName));
+            else if (extraFail == 0)
+                Report(onStatus, string.Format("Uploaded to playtest-logs/{0} [OK] (+{1} older)", fileName, extraOk));
+            else
+                Report(onStatus, string.Format("Uploaded to playtest-logs/{0} [OK] (+{1} older, {2} failed)", fileName, extraOk, extraFail));
+        }
+
+        static IEnumerator UploadOneFile(string token, string path, Action<bool, string> onDone)
+        {
+            string fileName = Path.GetFileName(path);
+            string content;
+            try { content = File.ReadAllText(path, Encoding.UTF8); }
+            catch (Exception ex)
+            {
+                onDone(false, "Read failed: " + ex.Message);
+                yield break;
+            }
+
             string apiPath = "playtest-logs/" + fileName;
             string url = ApiRoot + "/contents/" + apiPath;
             string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(content));
@@ -159,11 +211,8 @@ namespace DaggerfallWorkshop.Game
                 byte[] raw = Encoding.UTF8.GetBytes(body);
                 req.uploadHandler = new UploadHandlerRaw(raw);
                 req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Authorization", "Bearer " + token);
-                req.SetRequestHeader("Accept", "application/vnd.github+json");
+                ApplyAuth(req, token);
                 req.SetRequestHeader("Content-Type", "application/json");
-                req.SetRequestHeader("User-Agent", "DaggerfallPlaytestLab");
-                req.SetRequestHeader("X-GitHub-Api-Version", "2022-11-28");
 
                 yield return req.SendWebRequest();
 
@@ -175,7 +224,6 @@ namespace DaggerfallWorkshop.Game
                 long code = req.responseCode;
                 string resp = req.downloadHandler != null ? req.downloadHandler.text : string.Empty;
 
-                // 422 usually means file exists — fetch sha and retry with update
                 if ((failed || (code != 201 && code != 200)) && code == 422)
                 {
                     string existingSha = null;
@@ -204,10 +252,10 @@ namespace DaggerfallWorkshop.Game
                             long code2 = retry.responseCode;
                             if (!retryFailed && (code2 == 200 || code2 == 201))
                             {
-                                Report(onStatus, string.Format("Uploaded to playtest-logs/{0} ✓", fileName));
+                                onDone(true, null);
                                 yield break;
                             }
-                            Report(onStatus, SummarizeHttpError(code2, retry.downloadHandler != null ? retry.downloadHandler.text : null));
+                            onDone(false, SummarizeHttpError(code2, retry.downloadHandler != null ? retry.downloadHandler.text : null));
                             yield break;
                         }
                     }
@@ -215,13 +263,70 @@ namespace DaggerfallWorkshop.Game
 
                 if (failed || (code != 201 && code != 200))
                 {
-                    string detail = SummarizeHttpError(code, resp);
-                    Report(onStatus, detail);
+                    onDone(false, SummarizeHttpError(code, resp));
                     yield break;
                 }
 
-                Report(onStatus, string.Format("Uploaded to playtest-logs/{0} ✓", fileName));
+                onDone(true, null);
             }
+        }
+
+        static List<string> CollectUnuploadedLogs(string latestFileName)
+        {
+            var result = new List<string>();
+            string dir = Path.Combine(Application.persistentDataPath, "PlaytestLogs");
+            if (!Directory.Exists(dir))
+                return result;
+
+            HashSet<string> uploaded = LoadUploadedNames();
+            string[] files = Directory.GetFiles(dir, "playtest_*.jsonl");
+            if (files == null || files.Length == 0)
+                return result;
+
+            Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
+            string currentName = PlaytestTelemetryLogger.CurrentLogFileName;
+            for (int i = 0; i < files.Length; i++)
+            {
+                string name = Path.GetFileName(files[i]);
+                if (string.Equals(name, latestFileName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (PlaytestTelemetryLogger.IsRecording
+                    && string.Equals(name, currentName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (uploaded.Contains(name))
+                    continue;
+                result.Add(files[i]);
+            }
+            return result;
+        }
+
+        static HashSet<string> LoadUploadedNames()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string raw = PlayerPrefs.GetString(UploadedPrefsKey, string.Empty);
+            if (string.IsNullOrEmpty(raw))
+                return set;
+            string[] parts = raw.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+                set.Add(parts[i]);
+            return set;
+        }
+
+        static void MarkUploaded(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+                return;
+            HashSet<string> set = LoadUploadedNames();
+            set.Add(fileName);
+            var sb = new StringBuilder();
+            foreach (string name in set)
+            {
+                if (sb.Length > 0)
+                    sb.Append('|');
+                sb.Append(name);
+            }
+            PlayerPrefs.SetString(UploadedPrefsKey, sb.ToString());
+            PlayerPrefs.Save();
         }
 
         static IEnumerator GetExistingFileSha(string token, string apiPath, Action<string> onDone)

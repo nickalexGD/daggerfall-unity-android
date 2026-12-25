@@ -67,6 +67,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Button downstairsButton;
         protected Button goToNextRenderingModeButton;
         protected TextLabel goToNextRenderingModeLabel;
+        protected Button exitButton;
 
         // hover text label in status bar
         protected TextLabel labelHoverText;
@@ -139,6 +140,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Modern Feel — Reset Camera (LB / on-screen button) with smooth isometric snap
         protected Button modernResetCameraButton;
         protected TextLabel modernResetHintLabel;
+        Panel controllerChromeCover;
+        TextLabel controllerLegendLabel;
+        bool controllerChromeHidden;
         bool modernSmoothResetActive;
         float modernSmoothResetT;
         Vector3 modernSmoothResetFromPos;
@@ -490,27 +494,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             goToNextRenderingModeButton.ToolTip = defaultToolTip;
 
             // Exit button
-            Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
+            exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
             // Focus on Me — centers dungeon camera on the player (touch + R3)
-            modernResetCameraButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            modernResetCameraButton = DaggerfallUI.AddButton(new Rect(3, 2, 92, 18), NativePanel);
             modernResetCameraButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
             modernResetCameraButton.Outline.Enabled = true;
             modernResetCameraButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
             modernResetCameraButton.Label.Text = "Focus on Me";
             modernResetCameraButton.Label.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.98f);
-            modernResetCameraButton.Label.TextScale = 0.72f;
+            modernResetCameraButton.Label.TextScale = 0.95f;
             modernResetCameraButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
             modernResetCameraButton.OnMouseClick += ModernResetCameraButton_OnMouseClick;
             modernResetCameraButton.ToolTip = defaultToolTip;
             modernResetCameraButton.ToolTipText = "Center dungeon map on you (R3)";
 
-            modernResetHintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5),
-                "L-Stick pan · R-Stick orbit · LT/RT zoom · R3 Focus · B close", NativePanel);
+            modernResetHintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(98, 6),
+                "L-Stick pan - R-Stick orbit - LT/RT zoom - R3 Focus - B close", NativePanel);
             modernResetHintLabel.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
             modernResetHintLabel.TextScale = 0.58f;
             modernResetHintLabel.ShadowColor = Color.clear;
+
+            // Controller mode covers the classic yellow bottom chrome so map icons stay clear.
+            controllerChromeCover = DaggerfallUI.AddPanel(new Rect(0, 170, 320, 30), NativePanel);
+            controllerChromeCover.BackgroundColor = new Color(0.04f, 0.04f, 0.05f, 0.94f);
+            controllerChromeCover.Enabled = false;
+            controllerLegendLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 10),
+                GamepadMapInput.AutomapControllerHint, controllerChromeCover);
+            controllerLegendLabel.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.95f);
+            controllerLegendLabel.TextScale = 0.72f;
+            controllerLegendLabel.ShadowColor = Color.clear;
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+            controllerLegendLabel.MaxWidth = 312;
 
             // dummyPanelCompass is used to get correct size for compass
             Rect rectDummyPanelCompass = new Rect();
@@ -549,6 +566,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             compass.Position = dummyPanelCompass.Rectangle.position;
             compass.Scale = scale;
             NativePanel.Components.Add(compass);
+
+            // Keep the controller chrome cover above compass / hover text.
+            if (controllerChromeCover != null)
+            {
+                NativePanel.Components.Remove(controllerChromeCover);
+                NativePanel.Components.Add(controllerChromeCover);
+            }
 
             isSetup = true;
         }
@@ -691,6 +715,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void OnPop()
         {
             modernSmoothResetActive = false;
+            SetControllerChromeHidden(false);
 
             switch (automapViewMode)
             {
@@ -748,6 +773,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             base.Update();
             ResizeGUIelementsOnDemand();
+            UpdateControllerChromeVisibility();
 
             // Smooth Modern Feel camera reset (LB / Reset Cam button)
             if (UpdateModernSmoothReset())
@@ -809,6 +835,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 if (GamepadMapInput.FilterNextPressed)
                     ActionIncreaseSliceLevel();
+
+                // X toggles 2D/3D view (classic grid button). Consume so Inventory does not also fire.
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+                {
+                    ActionChangeAutomapGridMode();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
 
                 // Y recenters on player (does not flip to world map while in dungeon automap)
                 if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
@@ -2081,6 +2115,62 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     break;
             }            
             UpdateAutomapView();
+        }
+
+        /// <summary>
+        /// Controller mode hides the classic yellow bottom touch chrome so it cannot
+        /// clutter the dungeon map. Touch restores the buttons.
+        /// </summary>
+        void UpdateControllerChromeVisibility()
+        {
+            bool hide = GamepadMapInput.IsActive
+                && !AndroidXboxGamepadAdapter.IsTouchMode
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            SetControllerChromeHidden(hide);
+        }
+
+        void SetControllerChromeHidden(bool hide)
+        {
+            if (controllerChromeHidden == hide && controllerChromeCover != null
+                && controllerChromeCover.Enabled == hide)
+                return;
+
+            controllerChromeHidden = hide;
+            SetChromeEnabled(gridButton, !hide);
+            SetChromeEnabled(forwardButton, !hide);
+            SetChromeEnabled(backwardButton, !hide);
+            SetChromeEnabled(leftButton, !hide);
+            SetChromeEnabled(rightButton, !hide);
+            SetChromeEnabled(rotateLeftButton, !hide);
+            SetChromeEnabled(rotateRightButton, !hide);
+            SetChromeEnabled(upstairsButton, !hide);
+            SetChromeEnabled(downstairsButton, !hide);
+            SetChromeEnabled(goToNextRenderingModeButton, !hide);
+            SetChromeEnabled(exitButton, !hide);
+            if (goToNextRenderingModeLabel != null)
+                goToNextRenderingModeLabel.Enabled = !hide;
+            if (dummyPanelCompass != null)
+                dummyPanelCompass.Enabled = !hide;
+            if (compass != null)
+                compass.Enabled = !hide;
+            if (labelHoverText != null)
+                labelHoverText.Enabled = !hide;
+            if (modernResetHintLabel != null)
+                modernResetHintLabel.Enabled = !hide;
+            if (controllerChromeCover != null)
+                controllerChromeCover.Enabled = hide;
+            if (controllerLegendLabel != null)
+            {
+                controllerLegendLabel.Enabled = hide;
+                if (hide)
+                    controllerLegendLabel.Text = GamepadMapInput.AutomapControllerHint;
+            }
+        }
+
+        static void SetChromeEnabled(BaseScreenComponent component, bool enabled)
+        {
+            if (component != null)
+                component.Enabled = enabled;
         }
 
         /// <summary>

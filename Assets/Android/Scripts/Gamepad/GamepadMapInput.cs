@@ -198,5 +198,6 @@ namespace DaggerfallWorkshop.Game
         public const string FlipToWorldHint = "[Y] World Map";
         public const string FlipToLocalHint = "[Y] Local Map";
         public const string FocusOnMeHint = "[R3] Focus on Me";
+        public const string AutomapControllerHint = "X: 2D/3D View - R3: Focus on Me";
     }
 }
