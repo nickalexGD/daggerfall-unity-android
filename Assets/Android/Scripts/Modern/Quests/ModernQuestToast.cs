@@ -15,6 +15,9 @@ namespace DaggerfallWorkshop.Game
     {
         public static ModernQuestToast Instance { get; private set; }
 
+        /// <summary>Raised when a toast banner becomes visible (playtest telemetry hook).</summary>
+        public static event System.Action<string> OnToastShown;
+
         /// <summary>True while a toast banner is actively displayed (not merely queued).</summary>
         public static bool IsShowing
         {
@@ -76,6 +79,8 @@ namespace DaggerfallWorkshop.Game
                 current = queue.Dequeue();
                 diesAt = Time.unscaledTime + current.Duration;
                 hasCurrent = true;
+                if (OnToastShown != null)
+                    OnToastShown(current.Text);
             }
         }
 

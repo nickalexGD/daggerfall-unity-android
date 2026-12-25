@@ -20,6 +20,46 @@ namespace DaggerfallWorkshop.Game
         public static UniversalMenuGamepadNav Instance { get; private set; }
         public static bool SuppressVirtualCursor { get; private set; }
 
+        /// <summary>Focused control label for playtest telemetry (empty when none).</summary>
+        public static string FocusedLabel
+        {
+            get
+            {
+                if (Instance == null || Instance.focused == null)
+                    return string.Empty;
+                Button btn = Instance.focused as Button;
+                if (btn != null && btn.Label != null)
+                    return btn.Label.Text ?? string.Empty;
+                TextLabel tl = Instance.focused as TextLabel;
+                if (tl != null)
+                    return tl.Text ?? string.Empty;
+                ListBox lb = Instance.focused as ListBox;
+                if (lb != null)
+                    return "ListBox:" + lb.SelectedIndex;
+                return Instance.focused.Name ?? string.Empty;
+            }
+        }
+
+        public static string FocusedTypeName
+        {
+            get
+            {
+                return Instance != null && Instance.focused != null
+                    ? Instance.focused.GetType().Name
+                    : string.Empty;
+            }
+        }
+
+        public static int FocusedIndex
+        {
+            get
+            {
+                if (Instance == null || Instance.focused == null)
+                    return -1;
+                return Instance.focusables.IndexOf(Instance.focused);
+            }
+        }
+
         static readonly Color FocusGold = new Color(1f, 0.82f, 0.28f, 0.95f);
         static readonly Color FocusGoldDim = new Color(0.85f, 0.65f, 0.15f, 0.55f);
         static readonly Color LegendBg = new Color(0.02f, 0.03f, 0.06f, 0.82f);
@@ -175,8 +215,10 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is BestiaryScholarOverlay)
                 return false;
-            // Visual Showcase owns its own deterministic grid navigator
+            // Visual Showcase / Playtest Lab own their own deterministic grid navigators
             if (top is VisualShowcaseWindow)
+                return false;
+            if (top is PlaytestLabWindow)
                 return false;
             // Title / wizard screens still benefit from focus nav
             if (top is DaggerfallBaseWindow || top is DaggerfallPopupWindow)

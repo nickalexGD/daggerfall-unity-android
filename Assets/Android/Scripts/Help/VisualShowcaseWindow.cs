@@ -100,12 +100,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                     DaggerfallUI.AddHUDText("Unique loot not ready.");
             });
-            AddActionButton(114, 140, 108, 12, "Open Chronicle & Contracts", () =>
+            AddActionButton(114, 140, 72, 12, "Chronicle", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
             });
+            AddActionButton(188, 140, 58, 12, "Playtest Lab", () =>
+            {
+                PlaytestLabLauncher.OpenLabFromPauseOrHud();
+            });
             // Explicit close — always focusable so D-pad can reach it
-            AddActionButton(226, 140, 61, 12, "Close", () => CloseWindow());
+            AddActionButton(248, 140, 39, 12, "Close", () => CloseWindow());
 
             statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 154), string.Empty, panel);
             statusLabel.TextColor = new Color(0.75f, 0.88f, 1f);

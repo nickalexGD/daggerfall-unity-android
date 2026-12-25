@@ -30,6 +30,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         const float rubberbandFactor = 0.8f;
 
+        /// <summary>Raised for every new HUD popup line (playtest telemetry hook).</summary>
+        public static event System.Action<string> OnTextAdded;
+
         LinkedList<TextLabel> textRows = new LinkedList<TextLabel>();
         // Text scrolls away when timer becomes negative
         float timer;
@@ -136,6 +139,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             label.Parent = Parent;
             textRows.AddLast(label);
             GameManager.Instance.PlayerEntity.Notebook.AddMessage(text);
+            if (OnTextAdded != null)
+                OnTextAdded(text);
         }
 
         /// <summary>
