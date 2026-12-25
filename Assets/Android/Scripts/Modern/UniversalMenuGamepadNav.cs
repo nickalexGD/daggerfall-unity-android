@@ -763,9 +763,14 @@ namespace DaggerfallWorkshop.Game
         {
             // Always parent the legend to ParentPanel (full screen). NativePanel is the
             // classic 320x200 art; a bottom ribbon there covers DIALOG / NOTES / EXIT.
+            // ParentPanel uses raw screen pixels (LocalScale ~ 1), so sizes/TextScale that
+            // look correct on NativePanel must be multiplied by NativePanel.LocalScale.
             if (legendBar != null && legendBar.Parent == window.ParentPanel
                 && focusRing != null && focusRing.Parent == window.ParentPanel)
+            {
+                ApplyLegendLayout(window);
                 return;
+            }
 
             TearDownOverlay();
 
@@ -781,21 +786,15 @@ namespace DaggerfallWorkshop.Game
             // ParentPanel is full screen — position in screen-local scaled space each frame
             window.ParentPanel.Components.Add(focusRing);
 
-            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float legendH = unfolded ? 14f : 12f;
             legendBar = new Panel
             {
                 BackgroundColor = LegendBg,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Size = new Vector2(unfolded ? 300f : 310f, legendH),
-                Position = new Vector2(0, 0)
+                Position = Vector2.zero
             };
             legendLabel = new TextLabel
             {
-                Position = new Vector2(4, 2),
-                Size = new Vector2(legendBar.Size.x - 8f, legendH - 2f),
-                TextScale = unfolded ? 0.7f : 0.62f,
                 TextColor = LegendText,
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -803,6 +802,136 @@ namespace DaggerfallWorkshop.Game
             };
             legendBar.Components.Add(legendLabel);
             window.ParentPanel.Components.Add(legendBar);
+            ApplyLegendLayout(window);
+        }
+
+        /// <summary>
+        /// ParentPanel is screen pixels; NativePanel is 320x200 with ScaleToFit.
+        /// Bake NativePanel.LocalScale into Size/TextScale so the bar stays readable
+        /// on Fold-class resolutions, and prefer the vertical letterbox under NativePanel.
+        /// </summary>
+        void ApplyLegendLayout(UserInterfaceWindow window)
+        {
+            if (legendBar == null || legendLabel == null || window == null || window.ParentPanel == null)
+                return;
+
+            if (ShouldHideLegend(window))
+            {
+                legendBar.Enabled = false;
+                return;
+            }
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float sy = Mathf.Max(1f, nativeScale.y);
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float nativeH = unfolded ? 14f : 12f;
+            float nativeW = unfolded ? 300f : 310f;
+            float nativeTextScale = unfolded ? 0.7f : 0.62f;
+
+            float barH = nativeH * sy;
+            float barW = nativeW * sx;
+            float textScale = nativeTextScale * sx;
+
+            // Prefer sitting entirely in the letterbox below NativePanel (Fold 8 ~130px).
+            // If there is no letterbox, keep a compact readable bar -- or hide on journal
+            // so we never cover DIALOG / NOTES / EXIT.
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float letterboxPad = 4f;
+            bool fitsInLetterbox = letterboxBelow >= barH + letterboxPad;
+            if (!fitsInLetterbox)
+            {
+                if (window is DaggerfallQuestJournalWindow)
+                {
+                    legendBar.Enabled = false;
+                    return;
+                }
+
+                // Compact but readable (~22-36px) when NativePanel fills the screen.
+                float compactH = Mathf.Clamp(24f * (sx / 6.28f), 22f, 36f);
+                if (letterboxBelow > letterboxPad)
+                    compactH = Mathf.Min(compactH, letterboxBelow - letterboxPad);
+                float shrink = compactH / Mathf.Max(1f, barH);
+                barH = compactH;
+                textScale *= Mathf.Clamp(shrink, 0.45f, 1f);
+            }
+
+            // Cap width to parent interior with a small margin.
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW > 8f)
+                barW = Mathf.Min(barW, parentW - 8f);
+
+            float padX = Mathf.Max(4f, 4f * sx * 0.4f);
+            float padY = Mathf.Max(2f, barH * 0.12f);
+
+            legendBar.Enabled = true;
+            legendBar.Size = new Vector2(barW, barH);
+            legendBar.HorizontalAlignment = HorizontalAlignment.Center;
+            legendBar.VerticalAlignment = VerticalAlignment.Bottom;
+            legendBar.Position = Vector2.zero;
+
+            legendLabel.Position = new Vector2(padX, padY);
+            legendLabel.Size = new Vector2(Mathf.Max(8f, barW - padX * 2f), Mathf.Max(8f, barH - padY * 2f));
+            legendLabel.TextScale = textScale;
+        }
+
+        static bool ShouldHideLegend(UserInterfaceWindow window)
+        {
+            if (window == null)
+                return true;
+
+            // MessageBox owns "[A] Continue" on ParentPanel — never stack a second bar.
+            if (window is DaggerfallMessageBox)
+                return true;
+
+            // Dungeon automap already draws GamepadMapInput.AutomapControllerHint.
+            if (window is DaggerfallAutomapWindow)
+                return true;
+
+            return false;
+        }
+
+        static Vector2 GetNativeScreenScale(UserInterfaceWindow window)
+        {
+            DaggerfallBaseWindow baseWin = window as DaggerfallBaseWindow;
+            if (baseWin != null && baseWin.NativePanel != null)
+            {
+                // Force rectangle/layout so LocalScale is not stuck at (1,1) on frame 0.
+                _ = baseWin.NativePanel.Rectangle;
+                Vector2 scale = baseWin.NativePanel.LocalScale;
+                if (scale.x >= 1.05f && scale.y >= 1.05f)
+                    return scale;
+            }
+
+            // Fallback from ParentPanel size vs classic 320x200 (same math as ScaleToFit).
+            if (window.ParentPanel != null)
+            {
+                _ = window.ParentPanel.Rectangle;
+                float pw = window.ParentPanel.Size.x;
+                float ph = window.ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        return new Vector2(scale, scale);
+                }
+            }
+
+            return Vector2.one;
+        }
+
+        static float GetLetterboxBelowNative(UserInterfaceWindow window)
+        {
+            DaggerfallBaseWindow baseWin = window as DaggerfallBaseWindow;
+            if (baseWin == null || baseWin.NativePanel == null || window.ParentPanel == null)
+                return 0f;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = baseWin.NativePanel.Rectangle;
+            return Mathf.Max(0f, parentR.yMax - nativeR.yMax);
         }
 
         void TearDownOverlay()
@@ -887,7 +1016,14 @@ namespace DaggerfallWorkshop.Game
 
         void UpdateLegend()
         {
-            if (legendLabel == null)
+            if (legendLabel == null || legendBar == null)
+                return;
+
+            UserInterfaceWindow window = boundWindow as UserInterfaceWindow;
+            if (window != null)
+                ApplyLegendLayout(window);
+
+            if (legendBar == null || !legendBar.Enabled)
                 return;
 
             string extra = string.Empty;

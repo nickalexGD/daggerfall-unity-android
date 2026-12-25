@@ -401,24 +401,68 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!controllerPromptAdded)
             {
+                // ParentPanel is raw screen pixels (LocalScale ~ 1). Native 160x12 / 0.85
+                // TextScale would render microscopic on Fold-class resolutions — scale in
+                // ApplyControllerPromptLayout using NativePanel.LocalScale each Update.
                 controllerPromptLabel = new TextLabel
                 {
                     Text = "[A] Continue",
-                    TextScale = 0.85f,
                     TextColor = new Color(0.95f, 0.92f, 0.78f, 0.95f),
                     ShadowColor = new Color(0f, 0f, 0f, 0.85f),
                     ShadowPosition = new Vector2(0.6f, 0.6f),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Position = new Vector2(0, -4f),
-                    Size = new Vector2(160f, 12f)
+                    VerticalAlignment = VerticalAlignment.Bottom
                 };
                 ParentPanel.Components.Add(controllerPromptLabel);
                 controllerPromptAdded = true;
             }
 
+            ApplyControllerPromptLayout();
             if (controllerPromptLabel != null)
                 controllerPromptLabel.Enabled = true;
+        }
+
+        /// <summary>
+        /// Scale "[A] Continue" for ParentPanel screen space using NativePanel.LocalScale
+        /// (same pattern as pause version text / HUD arrow count). Re-applied every Update
+        /// so frame-0 LocalScale=(1,1) never sticks.
+        /// </summary>
+        void ApplyControllerPromptLayout()
+        {
+            if (controllerPromptLabel == null || ParentPanel == null)
+                return;
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeScale = NativePanel.LocalScale;
+            }
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                _ = ParentPanel.Rectangle;
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
+            }
+
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float sy = Mathf.Max(1f, nativeScale.y);
+
+            // Original intent on NativePanel-ish coords: Size (160,12), TextScale 0.85
+            controllerPromptLabel.TextScale = 0.85f * sx;
+            controllerPromptLabel.Size = new Vector2(160f * sx, 12f * sy);
+            controllerPromptLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerPromptLabel.VerticalAlignment = VerticalAlignment.Bottom;
+            controllerPromptLabel.Position = Vector2.zero;
+            controllerPromptLabel.ShadowPosition = new Vector2(0.6f * sx, 0.6f * sy);
         }
 
         void HandleGamepadScroll()
