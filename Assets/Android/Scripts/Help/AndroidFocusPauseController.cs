@@ -35,7 +35,7 @@ namespace DaggerfallWorkshop.Game
             {
                 if (GameManager.Instance == null)
                     return;
-                if (GameManager.Instance.IsGamePaused)
+                if (GameManager.IsGamePaused)
                     return;
                 if (GameManager.Instance.StateManager == null
                     || GameManager.Instance.StateManager.CurrentState != StateManager.StateTypes.Game)
