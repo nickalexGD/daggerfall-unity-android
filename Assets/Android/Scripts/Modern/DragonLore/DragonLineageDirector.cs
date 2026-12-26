@@ -179,7 +179,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (IsArcStartedOrDone())
             {
-                ModernQuestToast.Show("The bargain's token points deeper into your Chronicle.");
+                ModernQuestToast.Show("The bargain's token points deeper into your Quest Journal.");
                 return;
             }
             TryBeginLineage("bargain");

@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using DaggerfallWorkshop.Game.Entity;
@@ -60,6 +61,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         const int MaxRetainedSessions = 10;
+        const int MaxSessionsSafetyCap = 25;
         const float FlushIntervalSeconds = 1f;
         const float StickThrottleSeconds = 0.2f; // ~5/sec
         const float SnapshotIntervalSeconds = 5f;
@@ -109,6 +111,8 @@ namespace DaggerfallWorkshop.Game
         readonly Dictionary<string, int> unityLogCounts = new Dictionary<string, int>(MaxUnityLogDupesTracked);
         readonly List<string> trackedWindowStack = new List<string>(16);
         bool handlingUnityLog;
+        bool crashLogHandlerSubscribed;
+        static int crashLogGuard;
 
         // Touch tracking
         bool touchActive;
@@ -124,8 +128,16 @@ namespace DaggerfallWorkshop.Game
             TryResumePersistedSession();
         }
 
+        void Start()
+        {
+            // Upload any prior-session logs (including crash leftovers) without requiring a button press.
+            if (PlaytestGitHubUploader.HasToken)
+                PlaytestGitHubUploader.UploadPendingPreviousSessions(this, CurrentLogPath);
+        }
+
         void OnDestroy()
         {
+            UnsubscribeCrashLogHandler();
             // Death / scene reload must keep the same .jsonl. Only quit (or explicit stop) ends the file.
             if (applicationQuitting)
             {
@@ -144,6 +156,7 @@ namespace DaggerfallWorkshop.Game
         void OnEnable()
         {
             Application.logMessageReceived += OnUnityLog;
+            SubscribeCrashLogHandler();
             PopupText.OnTextAdded += OnPopupText;
             ModernQuestToast.OnToastShown += OnQuestToast;
             CombatFeedback.OnCombatResolved += OnCombatResolved;
@@ -154,6 +167,7 @@ namespace DaggerfallWorkshop.Game
         void OnDisable()
         {
             Application.logMessageReceived -= OnUnityLog;
+            UnsubscribeCrashLogHandler();
             PopupText.OnTextAdded -= OnPopupText;
             ModernQuestToast.OnToastShown -= OnQuestToast;
             CombatFeedback.OnCombatResolved -= OnCombatResolved;
@@ -163,14 +177,21 @@ namespace DaggerfallWorkshop.Game
 
         void OnApplicationPause(bool pauseStatus)
         {
-            if (pauseStatus)
-                Flush();
+            if (!pauseStatus)
+                return;
+            Flush();
+            // Best-effort non-blocking upload of completed prior sessions.
+            if (PlaytestGitHubUploader.HasToken)
+                PlaytestGitHubUploader.UploadPendingPreviousSessions(this, CurrentLogPath);
         }
 
         void OnApplicationQuit()
         {
             applicationQuitting = true;
             persistAcrossReload = false;
+            Flush();
+            if (PlaytestGitHubUploader.HasToken)
+                PlaytestGitHubUploader.UploadPendingPreviousSessions(this, null);
             StopRecording(flush: true);
         }
 
@@ -280,7 +301,7 @@ namespace DaggerfallWorkshop.Game
                 CurrentLogFileName = "playtest_" + stamp + ".jsonl";
                 CurrentLogPath = Path.Combine(dir, CurrentLogFileName);
 
-                writer = new StreamWriter(CurrentLogPath, false, Encoding.UTF8) { AutoFlush = false };
+                writer = new StreamWriter(CurrentLogPath, false, Encoding.UTF8) { AutoFlush = true };
                 sessionStartRealtime = Time.realtimeSinceStartup;
                 EventCount = 0;
                 IsRecording = true;
@@ -337,7 +358,7 @@ namespace DaggerfallWorkshop.Game
                 CurrentLogFileName = persistedFileName;
                 sessionStartRealtime = persistedSessionStart;
                 EventCount = persistedEventCount;
-                writer = new StreamWriter(CurrentLogPath, true, Encoding.UTF8) { AutoFlush = false };
+                writer = new StreamWriter(CurrentLogPath, true, Encoding.UTF8) { AutoFlush = true };
                 IsRecording = true;
                 persistAcrossReload = false;
                 nextFlushAt = Time.unscaledTime + FlushIntervalSeconds;
@@ -436,13 +457,22 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 string[] files = Directory.GetFiles(dir, "playtest_*.jsonl");
-                if (files.Length <= MaxRetainedSessions)
+                if (files == null || files.Length <= MaxRetainedSessions)
                     return;
                 Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(a).CompareTo(File.GetLastWriteTimeUtc(b)));
-                int remove = files.Length - MaxRetainedSessions;
-                for (int i = 0; i < remove; i++)
+
+                // Prefer deleting already-uploaded logs so crash leftovers survive for upload.
+                int remaining = files.Length;
+                for (int i = 0; i < files.Length && remaining > MaxRetainedSessions; i++)
                 {
-                    try { File.Delete(files[i]); }
+                    string name = Path.GetFileName(files[i]);
+                    if (!PlaytestGitHubUploader.IsLogUploaded(name) && remaining <= MaxSessionsSafetyCap)
+                        continue;
+                    try
+                    {
+                        File.Delete(files[i]);
+                        remaining--;
+                    }
                     catch { /* ignore */ }
                 }
             }
@@ -880,11 +910,82 @@ namespace DaggerfallWorkshop.Game
             });
         }
 
+        void SubscribeCrashLogHandler()
+        {
+            if (crashLogHandlerSubscribed)
+                return;
+            Application.logMessageReceivedThreaded += OnCrashLogThreaded;
+            crashLogHandlerSubscribed = true;
+        }
+
+        void UnsubscribeCrashLogHandler()
+        {
+            if (!crashLogHandlerSubscribed)
+                return;
+            Application.logMessageReceivedThreaded -= OnCrashLogThreaded;
+            crashLogHandlerSubscribed = false;
+        }
+
+        /// <summary>
+        /// Threaded handler so Error/Exception/Assert hit disk even if the main thread is dying.
+        /// Avoids Unity APIs that are main-thread-only.
+        /// </summary>
+        void OnCrashLogThreaded(string condition, string stackTrace, LogType type)
+        {
+            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert)
+                return;
+            if (!IsRecording)
+                return;
+            if (!string.IsNullOrEmpty(condition) && condition.StartsWith("[Playtest"))
+                return;
+            if (Interlocked.CompareExchange(ref crashLogGuard, 1, 0) != 0)
+                return;
+
+            try
+            {
+                if (writer == null)
+                    return;
+
+                var sb = new StringBuilder(512);
+                sb.Append('{');
+                AppendField(sb, "utc", DateTime.UtcNow.ToString("o"));
+                AppendField(sb, "type", "unity_log");
+                AppendField(sb, "level", type.ToString());
+                AppendField(sb, "msg", condition ?? string.Empty);
+                string st = stackTrace ?? string.Empty;
+                if (st.Length > 1200)
+                    st = st.Substring(0, 1200);
+                AppendField(sb, "stack", st);
+                AppendBool(sb, "crashPath", true);
+                if (sb.Length > 0 && sb[sb.Length - 1] == ',')
+                    sb.Length--;
+                sb.Append('}');
+
+                lock (writeLock)
+                {
+                    if (writer == null)
+                        return;
+                    try
+                    {
+                        writer.WriteLine(sb.ToString());
+                        EventCount++;
+                        writer.Flush();
+                    }
+                    catch { /* ignore — process may be dying */ }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref crashLogGuard, 0);
+            }
+        }
+
         void OnUnityLog(string condition, string stackTrace, LogType type)
         {
             if (!IsRecording || handlingUnityLog)
                 return;
-            if (type != LogType.Error && type != LogType.Exception && type != LogType.Assert && type != LogType.Warning)
+            // Error/Exception/Assert are handled by OnCrashLogThreaded for crash durability.
+            if (type != LogType.Warning)
                 return;
             // Ignore our own telemetry warnings
             if (!string.IsNullOrEmpty(condition) && condition.StartsWith("[Playtest"))
@@ -914,13 +1015,6 @@ namespace DaggerfallWorkshop.Game
                     AppendField(sb, "level", type.ToString());
                     AppendField(sb, "msg", condition);
                     AppendNumber(sb, "repeats", count, 0);
-                    if (type == LogType.Exception || type == LogType.Error)
-                    {
-                        string st = stackTrace ?? string.Empty;
-                        if (st.Length > 400)
-                            st = st.Substring(0, 400);
-                        AppendField(sb, "stack", st);
-                    }
                 });
             }
             finally

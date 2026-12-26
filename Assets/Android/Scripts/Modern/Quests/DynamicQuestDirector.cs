@@ -191,7 +191,7 @@ namespace DaggerfallWorkshop.Game
                 return string.Empty;
 
             if (IsStageObjectiveMet(arcState, stage))
-                return "Open Chronicle - Decision Ready";
+                return "Open Quest Journal - Decision Ready";
 
             var parts = new List<string>(4);
 
@@ -324,7 +324,7 @@ namespace DaggerfallWorkshop.Game
                     dirty = true;
                     string toast = !string.IsNullOrEmpty(stage.ObjectiveReadyToast)
                         ? stage.ObjectiveReadyToast
-                        : ("Chronicle ready: " + def.Title);
+                        : ("Quest Journal ready: " + def.Title);
                     ModernQuestToast.Show(toast);
                     if (QuestPinStore.Instance != null)
                         QuestPinStore.Instance.RefreshModernPin();
@@ -1074,7 +1074,7 @@ namespace DaggerfallWorkshop.Game
             if (StageHasGameplayObjective(stage) && !IsStageObjectiveMet(state, stage))
             {
                 string progress = FormatStageObjectiveProgress(state, stage);
-                ModernQuestToast.Show(progress + " — then return to the Chronicle.");
+                ModernQuestToast.Show(progress + " — then return to the Quest Journal.");
                 return;
             }
 
@@ -1098,7 +1098,7 @@ namespace DaggerfallWorkshop.Game
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
                 ApplyRep(choice.RepDelta);
                 ModernQuestStateStore.Instance.CompleteArc(arcId, choice.EndingId);
-                ModernQuestToast.Show("Chronicle closed on this story — but the Bay remembers.");
+                ModernQuestToast.Show("Quest Journal closed on this story — but the Bay remembers.");
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.ClearModernPin();
                 return;
@@ -1130,7 +1130,7 @@ namespace DaggerfallWorkshop.Game
                     ModernQuestStateStore.Instance.Save();
                     string toast = !string.IsNullOrEmpty(nextStage.ObjectiveReadyToast)
                         ? nextStage.ObjectiveReadyToast
-                        : ("Chronicle updated: " + def.Title);
+                        : ("Quest Journal updated: " + def.Title);
                     ModernQuestToast.Show(toast);
                 }
             }

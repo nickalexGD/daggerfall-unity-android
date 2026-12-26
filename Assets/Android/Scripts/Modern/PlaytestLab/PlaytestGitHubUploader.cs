@@ -78,6 +78,15 @@ namespace DaggerfallWorkshop.Game
             PlayerPrefs.Save();
         }
 
+        static bool isUploading;
+
+        public static bool IsLogUploaded(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+                return false;
+            return LoadUploadedNames().Contains(fileName);
+        }
+
         public static void UploadLatest(MonoBehaviour host, Action<string> onStatus)
         {
             if (host == null)
@@ -86,10 +95,101 @@ namespace DaggerfallWorkshop.Game
                     onStatus("Internal error: no host for upload coroutine.");
                 return;
             }
+            if (isUploading)
+            {
+                if (onStatus != null)
+                    onStatus("Upload already in progress...");
+                return;
+            }
             host.StartCoroutine(UploadLatestRoutine(onStatus));
         }
 
+        /// <summary>
+        /// Best-effort upload of prior-session .jsonl files (skips the active recording file).
+        /// Safe to call on launch / pause / quit — guarded against concurrent duplicates.
+        /// </summary>
+        public static void UploadPendingPreviousSessions(MonoBehaviour host, string activeLogPath)
+        {
+            if (host == null || !HasToken)
+                return;
+            if (isUploading)
+                return;
+            host.StartCoroutine(UploadPendingPreviousSessionsRoutine(activeLogPath));
+        }
+
+        static IEnumerator UploadPendingPreviousSessionsRoutine(string activeLogPath)
+        {
+            if (isUploading)
+                yield break;
+            isUploading = true;
+            yield return UploadPendingPreviousSessionsBody(activeLogPath);
+            isUploading = false;
+        }
+
+        static IEnumerator UploadPendingPreviousSessionsBody(string activeLogPath)
+        {
+            string token = GetToken();
+            if (string.IsNullOrEmpty(token))
+                yield break;
+
+            string dir = Path.Combine(Application.persistentDataPath, "PlaytestLogs");
+            if (!Directory.Exists(dir))
+                yield break;
+
+            string[] files = null;
+            try { files = Directory.GetFiles(dir, "playtest_*.jsonl"); }
+            catch { files = null; }
+            if (files == null || files.Length == 0)
+                yield break;
+
+            string activeName = string.IsNullOrEmpty(activeLogPath)
+                ? null
+                : Path.GetFileName(activeLogPath);
+
+            bool branchOk = false;
+            yield return EnsureBranchExists(token, err => { branchOk = string.IsNullOrEmpty(err); });
+            if (!branchOk)
+                yield break;
+
+            Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(a).CompareTo(File.GetLastWriteTimeUtc(b)));
+            HashSet<string> uploaded = LoadUploadedNames();
+            for (int i = 0; i < files.Length; i++)
+            {
+                string path = files[i];
+                string name = Path.GetFileName(path);
+                if (string.IsNullOrEmpty(name))
+                    continue;
+                if (!string.IsNullOrEmpty(activeName)
+                    && string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (uploaded.Contains(name))
+                    continue;
+                if (!File.Exists(path))
+                    continue;
+
+                bool ok = false;
+                yield return UploadOneFile(token, path, (success, err) => { ok = success; });
+                if (ok)
+                {
+                    MarkUploaded(name);
+                    uploaded.Add(name);
+                }
+            }
+        }
+
         static IEnumerator UploadLatestRoutine(Action<string> onStatus)
+        {
+            if (isUploading)
+            {
+                Report(onStatus, "Upload already in progress...");
+                yield break;
+            }
+            isUploading = true;
+            yield return UploadLatestBody(onStatus);
+            isUploading = false;
+        }
+
+        static IEnumerator UploadLatestBody(Action<string> onStatus)
         {
             string token = GetToken();
             if (string.IsNullOrEmpty(token))
