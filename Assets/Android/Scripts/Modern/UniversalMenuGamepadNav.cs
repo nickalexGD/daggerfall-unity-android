@@ -62,8 +62,9 @@ namespace DaggerfallWorkshop.Game
 
         static readonly Color FocusGold = new Color(1f, 0.82f, 0.28f, 0.95f);
         static readonly Color FocusGoldDim = new Color(0.85f, 0.65f, 0.15f, 0.55f);
-        static readonly Color LegendBg = new Color(0.02f, 0.03f, 0.06f, 0.82f);
-        static readonly Color LegendText = new Color(0.92f, 0.9f, 0.78f, 0.95f);
+        static readonly Color LegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color LegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color LegendText = new Color(0.92f, 0.9f, 0.78f, 1f);
 
         const float TriggerEdge = 0.45f;
         const float MinControlArea = 24f; // skip decorative micro panels
@@ -73,6 +74,7 @@ namespace DaggerfallWorkshop.Game
         BaseScreenComponent focused;
         Panel focusRing;
         Panel legendBar;
+        Panel legendAccent;
         TextLabel legendLabel;
         IUserInterfaceWindow boundWindow;
         readonly Dictionary<IUserInterfaceWindow, BaseScreenComponent> rememberedFocus = new Dictionary<IUserInterfaceWindow, BaseScreenComponent>();
@@ -789,16 +791,26 @@ namespace DaggerfallWorkshop.Game
             legendBar = new Panel
             {
                 BackgroundColor = LegendBg,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
                 Position = Vector2.zero
             };
+            legendAccent = new Panel
+            {
+                BackgroundColor = LegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero
+            };
+            legendBar.Components.Add(legendAccent);
             legendLabel = new TextLabel
             {
                 TextColor = LegendText,
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Text = "A Select  |  B Back  |  LB/RB Tabs  |  LT/RT Scroll"
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
+                Text = "[A] Select    [B] Back    [LB/RB] Tabs    [LT/RT] Scroll"
             };
             legendBar.Components.Add(legendLabel);
             window.ParentPanel.Components.Add(legendBar);
@@ -806,9 +818,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// ParentPanel is screen pixels; NativePanel is 320x200 with ScaleToFit.
-        /// Bake NativePanel.LocalScale into Size/TextScale so the bar stays readable
-        /// on Fold-class resolutions, and prefer the vertical letterbox under NativePanel.
+        /// Fill the entire bottom letterbox edge-to-edge with a solid opaque legend bar
+        /// when letterboxBelow >= 18. Hide on journal / message box / automap as before.
+        /// TextScale is driven by NativePanel scale so bitmap glyphs stay readable in screen pixels.
         /// </summary>
         void ApplyLegendLayout(UserInterfaceWindow window)
         {
@@ -821,59 +833,69 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            Vector2 nativeScale = GetNativeScreenScale(window);
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float sy = Mathf.Max(1f, nativeScale.y);
-
-            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float nativeH = unfolded ? 14f : 12f;
-            float nativeW = unfolded ? 300f : 310f;
-            float nativeTextScale = unfolded ? 0.7f : 0.62f;
-
-            float barH = nativeH * sy;
-            float barW = nativeW * sx;
-            float textScale = nativeTextScale * sx;
-
-            // Prefer sitting entirely in the letterbox below NativePanel (Fold 8 ~130px).
-            // If there is no letterbox, keep a compact readable bar -- or hide on journal
-            // so we never cover DIALOG / NOTES / EXIT.
             float letterboxBelow = GetLetterboxBelowNative(window);
-            const float letterboxPad = 4f;
-            bool fitsInLetterbox = letterboxBelow >= barH + letterboxPad;
-            if (!fitsInLetterbox)
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
             {
-                if (window is DaggerfallQuestJournalWindow)
-                {
-                    legendBar.Enabled = false;
-                    return;
-                }
-
-                // Compact but readable (~22-36px) when NativePanel fills the screen.
-                float compactH = Mathf.Clamp(24f * (sx / 6.28f), 22f, 36f);
-                if (letterboxBelow > letterboxPad)
-                    compactH = Mathf.Min(compactH, letterboxBelow - letterboxPad);
-                float shrink = compactH / Mathf.Max(1f, barH);
-                barH = compactH;
-                textScale *= Mathf.Clamp(shrink, 0.45f, 1f);
+                // No letterbox — never cover DIALOG / NOTES / EXIT on journal; hide elsewhere too.
+                legendBar.Enabled = false;
+                return;
             }
 
-            // Cap width to parent interior with a small margin.
-            float parentW = window.ParentPanel.Size.x;
-            if (parentW > 8f)
-                barW = Mathf.Min(barW, parentW - 8f);
+            DaggerfallBaseWindow baseWin = window as DaggerfallBaseWindow;
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = (baseWin != null && baseWin.NativePanel != null)
+                ? baseWin.NativePanel.Rectangle
+                : parentR;
 
-            float padX = Mathf.Max(4f, 4f * sx * 0.4f);
-            float padY = Mathf.Max(2f, barH * 0.12f);
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
 
             legendBar.Enabled = true;
-            legendBar.Size = new Vector2(barW, barH);
-            legendBar.HorizontalAlignment = HorizontalAlignment.Center;
-            legendBar.VerticalAlignment = VerticalAlignment.Bottom;
-            legendBar.Position = Vector2.zero;
+            legendBar.BackgroundColor = LegendBg;
+            legendBar.HorizontalAlignment = HorizontalAlignment.None;
+            legendBar.VerticalAlignment = VerticalAlignment.None;
+            legendBar.Position = new Vector2(0f, barY);
+            legendBar.Size = new Vector2(parentW, barH);
 
-            legendLabel.Position = new Vector2(padX, padY);
-            legendLabel.Size = new Vector2(Mathf.Max(8f, barW - padX * 2f), Mathf.Max(8f, barH - padY * 2f));
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            if (legendAccent != null)
+            {
+                legendAccent.Position = new Vector2(0f, 0f);
+                legendAccent.Size = new Vector2(parentW, accentH);
+                legendAccent.BackgroundColor = LegendGold;
+            }
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            string text = legendLabel.Text ?? string.Empty;
+            legendLabel.TextColor = LegendText;
             legendLabel.TextScale = textScale;
+            legendLabel.Text = text;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = legendLabel.TextWidth > 0
+                ? legendLabel.TextWidth
+                : text.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                legendLabel.TextScale = textScale;
+                legendLabel.Text = text;
+            }
+
+            // Center in the bar; nudge by half the accent so text sits clear of the gold line.
+            legendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            legendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            legendLabel.Position = new Vector2(0f, accentH * 0.5f);
+            // Do not force Size — leave TextLabel auto size from RefreshLayout.
         }
 
         static bool ShouldHideLegend(UserInterfaceWindow window)
@@ -950,6 +972,7 @@ namespace DaggerfallWorkshop.Game
             }
             focusRing = null;
             legendBar = null;
+            legendAccent = null;
             legendLabel = null;
         }
 
@@ -1019,23 +1042,22 @@ namespace DaggerfallWorkshop.Game
             if (legendLabel == null || legendBar == null)
                 return;
 
-            UserInterfaceWindow window = boundWindow as UserInterfaceWindow;
-            if (window != null)
-                ApplyLegendLayout(window);
-
-            if (legendBar == null || !legendBar.Enabled)
-                return;
-
             string extra = string.Empty;
             if (boundWindow is DaggerfallQuestJournalWindow)
             {
-                legendLabel.Text = "D-Pad Quest  |  A Open  |  X Pin  |  LB/RB Category  |  LT/RT Page  |  B Back";
-                return;
+                legendLabel.Text = "[D-Pad] Quest    [A] Open    [X] Pin    [LB/RB] Category    [LT/RT] Page    [B] Back";
             }
-            if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
-                extra = "  |  LT/RT Adjust";
+            else
+            {
+                if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
+                    extra = "    [LT/RT] Adjust";
+                legendLabel.Text = "[A] Select    [B] Back    [LB/RB] Tabs    [LT/RT] Scroll" + extra;
+            }
 
-            legendLabel.Text = "A Select  |  B Back  |  LB/RB Tabs  |  LT/RT Scroll" + extra;
+            // Layout after text so width-fit uses the live legend string.
+            UserInterfaceWindow window = boundWindow as UserInterfaceWindow;
+            if (window != null)
+                ApplyLegendLayout(window);
         }
     }
 }

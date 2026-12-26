@@ -118,7 +118,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         int selectedIndex = -1;
         bool selectionHighlightEnabled = false;
         static readonly Color selectionOutlineColor = new Color(1f, 0.84f, 0.22f, 1f);
-        static readonly Color selectionFillTint = new Color(0.98f, 0.78f, 0.18f, 0.35f);
+        static readonly Color selectionFillTint = new Color(1f, 0.84f, 0.22f, 0.10f);
         const int selectionOutlineThickness = 3;
 
         #endregion

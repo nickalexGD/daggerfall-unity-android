@@ -70,12 +70,19 @@ namespace DaggerfallWorkshop.Game
         private const float timerFast = 0.10f;
         private const float timerMedium = 0.25f;
         private const float timerSlow = 0.4f;
+        private const float crouchStandDuration = 0.18f;
         private float timerMax = 0.1f;
         private float camLerp_T;  // for lerping to new camera position
         private bool toggleRiding;
         private bool toggleSink;
         private bool controllerMounted;
         private bool controllerSink;
+        // Smooth crouch/stand transition state (controller height + eye offset together).
+        private bool crouchStandTransitionStarted;
+        private float transitionStartHeight;
+        private float transitionStartEyeOffset;
+        private float transitionTargetHeight;
+        private float transitionTargetEyeOffset;
 
         // Intended height of controller while standing
         public float FixedControllerStandingHeight
@@ -170,23 +177,31 @@ namespace DaggerfallWorkshop.Game
             }
             else if (!riding && !onWater && !levitating)
             {
+                // Ignore crouch presses while already mid crouch/stand transition (no fidgeting).
+                bool midCrouchStand = heightAction == HeightChangeAction.DoCrouching
+                    || heightAction == HeightChangeAction.DoStanding;
+
                 // if we crouch out of water or while on solid ground
-                if ((!swimming || playerMotor.IsGrounded) && pressedCrouch)
+                if ((!swimming || playerMotor.IsGrounded) && pressedCrouch && !midCrouchStand)
                 {
-                    timerMax = timerFast;
+                    timerMax = crouchStandDuration;
                     // Toggle crouching
                     if (crouching)
                         heightAction = HeightChangeAction.DoStanding;
                     else
                         heightAction = HeightChangeAction.DoCrouching;
                     forcedSwimCrouch = false;
+                    crouchStandTransitionStarted = false;
                 }
                 // if climbing, force into standing
                 else if (climbing)
                 {
                     timerMax = timerMedium;
                     if (crouching)
+                    {
                         heightAction = HeightChangeAction.DoStanding;
+                        crouchStandTransitionStarted = false;
+                    }
                     forcedSwimCrouch = false;
                 }
                 // if swimming but not crouching, crouch.
@@ -194,7 +209,10 @@ namespace DaggerfallWorkshop.Game
                 {
                     timerMax = timerMedium;
                     if (!crouching)
+                    {
                         heightAction = HeightChangeAction.DoCrouching;
+                        crouchStandTransitionStarted = false;
+                    }
                     forcedSwimCrouch = true;
                 }
                 // if we're in a forced swim crouch, but not swimming, un-force the crouch
@@ -202,7 +220,10 @@ namespace DaggerfallWorkshop.Game
                 {
                     timerMax = timerMedium;
                     if (crouching)
+                    {
                         heightAction = HeightChangeAction.DoStanding;
+                        crouchStandTransitionStarted = false;
+                    }
                     forcedSwimCrouch = false;
                 }
             }
@@ -222,11 +243,15 @@ namespace DaggerfallWorkshop.Game
                 DoUnsinking();
             else if (heightAction == HeightChangeAction.DoCrouching)
                 DoCrouch();
-            else if (heightAction == HeightChangeAction.DoStanding && CanStand())
-                DoStand();
+            else if (heightAction == HeightChangeAction.DoStanding)
+            {
+                // Preserve ceiling / headroom check — do not fall through to dismount.
+                if (CanStand())
+                    DoStand();
+            }
             else if (heightAction == HeightChangeAction.DoMounting)
                 DoMount();
-            else
+            else if (heightAction == HeightChangeAction.DoDismounting)
                 DoDismount();
         }
 
@@ -243,44 +268,81 @@ namespace DaggerfallWorkshop.Game
             ControllerHeightChange(CurrentControllerStandingHeight - FixedControllerStandingHeight);
         }
 
-        private void DoCrouch() // first lower camera, Controller height last 
+        private void DoCrouch()
         {
-            float prevHeight = controller.height;
-
-            timerTick();
-
-            UpdateCameraPosition(Mathf.Lerp(prevHeight / 2f, camCrouchLevel, camLerp_T));
-
-            if (camTimer >= timerMax)
+            if (!crouchStandTransitionStarted)
             {
-                standingHeightAdjustment = 0;
-                float targetHeight = controllerCrouchHeight;
-                ControllerHeightChange(targetHeight - prevHeight);
-
-                timerResetAction();
-                playerMotor.IsCrouching = true;
+                standingHeightAdjustment = 0f;
+                transitionStartHeight = controller.height;
+                transitionStartEyeOffset = controller.height * 0.5f + mainCamera.transform.localPosition.y;
+                transitionTargetHeight = controllerCrouchHeight;
+                transitionTargetEyeOffset = controllerCrouchHeight * 0.5f + camCrouchLevel;
+                crouchStandTransitionStarted = true;
+                timerMax = crouchStandDuration;
+                camTimer = 0f;
             }
+
+            ApplySmoothHeightTransition(camCrouchLevel, setCrouchingOnComplete: true);
         }
 
-        private void DoStand() // adjust height first, camera last
+        private void DoStand()
         {
-            float prevHeight = controller.height;
-
-            if (playerMotor.IsCrouching)
+            if (!crouchStandTransitionStarted)
             {
-                standingHeightAdjustment = 0;
-                float targetHeight = CurrentControllerStandingHeight;
-                prevCamLevel = prevHeight / 2f;
-                targetCamLevel = ControllerHeightChange(targetHeight - prevHeight);
+                standingHeightAdjustment = 0f;
+                transitionStartHeight = controller.height;
+                transitionStartEyeOffset = controller.height * 0.5f + mainCamera.transform.localPosition.y;
+                transitionTargetHeight = controllerStandingHeight;
+                transitionTargetEyeOffset = controllerStandingHeight * 0.5f + 0.9f;
+                crouchStandTransitionStarted = true;
+                timerMax = crouchStandDuration;
+                camTimer = 0f;
                 playerMotor.IsCrouching = false;
             }
-            timerTick();
 
-            UpdateCameraPosition(Mathf.Lerp(prevCamLevel, targetCamLevel, camLerp_T));
+            ApplySmoothHeightTransition(0.9f, setCrouchingOnComplete: false);
+        }
 
-            if (camTimer >= timerMax)
+        /// <summary>
+        /// Smoothly interpolate CharacterController.height and camera local Y together so
+        /// feet stay planted and the eye line eases without an end-of-transition snap.
+        /// </summary>
+        private void ApplySmoothHeightTransition(float endLocalY, bool setCrouchingOnComplete)
+        {
+            camTimer += Time.deltaTime;
+            float t = Mathf.Clamp01(camTimer / Mathf.Max(0.0001f, timerMax));
+            float smoothT = Mathf.SmoothStep(0f, 1f, t);
+
+            float newH = Mathf.Lerp(transitionStartHeight, transitionTargetHeight, smoothT);
+            float deltaH = newH - controller.height;
+            // Apply height + position like ControllerHeightChange, but skip GetNearbyFloat
+            // mid-lerp so intermediate heights are not snapped to standing/crouch failover.
+            if (Mathf.Abs(deltaH) > 0.00001f)
             {
+                controller.height = newH;
+                controller.transform.position += new Vector3(0f, deltaH / 2f, 0f);
+            }
+
+            Vector3 camPos = mainCamera.transform.localPosition;
+            float eyeLocalY = Mathf.Lerp(transitionStartEyeOffset, transitionTargetEyeOffset, smoothT) - newH * 0.5f;
+            mainCamera.transform.localPosition = new Vector3(camPos.x, eyeLocalY, camPos.z);
+            if (headBobber != null)
+                headBobber.RestPos = new Vector3(headBobber.RestPos.x, eyeLocalY);
+
+            if (t >= 1f)
+            {
+                float snapDelta = transitionTargetHeight - controller.height;
+                if (Mathf.Abs(snapDelta) > 0.00001f)
+                {
+                    controller.height = transitionTargetHeight;
+                    controller.transform.position += new Vector3(0f, snapDelta / 2f, 0f);
+                }
+                // Snap cleanly to exact end local Y (0.36 crouched / 0.9 standing).
+                UpdateCameraPosition(endLocalY);
+                crouchStandTransitionStarted = false;
                 timerResetAction();
+                if (setCrouchingOnComplete)
+                    playerMotor.IsCrouching = true;
             }
         }
 

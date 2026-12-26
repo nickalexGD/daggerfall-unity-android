@@ -46,7 +46,8 @@ namespace DaggerfallWorkshop.Game
                 if (!spawnedOverlays)
                 {
                     Ensure<ModernWorldMapSidebar>("ModernWorldMapSidebar");
-                    Ensure<ModernItemComparisonPanel>("ModernItemComparisonPanel");
+                    // ModernItemComparisonPanel disabled — overlapping INFO/EQUIP/REMOVE and
+                    // vanilla itemInfoPanel; InventoryGamepadNav owns the top letterbox readout.
                     Ensure<ModernTravelRecentTracker>("ModernTravelRecentTracker");
                     spawnedOverlays = true;
                 }
