@@ -79,7 +79,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
             headingLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
             Components.Add(headingLabel);
 
-            Enabled = false;
+            // Outer panel stays Enabled so Update() always runs; hide via children.
+            Enabled = true;
+            SetContentVisible(false);
+        }
+
+        void SetContentVisible(bool show)
+        {
+            bg.Enabled = show;
+            headingLabel.Enabled = show;
+            for (int i = 0; i < tickLabels.Count; i++)
+                tickLabels[i].Enabled = show;
+            for (int i = 0; i < markerLabels.Count; i++)
+                markerLabels[i].Enabled = show;
         }
 
         static TextLabel MakeLabel(float scale, Color color)
@@ -99,13 +111,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableCompassBar)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
             if (GameManager.IsGamePaused || GameManager.Instance == null || GameManager.Instance.MainCamera == null)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -114,12 +126,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is UserInterfaceWindows.DaggerfallHUD))
                 {
-                    Enabled = false;
+                    SetContentVisible(false);
                     return;
                 }
             }
 
-            Enabled = true;
+            SetContentVisible(true);
             float yaw = GameManager.Instance.MainCamera.transform.eulerAngles.y;
             headingLabel.Text = Cardinals[Mathf.RoundToInt(yaw / 45f) % 8];
 

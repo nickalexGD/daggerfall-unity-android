@@ -43,22 +43,28 @@ namespace DaggerfallWorkshop.Game
             MonsterCareers.Mummy,
         };
 
-        // Spoiler-free environmental notes — no quest titles, characters, or plot twists
+        // Spoiler-free first-person handwritten notes — travelers, scouts, mercenaries
         static readonly string[] NotePool =
         {
-            "Someone chalked three arrows on the stone here. The third points deeper, then stops as if the writer thought better of it.",
-            "A cold draft slips through a crack in the masonry. The air beyond smells of wet iron and old incense.",
-            "Bootprints circle this landing twice before continuing on. Whoever passed was careful - or lost.",
-            "Wax puddles mark where a traveler rested. The stubs burned down to the stone.",
-            "Scratches on the wall form a rough tally. Fourteen marks. The last is deeper than the rest.",
-            "A rope end is knotted around a jut of rock, cut clean a handspan later. The rest is gone.",
-            "Water beads along the ceiling and falls in a slow rhythm. The puddle below never seems to grow.",
-            "An old camp ring of stones sits cold. Ash still holds the shape of a last ember.",
-            "The floor tiles here are worn smoother than the rest - a path worn by many feet, all going the same way.",
-            "A prayer is carved shallowly into the lintel. The words are worn; only the habit of hope remains.",
-            "Something heavy was dragged through this corridor. The gouges fade after a dozen paces.",
-            "A discarded waterskin lies flat. Empty. The leather is still soft.",
+            "Three arrows chalked on the stone, then I thought better of the third. If you find this, do not follow my marks deeper without a full quiver. - Maren of Daggerfall",
+            "Cold draft through the masonry tonight. Smells of wet iron and old incense. I am turning back at the next landing. - T.V., 3rd of Hearthfire",
+            "Circled this landing twice before I trusted the floor. Boots wet, nerves worse. Pressing on at dawn. - Brenna",
+            "Rested here until the stubs burned to stone. Wax still soft under my thumb. Save your candles; the dark ahead is longer than it looks. - Oren Blackwood",
+            "Fourteen marks on the wall. I cut the last deeper so I would remember how many nights I have already spent below. - Kess of Anticlere",
+            "Knotted my rope to a jut of rock and cut it a handspan later when the drop proved false. The rest is gone. Climb with care. - Sera Limm",
+            "Water beads from the ceiling in a slow rhythm. The puddle never grows. I filled my skin anyway and moved on. - Jorin",
+            "Cold camp ring, ash shaped like a last ember. Whoever sat here left in a hurry. I will not linger either. - Dame Calla",
+            "Floor tiles worn smoother than the rest - a path of many feet, all going the same way. I am following them. Pray I am not the last. - H. Rael",
+            "Carved a prayer into the lintel. The words are shallow; hope is not. If you read this, say one for me. - Brother Enric",
+            "Dragged something heavy through this corridor. The gouges fade after a dozen paces. I did not look back to see what left them. - Voss",
+            "Waterskin flat and empty. Leather still soft. I leave mine full beside this note for the next fool. - Nila of Wayrest",
         };
+
+        // Dedicated first-person note for Privateer's Hold (shipwrecked prisoner / scout)
+        const string PrivateersHoldNote =
+            "Ship went down off the coast. Washed into these tunnels with the tide and half a blade. Imps first, then the rattling bones - I am pushing for the exit before the dark takes the rest of me. If you find this scrap, you are closer than I was. Keep left at the flooded stair and do not trust the quiet rooms. - Rell, late of the Bountiful Sail";
+
+        const int PrivateersHoldDungeonId = 187853213;
 
         Light rimGlow;
         DaggerfallEntityBehaviour currentBoss;
@@ -290,27 +296,54 @@ namespace DaggerfallWorkshop.Game
                 if (Vector3.Distance(place, playerPos) < 2.5f)
                     continue;
 
-                string text = NotePool[rng.Next(0, NotePool.Length)];
-                // Ensure unique-ish picks
-                for (int attempt = 0; attempt < 4; attempt++)
+                string text;
+                if (i == 0 && IsPrivateersHold())
                 {
-                    bool dup = false;
-                    for (int n = 0; n < notes.Count; n++)
-                    {
-                        var existing = notes[n] != null ? notes[n].GetComponent<DungeonAdventurerNote>() : null;
-                        if (existing != null && existing.NoteText == text)
-                        {
-                            dup = true;
-                            break;
-                        }
-                    }
-                    if (!dup)
-                        break;
+                    text = PrivateersHoldNote;
+                }
+                else
+                {
                     text = NotePool[rng.Next(0, NotePool.Length)];
+                    // Ensure unique-ish picks
+                    for (int attempt = 0; attempt < 4; attempt++)
+                    {
+                        bool dup = false;
+                        for (int n = 0; n < notes.Count; n++)
+                        {
+                            var existing = notes[n] != null ? notes[n].GetComponent<DungeonAdventurerNote>() : null;
+                            if (existing != null && existing.NoteText == text)
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup)
+                            break;
+                        text = NotePool[rng.Next(0, NotePool.Length)];
+                    }
                 }
 
                 GameObject noteGo = DungeonAdventurerNote.Create(notesRoot.transform, place, text);
                 notes.Add(noteGo);
+            }
+        }
+
+        static bool IsPrivateersHold()
+        {
+            try
+            {
+                var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+                if (pee == null || pee.Dungeon == null)
+                    return false;
+                if (pee.Dungeon.Summary.ID == PrivateersHoldDungeonId)
+                    return true;
+                string name = pee.Dungeon.Summary.LocationName;
+                return !string.IsNullOrEmpty(name)
+                    && name.IndexOf("Privateer", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -417,14 +450,24 @@ namespace DaggerfallWorkshop.Game
         static string[] BuildLetterLines(string body)
         {
             var lines = new List<string>(12);
-            lines.Add("Adventurer's Note");
-            lines.Add("-----------------");
-            lines.Add("Found in the dungeon:");
+            // Parchment heading + divider only — MessageBox already draws its own [A] Continue.
+            string heading = PickLetterHeading(body);
+            lines.Add(heading);
+            lines.Add(new string('-', heading.Length));
             lines.Add(string.Empty);
             WrapAscii(body, 42, lines);
-            lines.Add(string.Empty);
-            lines.Add("[A] Continue");
             return lines.ToArray();
+        }
+
+        static string PickLetterHeading(string body)
+        {
+            if (string.IsNullOrEmpty(body))
+                return "Weathered Note";
+            // Alternate parchment titles from body hash so notes feel distinct.
+            int hash = 0;
+            for (int i = 0; i < body.Length; i++)
+                hash = (hash * 31) + body[i];
+            return (hash & 1) == 0 ? "Weathered Note" : "Crumpled Letter";
         }
 
         static void WrapAscii(string text, int width, List<string> dest)

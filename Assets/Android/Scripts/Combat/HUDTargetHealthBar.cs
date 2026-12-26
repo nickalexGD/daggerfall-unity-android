@@ -10,12 +10,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Fixed top-center HUD target health bar for the enemy under reticle / recently engaged.
-    /// High-contrast charcoal panel with dark track + bright red fill; Fold 8 readable (~240 wide).
+    /// High-contrast charcoal panel with dark track + bright red fill; Fold 8 readable (~280 wide).
+    /// Outer panel stays Enabled so Update() always runs; visibility is toggled on contentPanel.
     /// </summary>
     public class HUDTargetHealthBar : Panel
     {
         public const float LingerSeconds = 4.5f;
 
+        readonly Panel contentPanel = new Panel();
         readonly Panel backPanel = new Panel();
         readonly Panel crimsonFrame = new Panel();
         readonly Panel barTrack = new Panel();
@@ -47,11 +49,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public HUDTargetHealthBar()
         {
+            // Outer panel must stay Enabled — Panel.Update skips disabled children, so
+            // setting this.Enabled = false would permanently deadlock visibility toggles.
+            Enabled = true;
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
             Position = new Vector2(0, 18);
             Size = new Vector2(PanelWidth, BaseHeight);
             BackgroundColor = Color.clear;
+
+            contentPanel.Position = Vector2.zero;
+            contentPanel.Size = new Vector2(PanelWidth, BaseHeight);
+            contentPanel.BackgroundColor = Color.clear;
+            Components.Add(contentPanel);
 
             // Charcoal backing panel with visible border
             backPanel.Position = new Vector2(0, 0);
@@ -60,7 +70,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             backPanel.Outline.Enabled = true;
             backPanel.Outline.Color = PanelBorder;
             backPanel.Outline.Thickness = 2;
-            Components.Add(backPanel);
+            contentPanel.Components.Add(backPanel);
 
             crimsonFrame.Position = new Vector2(2, 2);
             crimsonFrame.Size = new Vector2(PanelWidth - 4f, BaseHeight - 4f);
@@ -68,7 +78,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             crimsonFrame.Outline.Enabled = true;
             crimsonFrame.Outline.Color = CrimsonBorder;
             crimsonFrame.Outline.Thickness = 1;
-            Components.Add(crimsonFrame);
+            contentPanel.Components.Add(crimsonFrame);
 
             nameLabel.Position = new Vector2(0, 3);
             nameLabel.Size = new Vector2(PanelWidth, 13);
@@ -77,7 +87,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.9f);
             nameLabel.ShadowPosition = new Vector2(0.7f, 0.7f);
             nameLabel.TextScale = 1.0f;
-            Components.Add(nameLabel);
+            contentPanel.Components.Add(nameLabel);
 
             // HP text above the bar — never over the fill
             hpLabel.Position = new Vector2(0, 16);
@@ -87,7 +97,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             hpLabel.ShadowColor = new Color(0, 0, 0, 0.9f);
             hpLabel.ShadowPosition = new Vector2(0.6f, 0.6f);
             hpLabel.TextScale = 0.88f;
-            Components.Add(hpLabel);
+            contentPanel.Components.Add(hpLabel);
 
             // Dark-red empty track behind bright fill — missing HP is obvious at a glance
             barTrack.Position = new Vector2(BarX, BarY);
@@ -95,12 +105,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
             barTrack.BackgroundColor = TrackColor;
             barTrack.Outline.Enabled = true;
             barTrack.Outline.Color = new Color(0.05f, 0.04f, 0.04f, 0.9f);
-            Components.Add(barTrack);
+            contentPanel.Components.Add(barTrack);
 
             barFill.Position = new Vector2(BarX + FillInset, BarY + FillInset);
             barFill.Size = new Vector2(BarWidth - FillInset * 2f, BarHeight - FillInset * 2f);
             barFill.BackgroundColor = FillColor;
-            Components.Add(barFill);
+            contentPanel.Components.Add(barFill);
 
             studiedLabel.Position = new Vector2(0, StudiedLabelY);
             studiedLabel.Size = new Vector2(PanelWidth, 10);
@@ -110,9 +120,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             studiedLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
             studiedLabel.TextScale = 0.74f;
             studiedLabel.Enabled = false;
-            Components.Add(studiedLabel);
+            contentPanel.Components.Add(studiedLabel);
 
-            Enabled = false;
+            contentPanel.Enabled = false;
         }
 
         public void NotifyDamaged(DaggerfallEntityBehaviour enemy)
@@ -122,6 +132,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
             currentTarget = enemy;
             lingerUntil = Time.unscaledTime + LingerSeconds;
             visible = true;
+            // Make bar visible immediately — do not wait for next Update()
+            contentPanel.Enabled = true;
+        }
+
+        void SetContentVisible(bool show)
+        {
+            contentPanel.Enabled = show;
         }
 
         public override void Update()
@@ -130,7 +147,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.ShowEnemyHealthBars)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -139,7 +156,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallHUD))
                 {
-                    Enabled = false;
+                    SetContentVisible(false);
                     return;
                 }
             }
@@ -147,7 +164,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null
                 || GameManager.Instance.PlayerEntity.CurrentHealth <= 0)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -158,7 +175,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 && AndroidXboxGamepadAdapter.IsTouchMode;
             if (hideForCursor)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -182,7 +199,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 visible = false;
                 currentTarget = null;
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -191,7 +208,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Position = new Vector2(0, y);
             HorizontalAlignment = HorizontalAlignment.Center;
 
-            Enabled = true;
+            SetContentVisible(true);
             EnemyEntity enemy = currentTarget.Entity as EnemyEntity;
             string name = enemy != null
                 ? TextManager.Instance.GetLocalizedEnemyName(enemy.MobileEnemy.ID)
@@ -220,6 +237,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             studiedLabel.Enabled = showStudied;
             float h = showStudied ? BaseHeight + StudiedExtraHeight : BaseHeight;
             Size = new Vector2(PanelWidth, h);
+            contentPanel.Size = new Vector2(PanelWidth, h);
             backPanel.Size = new Vector2(PanelWidth, h);
             crimsonFrame.Size = new Vector2(PanelWidth - 4f, h - 4f);
         }

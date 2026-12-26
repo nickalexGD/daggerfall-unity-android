@@ -95,20 +95,30 @@ namespace DaggerfallWorkshop.Game.UserInterface
             hpLabel.TextScale = 0.7f;
             Components.Add(hpLabel);
 
-            Enabled = false;
+            // Outer panel stays Enabled so Update() always runs; hide via children.
+            Enabled = true;
+            SetContentVisible(false);
+        }
+
+        void SetContentVisible(bool show)
+        {
+            for (int i = 0; i < Components.Count; i++)
+                Components[i].Enabled = show;
         }
 
         public void ShowBoss(DaggerfallEntityBehaviour boss)
         {
             currentBoss = boss;
             visible = boss != null;
+            if (visible)
+                SetContentVisible(true);
         }
 
         public void Clear()
         {
             currentBoss = null;
             visible = false;
-            Enabled = false;
+            SetContentVisible(false);
         }
 
         public override void Update()
@@ -118,7 +128,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableDungeonImmersion
                 || !DaggerfallUnity.Settings.ShowEnemyHealthBars)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -127,7 +137,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallHUD))
                 {
-                    Enabled = false;
+                    SetContentVisible(false);
                     return;
                 }
             }
@@ -135,7 +145,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (!visible || currentBoss == null || currentBoss.Entity == null
                 || currentBoss.Entity.CurrentHealth <= 0)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -147,7 +157,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             y += 24f;
             Position = new Vector2(0, y);
 
-            Enabled = true;
+            SetContentVisible(true);
 
             EnemyEntity enemy = currentBoss.Entity as EnemyEntity;
             string name = enemy != null

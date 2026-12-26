@@ -56,7 +56,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
             timerBadge.Text = string.Empty;
             Components.Add(timerBadge);
 
-            Enabled = false;
+            // Outer panel stays Enabled so Update() always runs; hide via children.
+            Enabled = true;
+            SetContentVisible(false);
+        }
+
+        void SetContentVisible(bool show)
+        {
+            bg.Enabled = show;
+            titleLabel.Enabled = show;
+            bodyLabel.Enabled = show;
+            timerBadge.Enabled = show;
         }
 
         public override void Update()
@@ -65,13 +75,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuestTracker)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
             if (GameManager.IsGamePaused || QuestPinStore.Instance == null)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -80,7 +90,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is UserInterfaceWindows.DaggerfallHUD))
                 {
-                    Enabled = false;
+                    SetContentVisible(false);
                     return;
                 }
             }
@@ -88,11 +98,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
             string title, body;
             if (!QuestPinStore.Instance.TryGetPinnedText(out title, out body))
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
-            Enabled = true;
+            SetContentVisible(true);
             titleLabel.Text = Truncate(title, 22);
             bodyLabel.Text = Truncate(body, 90);
 

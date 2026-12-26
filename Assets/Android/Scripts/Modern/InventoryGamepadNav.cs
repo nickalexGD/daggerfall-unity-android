@@ -22,6 +22,19 @@ namespace DaggerfallWorkshop.Game
         const float StickDeadzone = 0.55f;
         const float TriggerEdge = 0.45f;
 
+        static readonly Color FocusGold = new Color(0.98f, 0.82f, 0.22f, 1f);
+        static readonly Color LegendBg = new Color(0.02f, 0.03f, 0.06f, 0.92f);
+        static readonly Color LegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+        static readonly Color BadgeBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+
+        // Native 320x200 rects matching DaggerfallInventoryWindow tab / list layout
+        static readonly Rect WeaponsArmorRect = new Rect(0, 0, 92, 10);
+        static readonly Rect MagicItemsRect = new Rect(93, 0, 69, 10);
+        static readonly Rect ClothingMiscRect = new Rect(163, 0, 91, 10);
+        static readonly Rect IngredientsRect = new Rect(255, 0, 65, 10);
+        static readonly Rect LocalListRect = new Rect(163, 48, 59, 152);
+        static readonly Rect RemoteListRect = new Rect(261, 48, 59, 152);
+
         static float nextNavTime;
         static int heldDx;
         static int heldDy;
@@ -33,6 +46,12 @@ namespace DaggerfallWorkshop.Game
         static Button sendToWagonBtn;
         static Panel legendBar;
         static TextLabel legendLabel;
+        static Panel tabHighlight;
+        static Panel paneHighlight;
+        static Panel ltBadge;
+        static TextLabel ltBadgeLabel;
+        static Panel rtBadge;
+        static TextLabel rtBadgeLabel;
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
@@ -44,23 +63,23 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Touch mode: let direct taps scroll/click without gamepad focus fighting
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
-            {
-                SuppressVirtualCursor = false;
-                HideCompare(window);
-                // Still show SystemsQoL Send-to-Wagon for touch users.
-                ItemListScroller touchLocal = window.ModernLocalScroller;
-                UpdateSendToWagonButton(window, touchLocal != null ? touchLocal.SelectedItem : null, true);
-                return;
-            }
+            bool gamepadActive = AndroidXboxGamepadAdapter.IsGamepadConnected
+                || AndroidXboxGamepadAdapter.HasRecentGamepadActivity;
 
-            if (!AndroidXboxGamepadAdapter.IsGamepadConnected && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+            // Touch taps still work for scrolling/clicking, but when a pad is connected (or was
+            // recently used) keep selection highlights, tab badges, and the letterbox legend on.
+            if (!gamepadActive)
             {
                 SuppressVirtualCursor = false;
                 HideCompare(window);
-                ItemListScroller idleLocal = window.ModernLocalScroller;
-                UpdateSendToWagonButton(window, idleLocal != null ? idleLocal.SelectedItem : null, true);
+                HideGamepadOverlays();
+                ItemListScroller touchLocal = window.ModernLocalScroller;
+                ItemListScroller touchRemote = window.ModernRemoteScroller;
+                if (touchLocal != null)
+                    touchLocal.SelectionHighlightEnabled = false;
+                if (touchRemote != null)
+                    touchRemote.SelectionHighlightEnabled = false;
+                UpdateSendToWagonButton(window, touchLocal != null ? touchLocal.SelectedItem : null, true);
                 return;
             }
 
@@ -73,18 +92,16 @@ namespace DaggerfallWorkshop.Game
             }
 
             SuppressVirtualCursor = true;
-            local.SelectionHighlightEnabled = true;
-            if (remote != null)
-                remote.SelectionHighlightEnabled = true;
 
             if (boundWindow != window)
             {
                 boundWindow = window;
                 seededForBoundWindow = false;
                 focusRemote = window.ModernHasRemoteItems && remote != null && remote.Items != null && remote.Items.Count > 0;
+                TearDownLegend();
             }
 
-            // Seed SelectedIndex=0 on push when grid nav is on
+            // Seed SelectedIndex=0 on the focused pane as soon as Inventory opens
             if (!seededForBoundWindow)
             {
                 if (local.Items != null && local.Items.Count > 0)
@@ -99,12 +116,19 @@ namespace DaggerfallWorkshop.Game
             if (focused.SelectedIndex < 0 && focused.Items != null && focused.Items.Count > 0)
                 focused.SelectedIndex = 0;
 
+            // Highlight only the focused pane so the gold block reads clearly
+            local.SelectionHighlightEnabled = focused == local;
+            if (remote != null)
+                remote.SelectionHighlightEnabled = focused == remote;
+
             HandleColumnSwitch(window, local, remote);
             HandleTabCycle(window);
             HandleGridNavigate(window, local, remote, focused);
             HandleActions(window, local, remote, focused);
             UpdateCompareStrip(window, focused != null ? focused.SelectedItem : null);
             UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
+            UpdateTabAndPaneHighlights(window, focused == local);
+            UpdateTabBadges(window);
             UpdateLegend(window, focused == local);
         }
 
@@ -121,10 +145,8 @@ namespace DaggerfallWorkshop.Game
                 compareStrip.Enabled = false;
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
-            if (legendBar != null)
-                legendBar.Enabled = false;
-            legendBar = null;
-            legendLabel = null;
+            HideGamepadOverlays();
+            TearDownLegend();
         }
 
         static ItemListScroller GetFocused(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
@@ -394,44 +416,311 @@ namespace DaggerfallWorkshop.Game
             sendToWagonBtn.Enabled = false;
         }
 
+        static void UpdateTabAndPaneHighlights(DaggerfallInventoryWindow window, bool localFocused)
+        {
+            EnsureNativeOverlays(window);
+            if (tabHighlight == null || paneHighlight == null || window.ModernNativePanel == null)
+                return;
+
+            Rect tabRect = GetActiveTabRect(window.ModernSelectedTabPage);
+            tabHighlight.Enabled = true;
+            tabHighlight.Position = new Vector2(tabRect.x, tabRect.y);
+            tabHighlight.Size = new Vector2(tabRect.width, tabRect.height);
+
+            Rect paneRect = localFocused ? LocalListRect : RemoteListRect;
+            paneHighlight.Enabled = true;
+            paneHighlight.Position = new Vector2(paneRect.x - 1f, paneRect.y - 1f);
+            paneHighlight.Size = new Vector2(paneRect.width + 2f, paneRect.height + 2f);
+        }
+
+        static Rect GetActiveTabRect(DaggerfallInventoryWindow.TabPages tab)
+        {
+            switch (tab)
+            {
+                case DaggerfallInventoryWindow.TabPages.MagicItems: return MagicItemsRect;
+                case DaggerfallInventoryWindow.TabPages.ClothingAndMisc: return ClothingMiscRect;
+                case DaggerfallInventoryWindow.TabPages.Ingredients: return IngredientsRect;
+                default: return WeaponsArmorRect;
+            }
+        }
+
+        static void UpdateTabBadges(DaggerfallInventoryWindow window)
+        {
+            EnsureNativeOverlays(window);
+            if (ltBadge == null || rtBadge == null)
+                return;
+
+            // [LT] left of first tab, [RT] right of last tab — sit beside the category row
+            ltBadge.Enabled = true;
+            ltBadge.Position = new Vector2(0, 11);
+            ltBadge.Size = new Vector2(28, 10);
+            ltBadgeLabel.Text = "[LT]";
+            ltBadgeLabel.Size = ltBadge.Size;
+
+            rtBadge.Enabled = true;
+            rtBadge.Position = new Vector2(292, 11);
+            rtBadge.Size = new Vector2(28, 10);
+            rtBadgeLabel.Text = "[RT]";
+            rtBadgeLabel.Size = rtBadge.Size;
+        }
+
+        static void EnsureNativeOverlays(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ModernNativePanel == null)
+                return;
+
+            if (tabHighlight == null)
+            {
+                tabHighlight = new Panel
+                {
+                    BackgroundColor = Color.clear,
+                    Enabled = false
+                };
+                tabHighlight.Outline.Enabled = true;
+                tabHighlight.Outline.Color = FocusGold;
+                tabHighlight.Outline.Thickness = 2;
+                window.ModernNativePanel.Components.Add(tabHighlight);
+            }
+
+            if (paneHighlight == null)
+            {
+                paneHighlight = new Panel
+                {
+                    BackgroundColor = Color.clear,
+                    Enabled = false
+                };
+                paneHighlight.Outline.Enabled = true;
+                paneHighlight.Outline.Color = FocusGold;
+                paneHighlight.Outline.Thickness = 2;
+                window.ModernNativePanel.Components.Add(paneHighlight);
+            }
+
+            if (ltBadge == null)
+            {
+                ltBadge = new Panel
+                {
+                    BackgroundColor = BadgeBg,
+                    Enabled = false
+                };
+                ltBadge.Outline.Enabled = true;
+                ltBadge.Outline.Color = FocusGold;
+                ltBadgeLabel = new TextLabel
+                {
+                    Position = Vector2.zero,
+                    TextScale = 0.7f,
+                    TextColor = FocusGold,
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Text = "[LT]"
+                };
+                ltBadge.Components.Add(ltBadgeLabel);
+                window.ModernNativePanel.Components.Add(ltBadge);
+            }
+
+            if (rtBadge == null)
+            {
+                rtBadge = new Panel
+                {
+                    BackgroundColor = BadgeBg,
+                    Enabled = false
+                };
+                rtBadge.Outline.Enabled = true;
+                rtBadge.Outline.Color = FocusGold;
+                rtBadgeLabel = new TextLabel
+                {
+                    Position = Vector2.zero,
+                    TextScale = 0.7f,
+                    TextColor = FocusGold,
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Text = "[RT]"
+                };
+                rtBadge.Components.Add(rtBadgeLabel);
+                window.ModernNativePanel.Components.Add(rtBadge);
+            }
+        }
+
+        static void HideGamepadOverlays()
+        {
+            if (tabHighlight != null) tabHighlight.Enabled = false;
+            if (paneHighlight != null) paneHighlight.Enabled = false;
+            if (ltBadge != null) ltBadge.Enabled = false;
+            if (rtBadge != null) rtBadge.Enabled = false;
+            if (legendBar != null) legendBar.Enabled = false;
+        }
+
         static void UpdateLegend(DaggerfallInventoryWindow window, bool localFocused)
         {
             EnsureLegend(window);
             if (legendBar == null || legendLabel == null)
                 return;
 
-            legendBar.Enabled = true;
+            ApplyLegendLayout(window);
+            if (legendBar == null || !legendBar.Enabled)
+                return;
+
             bool lootOpen = window.ModernHasRemoteItems;
-            string xAction = localFocused ? "X Drop" : "X Loot All";
-            if (!lootOpen && localFocused)
-                xAction = "X Drop";
-            legendLabel.Text = "LB/RB Switch Column  |  LT/RT Category Tabs  |  A Take/Equip  |  " + xAction + "  |  B Close";
+            string xAction = (!lootOpen || localFocused) ? "X Drop" : "X Loot All";
+            bool wagon = WagonQuickTransfer.CanAccessWagon(window);
+            string yPart = wagon ? " | Y Wagon" : string.Empty;
+            legendLabel.Text = "D-Pad Move | LT/RT Tabs | LB/RB Column | A Equip/Take | "
+                + xAction + yPart + " | B Close";
         }
 
         static void EnsureLegend(DaggerfallInventoryWindow window)
         {
-            if (legendBar != null || window == null || window.ModernNativePanel == null)
+            if (window == null || window.ParentPanel == null)
                 return;
+
+            // Legend lives on ParentPanel (letterbox) — recreate if parent changed
+            if (legendBar != null && legendBar.Parent == window.ParentPanel)
+            {
+                ApplyLegendLayout(window);
+                return;
+            }
+
+            TearDownLegend();
 
             legendBar = new Panel
             {
-                Position = new Vector2(2, 182),
-                Size = new Vector2(316, 16),
-                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.92f)
+                BackgroundColor = LegendBg,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Position = Vector2.zero
             };
             legendBar.Outline.Enabled = true;
             legendBar.Outline.Color = new Color(0.85f, 0.72f, 0.28f, 0.9f);
             legendLabel = new TextLabel
             {
-                Position = new Vector2(4, 2),
-                Size = new Vector2(308, 12),
-                TextScale = 0.82f,
-                TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                TextColor = LegendText,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.Center
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "D-Pad Move | LT/RT Tabs | LB/RB Column | A Equip/Take | X Drop | B Close"
             };
             legendBar.Components.Add(legendLabel);
-            window.ModernNativePanel.Components.Add(legendBar);
+            window.ParentPanel.Components.Add(legendBar);
+            ApplyLegendLayout(window);
+        }
+
+        /// <summary>
+        /// ParentPanel is screen pixels; NativePanel is 320x200 with ScaleToFit.
+        /// Bake NativePanel.LocalScale into Size/TextScale (PR #57 UniversalMenuGamepadNav pattern)
+        /// and prefer the vertical letterbox under NativePanel so the bar never covers items.
+        /// </summary>
+        static void ApplyLegendLayout(DaggerfallInventoryWindow window)
+        {
+            if (legendBar == null || legendLabel == null || window == null || window.ParentPanel == null)
+                return;
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float sy = Mathf.Max(1f, nativeScale.y);
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float nativeH = unfolded ? 14f : 12f;
+            float nativeW = unfolded ? 300f : 310f;
+            float nativeTextScale = unfolded ? 0.72f : 0.64f;
+
+            float barH = nativeH * sy;
+            float barW = nativeW * sx;
+            float textScale = nativeTextScale * sx;
+
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float letterboxPad = 4f;
+            bool fitsInLetterbox = letterboxBelow >= barH + letterboxPad;
+            if (!fitsInLetterbox)
+            {
+                float compactH = Mathf.Clamp(24f * (sx / 6.28f), 22f, 36f);
+                if (letterboxBelow > letterboxPad)
+                    compactH = Mathf.Min(compactH, letterboxBelow - letterboxPad);
+                float shrink = compactH / Mathf.Max(1f, barH);
+                barH = compactH;
+                textScale *= Mathf.Clamp(shrink, 0.45f, 1f);
+            }
+
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW > 8f)
+                barW = Mathf.Min(barW, parentW - 8f);
+
+            float padX = Mathf.Max(4f, 4f * sx * 0.4f);
+            float padY = Mathf.Max(2f, barH * 0.12f);
+
+            legendBar.Enabled = true;
+            legendBar.Size = new Vector2(barW, barH);
+            legendBar.HorizontalAlignment = HorizontalAlignment.Center;
+            legendBar.VerticalAlignment = VerticalAlignment.Bottom;
+            legendBar.Position = Vector2.zero;
+
+            legendLabel.Position = new Vector2(padX, padY);
+            legendLabel.Size = new Vector2(Mathf.Max(8f, barW - padX * 2f), Mathf.Max(8f, barH - padY * 2f));
+            legendLabel.TextScale = textScale;
+        }
+
+        static Vector2 GetNativeScreenScale(DaggerfallInventoryWindow window)
+        {
+            if (window.ModernNativePanel != null)
+            {
+                _ = window.ModernNativePanel.Rectangle;
+                Vector2 scale = window.ModernNativePanel.LocalScale;
+                if (scale.x >= 1.05f && scale.y >= 1.05f)
+                    return scale;
+            }
+
+            if (window.ParentPanel != null)
+            {
+                _ = window.ParentPanel.Rectangle;
+                float pw = window.ParentPanel.Size.x;
+                float ph = window.ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        return new Vector2(scale, scale);
+                }
+            }
+
+            return Vector2.one;
+        }
+
+        static float GetLetterboxBelowNative(DaggerfallInventoryWindow window)
+        {
+            if (window.ModernNativePanel == null || window.ParentPanel == null)
+                return 0f;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel.Rectangle;
+            return Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+        }
+
+        static void RemoveFromParent(Panel panel)
+        {
+            if (panel == null || panel.Parent == null)
+                return;
+            Panel p = panel.Parent as Panel;
+            if (p != null)
+                p.Components.Remove(panel);
+        }
+
+        static void TearDownLegend()
+        {
+            RemoveFromParent(legendBar);
+            legendBar = null;
+            legendLabel = null;
+
+            // Native overlays are tied to a specific inventory NativePanel — drop them on close
+            // so the next open recreates them on the live panel.
+            RemoveFromParent(tabHighlight);
+            RemoveFromParent(paneHighlight);
+            RemoveFromParent(ltBadge);
+            RemoveFromParent(rtBadge);
+            tabHighlight = null;
+            paneHighlight = null;
+            ltBadge = null;
+            ltBadgeLabel = null;
+            rtBadge = null;
+            rtBadgeLabel = null;
         }
     }
 
