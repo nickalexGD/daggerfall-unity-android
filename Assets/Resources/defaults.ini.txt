@@ -149,7 +149,6 @@ EnableCombatHitStop=True
 EnableCombatScreenShake=True
 EnableDamageDirectionIndicators=True
 EnableSoftLockOn=True
-EnableCompassBar=True
 EnableQuickLoot=True
 EnableQuestTracker=True
 EnableSmartAutoSave=True

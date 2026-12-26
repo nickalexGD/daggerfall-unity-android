@@ -99,7 +99,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         }
 
         /// <summary>
-        /// Shift popup lines below the compass bar, dungeon entrance banner, and target HP
+        /// Shift popup lines below the classic compass, dungeon entrance banner, and target HP
         /// so yellow HUD text never overlaps those top-center elements.
         /// </summary>
         static float ComputeTopHudClearance()
@@ -111,8 +111,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     return 0f;
 
                 var hud = DaggerfallUI.Instance.DaggerfallHUD;
-                if (hud.CompassBar != null && hud.CompassBar.IsShowing)
-                    clearance = Mathf.Max(clearance, hud.CompassBar.Position.y + hud.CompassBar.Size.y + 2f);
 
                 if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop
                     && hud.HUDCompass != null && hud.HUDCompass.Enabled)
@@ -126,11 +124,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
                 if (IsDungeonEntranceBannerVisible())
                 {
-                    float bannerBottom = clearance + 28f;
-                    if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableCompassBar)
-                        bannerBottom = Mathf.Max(bannerBottom, 46f);
-                    else
-                        bannerBottom = Mathf.Max(bannerBottom, 32f);
+                    float bannerBottom = Mathf.Max(clearance + 28f, 32f);
                     clearance = Mathf.Max(clearance, bannerBottom);
                 }
             }
@@ -144,17 +138,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         static bool IsDungeonEntranceBannerVisible()
         {
             DaggerfallWorkshop.Game.DungeonEntranceScrollBanner banner = DaggerfallWorkshop.Game.DungeonEntranceScrollBanner.Instance;
-            if (banner == null)
-                return false;
-
-            System.Reflection.FieldInfo alphaField = typeof(DaggerfallWorkshop.Game.DungeonEntranceScrollBanner).GetField(
-                "alpha", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (alphaField == null)
-                return false;
-            object raw = alphaField.GetValue(banner);
-            if (raw is float)
-                return (float)raw > 0.05f;
-            return false;
+            return banner != null && banner.IsVisible;
         }
 
         /// <summary>

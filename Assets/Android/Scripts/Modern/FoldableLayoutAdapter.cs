@@ -137,8 +137,7 @@ namespace DaggerfallWorkshop.Game
             float sx = HudScale;
             Vector2 inset = SafeInsets;
 
-            Layout(hud.CompassBar, new Vector2(0, inset.y + 2f), new Vector2(220f * sx, HUDCompassBar.BarHeight * sx), HorizontalAlignment.Center);
-            float targetY = (DaggerfallUnity.Settings.EnableCompassBar ? inset.y + 18f : inset.y + 8f);
+            float targetY = inset.y + 8f;
             // Keep the target bar at its internal 280x46 layout (never shrink below) so it stays centered.
             float targetScale = Mathf.Max(1f, sx);
             Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(280f * targetScale, 46f * targetScale), HorizontalAlignment.Center);

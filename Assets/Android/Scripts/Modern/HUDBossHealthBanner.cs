@@ -161,11 +161,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            // Stack under compass + target bar; FoldableLayoutAdapter may override Position
+            // Stack under target bar; FoldableLayoutAdapter may override Position
             float y = 8f;
-            if (DaggerfallUnity.Settings.EnableCompassBar)
-                y = 18f;
-            // Target bar occupies ~22px beneath compass when shown; leave a gap
+            // Target bar occupies ~22px beneath top when shown; leave a gap
             y += 24f;
             Position = new Vector2(0, y);
 

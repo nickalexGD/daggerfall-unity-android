@@ -115,7 +115,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox enableCombatScreenShake;
         Checkbox enableDamageDirectionIndicators;
         Checkbox enableSoftLockOn;
-        Checkbox enableCompassBar;
         Checkbox enableQuickLoot;
         Checkbox enableQuestTracker;
         Checkbox enableSmartAutoSave;
@@ -382,7 +381,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableCombatScreenShake = AddCheckbox(leftPanel, "enableCombatScreenShake", DaggerfallUnity.Settings.EnableCombatScreenShake);
             enableDamageDirectionIndicators = AddCheckbox(leftPanel, "enableDamageDirectionIndicators", DaggerfallUnity.Settings.EnableDamageDirectionIndicators);
             enableSoftLockOn = AddCheckbox(leftPanel, "enableSoftLockOn", DaggerfallUnity.Settings.EnableSoftLockOn);
-            enableCompassBar = AddCheckbox(leftPanel, "enableCompassBar", DaggerfallUnity.Settings.EnableCompassBar);
             enableQuickLoot = AddCheckbox(leftPanel, "enableQuickLoot", DaggerfallUnity.Settings.EnableQuickLoot);
             enableQuestTracker = AddCheckbox(leftPanel, "enableQuestTracker", DaggerfallUnity.Settings.EnableQuestTracker);
             enableSmartAutoSave = AddCheckbox(leftPanel, "enableSmartAutoSave", DaggerfallUnity.Settings.EnableSmartAutoSave);
@@ -619,7 +617,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableCombatScreenShake = enableCombatScreenShake.IsChecked;
             DaggerfallUnity.Settings.EnableDamageDirectionIndicators = enableDamageDirectionIndicators.IsChecked;
             DaggerfallUnity.Settings.EnableSoftLockOn = enableSoftLockOn.IsChecked;
-            DaggerfallUnity.Settings.EnableCompassBar = enableCompassBar.IsChecked;
             DaggerfallUnity.Settings.EnableQuickLoot = enableQuickLoot.IsChecked;
             DaggerfallUnity.Settings.EnableQuestTracker = enableQuestTracker.IsChecked;
             DaggerfallUnity.Settings.EnableSmartAutoSave = enableSmartAutoSave.IsChecked;
@@ -1118,10 +1115,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return "Soft Target Lock-On (R3)";
                 case "enableSoftLockOnInfo":
                     return "Press Right Stick to soft-lock the nearest enemy in view";
-                case "enableCompassBar":
-                    return "Top Compass Bar";
-                case "enableCompassBarInfo":
-                    return "Skyrim-style compass with town shops and quest markers (no dungeon exits)";
                 case "enableQuickLoot":
                     return "Quick Loot Popup";
                 case "enableQuickLootInfo":

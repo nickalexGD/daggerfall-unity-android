@@ -46,7 +46,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         HUDContextPrompt contextPrompt = new HUDContextPrompt();
         HUDTargetHealthBar targetHealthBar = new HUDTargetHealthBar();
         HUDBossHealthBanner bossHealthBanner = new HUDBossHealthBanner();
-        HUDCompassBar compassBar = new HUDCompassBar();
         HUDRadialWheel radialWheel = new HUDRadialWheel();
         HUDQuickLoot quickLoot = new HUDQuickLoot();
         HUDQuestTracker questTracker = new HUDQuestTracker();
@@ -143,11 +142,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             get { return bossHealthBanner; }
         }
 
-        public HUDCompassBar CompassBar
-        {
-            get { return compassBar; }
-        }
-
         public HUDQuickLoot QuickLoot
         {
             get { return quickLoot; }
@@ -224,10 +218,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             contextPrompt.Size = NativePanel.Size;
             NativePanel.Components.Add(contextPrompt);
-
-            // Compass bar at very top; target HP bar stacks beneath it
-            compassBar.Size = new Vector2(220, HUDCompassBar.BarHeight);
-            NativePanel.Components.Add(compassBar);
 
             // Match HUDTargetHealthBar internal panel (280x46) — prior 240x36 clipped the bar
             targetHealthBar.Size = new Vector2(280, 46);
