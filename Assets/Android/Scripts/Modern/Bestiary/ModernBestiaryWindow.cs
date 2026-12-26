@@ -782,8 +782,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else
                 {
-                    immunityPillLabel.Text = BestiaryData.Truncate("Logged quietly - resist / weakness only", maxChars);
-                    immunityPillLabel.TextColor = ResistPillColor;
+                    // No true immunities — leave blank; UNSTUDIED / Unknown lines already convey status.
+                    immunityPillLabel.Text = string.Empty;
                 }
             }
 

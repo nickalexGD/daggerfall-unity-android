@@ -9,8 +9,8 @@ using DaggerfallWorkshop.Utility;
 namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
-    /// Fixed top-center HUD target health bar for the enemy under reticle / recently engaged.
-    /// High-contrast charcoal panel with dark track + bright red fill; Fold 8 readable (~280 wide).
+    /// Compact top-center HUD target health bar for the enemy under reticle / recently engaged.
+    /// Single-row 112x11 bar centered at y=4 — clears F1–F5 (y≥16.1) and right-side Quick Save/Load & Compass.
     /// Outer panel stays Enabled so Update() always runs; visibility is toggled on contentPanel.
     /// </summary>
     public class HUDTargetHealthBar : Panel
@@ -19,12 +19,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         readonly Panel contentPanel = new Panel();
         readonly Panel backPanel = new Panel();
-        readonly Panel crimsonFrame = new Panel();
         readonly Panel barTrack = new Panel();
         readonly Panel barFill = new Panel();
         readonly TextLabel nameLabel = new TextLabel();
         readonly TextLabel hpLabel = new TextLabel();
-        readonly TextLabel studiedLabel = new TextLabel();
 
         DaggerfallEntityBehaviour currentTarget;
         float lingerUntil;
@@ -33,22 +31,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// <summary>True when the health bar content is actually drawn (outer panel stays Enabled).</summary>
         public bool IsShowing { get { return contentPanel != null && contentPanel.Enabled; } }
 
-        static readonly Color PanelBg = new Color(0.03f, 0.03f, 0.05f, 0.96f);
-        static readonly Color PanelBorder = new Color(0.98f, 0.82f, 0.28f, 1f);
-        static readonly Color CrimsonBorder = new Color(0.86f, 0.16f, 0.18f, 0.98f);
-        static readonly Color TrackColor = new Color(0.14f, 0.06f, 0.06f, 0.98f);
+        static readonly Color PanelBg = new Color(0f, 0f, 0f, 0.50f);
+        static readonly Color PanelBorder = new Color(0.12f, 0.12f, 0.14f, 0.70f);
+        static readonly Color TrackColor = new Color(0.14f, 0.06f, 0.06f, 0.90f);
         static readonly Color FillColor = new Color(0.94f, 0.14f, 0.12f, 1f);
-        static readonly Color StudiedTagColor = new Color(0.86f, 0.92f, 0.98f, 0.95f);
 
-        const float PanelWidth = 280f;
-        const float BaseHeight = 46f;
-        const float StudiedExtraHeight = 13f;
-        const float BarX = 12f;
-        const float BarY = 28f;
-        const float BarWidth = 256f;
-        const float BarHeight = 13f;
-        const float FillInset = 1f;
-        const float StudiedLabelY = 44f;
+        public const float PanelWidth = 112f;
+        public const float BaseHeight = 11f;
+        const float BarX = 40f;
+        const float BarY = 4f;
+        const float BarWidth = 40f;
+        const float BarHeight = 3.5f;
+        const float FillInset = 0.5f;
+        const int NameMaxChars = 9;
 
         public HUDTargetHealthBar()
         {
@@ -57,7 +52,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Enabled = true;
             HorizontalAlignment = HorizontalAlignment.Center;
             VerticalAlignment = VerticalAlignment.None;
-            Position = new Vector2(0, 18);
+            Position = new Vector2(0, 4f);
             Size = new Vector2(PanelWidth, BaseHeight);
             BackgroundColor = Color.clear;
 
@@ -66,48 +61,31 @@ namespace DaggerfallWorkshop.Game.UserInterface
             contentPanel.BackgroundColor = Color.clear;
             Components.Add(contentPanel);
 
-            // Charcoal backing panel with visible border
+            // Subtle translucent dark backdrop with thin 1px border (no chunky gold/crimson frames)
             backPanel.Position = new Vector2(0, 0);
             backPanel.Size = new Vector2(PanelWidth, BaseHeight);
             backPanel.BackgroundColor = PanelBg;
             backPanel.Outline.Enabled = true;
             backPanel.Outline.Color = PanelBorder;
-            backPanel.Outline.Thickness = 2;
+            backPanel.Outline.Thickness = 1;
             contentPanel.Components.Add(backPanel);
 
-            crimsonFrame.Position = new Vector2(2, 2);
-            crimsonFrame.Size = new Vector2(PanelWidth - 4f, BaseHeight - 4f);
-            crimsonFrame.BackgroundColor = Color.clear;
-            crimsonFrame.Outline.Enabled = true;
-            crimsonFrame.Outline.Color = CrimsonBorder;
-            crimsonFrame.Outline.Thickness = 1;
-            contentPanel.Components.Add(crimsonFrame);
-
-            nameLabel.Position = new Vector2(0, 3);
-            nameLabel.Size = new Vector2(PanelWidth, 13);
-            nameLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            // Compact enemy name on the left
+            nameLabel.Position = new Vector2(2f, 1f);
+            nameLabel.Size = new Vector2(36f, 9f);
+            nameLabel.HorizontalAlignment = HorizontalAlignment.None;
             nameLabel.TextColor = new Color(1f, 0.96f, 0.82f, 1f);
-            nameLabel.ShadowColor = new Color(0, 0, 0, 0.9f);
-            nameLabel.ShadowPosition = new Vector2(0.7f, 0.7f);
-            nameLabel.TextScale = 1.0f;
+            nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
+            nameLabel.ShadowPosition = new Vector2(0.5f, 0.5f);
+            nameLabel.TextScale = 0.72f;
+            nameLabel.MaxCharacters = NameMaxChars;
             contentPanel.Components.Add(nameLabel);
 
-            // HP text above the bar — never over the fill
-            hpLabel.Position = new Vector2(0, 16);
-            hpLabel.Size = new Vector2(PanelWidth, 11);
-            hpLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            hpLabel.TextColor = new Color(1f, 1f, 1f, 1f);
-            hpLabel.ShadowColor = new Color(0, 0, 0, 0.9f);
-            hpLabel.ShadowPosition = new Vector2(0.6f, 0.6f);
-            hpLabel.TextScale = 0.88f;
-            contentPanel.Components.Add(hpLabel);
-
-            // Dark-red empty track behind bright fill — missing HP is obvious at a glance
+            // Slim red HP bar in the middle
             barTrack.Position = new Vector2(BarX, BarY);
             barTrack.Size = new Vector2(BarWidth, BarHeight);
             barTrack.BackgroundColor = TrackColor;
-            barTrack.Outline.Enabled = true;
-            barTrack.Outline.Color = new Color(0.05f, 0.04f, 0.04f, 0.9f);
+            barTrack.Outline.Enabled = false;
             contentPanel.Components.Add(barTrack);
 
             barFill.Position = new Vector2(BarX + FillInset, BarY + FillInset);
@@ -115,15 +93,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
             barFill.BackgroundColor = FillColor;
             contentPanel.Components.Add(barFill);
 
-            studiedLabel.Position = new Vector2(0, StudiedLabelY);
-            studiedLabel.Size = new Vector2(PanelWidth, 10);
-            studiedLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            studiedLabel.TextColor = StudiedTagColor;
-            studiedLabel.ShadowColor = new Color(0, 0, 0, 0.65f);
-            studiedLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
-            studiedLabel.TextScale = 0.74f;
-            studiedLabel.Enabled = false;
-            contentPanel.Components.Add(studiedLabel);
+            // Compact HP text on the right
+            hpLabel.Position = new Vector2(82f, 1.5f);
+            hpLabel.Size = new Vector2(28f, 8f);
+            hpLabel.HorizontalAlignment = HorizontalAlignment.None;
+            hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
+            hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
+            hpLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
+            hpLabel.TextScale = 0.68f;
+            contentPanel.Components.Add(hpLabel);
 
             contentPanel.Enabled = false;
         }
@@ -162,6 +140,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     SetContentVisible(false);
                     return;
                 }
+            }
+
+            // Boss banner occupies the same top-center slot — hide target bar while it shows
+            if (DaggerfallUI.Instance != null
+                && DaggerfallUI.Instance.DaggerfallHUD != null
+                && DaggerfallUI.Instance.DaggerfallHUD.BossHealthBanner != null
+                && DaggerfallUI.Instance.DaggerfallHUD.BossHealthBanner.IsShowing)
+            {
+                SetContentVisible(false);
+                return;
             }
 
             if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null
@@ -206,10 +194,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            // Sit just under the dungeon compass banner (top-center), never overlapping it
-            float y = 8f;
-            Position = new Vector2(0, y);
+            // Fixed top-center slot: y=4 → bottom at 15, clears F1–F5 at y≥16.1
+            Position = new Vector2(0, 4f);
             HorizontalAlignment = HorizontalAlignment.Center;
+            Size = new Vector2(PanelWidth, BaseHeight);
+            contentPanel.Size = new Vector2(PanelWidth, BaseHeight);
+            backPanel.Size = new Vector2(PanelWidth, BaseHeight);
 
             SetContentVisible(true);
             EnemyEntity enemy = currentTarget.Entity as EnemyEntity;
@@ -221,28 +211,21 @@ namespace DaggerfallWorkshop.Game.UserInterface
             int max = Mathf.Max(1, currentTarget.Entity.MaxHealth);
             float pct = Mathf.Clamp01(cur / (float)max);
 
-            nameLabel.Text = name;
-            hpLabel.Text = string.Format("{0} / {1}", cur, max);
+            nameLabel.Text = TruncateName(name);
+            hpLabel.Text = string.Format("{0}/{1}", cur, max);
             float fillW = Mathf.Max(1f, (BarWidth - FillInset * 2f) * pct);
             barFill.Size = new Vector2(fillW, BarHeight - FillInset * 2f);
+        }
 
-            bool showStudied = false;
-            if (enemy != null)
-            {
-                MobileTypes mobileType = (MobileTypes)enemy.MobileEnemy.ID;
-                if (BestiaryStore.IsStudied(mobileType))
-                {
-                    studiedLabel.Text = BestiaryData.BuildTargetBarTag(mobileType);
-                    showStudied = !string.IsNullOrEmpty(studiedLabel.Text);
-                }
-            }
-
-            studiedLabel.Enabled = showStudied;
-            float h = showStudied ? BaseHeight + StudiedExtraHeight : BaseHeight;
-            Size = new Vector2(PanelWidth, h);
-            contentPanel.Size = new Vector2(PanelWidth, h);
-            backPanel.Size = new Vector2(PanelWidth, h);
-            crimsonFrame.Size = new Vector2(PanelWidth - 4f, h - 4f);
+        static string TruncateName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return string.Empty;
+            if (name.Length <= NameMaxChars)
+                return name;
+            if (NameMaxChars <= 3)
+                return name.Substring(0, NameMaxChars);
+            return name.Substring(0, NameMaxChars - 3) + "...";
         }
     }
 }
