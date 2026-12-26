@@ -16,8 +16,11 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class PlaytestAndroidExitInfo
     {
-        const string PrefsKey = "PlaytestLab_LastExitTimestampMs";
-        const int MaxTraceBytes = 4096;
+        // v2: bump so the first launch of the new APK re-captures tombstones still in
+        // Android's getHistoricalProcessExitReasons ring buffer (lossless base64).
+        const string PrefsKey = "PlaytestLab_LastExitTimestampMs_v2";
+        const int MaxTraceBytes = 512 * 1024;
+        const int TraceChunkBytes = 8192;
         const int MaxRecords = 5;
 
         /// <summary>
@@ -108,7 +111,10 @@ namespace DaggerfallWorkshop.Game
                                 try { pss = info.Call<long>("getPss"); } catch { /* ignore */ }
                                 try { rss = info.Call<long>("getRss"); } catch { /* ignore */ }
 
-                                string traceSnippet = ReadTraceSnippet(info);
+                                string traceBase64;
+                                int traceBytes;
+                                bool traceTruncated;
+                                bool hasTrace = TryCaptureTraceBase64(info, out traceBase64, out traceBytes, out traceTruncated);
 
                                 if (sb.Length > 0)
                                     sb.Append('\n');
@@ -122,8 +128,12 @@ namespace DaggerfallWorkshop.Game
                                 AppendField(sb, "description", description);
                                 AppendNumber(sb, "pssKb", pss);
                                 AppendNumber(sb, "rssKb", rss);
-                                if (!string.IsNullOrEmpty(traceSnippet))
-                                    AppendField(sb, "trace", traceSnippet);
+                                if (hasTrace)
+                                {
+                                    AppendField(sb, "traceBase64", traceBase64);
+                                    AppendNumber(sb, "traceBytes", traceBytes);
+                                    AppendBool(sb, "traceTruncated", traceTruncated);
+                                }
                                 if (sb.Length > 0 && sb[sb.Length - 1] == ',')
                                     sb.Length--;
                                 sb.Append('}');
@@ -149,31 +159,38 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static string ReadTraceSnippet(AndroidJavaObject info)
+        /// <summary>
+        /// Lossless capture of ApplicationExitInfo.getTraceInputStream() bytes as base64.
+        /// Uses AndroidJNI bulk reads to avoid Unity's byte[] in-place copy trap and to
+        /// stay far under MaxTraceBytes JNI call counts (~64 chunks of 8 KB).
+        /// </summary>
+        static bool TryCaptureTraceBase64(AndroidJavaObject info, out string base64, out int byteCount, out bool truncated)
         {
+            base64 = string.Empty;
+            byteCount = 0;
+            truncated = false;
+
             AndroidJavaObject stream = null;
             try
             {
                 stream = info.Call<AndroidJavaObject>("getTraceInputStream");
                 if (stream == null)
-                    return string.Empty;
+                    return false;
 
-                var sb = new StringBuilder(256);
-                for (int i = 0; i < MaxTraceBytes; i++)
-                {
-                    int b = stream.Call<int>("read");
-                    if (b < 0)
-                        break;
-                    if (b == '\n' || b == '\r' || b == '\t' || (b >= 32 && b < 127))
-                        sb.Append((char)b);
-                    else
-                        sb.Append('?');
-                }
-                return sb.ToString();
+                byte[] bytes = ReadStreamRawBytes(stream, out truncated);
+                if (bytes == null || bytes.Length == 0)
+                    return false;
+
+                byteCount = bytes.Length;
+                base64 = Convert.ToBase64String(bytes);
+                return true;
             }
             catch
             {
-                return string.Empty;
+                base64 = string.Empty;
+                byteCount = 0;
+                truncated = false;
+                return false;
             }
             finally
             {
@@ -181,6 +198,85 @@ namespace DaggerfallWorkshop.Game
                 {
                     try { stream.Call("close"); } catch { /* ignore */ }
                     try { stream.Dispose(); } catch { /* ignore */ }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Bulk-read an InputStream via JNI InputStream.read(byte[],int,int).
+        /// Avoids AndroidJavaObject.Call&lt;int&gt;("read", csharpByteArray) which does not
+        /// reliably copy bytes back into the managed array on Unity IL2CPP.
+        /// </summary>
+        static byte[] ReadStreamRawBytes(AndroidJavaObject stream, out bool truncated)
+        {
+            truncated = false;
+
+            IntPtr streamPtr = stream.GetRawObject();
+            if (streamPtr == IntPtr.Zero)
+                return null;
+
+            IntPtr streamClass = IntPtr.Zero;
+            IntPtr javaBuf = IntPtr.Zero;
+            try
+            {
+                streamClass = AndroidJNI.GetObjectClass(streamPtr);
+                if (streamClass == IntPtr.Zero)
+                    return null;
+
+                IntPtr readMethod = AndroidJNI.GetMethodID(streamClass, "read", "([BII)I");
+                if (readMethod == IntPtr.Zero)
+                    return null;
+
+                javaBuf = AndroidJNI.NewSByteArray(TraceChunkBytes);
+                if (javaBuf == IntPtr.Zero)
+                    return null;
+
+                using (var ms = new MemoryStream(Math.Min(MaxTraceBytes, TraceChunkBytes * 4)))
+                {
+                    var args = new jvalue[3];
+                    args[0].l = javaBuf;
+                    args[1].i = 0;
+
+                    while (true)
+                    {
+                        int remaining = MaxTraceBytes - (int)ms.Length;
+                        if (remaining <= 0)
+                        {
+                            // Cap hit — peek one more byte to detect truncation.
+                            args[2].i = 1;
+                            int extra = AndroidJNI.CallIntMethod(streamPtr, readMethod, args);
+                            truncated = extra > 0;
+                            break;
+                        }
+
+                        args[2].i = Math.Min(TraceChunkBytes, remaining);
+                        int n = AndroidJNI.CallIntMethod(streamPtr, readMethod, args);
+                        if (n < 0)
+                            break; // EOF
+                        if (n == 0)
+                            break; // avoid spin on quirky streams
+
+                        sbyte[] chunk = AndroidJNI.FromSByteArray(javaBuf);
+                        if (chunk == null || chunk.Length < n)
+                            break;
+
+                        byte[] managed = new byte[n];
+                        Buffer.BlockCopy(chunk, 0, managed, 0, n);
+                        ms.Write(managed, 0, n);
+                    }
+
+                    return ms.Length > 0 ? ms.ToArray() : null;
+                }
+            }
+            finally
+            {
+                if (javaBuf != IntPtr.Zero)
+                {
+                    try { AndroidJNI.DeleteLocalRef(javaBuf); } catch { /* ignore */ }
+                }
+                if (streamClass != IntPtr.Zero)
+                {
+                    try { AndroidJNI.DeleteLocalRef(streamClass); } catch { /* ignore */ }
                 }
             }
         }
@@ -218,6 +314,11 @@ namespace DaggerfallWorkshop.Game
         static void AppendNumber(StringBuilder sb, string key, long value)
         {
             sb.Append('"').Append(key).Append("\":").Append(value).Append(',');
+        }
+
+        static void AppendBool(StringBuilder sb, string key, bool value)
+        {
+            sb.Append('"').Append(key).Append("\":").Append(value ? "true" : "false").Append(',');
         }
 
         static string Esc(string s)
