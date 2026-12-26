@@ -10,16 +10,20 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Records player path inside dungeons into a capped circular buffer and renders
-    /// a faint warm-gold dotted trail on the 3D dungeon automap layer.
+    /// a bright cyan dotted trail on the 3D dungeon automap layer (always-on-top).
     /// </summary>
     public class DungeonBreadcrumbTrail : MonoBehaviour
     {
         public static DungeonBreadcrumbTrail Instance { get; private set; }
 
-        public const int MaxPoints = 300;
-        public const float RecordDistance = 3.5f;
+        public const int MaxPoints = 1500;
+        public const float RecordDistance = 1.1f;
+        const float ProximitySkipDistance = 0.55f;
+        const int ProximityLookback = 24;
+        const float MarkerScale = 0.20f;
 
-        static readonly Color TrailColor = new Color(0xD4 / 255f, 0xB2 / 255f, 0x6A / 255f, 0.45f);
+        // Bright cyan/ice-blue — contrasts against parchment walls, red player, green entrance, orange markers.
+        static readonly Color TrailColor = new Color(0.28f, 0.90f, 1.0f, 0.88f);
 
         readonly Vector3[] points = new Vector3[MaxPoints];
         int count;
@@ -118,12 +122,28 @@ namespace DaggerfallWorkshop.Game
             Vector3 pos = player.position;
             if (float.IsPositiveInfinity(lastRecorded.x) || Vector3.Distance(pos, lastRecorded) >= RecordDistance)
             {
+                // Skip stacking blobs when backtracking over recent trail points.
+                if (IsNearRecentPoint(pos))
+                    return;
+
                 points[head] = pos;
                 head = (head + 1) % MaxPoints;
                 if (count < MaxPoints)
                     count++;
                 lastRecorded = pos;
             }
+        }
+
+        bool IsNearRecentPoint(Vector3 pos)
+        {
+            int lookback = count < ProximityLookback ? count : ProximityLookback;
+            for (int i = 1; i <= lookback; i++)
+            {
+                int idx = (head - i + MaxPoints) % MaxPoints;
+                if (Vector3.Distance(pos, points[idx]) < ProximitySkipDistance)
+                    return true;
+            }
+            return false;
         }
 
         public static bool IsAutomapWindowOpen()
@@ -160,7 +180,7 @@ namespace DaggerfallWorkshop.Game
                     GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                     go.name = "Breadcrumb_" + i;
                     go.transform.SetParent(trailRoot.transform, false);
-                    go.transform.localScale = Vector3.one * 0.28f;
+                    go.transform.localScale = Vector3.one * MarkerScale;
                     go.layer = automap.LayerAutomap;
 
                     // No physics on automap layer
@@ -253,27 +273,40 @@ namespace DaggerfallWorkshop.Game
 
         static Material CreateTrailMaterial()
         {
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader == null)
-                shader = Shader.Find("Unlit/Transparent");
-            if (shader == null)
-                shader = Shader.Find("Standard");
+            Material mat = null;
 
-            var mat = new Material(shader);
-            mat.color = TrailColor;
-            if (shader != null && shader.name == "Standard")
+            // Prefer Resources material so Android builds never strip the custom shader.
+            Material template = Resources.Load<Material>("AutomapTrailDot");
+            if (template != null)
             {
-                // Transparent surface
-                mat.SetFloat("_Mode", 3f);
-                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetInt("_ZWrite", 0);
-                mat.DisableKeyword("_ALPHATEST_ON");
-                mat.EnableKeyword("_ALPHABLEND_ON");
-                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                mat.renderQueue = 3000;
-                mat.color = TrailColor;
+                mat = new Material(template);
             }
+            else
+            {
+                Shader shader = Shader.Find("Daggerfall/AutomapTrailDot");
+                if (shader == null)
+                    shader = Shader.Find("Sprites/Default");
+                if (shader == null)
+                    shader = Shader.Find("Unlit/Transparent");
+                if (shader == null)
+                    shader = Shader.Find("Standard");
+
+                mat = new Material(shader);
+                if (shader != null && shader.name == "Standard")
+                {
+                    mat.SetFloat("_Mode", 3f);
+                    mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    mat.SetInt("_ZWrite", 0);
+                    mat.DisableKeyword("_ALPHATEST_ON");
+                    mat.EnableKeyword("_ALPHABLEND_ON");
+                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    mat.renderQueue = 3000;
+                }
+            }
+
+            mat.SetColor("_Color", TrailColor);
+            mat.color = TrailColor;
             return mat;
         }
 

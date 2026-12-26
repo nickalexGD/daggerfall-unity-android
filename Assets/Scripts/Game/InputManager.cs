@@ -212,7 +212,7 @@ namespace DaggerfallWorkshop.Game
         bool isPaused;
         bool wasPaused;
         // When a gamepad menu handler consumes B to pop/step-back, swallow the matching
-        // GetBackButtonUp and suppress Jump until B is fully released (then pressed fresh).
+        // GetBackButtonUp and suppress Jump/Crouch until B is fully released (then pressed fresh).
         bool suppressBackButtonUp;
         bool suppressJumpUntilBackRelease;
         // After a window pops on B, keep swallowing Back/B for a short window so one press
@@ -1327,7 +1327,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Call when a gamepad UI handler consumes B to close or step back a menu layer.
         /// Suppresses the matching GetBackButtonUp (so the window underneath does not also close)
-        /// and suppresses Jump until B is fully released.
+        /// and suppresses Jump/Crouch until B is fully released.
         /// </summary>
         public void ConsumeBackButton()
         {
@@ -1352,6 +1352,15 @@ namespace DaggerfallWorkshop.Game
             get { return Time.unscaledTime < suppressBackButtonUntil || suppressBackButtonUp; }
         }
 
+        /// <summary>
+        /// True while B is still held after a menu consumed Back — gameplay must ignore Jump/Crouch
+        /// for this physical press. Cleared once B is fully released.
+        /// </summary>
+        public bool IsBackConsumedUntilRelease
+        {
+            get { return suppressJumpUntilBackRelease; }
+        }
+
         static bool ShouldBlockControllerMouseClick()
         {
             if (UniversalMenuGamepadNav.SuppressVirtualCursor
@@ -1373,11 +1382,12 @@ namespace DaggerfallWorkshop.Game
 
             if (suppressJumpUntilBackRelease)
             {
-                // Cleared once B / Back is fully released — next press can Jump again
+                // Cleared once B / Back is fully released — next press can Jump/Crouch again.
+                // Crouch is bound to B on Android gamepad; Jump suppression alone left Crouch firing.
                 if (!backHeld)
                     suppressJumpUntilBackRelease = false;
                 else
-                    currentActions.RemoveAll(a => a == Actions.Jump);
+                    currentActions.RemoveAll(a => a == Actions.Jump || a == Actions.Crouch);
             }
 
             // Safety-clear the Up latch only after release when there is no Up edge this frame.

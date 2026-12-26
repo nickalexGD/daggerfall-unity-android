@@ -135,7 +135,10 @@ namespace DaggerfallWorkshop.Game
             bool swimming = levitateMotor.IsSwimming;
             bool crouching = playerMotor.IsCrouching;
             bool riding = playerMotor.IsRiding;
-            bool pressedCrouch = InputManager.Instance.ActionStarted(InputManager.Actions.Crouch);
+            // Ignore crouch edge while B is still held after a menu consumed Back (script-order backup).
+            bool pressedCrouch = InputManager.Instance != null
+                && !InputManager.Instance.IsBackConsumedUntilRelease
+                && InputManager.Instance.ActionStarted(InputManager.Actions.Crouch);
             bool climbing = climbingMotor.IsClimbing;
             bool levitating = playerMotor.IsLevitating;
             //timerMax = timerSlow;
