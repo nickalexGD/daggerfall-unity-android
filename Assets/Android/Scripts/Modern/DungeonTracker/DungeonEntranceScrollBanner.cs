@@ -9,8 +9,9 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Compact parchment entrance scroll for previously visited dungeons.
-    /// Stays visible while the player remains at/near a tracked dungeon entrance;
-    /// fades out on leave, enter, or menus / combat HUD overlays.
+    /// Driven by DungeonTrackerController: shown for ~6 seconds on approach / exit,
+    /// then smoothly fades out (re-armed after leaving &gt;22 m or re-entering the dungeon).
+    /// Also fades on menus / combat HUD overlays.
     /// Sized from Screen.height font metrics (no dpiScale-on-Screen.height stacking)
     /// so Fold 8 4:3 never clips glyph tops/bottoms.
     /// </summary>
