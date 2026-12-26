@@ -54,9 +54,12 @@ namespace DaggerfallWorkshop.Game
         string fallbackLocationName = string.Empty;
         Vector3 fallbackExitAnchor;
         bool hasFallbackExitAnchor;
-        // Cache StaticDoors hierarchy walk per location GameObject instance
+        // Cache StaticDoors hierarchy walk per location GameObject instance.
+        // Only lock the cache once a DoorTypes.DungeonEntrance is present — StreamingWorld
+        // can yield mid-build with other static doors but not the entrance yet.
         GameObject cachedDoorsLocationObject;
         DaggerfallStaticDoors[] cachedStaticDoors;
+        bool cachedStaticDoorsHasEntrance;
 
         void Awake()
         {
@@ -335,8 +338,11 @@ namespace DaggerfallWorkshop.Game
                 return null;
 
             GameObject go = dfLoc.gameObject;
-            // Keep a successful non-empty cache; empty results re-query so late-streamed doors work.
-            if (cachedDoorsLocationObject == go && cachedStaticDoors != null && cachedStaticDoors.Length > 0)
+            // Only reuse a cache that already contains a DungeonEntrance. A non-empty partial
+            // list from mid-stream location builds must be re-queried until the entrance appears.
+            if (cachedDoorsLocationObject == go
+                && cachedStaticDoors != null
+                && cachedStaticDoorsHasEntrance)
                 return cachedStaticDoors;
 
             DaggerfallStaticDoors[] doors = dfLoc.StaticDoorCollections;
@@ -345,7 +351,27 @@ namespace DaggerfallWorkshop.Game
 
             cachedDoorsLocationObject = go;
             cachedStaticDoors = doors;
+            cachedStaticDoorsHasEntrance = ContainsDungeonEntrance(doors);
             return cachedStaticDoors;
+        }
+
+        static bool ContainsDungeonEntrance(DaggerfallStaticDoors[] doors)
+        {
+            if (doors == null || doors.Length == 0)
+                return false;
+
+            for (int s = 0; s < doors.Length; s++)
+            {
+                DaggerfallStaticDoors collection = doors[s];
+                if (collection == null || collection.Doors == null)
+                    continue;
+                for (int i = 0; i < collection.Doors.Length; i++)
+                {
+                    if (collection.Doors[i].doorType == DoorTypes.DungeonEntrance)
+                        return true;
+                }
+            }
+            return false;
         }
 
         void InvalidateDoorCache()
@@ -356,6 +382,7 @@ namespace DaggerfallWorkshop.Game
             bannerProximityLatched = false;
             cachedDoorsLocationObject = null;
             cachedStaticDoors = null;
+            cachedStaticDoorsHasEntrance = false;
         }
 
         void ClearBanner()
