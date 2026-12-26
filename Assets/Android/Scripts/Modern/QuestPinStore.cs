@@ -350,17 +350,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            var contracts = ModernQuestStateStore.Instance.GetActiveContracts();
-            if (contracts.Count > 0)
-            {
-                modernArcId = string.Empty;
-                modernRequiredBuilding = DFLocation.BuildingTypes.None;
-                modernRequireAnyHouse = false;
-                hasModernBuildingTarget = false;
-                PinModernObjective(contracts[0].Title, contracts[0].ObjectiveHint);
-                return;
-            }
-
+            // Contracts pin only when the player explicitly tracks them (Track on board).
             ClearModernPin();
         }
 

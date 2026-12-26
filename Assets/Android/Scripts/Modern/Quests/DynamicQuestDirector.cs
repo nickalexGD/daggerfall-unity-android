@@ -429,10 +429,69 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Public entry used by City Happenings / Local Leads.</summary>
         public bool TryDiscoverArc(string arcId, string discoveryToast = null)
         {
-            if (!BeginArc(arcId))
+            string prompt = discoveryToast;
+            if (string.IsNullOrEmpty(prompt))
+            {
+                ModernQuestArc def;
+                if (ModernQuestCatalog.TryGetArc(arcId, out def) && !string.IsNullOrEmpty(def.HookToast))
+                    prompt = def.HookToast;
+            }
+            return OfferArcDiscovery(arcId, prompt);
+        }
+
+        /// <summary>Records a lead and opens an explicit accept/decline prompt — never silently starts an arc.</summary>
+        public bool OfferArcDiscovery(string arcId, string promptBody)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
                 return false;
-            if (!string.IsNullOrEmpty(discoveryToast))
-                ModernQuestToast.Show(discoveryToast);
+            if (IsArcStartedOrDone(arcId))
+                return false;
+            if (ModernQuestStateStore.Instance.HasTriggeredHook("offered_" + arcId))
+                return false;
+            if (!CanFireNewArcHook())
+                return false;
+
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return false;
+
+            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
+            ModernQuestStateStore.Instance.MarkHook("offered_" + arcId);
+            ModernQuestStateStore.Instance.Save();
+            lastArcHookRealtime = Time.unscaledTime;
+
+            string body = !string.IsNullOrEmpty(promptBody) ? promptBody : def.HookToast;
+            if (string.IsNullOrEmpty(body))
+                body = "Something in the Iliac Bay tugs at your attention.";
+
+            if (DaggerfallUI.UIManager != null)
+                DaggerfallUI.UIManager.PushWindow(new ModernDiscoveryOfferWindow(DaggerfallUI.UIManager, arcId, body));
+            return true;
+        }
+
+        bool OfferTalkLeadDiscovery(string arcId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return false;
+            if (IsArcStartedOrDone(arcId))
+                return false;
+            if (ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arcId))
+                return false;
+            if (!CanFireNewArcHook())
+                return false;
+
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return false;
+
+            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
+            ModernQuestStateStore.Instance.Save();
+            lastArcHookRealtime = Time.unscaledTime;
+
+            string title = string.IsNullOrEmpty(def.Title) ? arcId : def.Title;
+            ModernQuestToast.Show(string.Format(
+                "Rumor heard: {0} - check Local Leads or your Quest Journal.",
+                title));
             return true;
         }
 
@@ -448,57 +507,57 @@ namespace DaggerfallWorkshop.Game
             // Missable night prowls — only if player is actually walking town at night
             if (!IsArcStartedOrDone("midnight_taken") && Random.value < 0.12f)
             {
-                BeginArc("midnight_taken");
+                OfferArcDiscovery("midnight_taken", null);
                 return;
             }
             if (!IsArcStartedOrDone("sleepwalker_bell") && Random.value < 0.10f)
             {
-                BeginArc("sleepwalker_bell");
+                OfferArcDiscovery("sleepwalker_bell", null);
                 return;
             }
             if (!IsArcStartedOrDone("lucky_dice") && Random.value < 0.08f)
             {
-                BeginArc("lucky_dice");
+                OfferArcDiscovery("lucky_dice", null);
                 return;
             }
             if (!IsArcStartedOrDone("court_of_crows") && Random.value < 0.06f)
             {
-                BeginArc("court_of_crows");
+                OfferArcDiscovery("court_of_crows", null);
                 return;
             }
             if (!IsArcStartedOrDone("silent_spire") && Random.value < 0.05f)
             {
-                BeginArc("silent_spire");
+                OfferArcDiscovery("silent_spire", null);
                 return;
             }
             // Wave 2 night hooks
             if (!IsArcStartedOrDone("herald_war") && Random.value < 0.07f)
             {
-                BeginArc("herald_war");
+                OfferArcDiscovery("herald_war", null);
                 return;
             }
             if (!IsArcStartedOrDone("vampire_boutique") && Random.value < 0.08f)
             {
-                BeginArc("vampire_boutique");
+                OfferArcDiscovery("vampire_boutique", null);
                 return;
             }
             if (!IsArcStartedOrDone("werewolf_judge") && Random.value < 0.06f)
             {
-                BeginArc("werewolf_judge");
+                OfferArcDiscovery("werewolf_judge", null);
                 return;
             }
             if (!IsArcStartedOrDone("fairy_ring") && Random.value < 0.09f)
             {
-                BeginArc("fairy_ring");
+                OfferArcDiscovery("fairy_ring", null);
                 return;
             }
             if (!IsArcStartedOrDone("frost_courier") && Random.value < 0.07f)
             {
-                BeginArc("frost_courier");
+                OfferArcDiscovery("frost_courier", null);
                 return;
             }
             if (!IsArcStartedOrDone("midnight_duel") && Random.value < 0.06f)
-                BeginArc("midnight_duel");
+                OfferArcDiscovery("midnight_duel", null);
         }
 
         void TryBuildingDiscovery(DFLocation.BuildingTypes buildingType)
@@ -511,143 +570,143 @@ namespace DaggerfallWorkshop.Game
                 case DFLocation.BuildingTypes.Tavern:
                     ModernQuestStateStore.Instance.Data.FirstTavernVisited = true;
                     if (!IsArcStartedOrDone("ash_crowned"))
-                    { BeginArc("ash_crowned"); return; }
+                    { OfferArcDiscovery("ash_crowned", null); return; }
                     if (!IsArcStartedOrDone("rigged_brawl") && Random.value < 0.35f)
-                    { BeginArc("rigged_brawl"); return; }
+                    { OfferArcDiscovery("rigged_brawl", null); return; }
                     if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
-                    { BeginArc("moonlit_pack"); return; }
+                    { OfferArcDiscovery("moonlit_pack", null); return; }
                     if (!IsArcStartedOrDone("haunted_lighthouse") && Random.value < 0.22f)
-                    { BeginArc("haunted_lighthouse"); return; }
+                    { OfferArcDiscovery("haunted_lighthouse", null); return; }
                     if (!IsArcStartedOrDone("runaway_noble") && Random.value < 0.2f)
-                    { BeginArc("runaway_noble"); return; }
+                    { OfferArcDiscovery("runaway_noble", null); return; }
                     if (!IsArcStartedOrDone("frost_courier") && IsNightNow() && Random.value < 0.25f)
-                    { BeginArc("frost_courier"); return; }
+                    { OfferArcDiscovery("frost_courier", null); return; }
                     break;
                 case DFLocation.BuildingTypes.Alchemist:
                     if (!IsArcStartedOrDone("alchemist_feud"))
-                    { BeginArc("alchemist_feud"); return; }
+                    { OfferArcDiscovery("alchemist_feud", null); return; }
                     if (!IsArcStartedOrDone("poisoned_well") && Random.value < 0.4f)
-                    { BeginArc("poisoned_well"); return; }
+                    { OfferArcDiscovery("poisoned_well", null); return; }
                     if (!IsArcStartedOrDone("escaped_slime") && Random.value < 0.3f)
-                    { BeginArc("escaped_slime"); return; }
+                    { OfferArcDiscovery("escaped_slime", null); return; }
                     break;
                 case DFLocation.BuildingTypes.Temple:
                     if (!IsArcStartedOrDone("hollow_vigil") && Random.value < 0.25f)
-                    { BeginArc("hollow_vigil"); return; }
+                    { OfferArcDiscovery("hollow_vigil", null); return; }
                     if (!IsArcStartedOrDone("singing_anvil") && Random.value < 0.3f)
-                    { BeginArc("singing_anvil"); return; }
+                    { OfferArcDiscovery("singing_anvil", null); return; }
                     if (!IsArcStartedOrDone("sleepwalker_bell") && IsNightNow())
-                    { BeginArc("sleepwalker_bell"); return; }
+                    { OfferArcDiscovery("sleepwalker_bell", null); return; }
                     if (!IsArcStartedOrDone("frost_wyrm") && Random.value < 0.18f)
-                    { BeginArc("frost_wyrm"); return; }
+                    { OfferArcDiscovery("frost_wyrm", null); return; }
                     if (!IsArcStartedOrDone("mute_oracle") && Random.value < 0.28f)
-                    { BeginArc("mute_oracle"); return; }
+                    { OfferArcDiscovery("mute_oracle", null); return; }
                     if (!IsArcStartedOrDone("herald_war") && Random.value < 0.15f)
-                    { BeginArc("herald_war"); return; }
+                    { OfferArcDiscovery("herald_war", null); return; }
                     break;
                 case DFLocation.BuildingTypes.Library:
                 case DFLocation.BuildingTypes.Bookseller:
                     if (!IsArcStartedOrDone("silent_spire") && Random.value < 0.35f)
-                    { BeginArc("silent_spire"); return; }
+                    { OfferArcDiscovery("silent_spire", null); return; }
                     if (!IsArcStartedOrDone("forged_heir"))
-                    { BeginArc("forged_heir"); return; }
+                    { OfferArcDiscovery("forged_heir", null); return; }
                     if (!IsArcStartedOrDone("clockwork_bird") && ModernQuestStateStore.Instance.HasTriggeredHook("relic_clockwork_bird"))
-                    { BeginArc("clockwork_bird"); return; }
+                    { OfferArcDiscovery("clockwork_bird", null); return; }
                     if (!IsArcStartedOrDone("blind_seers") && Random.value < 0.22f)
-                    { BeginArc("blind_seers"); return; }
+                    { OfferArcDiscovery("blind_seers", null); return; }
                     if (!IsArcStartedOrDone("memory_thief") && Random.value < 0.25f)
-                    { BeginArc("memory_thief"); return; }
+                    { OfferArcDiscovery("memory_thief", null); return; }
                     if (!IsArcStartedOrDone("ghost_love_letter") && Random.value < 0.22f)
-                    { BeginArc("ghost_love_letter"); return; }
+                    { OfferArcDiscovery("ghost_love_letter", null); return; }
                     if (!IsArcStartedOrDone("frost_wyrm") && Random.value < 0.15f)
-                    { BeginArc("frost_wyrm"); return; }
+                    { OfferArcDiscovery("frost_wyrm", null); return; }
                     break;
                 case DFLocation.BuildingTypes.GuildHall:
                     if (!IsArcStartedOrDone("stray_familiar"))
-                    { BeginArc("stray_familiar"); return; }
+                    { OfferArcDiscovery("stray_familiar", null); return; }
                     if (!IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.4f)
-                    { BeginArc("stolen_grimoire"); return; }
+                    { OfferArcDiscovery("stolen_grimoire", null); return; }
                     if (!IsArcStartedOrDone("glass_conspiracy") && Random.value < 0.25f)
-                    { BeginArc("glass_conspiracy"); return; }
+                    { OfferArcDiscovery("glass_conspiracy", null); return; }
                     if (!IsArcStartedOrDone("blind_seers") && Random.value < 0.2f)
-                    { BeginArc("blind_seers"); return; }
+                    { OfferArcDiscovery("blind_seers", null); return; }
                     if (!IsArcStartedOrDone("midnight_duel") && IsNightNow() && Random.value < 0.3f)
-                    { BeginArc("midnight_duel"); return; }
+                    { OfferArcDiscovery("midnight_duel", null); return; }
                     break;
                 case DFLocation.BuildingTypes.Bank:
                 case DFLocation.BuildingTypes.Palace:
                     if (!IsArcStartedOrDone("forged_heir") && Random.value < 0.4f)
-                    { BeginArc("forged_heir"); return; }
+                    { OfferArcDiscovery("forged_heir", null); return; }
                     if (!IsArcStartedOrDone("cursed_ledger"))
-                    { BeginArc("cursed_ledger"); return; }
+                    { OfferArcDiscovery("cursed_ledger", null); return; }
                     if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.3f)
-                    { BeginArc("pale_sovereign"); return; }
+                    { OfferArcDiscovery("pale_sovereign", null); return; }
                     if (!IsArcStartedOrDone("doppel_magistrate") && Random.value < 0.28f)
-                    { BeginArc("doppel_magistrate"); return; }
+                    { OfferArcDiscovery("doppel_magistrate", null); return; }
                     if (!IsArcStartedOrDone("bank_gargoyle") && buildingType == DFLocation.BuildingTypes.Bank)
-                    { BeginArc("bank_gargoyle"); return; }
+                    { OfferArcDiscovery("bank_gargoyle", null); return; }
                     if (!IsArcStartedOrDone("haunted_strongbox") && buildingType == DFLocation.BuildingTypes.Bank && Random.value < 0.3f)
-                    { BeginArc("haunted_strongbox"); return; }
+                    { OfferArcDiscovery("haunted_strongbox", null); return; }
                     if (!IsArcStartedOrDone("werewolf_judge") && buildingType == DFLocation.BuildingTypes.Palace && IsNightNow())
-                    { BeginArc("werewolf_judge"); return; }
+                    { OfferArcDiscovery("werewolf_judge", null); return; }
                     break;
                 case DFLocation.BuildingTypes.PawnShop:
                     if (!IsArcStartedOrDone("lost_locket"))
-                    { BeginArc("lost_locket"); return; }
+                    { OfferArcDiscovery("lost_locket", null); return; }
                     if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.35f)
-                    { BeginArc("smugglers_cellar"); return; }
+                    { OfferArcDiscovery("smugglers_cellar", null); return; }
                     if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.2f)
-                    { BeginArc("spirit_forge"); return; }
+                    { OfferArcDiscovery("spirit_forge", null); return; }
                     if (!IsArcStartedOrDone("talking_skull") && Random.value < 0.28f)
-                    { BeginArc("talking_skull"); return; }
+                    { OfferArcDiscovery("talking_skull", null); return; }
                     break;
                 case DFLocation.BuildingTypes.GemStore:
                     if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.3f)
-                    { BeginArc("spirit_forge"); return; }
+                    { OfferArcDiscovery("spirit_forge", null); return; }
                     if (!IsArcStartedOrDone("cursed_wedding_ring"))
-                    { BeginArc("cursed_wedding_ring"); return; }
+                    { OfferArcDiscovery("cursed_wedding_ring", null); return; }
                     break;
                 case DFLocation.BuildingTypes.ClothingStore:
                     if (!IsArcStartedOrDone("vampire_boutique") && IsNightNow())
-                    { BeginArc("vampire_boutique"); return; }
+                    { OfferArcDiscovery("vampire_boutique", null); return; }
                     if (!IsArcStartedOrDone("cursed_mirror") && Random.value < 0.35f)
-                    { BeginArc("cursed_mirror"); return; }
+                    { OfferArcDiscovery("cursed_mirror", null); return; }
                     break;
                 case DFLocation.BuildingTypes.WeaponSmith:
                 case DFLocation.BuildingTypes.Armorer:
                     if (!IsArcStartedOrDone("singing_anvil"))
-                    { BeginArc("singing_anvil"); return; }
+                    { OfferArcDiscovery("singing_anvil", null); return; }
                     if (!IsArcStartedOrDone("singing_sword") && buildingType == DFLocation.BuildingTypes.WeaponSmith)
-                    { BeginArc("singing_sword"); return; }
+                    { OfferArcDiscovery("singing_sword", null); return; }
                     if (!IsArcStartedOrDone("dwemer_spider") && Random.value < 0.3f)
-                    { BeginArc("dwemer_spider"); return; }
+                    { OfferArcDiscovery("dwemer_spider", null); return; }
                     if (!IsArcStartedOrDone("orc_banner") && buildingType == DFLocation.BuildingTypes.Armorer && Random.value < 0.28f)
-                    { BeginArc("orc_banner"); return; }
+                    { OfferArcDiscovery("orc_banner", null); return; }
                     break;
                 case DFLocation.BuildingTypes.GeneralStore:
                     if (!IsArcStartedOrDone("smugglers_cellar") && Random.value < 0.25f)
-                    { BeginArc("smugglers_cellar"); return; }
+                    { OfferArcDiscovery("smugglers_cellar", null); return; }
                     if (!IsArcStartedOrDone("plague_crow") && Random.value < 0.28f)
-                    { BeginArc("plague_crow"); return; }
+                    { OfferArcDiscovery("plague_crow", null); return; }
                     if (!IsArcStartedOrDone("giant_heirloom") && Random.value < 0.22f)
-                    { BeginArc("giant_heirloom"); return; }
+                    { OfferArcDiscovery("giant_heirloom", null); return; }
                     break;
             }
 
             if (IsHouseBuilding(buildingType))
             {
                 if (!IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.15f)
-                { BeginArc("stolen_grimoire"); return; }
+                { OfferArcDiscovery("stolen_grimoire", null); return; }
                 if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.12f)
-                { BeginArc("spirit_forge"); return; }
+                { OfferArcDiscovery("spirit_forge", null); return; }
                 if (!IsArcStartedOrDone("underground_pit") && Random.value < 0.1f)
-                { BeginArc("underground_pit"); return; }
+                { OfferArcDiscovery("underground_pit", null); return; }
                 if (!IsArcStartedOrDone("cursed_portrait") && Random.value < 0.12f)
-                { BeginArc("cursed_portrait"); return; }
+                { OfferArcDiscovery("cursed_portrait", null); return; }
                 if (!IsArcStartedOrDone("counterfeit_press") && Random.value < 0.1f)
-                { BeginArc("counterfeit_press"); return; }
+                { OfferArcDiscovery("counterfeit_press", null); return; }
                 if (!IsArcStartedOrDone("escaped_slime") && Random.value < 0.1f)
-                    BeginArc("escaped_slime");
+                    OfferArcDiscovery("escaped_slime", null);
             }
         }
 
@@ -659,47 +718,47 @@ namespace DaggerfallWorkshop.Game
 
             if (!IsArcStartedOrDone("ash_crowned") && ModernQuestStateStore.Instance.Data.FirstTavernVisited)
             {
-                BeginArc("ash_crowned");
+                OfferTalkLeadDiscovery("ash_crowned");
                 return;
             }
             if (!IsArcStartedOrDone("bounty_on_a_ghost") && Random.value < 0.22f)
             {
-                BeginArc("bounty_on_a_ghost");
+                OfferTalkLeadDiscovery("bounty_on_a_ghost");
                 return;
             }
             if (!IsArcStartedOrDone("drowned_choir") && Random.value < 0.12f)
             {
-                BeginArc("drowned_choir");
+                OfferTalkLeadDiscovery("drowned_choir");
                 return;
             }
             if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.1f)
             {
-                BeginArc("pale_sovereign");
+                OfferTalkLeadDiscovery("pale_sovereign");
                 return;
             }
             if (!IsArcStartedOrDone("red_pact") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 4 && Random.value < 0.12f)
             {
-                BeginArc("red_pact");
+                OfferTalkLeadDiscovery("red_pact");
                 return;
             }
             // Wave 2 talk hooks
             if (!IsArcStartedOrDone("doppel_magistrate") && Random.value < 0.1f)
             {
-                BeginArc("doppel_magistrate");
+                OfferTalkLeadDiscovery("doppel_magistrate");
                 return;
             }
             if (!IsArcStartedOrDone("haunted_lighthouse") && Random.value < 0.12f)
             {
-                BeginArc("haunted_lighthouse");
+                OfferTalkLeadDiscovery("haunted_lighthouse");
                 return;
             }
             if (!IsArcStartedOrDone("orc_banner") && Random.value < 0.1f)
             {
-                BeginArc("orc_banner");
+                OfferTalkLeadDiscovery("orc_banner");
                 return;
             }
             if (!IsArcStartedOrDone("runaway_noble") && Random.value < 0.14f)
-                BeginArc("runaway_noble");
+                OfferTalkLeadDiscovery("runaway_noble");
         }
 
         void TryRestDiscovery()
@@ -713,16 +772,16 @@ namespace DaggerfallWorkshop.Game
 
             if (!IsArcStartedOrDone("ash_crowned") && inTavern)
             {
-                BeginArc("ash_crowned");
+                OfferArcDiscovery("ash_crowned", null);
                 return;
             }
             if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
             {
-                BeginArc("moonlit_pack");
+                OfferArcDiscovery("moonlit_pack", null);
                 return;
             }
             if (!IsArcStartedOrDone("oath_of_the_sky") && Random.value < 0.08f)
-                BeginArc("oath_of_the_sky");
+                OfferArcDiscovery("oath_of_the_sky", null);
         }
 
         void TryRelicDropDiscovery()
@@ -754,8 +813,11 @@ namespace DaggerfallWorkshop.Game
             RelicHook pick = candidates[Random.Range(0, candidates.Count)];
             lastRelicDropRealtime = Time.unscaledTime;
             ModernQuestStateStore.Instance.MarkHook("relic_" + pick.ArcId);
-            ModernQuestToast.Show(string.Format("Strange relic: {0} — a sealed call from the deep.", pick.RelicName));
-            BeginArc(pick.ArcId);
+            string relicPrompt = string.Format(
+                "Strange relic: {0} - a sealed call from the deep. Will you answer it?",
+                pick.RelicName);
+            ModernQuestToast.Show(relicPrompt);
+            OfferArcDiscovery(pick.ArcId, relicPrompt);
         }
 
         void ApplyBuildingToActiveStages(DFLocation.BuildingTypes buildingType)
@@ -949,13 +1011,13 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <returns>True if the arc was newly begun.</returns>
-        public bool BeginArc(string arcId)
+        public bool BeginArc(string arcId, bool respectHookCooldown = true)
         {
             if (ModernQuestStateStore.Instance == null)
                 return false;
             if (IsArcStartedOrDone(arcId))
                 return false;
-            if (!CanFireNewArcHook())
+            if (respectHookCooldown && !CanFireNewArcHook())
                 return false;
 
             ModernQuestArc def;
@@ -1109,42 +1171,72 @@ namespace DaggerfallWorkshop.Game
 
         #region Contracts
 
+        const double BoardRefreshIntervalSeconds = 3 * 86400.0; // 3 in-game days
+
         void MaybeRefreshContractBoard()
         {
-            if (GameManager.Instance.PlayerEnterExit == null || !GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
-                return;
-
-            var active = ModernQuestStateStore.Instance.GetActiveContracts();
-            if (active.Count >= 3)
-                return;
-
-            if (active.Count == 0 || Random.value < 0.15f)
-                RefreshTavernContracts();
+            // Pass 2: contracts are posted only via the town-gated Local Board in Quest Journal.
         }
 
         public void RefreshTavernContracts()
         {
-            if (ModernQuestStateStore.Instance == null)
+            if (!TryGetCurrentTownScope(out string town, out string region, out int mapId))
+                return;
+            RefreshBoardContractsForTown(town, region, mapId, force: true);
+        }
+
+        /// <summary>
+        /// Ensures up to three open (unaccepted) notices exist for a town board.
+        /// Refreshes at most every 3 in-game days unless forced; never touches accepted contracts.
+        /// </summary>
+        public void RefreshBoardContractsForTown(string townName, string regionName, int mapId, bool force = false)
+        {
+            if (ModernQuestStateStore.Instance == null || mapId <= 0)
                 return;
 
-            string region = "the Bay";
-            try
+            double now = GetWorldSeconds();
+            if (!force)
             {
-                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
-                    && GameManager.Instance.PlayerGPS.HasCurrentLocation)
-                {
-                    string rn = GameManager.Instance.PlayerGPS.CurrentLocation.RegionName;
-                    if (!string.IsNullOrEmpty(rn))
-                        region = rn;
-                }
+                double last = ModernQuestStateStore.Instance.GetBoardLastRefreshSeconds(mapId);
+                int open = CountOpenPostedForTown(mapId);
+                if (open >= 3 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
+                    return;
+                if (open > 0 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
+                    return;
             }
-            catch { /* GPS may be mid-transition */ }
 
-            // Combinatorial board: pick 3 distinct templates from a richer pool each refresh.
+            UpsertFreshContractsForScope(townName, regionName, mapId, 3);
+            if (now > 0)
+            {
+                ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                ModernQuestStateStore.Instance.Save();
+            }
+        }
+
+        static int CountOpenPostedForTown(int mapId)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return 0;
+            int open = 0;
+            var posted = ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId);
+            for (int i = 0; i < posted.Count; i++)
+            {
+                if (posted[i] != null && !posted[i].Accepted)
+                    open++;
+            }
+            return open;
+        }
+
+        void UpsertFreshContractsForScope(string townName, string regionName, int mapId, int count)
+        {
+            if (ModernQuestStateStore.Instance == null || count <= 0)
+                return;
+
+            string region = string.IsNullOrEmpty(regionName) ? "the Bay" : regionName;
             var pool = BuildContractPool(region);
-            var list = new List<ModernContractState>(3);
+            var list = new List<ModernContractState>(count);
             var used = new HashSet<int>();
-            for (int n = 0; n < 3 && used.Count < pool.Count; n++)
+            for (int n = 0; n < count && used.Count < pool.Count; n++)
             {
                 int idx = Random.Range(0, pool.Count);
                 int guard = 0;
@@ -1152,10 +1244,11 @@ namespace DaggerfallWorkshop.Game
                     idx = Random.Range(0, pool.Count);
                 used.Add(idx);
                 ContractTemplate t = pool[idx];
-                list.Add(MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep));
+                list.Add(MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep,
+                    townName, regionName, mapId));
             }
 
-            int armored = Random.Range(0, list.Count);
+            int armored = list.Count > 0 ? Random.Range(0, list.Count) : 0;
             if (UniqueLootManager.Instance != null && list.Count > 0)
             {
                 string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
@@ -1163,13 +1256,120 @@ namespace DaggerfallWorkshop.Game
                     list[armored].ArmorRewardId = aid;
             }
 
-            ModernQuestStateStore.Instance.UpsertContracts(list);
-            if (!tavernHintShown && GameManager.Instance.PlayerEnterExit != null
-                && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
+            ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        public static bool IsPlayerAtTownSettlement()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                return false;
+            if (GameManager.Instance.IsPlayerInsideDungeon)
+                return false;
+            PlayerGPS gps = GameManager.Instance.PlayerGPS;
+            if (!gps.HasCurrentLocation || !gps.CurrentLocation.Loaded)
+                return false;
+            if (!IsSettlementLocationType(gps.CurrentLocationType))
+                return false;
+            // Exterior inside the settlement rect, or interior of a building in that settlement.
+            if (gps.IsPlayerInLocationRect)
+                return true;
+            if (GameManager.Instance.IsPlayerInside && !GameManager.Instance.IsPlayerInsideDungeon)
+                return true;
+            return false;
+        }
+
+        public static bool IsSettlementLocationType(DFRegion.LocationTypes type)
+        {
+            switch (type)
             {
-                tavernHintShown = true;
-                ModernQuestToast.Show("Tavern board updated — open Chronicle & Contracts (Pause).");
+                case DFRegion.LocationTypes.TownCity:
+                case DFRegion.LocationTypes.TownHamlet:
+                case DFRegion.LocationTypes.TownVillage:
+                case DFRegion.LocationTypes.HomeFarms:
+                case DFRegion.LocationTypes.HomeWealthy:
+                case DFRegion.LocationTypes.HomePoor:
+                case DFRegion.LocationTypes.ReligionTemple:
+                case DFRegion.LocationTypes.ReligionCult:
+                case DFRegion.LocationTypes.Tavern:
+                    return true;
+                default:
+                    return false;
             }
+        }
+
+        public static bool TryGetCurrentTownScope(out string town, out string region, out int mapId)
+        {
+            town = string.Empty;
+            region = "the Bay";
+            mapId = 0;
+            if (!IsPlayerAtTownSettlement())
+                return false;
+            try
+            {
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                town = gps.CurrentLocation.Name;
+                string rn = gps.CurrentLocation.RegionName;
+                if (!string.IsNullOrEmpty(rn))
+                    region = rn;
+                mapId = gps.CurrentMapID;
+                return mapId > 0 && !string.IsNullOrEmpty(town);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool IsPlayerAtContractOrigin(ModernContractState c)
+        {
+            if (c == null || !IsPlayerAtTownSettlement())
+                return false;
+            try
+            {
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                if (c.OriginMapId != 0 && gps.CurrentMapID == c.OriginMapId)
+                    return true;
+                if (!string.IsNullOrEmpty(c.OriginTown)
+                    && string.Equals(c.OriginTown, gps.CurrentLocation.Name, System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch { /* GPS mid-transition */ }
+            return false;
+        }
+
+        public static bool IsContractObjectiveMet(ModernContractState c)
+        {
+            if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
+                return false;
+
+            int baseline = Mathf.RoundToInt(c.IssuedAtRealtime);
+            int kills = ModernQuestStateStore.Instance.Data.EnemiesSlain - baseline;
+            if (kills < 0)
+                kills = 0;
+
+            if (c.Type == "hunt")
+                return kills >= 6;
+            if (c.Type == "investigate")
+                return kills >= 2;
+            if (c.Type == "bounty")
+                return kills >= 4;
+            return kills >= 3;
+        }
+
+        public static bool CanTurnInContract(ModernContractState c)
+        {
+            return IsContractObjectiveMet(c) && IsPlayerAtContractOrigin(c);
+        }
+
+        static double GetWorldSeconds()
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                    return DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+            }
+            catch { /* clock unavailable */ }
+            return 0;
         }
 
         struct ContractTemplate
@@ -1248,8 +1448,37 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
-        ModernContractState MakeContract(string type, string title, string body, string objective, int gold, int rep)
+        ModernContractState MakeContract(string type, string title, string body, string objective, int gold, int rep,
+            string originTown = null, string originRegion = null, int originMapId = 0)
         {
+            string town = originTown;
+            string region = originRegion;
+            int mapId = originMapId;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
+                    && GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                {
+                    if (string.IsNullOrEmpty(town))
+                        town = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
+                    if (string.IsNullOrEmpty(region))
+                        region = GameManager.Instance.PlayerGPS.CurrentLocation.RegionName;
+                    if (mapId == 0)
+                        mapId = GameManager.Instance.PlayerGPS.CurrentMapID;
+                }
+            }
+            catch { /* GPS mid-transition */ }
+
+            double issued = 0;
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                    issued = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+            }
+            catch { /* world clock unavailable */ }
+
+            const double weekSeconds = 7 * 86400.0;
+
             return new ModernContractState
             {
                 ContractId = type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
@@ -1261,6 +1490,12 @@ namespace DaggerfallWorkshop.Game
                 RepDelta = rep,
                 Active = true,
                 Completed = false,
+                Accepted = false,
+                OriginTown = town ?? string.Empty,
+                OriginRegion = region ?? string.Empty,
+                OriginMapId = mapId,
+                IssuedAtGameSeconds = issued,
+                DeadlineGameSeconds = issued + weekSeconds,
                 IssuedAtRealtime = Time.unscaledTime,
             };
         }

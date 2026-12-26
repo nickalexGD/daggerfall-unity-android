@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
+using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -33,7 +34,7 @@ namespace DaggerfallWorkshop.Game
         readonly Queue<Toast> queue = new Queue<Toast>(12);
         Toast current;
         bool hasCurrent;
-        float diesAt;
+        float remaining;
         float shownAt;
         GUIStyle style;
         Texture2D pixel;
@@ -66,18 +67,35 @@ namespace DaggerfallWorkshop.Game
             // Banner IS the notification — never mirror into DFU yellow HUDText.
         }
 
+        static bool IsHudTop()
+        {
+            if (DaggerfallUI.UIManager == null)
+                return true;
+            var top = DaggerfallUI.UIManager.TopWindow;
+            return top == null || top is DaggerfallHUD;
+        }
+
         void Update()
         {
-            if (hasCurrent && Time.unscaledTime >= diesAt)
+            bool hudTop = IsHudTop();
+
+            if (hasCurrent)
             {
-                hasCurrent = false;
-                shownAt = Time.unscaledTime; // start gap before next
+                if (hudTop)
+                {
+                    remaining -= Time.unscaledDeltaTime;
+                    if (remaining <= 0f)
+                    {
+                        hasCurrent = false;
+                        shownAt = Time.unscaledTime;
+                    }
+                }
             }
 
-            if (!hasCurrent && queue.Count > 0 && Time.unscaledTime >= shownAt + GapSeconds)
+            if (!hasCurrent && hudTop && queue.Count > 0 && Time.unscaledTime >= shownAt + GapSeconds)
             {
                 current = queue.Dequeue();
-                diesAt = Time.unscaledTime + current.Duration;
+                remaining = current.Duration;
                 hasCurrent = true;
                 if (OnToastShown != null)
                     OnToastShown(current.Text);

@@ -5,36 +5,55 @@
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using DaggerfallConnect.Arena2;
+using DaggerfallConnect.Utility;
+using DaggerfallWorkshop.Game.Questing;
 using DaggerfallWorkshop.Game.UserInterface;
+using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
-    /// Chronicle hub — two-column Fold 8 layout with touch tabs, detail panel,
-    /// and inline actions (no yellow HUDText spam).
+    /// Unified quest journal — active vanilla + custom arcs, contracts tracker, town leads, status.
     /// </summary>
     public class ModernChronicleWindow : DaggerfallPopupWindow
     {
         const int MaxVisibleRows = 6;
         const int TabCount = 4;
+        const float DetailButtonReserve = 30f;
 
-        enum Tab { Stories, Town, Status, Contracts }
+        enum Tab { Quests, Town, Contracts, Status }
+
+        enum UnifiedKind { VanillaActive, CustomActive, VanillaFinished, CustomFinished }
 
         struct StoryRow
         {
             public string ArcId;
             public string Title;
-            public string TierTag;
             public string StatusBadge;
             public bool Completed;
             public bool ObjectiveReady;
             public bool ObjectiveBlocked;
             public bool Active;
+            public bool IsLead;
             public string Progress;
             public string StageTitle;
             public string StageBody;
             public string PinText;
-            public ModernQuestTier Tier;
+        }
+
+        struct UnifiedRow
+        {
+            public UnifiedKind Kind;
+            public ulong VanillaUid;
+            public int StoryIndex;
+            public int FinishedNotebookIndex;
+            public string Title;
+            public string StatusBadge;
+            public bool Completed;
+            public bool ObjectiveReady;
+            public bool ObjectiveBlocked;
+            public string UtilityAction;
         }
 
         struct ListEntry
@@ -42,7 +61,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             public string Id;
             public string Label;
             public string StatusBadge;
-            public string TierTag;
             public Color? LabelColor;
             public System.Action OnSelect;
         }
@@ -59,6 +77,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color ChipIdle = new Color(0.12f, 0.13f, 0.17f, 0.95f);
         static readonly Color ChipActive = new Color(0.32f, 0.26f, 0.12f, 0.95f);
         static readonly Color ActionGold = new Color(0.28f, 0.22f, 0.08f, 0.98f);
+
+        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
 
         Panel panel;
         TextLabel titleLabel;
@@ -77,8 +99,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly List<Button> rowButtons = new List<Button>();
         readonly List<ListEntry> listEntries = new List<ListEntry>();
         readonly List<StoryRow> storyRows = new List<StoryRow>();
+        readonly List<UnifiedRow> unifiedRows = new List<UnifiedRow>();
+        readonly List<TextFile.Token[]> finishedVanillaQuests = new List<TextFile.Token[]>();
 
         Panel detailPanel;
+        float detailPanelW;
+        float detailPanelH;
         TextLabel detailTitleLabel;
         TextLabel detailMetaLabel;
         TextLabel detailStageLabel;
@@ -90,11 +116,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         System.Action primaryAction;
         System.Action secondaryAction;
 
-        Tab tab = Tab.Stories;
+        Panel controllerLegendBar;
+        Panel controllerLegendAccent;
+        TextLabel controllerLegendLabel;
+        bool controllerLegendAdded;
+
+        Tab tab = Tab.Quests;
         int focusIndex;
         int listOffset;
-        int selectedStoryIndex = -1;
+        int selectedUnifiedIndex = -1;
         string inlineStatus = string.Empty;
+        bool showFinishedQuests;
 
         public ModernChronicleWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -120,10 +152,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             panel.Outline.Color = Gold;
             NativePanel.Components.Add(panel);
 
-            titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Chronicle - Story Quests", GoldSoft, 0.82f);
+            titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Quest Journal", GoldSoft, 0.82f);
             titleLabel.Size = new Vector2(width - 62, 10);
             subtitleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 13),
-                "Branching Iliac Bay storylines. Open Journal for guild and main quests.",
+                "Active guild, main, and story quests in one list.",
                 ModernMenuStyle.MutedText, 0.52f);
             subtitleLabel.Size = new Vector2(width - 16, 10);
             subtitleLabel.WrapText = true;
@@ -165,7 +197,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 leftColumn,
                 new Rect(leftW - 30, 1, 13, 10),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) =>
@@ -177,7 +209,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollDownBtn = ModernMenuStyle.MakeButton(
                 leftColumn,
                 new Rect(leftW - 15, 1, 13, 10),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) =>
@@ -204,18 +236,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
             panel.Components.Add(detailPanel);
 
-            BuildDetailPanel(rightW);
+            detailPanelW = rightW;
+            detailPanelH = contentH;
+            BuildDetailPanel(rightW, contentH);
 
             footerLabel = ModernMenuStyle.Label(panel, new Vector2(8, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             footerLabel.Size = new Vector2(width - 16, 10);
-            RefreshFooter();
 
+            EnsureControllerLegend();
+            RefreshFooter();
             RebuildTab();
         }
 
         void BuildTabBar(float width)
         {
-            string[] labels = { "Stories", "Town", "Status", "Contracts" };
+            string[] labels = { "Quests", "Town", "Contracts", "Status" };
             float gap = 3f;
             float tabW = (width - 16f - gap * 3f) / 4f;
             for (int i = 0; i < TabCount; i++)
@@ -233,7 +268,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     tab = (Tab)captured;
                     listOffset = 0;
                     focusIndex = 0;
-                    selectedStoryIndex = -1;
+                    selectedUnifiedIndex = -1;
                     inlineStatus = string.Empty;
                     RebuildTab();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -252,7 +287,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        void BuildDetailPanel(float rightW)
+        void BuildDetailPanel(float rightW, float panelH)
         {
             detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 4), string.Empty, GoldSoft, 0.7f);
             detailTitleLabel.Size = new Vector2(rightW - 12, 12);
@@ -268,23 +303,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.WrapWords = true;
 
             detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.MutedText, 0.62f);
-            detailBodyLabel.Size = new Vector2(rightW - 12, 36);
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
 
             detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 78), string.Empty, ActiveBlue, 0.6f);
-            detailObjectiveLabel.Size = new Vector2(rightW - 12, 22);
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
 
             detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, 100), string.Empty, DoneSage, 0.48f);
-            detailStatusLine.Size = new Vector2(rightW - 12, 10);
 
-            float btnY = detailPanel.Size.y - 28f;
             float btnW = (rightW - 18f) * 0.5f;
             primaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(6, btnY, btnW, 14),
+                new Rect(6, panelH - 16f, btnW, 14),
                 string.Empty,
                 ActionGold);
             primaryActionBtn.Label.TextScale = 0.52f;
@@ -298,7 +329,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             secondaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(10 + btnW, btnY, btnW, 14),
+                new Rect(10 + btnW, panelH - 16f, btnW, 14),
                 string.Empty,
                 ChipIdle);
             secondaryActionBtn.Label.TextScale = 0.5f;
@@ -309,11 +340,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     secondaryAction();
             };
             secondaryActionBtn.Enabled = false;
+
+            LayoutDetailLabels(rightW, panelH);
+        }
+
+        void LayoutDetailLabels(float rightW, float panelH)
+        {
+            float btnY = panelH - 16f;
+            float btnH = 14f;
+            float statusH = 9f;
+            float statusY = btnY - statusH - 2f;
+            float objH = 20f;
+            float objY = statusY - objH - 2f;
+            float stageH = 10f;
+            float stageY = 28f;
+            float bodyY = 40f;
+            float bodyH = Mathf.Max(12f, objY - bodyY - 2f);
+
+            if (primaryActionBtn != null)
+                primaryActionBtn.Position = new Vector2(6, btnY);
+            if (secondaryActionBtn != null)
+                secondaryActionBtn.Position = new Vector2(10 + (rightW - 18f) * 0.5f, btnY);
+
+            if (detailStatusLine != null)
+            {
+                detailStatusLine.Position = new Vector2(6, statusY);
+                detailStatusLine.Size = new Vector2(rightW - 12, statusH);
+            }
+            if (detailObjectiveLabel != null)
+            {
+                detailObjectiveLabel.Position = new Vector2(6, objY);
+                detailObjectiveLabel.Size = new Vector2(rightW - 12, objH);
+            }
+            if (detailBodyLabel != null)
+            {
+                detailBodyLabel.Position = new Vector2(6, bodyY);
+                detailBodyLabel.Size = new Vector2(rightW - 12, bodyH);
+            }
+            if (detailStageLabel != null)
+            {
+                detailStageLabel.Position = new Vector2(6, stageY);
+                detailStageLabel.Size = new Vector2(rightW - 12, stageH);
+            }
         }
 
         public override void Update()
         {
             base.Update();
+            EnsureControllerLegend();
+            ApplyControllerLegendLayout();
             RefreshFooter();
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
@@ -321,7 +396,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 tab = (Tab)(((int)tab + TabCount - 1) % TabCount);
                 listOffset = 0;
                 focusIndex = 0;
-                selectedStoryIndex = -1;
+                selectedUnifiedIndex = -1;
                 inlineStatus = string.Empty;
                 RebuildTab();
             }
@@ -330,12 +405,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 tab = (Tab)(((int)tab + 1) % TabCount);
                 listOffset = 0;
                 focusIndex = 0;
-                selectedStoryIndex = -1;
+                selectedUnifiedIndex = -1;
                 inlineStatus = string.Empty;
                 RebuildTab();
             }
 
-            if (tab == Tab.Stories || listEntries.Count > MaxVisibleRows)
+            if (tab == Tab.Quests || listEntries.Count > MaxVisibleRows)
             {
                 if (AndroidXboxGamepadAdapter.LeftTriggerDown)
                     ScrollList(-1);
@@ -389,7 +464,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // A = primary detail action when a decision is ready / contracts, else select
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
@@ -399,12 +473,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     SelectFocusedEntry();
             }
 
-            // X = secondary (track) when available
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
                 if (secondaryActionBtn != null && secondaryActionBtn.Enabled && secondaryAction != null)
                     secondaryAction();
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
+                && tab == Tab.Contracts)
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
+                TryOpenLocalBoard();
             }
         }
 
@@ -436,10 +516,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     subtitleLabel.Text = "Region reputation, titles, and world progress.";
                     break;
                 case Tab.Contracts:
-                    subtitleLabel.Text = "Tavern notices you can accept and track.";
+                    subtitleLabel.Text = "Local Board in towns. Accepted contracts trackable anywhere.";
                     break;
                 default:
-                    subtitleLabel.Text = "Branching Iliac Bay storylines. Open Journal for guild and main quests.";
+                    subtitleLabel.Text = "Guild, main, and Chronicle arcs together.";
                     break;
             }
         }
@@ -462,13 +542,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshTabDescription();
             listEntries.Clear();
             storyRows.Clear();
-            selectedStoryIndex = -1;
+            unifiedRows.Clear();
+            finishedVanillaQuests.Clear();
+            selectedUnifiedIndex = -1;
             ClearDetail();
 
             switch (tab)
             {
-                case Tab.Stories:
-                    BuildStoriesEntries();
+                case Tab.Quests:
+                    BuildQuestsEntries();
                     break;
                 case Tab.Town:
                     BuildTownEntries();
@@ -477,7 +559,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     BuildStatusEntries();
                     break;
                 case Tab.Contracts:
-                    EnsureContractsPopulated();
                     BuildContractEntries();
                     break;
             }
@@ -495,39 +576,145 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshFooter();
         }
 
-        void BuildStoriesEntries()
+        #region Quests tab
+
+        void BuildQuestsEntries()
         {
-            CollectStoryRows();
-            for (int i = 0; i < storyRows.Count; i++)
+            CollectUnifiedQuestRows();
+
+            listEntries.Add(new ListEntry
             {
-                StoryRow row = storyRows[i];
+                Id = "notebook",
+                Label = "Notebook and Messages",
+                StatusBadge = "Open",
+                LabelColor = GoldSoft,
+                OnSelect = () => ShowNotebookUtilityDetail()
+            });
+
+            listEntries.Add(new ListEntry
+            {
+                Id = "toggle_finished",
+                Label = showFinishedQuests ? "Hide finished quests" : "Show finished quests",
+                StatusBadge = "Toggle",
+                OnSelect = () =>
+                {
+                    showFinishedQuests = !showFinishedQuests;
+                    RebuildTab();
+                }
+            });
+
+            for (int i = 0; i < unifiedRows.Count; i++)
+            {
+                UnifiedRow row = unifiedRows[i];
+                if (!showFinishedQuests && row.Completed)
+                    continue;
                 int captured = i;
                 Color? color = null;
                 if (row.Completed)
                     color = DoneSage;
-                else if (row.ObjectiveReady)
+                else if (row.StatusBadge == "Lead" || row.ObjectiveReady)
                     color = ReadyGold;
-                else if (row.ObjectiveBlocked || row.Active)
+                else if (row.ObjectiveBlocked || row.Kind == UnifiedKind.VanillaActive || row.Kind == UnifiedKind.CustomActive)
                     color = ActiveBlue;
 
-                string label = row.Title;
                 listEntries.Add(new ListEntry
                 {
-                    Id = row.ArcId,
-                    Label = label,
+                    Id = row.Kind + "_" + i,
+                    Label = row.Title,
                     StatusBadge = row.StatusBadge,
-                    TierTag = row.TierTag,
                     LabelColor = color,
                     OnSelect = () =>
                     {
-                        selectedStoryIndex = captured;
-                        ShowStoryDetail(storyRows[captured]);
+                        selectedUnifiedIndex = captured;
+                        ShowUnifiedDetail(unifiedRows[captured]);
                     }
                 });
             }
         }
 
-        void CollectStoryRows()
+        void CollectUnifiedQuestRows()
+        {
+            unifiedRows.Clear();
+            storyRows.Clear();
+            CollectCustomStoryRows();
+
+            if (QuestMachine.Instance != null)
+            {
+                ulong[] uids = QuestMachine.Instance.GetAllActiveQuests();
+                if (uids != null)
+                {
+                    for (int i = 0; i < uids.Length; i++)
+                    {
+                        Quest quest = QuestMachine.Instance.GetQuest(uids[i]);
+                        if (quest == null)
+                            continue;
+                        unifiedRows.Add(new UnifiedRow
+                        {
+                            Kind = UnifiedKind.VanillaActive,
+                            VanillaUid = quest.UID,
+                            Title = ResolveVanillaQuestTitle(quest),
+                            StatusBadge = "Active",
+                            Completed = false,
+                        });
+                    }
+                }
+            }
+
+            for (int i = 0; i < storyRows.Count; i++)
+            {
+                StoryRow sr = storyRows[i];
+                if (sr.Completed)
+                    continue;
+                unifiedRows.Add(new UnifiedRow
+                {
+                    Kind = UnifiedKind.CustomActive,
+                    StoryIndex = i,
+                    Title = sr.Title,
+                    StatusBadge = sr.StatusBadge,
+                    Completed = false,
+                    ObjectiveReady = sr.ObjectiveReady,
+                    ObjectiveBlocked = sr.ObjectiveBlocked,
+                });
+            }
+
+            if (showFinishedQuests)
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                {
+                    finishedVanillaQuests.Clear();
+                    finishedVanillaQuests.AddRange(GameManager.Instance.PlayerEntity.Notebook.GetFinishedQuests());
+                    for (int f = 0; f < finishedVanillaQuests.Count; f++)
+                    {
+                        string title = TokensFirstLineTitle(finishedVanillaQuests[f]);
+                        unifiedRows.Add(new UnifiedRow
+                        {
+                            Kind = UnifiedKind.VanillaFinished,
+                            FinishedNotebookIndex = f,
+                            Title = title,
+                            StatusBadge = "Done",
+                            Completed = true,
+                        });
+                    }
+                }
+
+                for (int i = 0; i < storyRows.Count; i++)
+                {
+                    StoryRow sr = storyRows[i];
+                    if (!sr.Completed)
+                        continue;
+                    unifiedRows.Add(new UnifiedRow
+                    {
+                        Kind = UnifiedKind.CustomFinished,
+                        StoryIndex = i,
+                        Title = sr.Title,
+                        StatusBadge = "Done",
+                        Completed = true,
+                    });
+                }
+            }
+        }
+
+        void CollectCustomStoryRows()
         {
             storyRows.Clear();
             if (ModernQuestStateStore.Instance == null)
@@ -537,21 +724,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
                 var state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
-                if (state.StageId == "locked")
+
+                // Unaccepted discovery leads (talk / omen / town news) stay locked until Accept.
+                if (state.StageId == "locked" || string.IsNullOrEmpty(state.StageId))
+                {
+                    if (state.Completed)
+                        continue;
+                    if (!ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arc.Id))
+                        continue;
+                    if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arc.Id))
+                        continue;
+
+                    storyRows.Add(new StoryRow
+                    {
+                        ArcId = arc.Id,
+                        Title = arc.Title,
+                        StatusBadge = "Lead",
+                        IsLead = true,
+                        StageBody = string.IsNullOrEmpty(arc.HookToast)
+                            ? "A lead waits for your word. Take it up, or leave it for now."
+                            : arc.HookToast,
+                        PinText = "Accept this matter to add it to your quest log.",
+                    });
                     continue;
+                }
 
                 StoryRow row = new StoryRow
                 {
                     ArcId = arc.Id,
                     Title = arc.Title,
-                    Tier = arc.Tier,
-                    TierTag = TierShort(arc.Tier),
                     Completed = state.Completed,
                 };
 
                 if (state.Completed)
                 {
-                    row.StatusBadge = "DONE";
+                    row.StatusBadge = "Done";
                 }
                 else
                 {
@@ -585,16 +792,405 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        static string TierShort(ModernQuestTier tier)
+        void ShowNotebookUtilityDetail()
         {
-            switch (tier)
+            ClearDetail();
+            detailTitleLabel.Text = "Notebook and Messages";
+            detailMetaLabel.Text = "Utility";
+            detailMetaLabel.TextColor = GoldSoft;
+            detailBodyLabel.Text = "Classic notebook, finished quest log entries, and delivered letters.";
+            detailObjectiveLabel.Text = "Open the classic journal to read or edit notes.";
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
+            SetPrimaryAction("Open Notebook  [A]", () =>
             {
-                case ModernQuestTier.Epic: return "Epic";
-                case ModernQuestTier.Medium: return "Side";
-                case ModernQuestTier.Small: return "Short";
-                default: return string.Empty;
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenNotebookWindow);
+            });
+            SetSecondaryAction("Messages  [X]", () =>
+            {
+                if (uiManager != null)
+                {
+                    var journal = (DaggerfallQuestJournalWindow)UIWindowFactory.GetInstance(UIWindowType.QuestJournal, uiManager);
+                    journal.DisplayMode = DaggerfallQuestJournalWindow.JournalDisplay.Messages;
+                    uiManager.PushWindow(journal);
+                }
+            });
+        }
+
+        void ShowUnifiedDetail(UnifiedRow row)
+        {
+            switch (row.Kind)
+            {
+                case UnifiedKind.VanillaActive:
+                case UnifiedKind.VanillaFinished:
+                    ShowVanillaQuestDetail(row);
+                    break;
+                default:
+                    ShowStoryDetail(storyRows[row.StoryIndex]);
+                    break;
             }
         }
+
+        void ShowVanillaQuestDetail(UnifiedRow row)
+        {
+            ClearDetail();
+            if (row.Kind == UnifiedKind.VanillaFinished)
+            {
+                detailTitleLabel.Text = row.Title;
+                detailMetaLabel.Text = "Done";
+                detailMetaLabel.TextColor = DoneSage;
+                detailStageLabel.Text = string.Empty;
+                detailBodyLabel.Text = TokensToPlainText(finishedVanillaQuests[row.FinishedNotebookIndex]);
+                detailObjectiveLabel.Text = string.Empty;
+                detailStatusLine.Text = inlineStatus ?? string.Empty;
+                return;
+            }
+
+            Quest quest = QuestMachine.Instance != null
+                ? QuestMachine.Instance.GetQuest(row.VanillaUid)
+                : null;
+            if (quest == null)
+            {
+                detailTitleLabel.Text = row.Title;
+                detailBodyLabel.Text = "Quest data unavailable.";
+                return;
+            }
+
+            detailTitleLabel.Text = row.Title;
+            detailMetaLabel.Text = "Active";
+            detailMetaLabel.TextColor = ActiveBlue;
+
+            var sb = new StringBuilder();
+            AppendVanillaQuestMeta(quest, sb);
+            AppendVanillaQuestLog(quest, sb);
+
+            detailStageLabel.Text = string.Empty;
+            detailBodyLabel.Text = sb.ToString();
+
+            QuestTimerSafetyHelper.TimedQuestInfo timed;
+            if (QuestTimerSafetyHelper.TryGetTimedQuest(quest.UID, out timed))
+            {
+                detailObjectiveLabel.Text = "Time: " + QuestTimerSafetyHelper.FormatFriendlyRemaining(timed.RemainingSeconds);
+                detailObjectiveLabel.TextColor = QuestTimerSafetyHelper.ColorForRemaining(timed.RemainingSeconds);
+            }
+            else
+                detailObjectiveLabel.Text = string.Empty;
+
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
+
+            Message pinMessage = GetLatestLogMessage(quest);
+            ulong uid = quest.UID;
+            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsPinnedQuest(uid);
+            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track  [X]", () => ToggleVanillaPin(quest, pinMessage));
+        }
+
+        void ToggleVanillaPin(Quest quest, Message pinMessage)
+        {
+            if (QuestPinStore.Instance == null || quest == null)
+                return;
+            if (QuestPinStore.Instance.IsPinnedQuest(quest.UID))
+            {
+                QuestPinStore.Instance.Clear();
+                inlineStatus = "Removed from compass.";
+            }
+            else
+            {
+                Place place = GetLastPlaceInMessage(pinMessage);
+                QuestPinStore.Instance.PinQuest(quest, pinMessage, place);
+                inlineStatus = "Pinned to compass.";
+            }
+            detailStatusLine.Text = inlineStatus;
+            bool pinned = QuestPinStore.Instance.IsPinnedQuest(quest.UID);
+            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track  [X]";
+            secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+        }
+
+        void AppendVanillaQuestMeta(Quest quest, StringBuilder sb)
+        {
+            Symbol[] questors = quest.GetQuestors();
+            if (questors != null && questors.Length > 0)
+            {
+                Person person = quest.GetPerson(questors[0]);
+                if (person != null && !string.IsNullOrEmpty(person.DisplayName))
+                    sb.AppendLine("Questor: " + person.DisplayName);
+            }
+
+            Message latest = GetLatestLogMessage(quest);
+            Place place = GetLastPlaceInMessage(latest);
+            if (place != null && !string.IsNullOrEmpty(place.SiteDetails.locationName))
+            {
+                sb.AppendLine("Location: " + place.SiteDetails.locationName);
+                if (!string.IsNullOrEmpty(place.SiteDetails.regionName))
+                    sb.Append(" (" + place.SiteDetails.regionName + ")");
+                sb.AppendLine();
+            }
+
+            if (sb.Length > 0)
+                sb.AppendLine();
+        }
+
+        void AppendVanillaQuestLog(Quest quest, StringBuilder sb)
+        {
+            Quest.LogEntry[] logs = quest.GetLogMessages();
+            if (logs == null || logs.Length == 0)
+            {
+                sb.Append("No log entries yet.");
+                return;
+            }
+
+            for (int i = 0; i < logs.Length; i++)
+            {
+                Message msg = quest.GetMessage(logs[i].messageID);
+                if (msg == null)
+                    continue;
+                if (logs[i].dateTime != null)
+                    sb.AppendLine(logs[i].dateTime.DateString());
+                sb.AppendLine(MessageToPlainLine(msg));
+                if (i < logs.Length - 1)
+                    sb.AppendLine();
+            }
+        }
+
+        static Message GetLatestLogMessage(Quest quest)
+        {
+            Quest.LogEntry[] logs = quest.GetLogMessages();
+            if (logs == null || logs.Length == 0)
+                return null;
+            Message best = quest.GetMessage(logs[0].messageID);
+            DaggerfallDateTime bestTime = logs[0].dateTime;
+            for (int i = 1; i < logs.Length; i++)
+            {
+                if (logs[i].dateTime == null)
+                    continue;
+                if (bestTime == null || logs[i].dateTime.ToSeconds() >= bestTime.ToSeconds())
+                {
+                    bestTime = logs[i].dateTime;
+                    best = quest.GetMessage(logs[i].messageID);
+                }
+            }
+            return best;
+        }
+
+        static Place GetLastPlaceInMessage(Message message)
+        {
+            if (message == null)
+                return null;
+            QuestMacroHelper helper = new QuestMacroHelper();
+            QuestResource[] resources = helper.GetMessageResources(message);
+            if (resources == null || resources.Length == 0)
+                return null;
+            Place lastPlace = null;
+            for (int i = 0; i < resources.Length; i++)
+            {
+                if (resources[i] is Place)
+                    lastPlace = (Place)resources[i];
+            }
+            return lastPlace;
+        }
+
+        static string ResolveVanillaQuestTitle(Quest quest)
+        {
+            if (quest == null)
+                return "Quest";
+            if (!string.IsNullOrEmpty(quest.DisplayName))
+                return quest.DisplayName.Trim();
+
+            Message msg = GetLatestLogMessage(quest);
+            if (msg == null)
+            {
+                Quest.LogEntry[] logs = quest.GetLogMessages();
+                if (logs != null && logs.Length > 0)
+                    msg = quest.GetMessage(logs[0].messageID);
+            }
+            string fromLog = MessageToPlainLine(msg);
+            if (!string.IsNullOrEmpty(fromLog))
+                return TruncateTitle(fromLog);
+            return QuestTimerSafetyHelper.ResolveQuestName(quest);
+        }
+
+        static string MessageToPlainLine(Message message)
+        {
+            if (message == null)
+                return string.Empty;
+            TextFile.Token[] tokens = message.GetTextTokens();
+            if (tokens == null || tokens.Length == 0)
+                return string.Empty;
+            var sb = new StringBuilder();
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (tokens[i].formatting == TextFile.Formatting.NewLine && sb.Length > 0)
+                    break;
+                if (tokens[i].formatting == TextFile.Formatting.Text && !string.IsNullOrEmpty(tokens[i].text))
+                {
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(tokens[i].text);
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
+        static string TokensFirstLineTitle(TextFile.Token[] tokens)
+        {
+            if (tokens == null || tokens.Length == 0)
+                return "Finished quest";
+            var sb = new StringBuilder();
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (tokens[i].formatting == TextFile.Formatting.NewLine && sb.Length > 0)
+                    break;
+                if ((tokens[i].formatting == TextFile.Formatting.Text || tokens[i].formatting == TextFile.Formatting.TextHighlight)
+                    && !string.IsNullOrEmpty(tokens[i].text))
+                {
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(tokens[i].text);
+                }
+            }
+            string t = sb.ToString().Trim();
+            return string.IsNullOrEmpty(t) ? "Finished quest" : TruncateTitle(t);
+        }
+
+        static string TokensToPlainText(TextFile.Token[] tokens)
+        {
+            if (tokens == null)
+                return string.Empty;
+            var sb = new StringBuilder();
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (tokens[i].formatting == TextFile.Formatting.NewLine)
+                    sb.AppendLine();
+                else if (!string.IsNullOrEmpty(tokens[i].text))
+                    sb.Append(tokens[i].text);
+            }
+            return sb.ToString();
+        }
+
+        static string TruncateTitle(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            const int max = 52;
+            if (text.Length <= max)
+                return text;
+            return text.Substring(0, max - 3) + "...";
+        }
+
+        void ShowStoryDetail(StoryRow row)
+        {
+            ClearDetail();
+            detailTitleLabel.Text = row.Title;
+            detailMetaLabel.Text = row.StatusBadge ?? string.Empty;
+            detailMetaLabel.TextColor = row.Completed
+                ? DoneSage
+                : (row.IsLead || row.ObjectiveReady ? ReadyGold : ActiveBlue);
+
+            if (row.IsLead)
+            {
+                detailStageLabel.Text = "Unaccepted lead";
+                detailBodyLabel.Text = string.IsNullOrEmpty(row.StageBody)
+                    ? "A lead waits for your word."
+                    : row.StageBody;
+                detailObjectiveLabel.Text = string.IsNullOrEmpty(row.PinText)
+                    ? "Accept to add this matter to your quest log."
+                    : row.PinText;
+                detailStatusLine.Text = inlineStatus ?? string.Empty;
+                string arcId = row.ArcId;
+                SetPrimaryAction("Take up this matter  [A]", () =>
+                {
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.BeginArc(arcId, false);
+                    inlineStatus = "Accepted into quest log.";
+                    RebuildTab();
+                });
+                SetSecondaryAction("Leave it  [X]", () =>
+                {
+                    if (ModernQuestStateStore.Instance != null)
+                    {
+                        ModernQuestStateStore.Instance.MarkHook("declined_" + arcId);
+                        ModernQuestStateStore.Instance.Save();
+                    }
+                    inlineStatus = "Left for now.";
+                    RebuildTab();
+                });
+                return;
+            }
+
+            if (row.Completed)
+            {
+                detailStageLabel.Text = "Completed";
+                detailBodyLabel.Text = "This quest page is finished.";
+                detailObjectiveLabel.Text = string.Empty;
+                detailStatusLine.Text = string.IsNullOrEmpty(inlineStatus) ? "Completed." : inlineStatus;
+                return;
+            }
+
+            detailStageLabel.Text = string.IsNullOrEmpty(row.StageTitle)
+                ? "Current stage"
+                : ("Stage: " + row.StageTitle);
+            detailBodyLabel.Text = string.IsNullOrEmpty(row.StageBody)
+                ? "Continue this storyline through exploration and choices."
+                : row.StageBody;
+
+            if (row.ObjectiveBlocked)
+            {
+                string obj = !string.IsNullOrEmpty(row.Progress) ? row.Progress : "Finish the current objective first.";
+                if (!string.IsNullOrEmpty(row.PinText))
+                    obj = obj + "\n" + row.PinText;
+                detailObjectiveLabel.Text = "Objective: " + obj;
+            }
+            else if (row.ObjectiveReady)
+            {
+                detailObjectiveLabel.Text = "A decision is ready. Choose your path.";
+            }
+            else
+            {
+                detailObjectiveLabel.Text = string.IsNullOrEmpty(row.PinText)
+                    ? "Continue this storyline."
+                    : ("Objective: " + row.PinText);
+            }
+
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
+
+            if (row.ObjectiveReady && !row.Completed)
+            {
+                SetPrimaryAction("Make Decision  [A]", () =>
+                {
+                    CloseWindow();
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.OpenCurrentBeat(row.ArcId);
+                });
+            }
+
+            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(row.ArcId);
+            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track  [X]", () =>
+            {
+                if (QuestPinStore.Instance == null)
+                    return;
+                if (QuestPinStore.Instance.IsModernArcPinned(row.ArcId))
+                {
+                    QuestPinStore.Instance.ClearModernPin();
+                    inlineStatus = "Removed from compass.";
+                }
+                else
+                {
+                    QuestPinStore.Instance.PinModernArc(row.ArcId);
+                    inlineStatus = "Pinned to compass.";
+                }
+                detailStatusLine.Text = inlineStatus;
+                RefreshSecondaryTrackLabel(row.ArcId);
+            });
+        }
+
+        void RefreshSecondaryTrackLabel(string arcId)
+        {
+            if (secondaryActionBtn == null || !secondaryActionBtn.Enabled)
+                return;
+            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId);
+            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track  [X]";
+            secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+        }
+
+        #endregion
+
+        #region Town tab
 
         void BuildTownEntries()
         {
@@ -614,13 +1210,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     Id = "quiet",
                     Label = "Quiet streets",
                     StatusBadge = "Idle",
-                    TierTag = "Town",
                     OnSelect = () => ShowGenericDetail(
                         townName,
-                        "Town",
                         "Idle",
                         "Nothing unusual is stirring here.",
-                        "Ask locals later via Talk → Local Leads (X).",
+                        "Ask locals later via Talk - Local Leads (X).",
                         null, null, null, null)
                 });
                 return;
@@ -628,44 +1222,61 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool hasQuest = !string.IsNullOrEmpty(h.LinkedArcId);
             string capturedArc = h.LinkedArcId;
+            string capturedId = h.Id;
+            bool arcAlreadyStarted = hasQuest
+                && DynamicQuestDirector.Instance != null
+                && DynamicQuestDirector.Instance.IsArcStartedOrDone(capturedArc);
             listEntries.Add(new ListEntry
             {
                 Id = h.Id ?? "happening",
                 Label = h.Title,
                 StatusBadge = hasQuest ? "Lead" : "News",
-                TierTag = "Town",
                 LabelColor = ReadyGold,
                 OnSelect = () =>
                 {
                     ShowGenericDetail(
                         h.Title,
-                        "Town",
                         hasQuest ? "Lead" : "News",
                         h.Bulletin,
-                        hasQuest ? "A Chronicle story is tied to this happening." : "Look into it around town.",
-                        "Investigate",
-                        () =>
-                        {
-                            if (CityHappeningsDirector.Instance != null)
-                                CityHappeningsDirector.Instance.InvestigateCurrent();
-                            inlineStatus = "Investigating. Check Stories for progress.";
-                            detailStatusLine.Text = inlineStatus;
-                            RebuildTab();
-                        },
-                        hasQuest ? "Pin Story" : null,
                         hasQuest
+                            ? "A story lead is tied to this happening. Explore town, then accept it from Quests or Local Leads."
+                            : "Explore town and talk to locals.",
+                        "Note lead  [A]",
+                        () => MarkTownHappeningLead(capturedId, capturedArc),
+                        (hasQuest && arcAlreadyStarted) ? "Track  [X]" : null,
+                        (hasQuest && arcAlreadyStarted)
                             ? (System.Action)(() =>
                             {
                                 if (QuestPinStore.Instance != null)
                                     QuestPinStore.Instance.PinModernArc(capturedArc);
                                 inlineStatus = "Pinned to compass.";
                                 detailStatusLine.Text = inlineStatus;
-                                RefreshSecondaryTrackLabel(capturedArc);
                             })
                             : null);
                 }
             });
         }
+
+        void MarkTownHappeningLead(string happeningId, string linkedArcId)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+            if (!string.IsNullOrEmpty(happeningId))
+                ModernQuestStateStore.Instance.MarkHook("lead_happening_" + happeningId);
+            if (!string.IsNullOrEmpty(linkedArcId))
+                ModernQuestStateStore.Instance.MarkHook("lead_" + linkedArcId);
+            ModernQuestStateStore.Instance.Save();
+            inlineStatus = "Lead noted - explore town, or accept it under Quests.";
+            detailStatusLine.Text = inlineStatus;
+            if (ModernQuestToast.Instance != null)
+                ModernQuestToast.Show("Noted - wander town, then check Quests or Local Leads.");
+            else
+                DaggerfallUI.AddHUDText(inlineStatus);
+        }
+
+        #endregion
+
+        #region Status tab
 
         void BuildStatusEntries()
         {
@@ -674,7 +1285,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Id = "status",
                 Label = "World Status",
                 StatusBadge = "Info",
-                TierTag = "Status",
                 OnSelect = () => ShowStatusDetail()
             });
             listEntries.Add(new ListEntry
@@ -682,13 +1292,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Id = "pin",
                 Label = "Pin Active Story",
                 StatusBadge = "Action",
-                TierTag = "Status",
                 LabelColor = ReadyGold,
                 OnSelect = () =>
                 {
                     ShowGenericDetail(
                         "Pin Active Story to Compass",
-                        "Status",
                         "Action",
                         "Pins the first active Chronicle story (or contract) to the compass HUD.",
                         "Use when you want a live objective reminder while exploring.",
@@ -705,127 +1313,295 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             });
         }
 
-        void EnsureContractsPopulated()
+        void ShowStatusDetail()
         {
-            if (DynamicQuestDirector.Instance == null)
-                return;
-            if (ModernQuestStateStore.Instance != null
-                && ModernQuestStateStore.Instance.GetActiveContracts().Count > 0)
-                return;
-            DynamicQuestDirector.Instance.RefreshTavernContracts();
+            ClearDetail();
+            var sb = new StringBuilder();
+            string region = "Unknown";
+            int legalRep = 0;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+            {
+                region = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                try
+                {
+                    int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                    var pe = GameManager.Instance.PlayerEntity;
+                    if (pe != null && pe.RegionData != null && idx >= 0 && idx < pe.RegionData.Length)
+                        legalRep = pe.RegionData[idx].LegalRep;
+                }
+                catch { /* region data may be unavailable */ }
+            }
+
+            int completed = 0, active = 0;
+            int happenings = 0, relics = 0;
+            if (ModernQuestStateStore.Instance != null)
+            {
+                var data = ModernQuestStateStore.Instance.Data;
+                for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+                {
+                    var arc = ModernQuestCatalog.Arcs[i];
+                    var st = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
+                    if (st.Completed)
+                        completed++;
+                    else if (st.StageId != "locked" && st.StageId != "done")
+                        active++;
+                }
+
+                if (data.TriggeredHooks != null)
+                {
+                    for (int i = 0; i < data.TriggeredHooks.Count; i++)
+                    {
+                        string hook = data.TriggeredHooks[i];
+                        if (hook != null && hook.StartsWith("happening_invest_"))
+                            happenings++;
+                        if (hook != null && hook.StartsWith("relic_"))
+                            relics++;
+                    }
+                }
+
+                sb.AppendFormat("Region: {0}   Legal Rep: {1}\n", region, legalRep);
+                sb.AppendFormat("Chronicle arcs - Active: {0}   Completed: {1}\n", active, completed);
+                sb.AppendFormat("Happenings: {0}   Relics: {1}\n", happenings, relics);
+                sb.AppendFormat("Contracts done: {0}   Foes felled: {1}\n", data.ContractsCompleted, data.EnemiesSlain);
+
+                if (data.WorldTitles != null && data.WorldTitles.Count > 0)
+                {
+                    sb.Append("Titles: ");
+                    for (int i = 0; i < data.WorldTitles.Count; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append(data.WorldTitles[i]);
+                    }
+                }
+                else
+                    sb.Append("Titles: (none yet)");
+            }
+            else
+            {
+                sb.AppendFormat("Region: {0}   Legal Rep: {1}\nNo chronicle data yet.", region, legalRep);
+            }
+
+            detailTitleLabel.Text = "World Status and Reputation";
+            detailMetaLabel.Text = "Status";
+            detailMetaLabel.TextColor = GoldSoft;
+            detailStageLabel.Text = string.Empty;
+            detailBodyLabel.Text = sb.ToString();
+            detailObjectiveLabel.Text = "Use Notebook and Messages for notes and letters.";
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
 
-        void AcceptContract(ModernContractState contract)
-        {
-            if (contract == null)
-                return;
-            if (QuestPinStore.Instance != null)
-                QuestPinStore.Instance.PinModernObjective(contract.Title, contract.ObjectiveHint);
-            inlineStatus = "Accepted: " + contract.Title + ". Tracked on compass.";
-            if (detailStatusLine != null)
-                detailStatusLine.Text = inlineStatus;
-            if (ModernQuestToast.Instance != null)
-                ModernQuestToast.Show(inlineStatus, 3.2f);
-            else
-                DaggerfallUI.AddHUDText(inlineStatus);
-            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-        }
+        #endregion
+
+        #region Contracts tab
 
         void BuildContractEntries()
         {
-            listEntries.Add(new ListEntry
+            string town;
+            string region;
+            int mapId;
+            bool inTown = DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId);
+
+            if (inTown)
             {
-                Id = "board",
-                Label = "Open Contract Board",
-                StatusBadge = "Board",
-                TierTag = "Contract",
-                LabelColor = ReadyGold,
-                OnSelect = () =>
-                {
-                    ShowGenericDetail(
-                        "Tavern Contract Board",
-                        "Contract",
-                        "Board",
-                        "Read posted notices and accept work from any tavern board.",
-                        "Opens the contract board.",
-                        "Open Board  [A]",
-                        () => uiManager.PushWindow(new ModernContractBoardWindow(uiManager)),
-                        null, null);
-                }
-            });
-            if (DynamicQuestDirector.Instance != null)
-            {
+                string boardLabel = "Local Board (" + town + ")";
                 listEntries.Add(new ListEntry
                 {
-                    Id = "refresh",
-                    Label = "Refresh Board",
-                    StatusBadge = "Action",
-                    TierTag = "Contract",
+                    Id = "local_board",
+                    Label = boardLabel,
+                    StatusBadge = "Open",
+                    LabelColor = ReadyGold,
                     OnSelect = () =>
                     {
                         ShowGenericDetail(
-                            "Refresh Contract Board",
-                            "Contract",
-                            "Action",
-                            "Posts a fresh set of tavern contracts.",
-                            "Completed contracts stay in your history.",
-                            "Refresh  [A]",
-                            () =>
-                            {
-                                DynamicQuestDirector.Instance.RefreshTavernContracts();
-                                inlineStatus = "Contract board refreshed.";
-                                detailStatusLine.Text = inlineStatus;
-                                RebuildTab();
-                            },
+                            boardLabel,
+                            "Town",
+                            "Posted contracts for " + town + ". Accept work here, then track it anywhere.",
+                            "Press A or Y to open the Local Board.",
+                            "Open Board  [A]",
+                            () => OpenLocalBoard(town, region, mapId),
                             null, null);
                     }
                 });
             }
-
-            if (ModernQuestStateStore.Instance != null)
+            else
             {
-                var active = ModernQuestStateStore.Instance.GetActiveContracts();
-                for (int i = 0; i < active.Count; i++)
+                listEntries.Add(new ListEntry
                 {
-                    ModernContractState c = active[i];
-                    ModernContractState captured = c;
-                    listEntries.Add(new ListEntry
-                    {
-                        Id = c.ContractId,
-                        Label = c.Title,
-                        StatusBadge = "Active",
-                        TierTag = string.IsNullOrEmpty(c.Type) ? "Contract" : FriendlyContractType(c.Type),
-                        LabelColor = ActiveBlue,
-                        OnSelect = () =>
-                        {
-                            ShowGenericDetail(
-                                captured.Title,
-                                FriendlyContractType(captured.Type),
-                                "Active",
-                                captured.Body,
-                                string.IsNullOrEmpty(captured.ObjectiveHint) ? "See the tavern board for details." : captured.ObjectiveHint,
-                                "Accept  [A]",
-                                () => AcceptContract(captured),
-                                "Track  [X]",
-                                () => AcceptContract(captured));
-                        }
-                    });
-                }
+                    Id = "local_board_locked",
+                    Label = "Local Board: Enter a town to view local contracts",
+                    StatusBadge = "Locked",
+                    OnSelect = () => ShowGenericDetail(
+                        "Local Board",
+                        "Locked",
+                        "Local Board: Enter a town to view local contracts",
+                        "Accepted contracts below can still be tracked anywhere. Turn-in requires the origin town.",
+                        null, null, null, null)
+                });
+            }
+
+            List<ModernContractState> accepted = CollectAcceptedContracts();
+            if (accepted.Count == 0)
+            {
+                listEntries.Add(new ListEntry
+                {
+                    Id = "empty_contracts",
+                    Label = "No active contracts",
+                    StatusBadge = "Empty",
+                    OnSelect = () => ShowGenericDetail(
+                        "No active contracts",
+                        "Empty",
+                        "No active contracts. Enter a town and open Local Board.",
+                        inTown
+                            ? "Open Local Board (" + town + ") to accept work."
+                            : "Travel to a town to unlock the Local Board.",
+                        null, null, null, null)
+                });
+                return;
+            }
+
+            for (int i = 0; i < accepted.Count; i++)
+            {
+                ModernContractState c = accepted[i];
+                ModernContractState captured = c;
+                bool ready = DynamicQuestDirector.IsContractObjectiveMet(captured);
+                bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(captured);
+                string badge = ready
+                    ? (atOrigin ? "Ready" : "Return")
+                    : "Active";
+                listEntries.Add(new ListEntry
+                {
+                    Id = c.ContractId,
+                    Label = c.Title,
+                    StatusBadge = badge,
+                    LabelColor = ready && atOrigin ? ReadyGold : ActiveBlue,
+                    OnSelect = () => ShowContractDetail(captured)
+                });
             }
         }
 
-        static string FriendlyContractType(string type)
+        List<ModernContractState> CollectAcceptedContracts()
         {
-            if (string.IsNullOrEmpty(type))
-                return "Contract";
-            if (type == "hunt")
-                return "Hunt";
-            if (type == "investigate")
-                return "Investigate";
-            if (type == "bounty")
-                return "Bounty";
-            return "Contract";
+            if (ModernQuestStateStore.Instance != null)
+                return ModernQuestStateStore.Instance.GetAcceptedContracts();
+            return new List<ModernContractState>();
         }
+
+        void TryOpenLocalBoard()
+        {
+            string town;
+            string region;
+            int mapId;
+            if (!DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+            {
+                inlineStatus = "Local Board: Enter a town to view local contracts";
+                if (detailStatusLine != null)
+                    detailStatusLine.Text = inlineStatus;
+                if (ModernQuestToast.Instance != null)
+                    ModernQuestToast.Show(inlineStatus, 2.8f);
+                return;
+            }
+            OpenLocalBoard(town, region, mapId);
+        }
+
+        void OpenLocalBoard(string town, string region, int mapId)
+        {
+            if (uiManager == null)
+                return;
+            uiManager.PushWindow(new ModernContractBoardWindow(uiManager, town, region, mapId));
+        }
+
+        void ShowContractDetail(ModernContractState c)
+        {
+            ClearDetail();
+            detailTitleLabel.Text = c.Title ?? "Contract";
+            detailMetaLabel.Text = "Active";
+            detailMetaLabel.TextColor = ActiveBlue;
+
+            var sb = new StringBuilder();
+            if (!string.IsNullOrEmpty(c.Body))
+                sb.AppendLine(c.Body);
+            if (!string.IsNullOrEmpty(c.ObjectiveHint))
+                sb.AppendLine(c.ObjectiveHint);
+            if (c.GoldReward > 0)
+                sb.AppendLine("Reward: " + c.GoldReward + " gold");
+
+            if (!string.IsNullOrEmpty(c.OriginTown))
+                sb.AppendLine("From: " + c.OriginTown);
+
+            string due = FormatContractDue(c);
+            if (!string.IsNullOrEmpty(due))
+                sb.AppendLine(due);
+
+            detailStageLabel.Text = string.Empty;
+            detailBodyLabel.Text = sb.ToString().Trim();
+
+            bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(c);
+            bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
+            string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
+
+            if (objectiveMet && atOrigin)
+                detailObjectiveLabel.Text = "Objective complete. Turn in here.";
+            else if (objectiveMet)
+                detailObjectiveLabel.Text = "Return to " + originName + " to turn in";
+            else if (!string.IsNullOrEmpty(c.ObjectiveHint))
+                detailObjectiveLabel.Text = "Objective: " + c.ObjectiveHint;
+            else
+                detailObjectiveLabel.Text = "Complete the contract objective.";
+
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
+
+            if (DynamicQuestDirector.CanTurnInContract(c))
+            {
+                ModernContractState captured = c;
+                SetPrimaryAction("Turn In  [A]", () =>
+                {
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.TurnInContract(captured, false);
+                    inlineStatus = "Turned in: " + captured.Title;
+                    RebuildTab();
+                });
+            }
+            else if (objectiveMet && !atOrigin && primaryActionBtn != null)
+            {
+                primaryAction = null;
+                primaryActionBtn.Enabled = false;
+                primaryActionBtn.Label.Text = "Return to " + TruncateTitle(originName);
+                primaryActionBtn.BackgroundColor = ChipIdle;
+            }
+
+            SetSecondaryAction("Track  [X]", () =>
+            {
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
+                inlineStatus = "Tracking: " + c.Title;
+                detailStatusLine.Text = inlineStatus;
+                if (ModernQuestToast.Instance != null)
+                    ModernQuestToast.Show(inlineStatus, 2.8f);
+            });
+        }
+
+        static string FormatContractDue(ModernContractState c)
+        {
+            if (c == null || c.DeadlineGameSeconds <= 0)
+                return string.Empty;
+            double now = 0;
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                    now = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+            }
+            catch { /* clock unavailable */ }
+
+            double remaining = c.DeadlineGameSeconds - now;
+            if (remaining <= 0)
+                return "Due: overdue";
+            int days = Mathf.Max(1, Mathf.CeilToInt((float)(remaining / 86400.0)));
+            return "Due: " + days + "d left";
+        }
+
+        #endregion
+
+        #region List + detail helpers
 
         void RebuildListRows()
         {
@@ -942,184 +1718,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void ShowEmptyDetail()
         {
             ClearDetail();
-            detailTitleLabel.Text = tab == Tab.Stories ? "No active stories" : "Nothing here";
+            detailTitleLabel.Text = tab == Tab.Quests ? "No active quests" : "Nothing here";
             detailMetaLabel.Text = string.Empty;
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = tab == Tab.Stories
-                ? "Explore, talk, rest, and delve. Chronicle hooks are missable. Vanilla guild and main quests live in Journal."
+            detailBodyLabel.Text = tab == Tab.Quests
+                ? "Explore, talk, and delver. Toggle finished quests or open Notebook for notes."
                 : "Select an entry on the left.";
             detailObjectiveLabel.Text = string.Empty;
             detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
 
-        void ShowStoryDetail(StoryRow row)
-        {
-            ClearDetail();
-            detailTitleLabel.Text = row.Title;
-            detailMetaLabel.Text = row.StatusBadge ?? string.Empty;
-            detailMetaLabel.TextColor = row.Completed ? DoneSage : (row.ObjectiveReady ? ReadyGold : ActiveBlue);
-
-            if (row.Completed)
-            {
-                detailStageLabel.Text = "Story completed";
-                detailBodyLabel.Text = "This chronicle page is finished.";
-                detailObjectiveLabel.Text = string.Empty;
-                detailStatusLine.Text = string.IsNullOrEmpty(inlineStatus) ? "Story completed." : inlineStatus;
-                return;
-            }
-
-            detailStageLabel.Text = string.IsNullOrEmpty(row.StageTitle)
-                ? "Current Stage"
-                : ("Stage: " + row.StageTitle);
-            detailBodyLabel.Text = string.IsNullOrEmpty(row.StageBody)
-                ? "Continue this storyline through exploration and choices."
-                : row.StageBody;
-
-            if (row.ObjectiveBlocked)
-            {
-                string obj = !string.IsNullOrEmpty(row.Progress) ? row.Progress : "Finish the current objective first.";
-                if (!string.IsNullOrEmpty(row.PinText))
-                    obj = obj + "\n" + row.PinText;
-                detailObjectiveLabel.Text = "Objective: " + obj;
-            }
-            else if (row.ObjectiveReady)
-            {
-                detailObjectiveLabel.Text = "A decision is ready. Choose your path.";
-            }
-            else
-            {
-                detailObjectiveLabel.Text = string.IsNullOrEmpty(row.PinText)
-                    ? "Continue this storyline."
-                    : ("Objective: " + row.PinText);
-            }
-
-            detailStatusLine.Text = inlineStatus ?? string.Empty;
-
-            if (row.ObjectiveReady && !row.Completed)
-            {
-                SetPrimaryAction("Make Decision  [A]", () =>
-                {
-                    CloseWindow();
-                    if (DynamicQuestDirector.Instance != null)
-                        DynamicQuestDirector.Instance.OpenCurrentBeat(row.ArcId);
-                });
-            }
-
-            // Track toggle for any active (non-done) story
-            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(row.ArcId);
-            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track on Compass  [X]", () =>
-            {
-                if (QuestPinStore.Instance == null)
-                    return;
-                if (QuestPinStore.Instance.IsModernArcPinned(row.ArcId))
-                {
-                    QuestPinStore.Instance.ClearModernPin();
-                    inlineStatus = "Removed from compass.";
-                }
-                else
-                {
-                    QuestPinStore.Instance.PinModernArc(row.ArcId);
-                    inlineStatus = "Pinned to compass.";
-                }
-                detailStatusLine.Text = inlineStatus;
-                RefreshSecondaryTrackLabel(row.ArcId);
-            });
-        }
-
-        void RefreshSecondaryTrackLabel(string arcId)
-        {
-            if (secondaryActionBtn == null || !secondaryActionBtn.Enabled)
-                return;
-            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId);
-            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track on Compass  [X]";
-            secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
-        }
-
-        void ShowStatusDetail()
-        {
-            ClearDetail();
-            var sb = new StringBuilder();
-            string region = "Unknown";
-            int legalRep = 0;
-            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-            {
-                region = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
-                try
-                {
-                    int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-                    var pe = GameManager.Instance.PlayerEntity;
-                    if (pe != null && pe.RegionData != null && idx >= 0 && idx < pe.RegionData.Length)
-                        legalRep = pe.RegionData[idx].LegalRep;
-                }
-                catch { /* region data may be unavailable */ }
-            }
-
-            int epicDone = 0, sideDone = 0, shortDone = 0, active = 0;
-            int happenings = 0, relics = 0;
-            if (ModernQuestStateStore.Instance != null)
-            {
-                var data = ModernQuestStateStore.Instance.Data;
-                for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
-                {
-                    var arc = ModernQuestCatalog.Arcs[i];
-                    var st = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
-                    if (st.Completed)
-                    {
-                        if (arc.Tier == ModernQuestTier.Epic) epicDone++;
-                        else if (arc.Tier == ModernQuestTier.Medium) sideDone++;
-                        else shortDone++;
-                    }
-                    else if (st.StageId != "locked" && st.StageId != "done")
-                        active++;
-                }
-
-                if (data.TriggeredHooks != null)
-                {
-                    for (int i = 0; i < data.TriggeredHooks.Count; i++)
-                    {
-                        string hook = data.TriggeredHooks[i];
-                        if (hook != null && hook.StartsWith("happening_invest_"))
-                            happenings++;
-                        if (hook != null && hook.StartsWith("relic_"))
-                            relics++;
-                    }
-                }
-
-                sb.AppendFormat("Region: {0}   Legal Rep: {1}\n", region, legalRep);
-                sb.AppendFormat("Closed - Epic {0}  Side {1}  Short {2}   Active {3}\n",
-                    epicDone, sideDone, shortDone, active);
-                sb.AppendFormat("Happenings: {0}   Relics: {1}\n", happenings, relics);
-                sb.AppendFormat("Contracts done: {0}   Foes felled: {1}\n", data.ContractsCompleted, data.EnemiesSlain);
-
-                if (data.WorldTitles != null && data.WorldTitles.Count > 0)
-                {
-                    sb.Append("Titles: ");
-                    for (int i = 0; i < data.WorldTitles.Count; i++)
-                    {
-                        if (i > 0) sb.Append(", ");
-                        sb.Append(data.WorldTitles[i]);
-                    }
-                }
-                else
-                    sb.Append("Titles: (none yet)");
-            }
-            else
-            {
-                sb.AppendFormat("Region: {0}   Legal Rep: {1}\nNo chronicle data yet.", region, legalRep);
-            }
-
-            detailTitleLabel.Text = "World Status & Reputation";
-            detailMetaLabel.Text = "STATUS";
-            detailMetaLabel.TextColor = GoldSoft;
-            detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = sb.ToString();
-            detailObjectiveLabel.Text = "Vanilla guild & main quests remain in Journal.";
-            detailStatusLine.Text = inlineStatus ?? string.Empty;
-        }
-
         void ShowGenericDetail(
             string title,
-            string tier,
             string status,
             string body,
             string objective,
@@ -1130,7 +1740,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearDetail();
             detailTitleLabel.Text = title ?? string.Empty;
-            detailMetaLabel.Text = string.Format("{0}  -  {1}", tier, status);
+            detailMetaLabel.Text = status ?? string.Empty;
             detailMetaLabel.TextColor = ReadyGold;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = body ?? string.Empty;
@@ -1158,13 +1768,168 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             secondaryActionBtn.Label.Text = label;
         }
 
+        #endregion
+
+        #region Controller legend letterbox
+
+        void EnsureControllerLegend()
+        {
+            bool show = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+
+            if (!show)
+            {
+                if (controllerLegendBar != null)
+                    controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            if (!controllerLegendAdded)
+            {
+                controllerLegendBar = new Panel
+                {
+                    BackgroundColor = ControllerLegendBg,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Enabled = false
+                };
+                controllerLegendAccent = new Panel
+                {
+                    BackgroundColor = ControllerLegendGold,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None
+                };
+                controllerLegendBar.Components.Add(controllerLegendAccent);
+                controllerLegendLabel = new TextLabel
+                {
+                    TextColor = ControllerLegendText,
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Position = Vector2.zero
+                };
+                controllerLegendBar.Components.Add(controllerLegendLabel);
+                ParentPanel.Components.Add(controllerLegendBar);
+                controllerLegendAdded = true;
+            }
+        }
+
+        void ApplyControllerLegendLayout()
+        {
+            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+                return;
+
+            bool gamepad = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+            if (!gamepad)
+            {
+                controllerLegendBar.Enabled = false;
+                if (footerLabel != null)
+                    footerLabel.Enabled = true;
+                return;
+            }
+
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+            }
+
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
+            {
+                controllerLegendBar.Enabled = false;
+                if (footerLabel != null)
+                    footerLabel.Enabled = true;
+                return;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
+            }
+
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = ControllerLegendBg;
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendBar.Position = new Vector2(0f, barY);
+            controllerLegendBar.Size = new Vector2(parentW, barH);
+
+            if (controllerLegendAccent != null)
+            {
+                controllerLegendAccent.Position = new Vector2(0f, 0f);
+                controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
+            }
+
+            string promptText = GetJournalControllerPrompt();
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            controllerLegendLabel.TextColor = ControllerLegendText;
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptText;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerLegendLabel.TextWidth > 0
+                ? controllerLegendLabel.TextWidth
+                : promptText.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+                controllerLegendLabel.TextScale = textScale * (maxW / textW);
+
+            controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(1f, barH - accentH));
+            controllerLegendLabel.Position = new Vector2(0f, accentH);
+
+            if (footerLabel != null)
+                footerLabel.Enabled = false;
+        }
+
         void RefreshFooter()
         {
-            if (footerLabel == null)
+            if (footerLabel == null || (controllerLegendBar != null && controllerLegendBar.Enabled))
                 return;
-            footerLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "D-Pad: Select  |  LB/RB: Tabs  |  LT/RT: Page  |  A: Action  |  X: Track  |  B: Exit",
+            footerLabel.Text = GetJournalControllerPrompt();
+        }
+
+        string GetJournalControllerPrompt()
+        {
+            if (tab == Tab.Contracts)
+            {
+                return ModernMenuStyle.GamepadPrompt(
+                    "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Local Board | B Close",
+                    "Tap row / tabs   Local Board   Close");
+            }
+            return ModernMenuStyle.GamepadPrompt(
+                "D-Pad Select | LB/RB Tabs | A Action | X Track | B Close",
                 "Tap row / tabs   Page   Close");
         }
+
+        #endregion
     }
 }
