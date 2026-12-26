@@ -218,6 +218,29 @@ namespace DaggerfallWorkshop.Game
             return entry;
         }
 
+        /// <summary>
+        /// Clear the recorded blocking/immune enemy so the dungeon is no longer
+        /// subtitled "Blocked by Imp (Unstudied)". Status (Visited/Retreated) is kept.
+        /// </summary>
+        public static DungeonTrackEntry ClearBlockingEnemy(int regionIndex, string locationName, int enemyId = -1)
+        {
+            if (string.IsNullOrEmpty(locationName))
+                return null;
+            EnsureCache();
+            DungeonTrackEntry entry = Get(regionIndex, locationName);
+            if (entry == null)
+                return null;
+            if (enemyId >= 0 && entry.BlockingEnemyId >= 0 && entry.BlockingEnemyId != enemyId)
+                return entry;
+
+            entry.BlockingEnemyId = -1;
+            entry.BlockingEnemyName = string.Empty;
+            entry.LastUpdatedTicks = DateTime.UtcNow.Ticks;
+            dirty = true;
+            SaveIfDirty();
+            return entry;
+        }
+
         /// <summary>Cycle Visited → Retreated → Cleared → Visited (manual control).</summary>
         public static DungeonTrackEntry CycleStatus(DungeonTrackEntry entry)
         {
@@ -384,7 +407,10 @@ namespace DaggerfallWorkshop.Game
                 return text ?? string.Empty;
             if (text.Length <= maxChars)
                 return text;
-            return text.Substring(0, maxChars - 1) + "…";
+            // ASCII ".." — DF pixel fonts lack the Unicode ellipsis glyph (renders as ?)
+            if (maxChars <= 2)
+                return text.Substring(0, maxChars);
+            return text.Substring(0, maxChars - 2) + "..";
         }
 
         static int CompareForSidebar(DungeonTrackEntry a, DungeonTrackEntry b)

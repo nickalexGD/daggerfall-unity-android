@@ -163,6 +163,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected readonly List<ContentReader.MapSummary> gamepadLocationList = new List<ContentReader.MapSummary>(128);
         protected int gamepadFilterCycle = 0;
 
+        // Full-width opaque controller legend in the ParentPanel bottom letterbox (PR #62 style)
+        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+        Panel controllerLegendBar;
+        Panel controllerLegendAccent;
+        TextLabel controllerLegendLabel;
+        bool controllerLegendAdded;
+
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
 
@@ -401,22 +410,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Update();
 
-            // Back / B: step out of a region first; only close the whole map from the world view.
-            // ConsumeBackButton after a region step-back so the matching B release does not also CloseWindow.
-            if (GamepadMapInput.IsActive && GamepadMapInput.BackPressed)
+            EnsureControllerLegend();
+            ApplyControllerLegendLayout();
+
+            // Clean B back-stack (no bleed-through):
+            // 1) TravelPopUp owns B while open (handled by that window)
+            // 2) Expanded drawer consumes B → collapse only
+            // 3) Region view → Continent
+            // 4) Continent → close map (+ ConsumeBackButton so Crouch does not fire)
+            bool drawerAteBack = ModernWorldMapSidebar.IsExpanded
+                || ModernWorldMapSidebar.ConsumedBackThisFrame;
+            if (GamepadMapInput.IsActive && GamepadMapInput.BackPressed && !drawerAteBack)
             {
                 if (RegionSelected)
                 {
                     CloseRegionPanel();
                     InputManager.Instance.ConsumeBackButton();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
                 }
                 else
                 {
                     CloseWindow();
                     InputManager.Instance.ConsumeBackButton();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
                 }
             }
-            else if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp())
+            else if (!drawerAteBack
+                     && (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp()))
             {
                 if (RegionSelected)
                     CloseRegionPanel();
@@ -434,6 +454,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     FocusOnPlayer();
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+                }
+
+                // Y opens Quick-Travel drawer when map view owns focus
+                if (!ModernWorldMapSidebar.IsExpanded && GamepadMapInput.OpenListPressed)
+                {
+                    ModernWorldMapSidebar.RequestExpand();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
                 }
 
                 // Sidebar owns stick / D-Pad / LB-RB when expanded — don't fight pixel hunting
@@ -1094,7 +1121,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         protected virtual bool HandleGamepadMapNavigation()
         {
-            // Flip to local automap
+            // Select/Back flips to local automap (Y opens the Quick-Travel drawer instead)
             if (GamepadMapInput.FlipMapPressed && !RegionSelected)
             {
                 CloseWindow();
@@ -1104,7 +1131,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!RegionSelected)
             {
-                // Cycle regions on Iliac overview
+                // Cycle regions on Iliac overview (index stepping with clear highlight)
                 int cycle = GamepadMapInput.GetCycleDeltaHorizontal();
                 if (cycle == 0)
                     cycle = GamepadMapInput.GetCycleDeltaVertical();
@@ -1132,13 +1159,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ZoomMapTextures();
             }
 
-            // Subtle stick pan while zoomed (does not fight location snap when cycling)
-            Vector2 pan = GamepadMapInput.GetPanDelta();
-            if (zoom && pan.sqrMagnitude > 0.0001f
-                && Mathf.Abs(AndroidXboxGamepadAdapter.LeftStick.x) < 0.55f
-                && Mathf.Abs(AndroidXboxGamepadAdapter.LeftStick.y) < 0.55f)
+            // Right Stick pans freely while zoomed — never trapped behind left-stick cycle threshold.
+            // L-Stick / D-Pad still step discovered locations below.
+            Vector2 rsPan = GamepadMapInput.GetRightStickDelta();
+            if (zoom && rsPan.sqrMagnitude > 0.0001f)
             {
-                zoomPosition += new Vector2(pan.x * 0.35f, -pan.y * 0.35f);
+                // OrbitSpeed-scaled delta → map-pixel nudge; invert Y for screen space
+                zoomPosition += new Vector2(rsPan.x * 1.15f, -rsPan.y * 1.15f);
                 ZoomMapTextures();
             }
 
@@ -1174,6 +1201,146 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             return false;
+        }
+
+        void EnsureControllerLegend()
+        {
+            bool show = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+
+            if (!show)
+            {
+                if (controllerLegendBar != null)
+                    controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            if (!controllerLegendAdded)
+            {
+                controllerLegendBar = new Panel
+                {
+                    BackgroundColor = ControllerLegendBg,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Enabled = false
+                };
+                controllerLegendAccent = new Panel
+                {
+                    BackgroundColor = ControllerLegendGold,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None
+                };
+                controllerLegendBar.Components.Add(controllerLegendAccent);
+                controllerLegendLabel = new TextLabel
+                {
+                    TextColor = ControllerLegendText,
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Position = Vector2.zero
+                };
+                controllerLegendBar.Components.Add(controllerLegendLabel);
+                ParentPanel.Components.Add(controllerLegendBar);
+                controllerLegendAdded = true;
+            }
+        }
+
+        /// <summary>
+        /// Full-width solid opaque legend in the bottom letterbox band (PR #62 style).
+        /// Only shown when gamepad mode is active and letterboxBelow &gt;= 18.
+        /// </summary>
+        void ApplyControllerLegendLayout()
+        {
+            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+                return;
+
+            bool gamepad = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+            if (!gamepad)
+            {
+                controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+            }
+
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
+            {
+                controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
+            }
+
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = ControllerLegendBg;
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendBar.Position = new Vector2(0f, barY);
+            controllerLegendBar.Size = new Vector2(parentW, barH);
+
+            if (controllerLegendAccent != null)
+            {
+                controllerLegendAccent.Position = new Vector2(0f, 0f);
+                controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
+            }
+
+            string promptText = ModernWorldMapSidebar.GetControllerPromptText(RegionSelected);
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            controllerLegendLabel.TextColor = ControllerLegendText;
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptText;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerLegendLabel.TextWidth > 0
+                ? controllerLegendLabel.TextWidth
+                : promptText.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                controllerLegendLabel.TextScale = textScale;
+                controllerLegendLabel.Text = promptText;
+            }
+
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
         }
 
         protected virtual void CycleGamepadRegionFocus(int delta)
@@ -1990,6 +2157,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
+                // Hide Quick-Travel drawer so it never overlaps the Fast Travel popup
+                ModernWorldMapSidebar.NotifyTravelPopupOpened();
                 if (popUp == null)
                 {
                     popUp = (DaggerfallTravelPopUp)UIWindowFactory.GetInstanceWithArgs(UIWindowType.TravelPopUp, new object[] { uiManager, uiManager.TopWindow, this });

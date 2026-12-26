@@ -16,21 +16,23 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Left travel-map sidebar: Quests / Recent / Favorites / Dungeons → fast-travel confirmation.
-    /// Dungeons tab reads DungeonTrackerStore (Retreated → Visited → Cleared) with readiness subtitles.
+    /// Sized for 4:3 Fold layouts so it never covers Focus on Me or FIND / I'M AT / filter row.
     /// </summary>
     public class ModernWorldMapSidebar : MonoBehaviour
     {
         enum Tab { Quests, Recent, Favorites, Dungeons }
 
         const int TabCount = 4;
-        const float SideW = 104f; // widened for 4 clean tab buttons (Z Fold 8 native 320×200)
+        /// <summary>Expanded drawer width in 320×200 NativePanel space (x: 2..102).</summary>
+        const float SideW = 100f;
+        /// <summary>Expanded drawer height — clears Focus on Me (y≤17) and filter row (y≥175).</summary>
+        const float SideH = 154f;
 
         DaggerfallTravelMapWindow bound;
         Panel root;
         Panel sidebar;
         Panel collapsedTab;
         TextLabel headerLabel;
-        TextLabel hintLabel;
         Button statusCycleBtn;
         Button favoriteBtn;
         Button scrollUpBtn;
@@ -47,21 +49,107 @@ namespace DaggerfallWorkshop.Game
         const int VisibleRows = 7;
         bool expanded = true;
         bool sidebarOwnsInput;
+        bool hiddenForTravelPopup;
 
         /// <summary>True while the destinations sidebar owns stick / D-Pad / LB-RB input.</summary>
         public static bool SidebarOwnsInput { get; private set; }
 
+        /// <summary>True while the quick-travel drawer is expanded (may still be hidden under TravelPopUp).</summary>
+        public static bool IsExpanded { get; private set; }
+
+        /// <summary>True when the active drawer tab is Dungeons.</summary>
+        public static bool IsDungeonsTab { get; private set; }
+
+        /// <summary>True after the drawer consumed B this frame — travel map must not also step back.</summary>
+        public static bool ConsumedBackThisFrame { get; private set; }
+
+        static ModernWorldMapSidebar liveInstance;
+
+        /// <summary>Expand the drawer from map view (Y / LB / RB when collapsed).</summary>
+        public static void RequestExpand()
+        {
+            if (liveInstance == null)
+                return;
+            if (liveInstance.hiddenForTravelPopup)
+                return;
+            liveInstance.expanded = true;
+            IsExpanded = true;
+            liveInstance.RebuildList();
+            liveInstance.ApplyChromeVisibility();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        /// <summary>
+        /// Hide expanded drawer + collapsed tab immediately when Fast Travel opens from the map
+        /// (A on a location). State (tab / scroll / selection) is preserved for restore.
+        /// </summary>
+        public static void NotifyTravelPopupOpened()
+        {
+            if (liveInstance == null)
+                return;
+            liveInstance.HideForTravelPopup();
+        }
+
+        /// <summary>Context-aware controller legend text for the ParentPanel bottom bar.</summary>
+        public static string GetControllerPromptText(bool regionSelected)
+        {
+            if (IsExpanded && !IsTravelPopupCovering())
+            {
+                if (IsDungeonsTab)
+                    return "[A] Travel   [X] Status   [LB/RB] Tabs   [R3] Focus Me   [B] Map";
+                return "[A] Travel   [Y] Fav   [LB/RB] Tabs   [R3] Focus Me   [B] Map";
+            }
+
+            if (!regionSelected)
+                return "[A] Open Region   [L-Stick] Pick Region   [Y] List   [R3] Focus Me   [B] Exit";
+
+            return "[A] Travel   [LT/RT] Zoom   [R-Stick] Pan   [Y] List   [B] Continent";
+        }
+
+        static bool IsTravelPopupCovering()
+        {
+            return DaggerfallUI.UIManager != null
+                && DaggerfallUI.UIManager.TopWindow is DaggerfallTravelPopUp;
+        }
+
+        void OnEnable()
+        {
+            liveInstance = this;
+        }
+
+        void OnDisable()
+        {
+            if (liveInstance == this)
+                liveInstance = null;
+            SidebarOwnsInput = false;
+            IsExpanded = false;
+            IsDungeonsTab = false;
+            ConsumedBackThisFrame = false;
+        }
+
         void Update()
         {
+            ConsumedBackThisFrame = false;
+
             if (DaggerfallUI.UIManager == null)
             {
                 Teardown();
                 return;
             }
 
-            DaggerfallTravelMapWindow map = DaggerfallUI.UIManager.TopWindow as DaggerfallTravelMapWindow;
+            IUserInterfaceWindow top = DaggerfallUI.UIManager.TopWindow;
+            DaggerfallTravelMapWindow map = top as DaggerfallTravelMapWindow;
+
+            // Keep drawer instance while Fast Travel popup is open — hide chrome, preserve state.
             if (map == null)
             {
+                DaggerfallTravelPopUp popUp = top as DaggerfallTravelPopUp;
+                if (popUp != null && bound != null && DaggerfallUI.UIManager.ContainsWindow(bound))
+                {
+                    HideForTravelPopup();
+                    return;
+                }
+
                 Teardown();
                 return;
             }
@@ -72,14 +160,20 @@ namespace DaggerfallWorkshop.Game
                 Bind(map);
             }
 
-            bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
-            sidebarOwnsInput = expanded && !touch && AndroidXboxGamepadAdapter.IsGamepadMode;
-            SidebarOwnsInput = sidebarOwnsInput;
+            // Travel popup closed — restore previous visibility (tab / scroll / selection intact).
+            if (hiddenForTravelPopup)
+            {
+                hiddenForTravelPopup = false;
+                ApplyChromeVisibility();
+            }
 
-            if (sidebar != null)
-                sidebar.Enabled = expanded;
-            if (collapsedTab != null)
-                collapsedTab.Enabled = !expanded;
+            bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            sidebarOwnsInput = expanded && !touch && AndroidXboxGamepadAdapter.IsGamepadMode && !hiddenForTravelPopup;
+            SidebarOwnsInput = sidebarOwnsInput;
+            IsExpanded = expanded;
+            IsDungeonsTab = tab == Tab.Dungeons;
+
+            ApplyChromeVisibility();
 
             // R3 Focus on Me works even while sidebar owns input
             if (GamepadMapInput.RecenterPressed && bound != null)
@@ -114,7 +208,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             RefreshTabButtons();
-            RefreshHint();
+            RefreshActionButtons();
 
             if (!sidebarOwnsInput)
                 return;
@@ -145,21 +239,59 @@ namespace DaggerfallWorkshop.Game
                 ModernMenuStyle.ConsumeY();
                 ToggleFavoriteFocused();
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                     || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))
             {
-                // Collapse sidebar instead of closing map — leave map B to travel window
+                // Collapse drawer and consume B so travel map does not step region / close.
                 expanded = false;
+                IsExpanded = false;
+                ConsumedBackThisFrame = true;
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                ApplyChromeVisibility();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
+        }
+
+        void HideForTravelPopup()
+        {
+            hiddenForTravelPopup = true;
+            sidebarOwnsInput = false;
+            SidebarOwnsInput = false;
+            if (sidebar != null)
+                sidebar.Enabled = false;
+            if (collapsedTab != null)
+                collapsedTab.Enabled = false;
+        }
+
+        void ApplyChromeVisibility()
+        {
+            if (hiddenForTravelPopup)
+            {
+                if (sidebar != null)
+                    sidebar.Enabled = false;
+                if (collapsedTab != null)
+                    collapsedTab.Enabled = false;
+                return;
+            }
+
+            if (sidebar != null)
+                sidebar.Enabled = expanded;
+            if (collapsedTab != null)
+                collapsedTab.Enabled = !expanded;
         }
 
         void Bind(DaggerfallTravelMapWindow map)
         {
             bound = map;
             expanded = true;
+            hiddenForTravelPopup = false;
             tab = Tab.Quests;
             focusIndex = 0;
             scrollOffset = 0;
+            IsExpanded = true;
+            IsDungeonsTab = false;
 
             root = new Panel
             {
@@ -169,24 +301,25 @@ namespace DaggerfallWorkshop.Game
             };
             map.NativePanel.Components.Add(root);
 
+            // Expanded drawer: (2,18)-(102,172) — clears Focus on Me and bottom filter row
             sidebar = new Panel
             {
-                Position = new Vector2(2, 14),
-                Size = new Vector2(SideW, 170),
+                Position = new Vector2(2, 18),
+                Size = new Vector2(SideW, SideH),
                 BackgroundColor = ModernMenuStyle.SidebarBg
             };
             sidebar.Outline.Enabled = true;
             sidebar.Outline.Color = ModernMenuStyle.Gold;
             root.Components.Add(sidebar);
 
-            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(4, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.78f);
+            headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.72f);
 
-            // Four equal-width tab chips — zero clipping on 4:3 and 16:10 native space
+            // Four equal-width tab chips
             string[] tabNames = { "Qsts", "Rec", "Favs", "Dngs" };
-            float tabPad = 3f;
-            float tabGap = 2f;
+            float tabPad = 2f;
+            float tabGap = 1.5f;
             float tabW = (SideW - tabPad * 2f - tabGap * (TabCount - 1)) / TabCount;
-            float tabH = 12f;
+            float tabH = 11f;
             float tabY = 13f;
             for (int i = 0; i < TabCount; i++)
             {
@@ -198,7 +331,7 @@ namespace DaggerfallWorkshop.Game
                 tb.Label.Text = tabNames[i];
                 tb.Label.TextColor = ModernMenuStyle.MutedText;
                 tb.Label.ShadowColor = Color.clear;
-                tb.Label.TextScale = 0.62f;
+                tb.Label.TextScale = 0.58f;
                 tb.Label.HorizontalAlignment = HorizontalAlignment.Center;
                 int capturedTab = i;
                 tb.OnMouseClick += (s, p) =>
@@ -212,20 +345,9 @@ namespace DaggerfallWorkshop.Game
                 tabButtons.Add(tb);
             }
 
-            hintLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 158), string.Empty, ModernMenuStyle.MutedText, 0.62f);
-
-            // Touch Focus on Me (also R3) — below list rows, above hint
-            Button focusMeBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(3, 144, SideW - 40, 12), "Focus on Me", new Color(0.12f, 0.1f, 0.08f, 0.9f));
-            focusMeBtn.Label.TextScale = 0.65f;
-            focusMeBtn.OnMouseClick += (s, p) =>
-            {
-                if (bound != null)
-                    bound.FocusOnPlayer();
-            };
-
             // Touch affordance for status cycle on Dungeons tab (gamepad uses X)
-            statusCycleBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 36, 144, 32, 12), "Stat", Color.clear);
-            statusCycleBtn.Label.TextScale = 0.58f;
+            statusCycleBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(50, 138, 28, 12), "Stat", Color.clear);
+            statusCycleBtn.Label.TextScale = 0.55f;
             statusCycleBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             statusCycleBtn.OnMouseClick += (s, p) =>
             {
@@ -234,25 +356,26 @@ namespace DaggerfallWorkshop.Game
             };
             statusCycleBtn.Enabled = false;
 
-            favoriteBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 52, 156, 48, 12), "★ Favorite", Color.clear);
-            favoriteBtn.Label.TextScale = 0.42f;
+            favoriteBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(3, 138, 44, 12), "* Fav", Color.clear);
+            favoriteBtn.Label.TextScale = 0.55f;
             favoriteBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             favoriteBtn.OnMouseClick += (s, p) => ToggleFavoriteFocused();
             favoriteBtn.Enabled = false;
 
-            scrollUpBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 27, 11, 12), "▲", Color.clear);
-            scrollUpBtn.Label.TextScale = 0.5f;
+            // Scroll chips along the right edge of the list area
+            scrollUpBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 13, 27, 11, 11), "^", Color.clear);
+            scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             scrollUpBtn.OnMouseClick += (s, p) => ScrollList(-1);
             scrollUpBtn.Enabled = false;
 
-            scrollDownBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 27 + (VisibleRows - 1) * 15.5f, 11, 12), "▼", Color.clear);
-            scrollDownBtn.Label.TextScale = 0.5f;
+            scrollDownBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 13, 120, 11, 11), "v", Color.clear);
+            scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             scrollDownBtn.OnMouseClick += (s, p) => ScrollList(1);
             scrollDownBtn.Enabled = false;
 
-            collapsedTab = ModernMenuStyle.MakeButton(root, new Rect(2, 80, 16, 40), "▸", ModernMenuStyle.SidebarBg);
+            collapsedTab = ModernMenuStyle.MakeButton(root, new Rect(2, 80, 14, 36), ">", ModernMenuStyle.SidebarBg);
             collapsedTab.OnMouseClick += (s, p) =>
             {
                 expanded = true;
@@ -260,14 +383,16 @@ namespace DaggerfallWorkshop.Game
             };
             collapsedTab.Enabled = false;
 
-            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 16, 2, 12, 10), "◂", Color.clear);
+            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
-            // Rows start below tab chips; leave room for Focus on Me at y=144 (dungeon rows use subtitle line)
+            // 7 list rows between tabs (y≈27) and action chips (y≈138)
+            const float rowH = 14.5f;
+            const float rowStartY = 27f;
             for (int i = 0; i < VisibleRows; i++)
             {
-                float y = 27f + i * 15.5f;
-                Button row = DaggerfallUI.AddButton(new Rect(3, y, SideW - 18, 14.5f), sidebar);
+                float y = rowStartY + i * rowH;
+                Button row = DaggerfallUI.AddButton(new Rect(2, y, SideW - 16, rowH - 0.5f), sidebar);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -281,14 +406,15 @@ namespace DaggerfallWorkshop.Game
                     }
                 };
 
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.68f);
-                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.58f);
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.64f);
+                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.52f);
                 row.Tag = label;
                 rows.Add(row);
                 rowSubtitles.Add(sub);
             }
 
             RebuildList();
+            ApplyChromeVisibility();
         }
 
         void Teardown()
@@ -303,7 +429,6 @@ namespace DaggerfallWorkshop.Game
             sidebar = null;
             collapsedTab = null;
             headerLabel = null;
-            hintLabel = null;
             statusCycleBtn = null;
             favoriteBtn = null;
             scrollUpBtn = null;
@@ -316,6 +441,10 @@ namespace DaggerfallWorkshop.Game
             bound = null;
             sidebarOwnsInput = false;
             SidebarOwnsInput = false;
+            IsExpanded = false;
+            IsDungeonsTab = false;
+            ConsumedBackThisFrame = false;
+            hiddenForTravelPopup = false;
             scrollOffset = 0;
             focusIndex = 0;
         }
@@ -344,8 +473,9 @@ namespace DaggerfallWorkshop.Game
                 focusIndex = Mathf.Max(0, count - 1);
             EnsureVisible();
             RefreshTabButtons();
-            RefreshHint();
+            RefreshActionButtons();
             RefreshFocus();
+            IsDungeonsTab = tab == Tab.Dungeons;
         }
 
         int ActiveListCount()
@@ -392,29 +522,18 @@ namespace DaggerfallWorkshop.Game
                 string name = TabDisplayName(tab);
                 int count = ActiveListCount();
                 headerLabel.Text = DungeonTrackerStore.TruncateEllipsis(
-                    string.Format("{0} ({1})", name, count), 18);
+                    string.Format("{0} ({1})", name, count), 16);
             }
         }
 
-        void RefreshHint()
+        void RefreshActionButtons()
         {
-            if (hintLabel == null)
-                return;
             bool dungeons = tab == Tab.Dungeons;
             if (statusCycleBtn != null)
                 statusCycleBtn.Enabled = dungeons;
             if (favoriteBtn != null)
                 favoriteBtn.Enabled = !dungeons;
             RefreshScrollButtons();
-            if (dungeons)
-            {
-                // Keep hint short so it never collides with the Status chip on the right
-                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  X  B Hide", "Tap · Stat");
-            }
-            else
-            {
-                hintLabel.Text = ModernMenuStyle.GamepadPrompt("A Travel  Y ★  B Hide", "Tap · ★ Fav");
-            }
         }
 
         void RefreshScrollButtons()
@@ -449,7 +568,7 @@ namespace DaggerfallWorkshop.Game
             if (focusIndex >= scrollOffset + VisibleRows)
                 focusIndex = Mathf.Min(count - 1, scrollOffset + VisibleRows - 1);
             RefreshFocus();
-            RefreshHint();
+            RefreshActionButtons();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
@@ -491,7 +610,7 @@ namespace DaggerfallWorkshop.Game
                 if (tab == Tab.Dungeons)
                 {
                     DungeonTrackEntry d = dungeonEntries[idx];
-                    string name = DungeonTrackerStore.TruncateEllipsis(d.LocationName ?? string.Empty, 18);
+                    string name = DungeonTrackerStore.TruncateEllipsis(d.LocationName ?? string.Empty, 16);
                     string tag = DungeonTrackerStore.GetStatusTag(d);
                     Color statusCol = DungeonTrackerStore.GetStatusColor(d);
                     if (label != null)
@@ -502,9 +621,8 @@ namespace DaggerfallWorkshop.Game
                     if (sub != null)
                     {
                         string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
-                        // Tag + readiness on one subtitle line, truncated cleanly
                         string line = string.Format("{0} · {1}", tag, ready);
-                        sub.Text = DungeonTrackerStore.TruncateEllipsis(line, 26);
+                        sub.Text = DungeonTrackerStore.TruncateEllipsis(line, 22);
                         sub.TextColor = focused
                             ? Color.Lerp(statusCol, ModernMenuStyle.FocusGold, 0.35f)
                             : statusCol;
@@ -516,16 +634,14 @@ namespace DaggerfallWorkshop.Game
                     string text = string.IsNullOrEmpty(e.RegionName)
                         ? e.LocationName
                         : string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                    text = DungeonTrackerStore.TruncateEllipsis(text, 22);
+                    text = DungeonTrackerStore.TruncateEllipsis(text, 20);
                     if (label != null)
                     {
                         label.Text = text;
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
                     }
                     if (sub != null)
-                    {
                         sub.Text = string.Empty;
-                    }
                 }
             }
         }
@@ -587,7 +703,7 @@ namespace DaggerfallWorkshop.Game
 
             bool nowFav = ModernTravelDestStore.ToggleFavorite(e.RegionName, e.LocationName, e.MapId);
             string msg = nowFav
-                ? string.Format("★ Favorited {0}", e.LocationName)
+                ? string.Format("* Favorited {0}", e.LocationName)
                 : string.Format("Removed {0}", e.LocationName);
             if (ModernQuestToast.Instance != null)
                 ModernQuestToast.Show(msg, 3.2f);
@@ -606,17 +722,26 @@ namespace DaggerfallWorkshop.Game
             DFPosition pos = MapsFile.GetPixelFromPixelID(pixelId);
             try
             {
+                // Hide drawer immediately so it never overlaps the Fast Travel popup.
+                HideForTravelPopup();
+
                 var popUp = (DaggerfallTravelPopUp)UIWindowFactory.GetInstanceWithArgs(
                     UIWindowType.TravelPopUp,
                     new object[] { DaggerfallUI.UIManager, DaggerfallUI.UIManager.TopWindow, bound });
                 if (popUp == null)
+                {
+                    hiddenForTravelPopup = false;
+                    ApplyChromeVisibility();
                     return;
+                }
                 popUp.EndPos = pos;
                 DaggerfallUI.UIManager.PushWindow(popUp);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
             catch (System.Exception ex)
             {
+                hiddenForTravelPopup = false;
+                ApplyChromeVisibility();
                 Debug.LogWarning("ModernWorldMapSidebar travel failed: " + ex.Message);
                 DaggerfallUI.AddHUDText("Cannot travel there");
             }

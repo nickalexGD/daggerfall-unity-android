@@ -113,13 +113,22 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Select/Back flips World ↔ Local map. Y is reserved on the Travel Map for
+        /// expanding the Quick-Travel drawer (see ModernWorldMapSidebar.RequestExpand).
+        /// </summary>
         public static bool FlipMapPressed
         {
             get
             {
-                return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
-                    || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack);
+                return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack);
             }
+        }
+
+        /// <summary>Y — open Quick-Travel destination list on the Travel Map.</summary>
+        public static bool OpenListPressed
+        {
+            get { return AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY); }
         }
 
         public static bool FindPressed
@@ -203,8 +212,8 @@ namespace DaggerfallWorkshop.Game
             return 0;
         }
 
-        public const string FlipToWorldHint = "[Y] World Map";
-        public const string FlipToLocalHint = "[Y] Local Map";
+        public const string FlipToWorldHint = "[Select] World Map";
+        public const string FlipToLocalHint = "[Select] Local Map";
         public const string FocusOnMeHint = "[R3] Focus on Me";
         public const string AutomapControllerHint = "X: 2D/3D View - R3: Focus on Me";
     }

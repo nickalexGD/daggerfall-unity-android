@@ -27,8 +27,11 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Show banner when within this distance of the exterior dungeon entrance.</summary>
         const float BannerShowDistanceMeters = 18f;
 
-        /// <summary>Hide banner once beyond this distance (hysteresis above show radius).</summary>
+        /// <summary>Hide / re-arm once beyond this distance (hysteresis above show radius).</summary>
         const float BannerHideDistanceMeters = 22f;
+
+        /// <summary>Auto-fade the outdoor entrance banner after this many seconds.</summary>
+        const float BannerAutoHideSeconds = 6f;
 
         // Active dungeon run identity (cached — exit args do not carry DaggerfallDungeon)
         bool inDungeonRun;
@@ -39,9 +42,15 @@ namespace DaggerfallWorkshop.Game
         bool runCleared;
         int runBlockingEnemyId = -1;
         string runBlockingEnemyName = string.Empty;
+        /// <summary>True if the visit's immune/blocking foe was killed — never re-mark as blocked by it.</summary>
+        bool runBlockingResolvedThisVisit;
         DaggerfallEntityBehaviour trackedBoss;
         int lastSeenImmunePrefs = -1;
         float nextBannerProximityCheck;
+        /// <summary>UnscaledTime when the current outdoor banner session should fade out.</summary>
+        float bannerAutoHideAt;
+        /// <summary>True after a banner session has auto-faded; re-arm only after leaving &gt;22 m.</summary>
+        bool bannerSessionSpent;
 
         // Cached exterior dungeon-entrance anchor for tight proximity (not whole location rect)
         int cachedDoorRegionIndex = -1;
@@ -119,13 +128,17 @@ namespace DaggerfallWorkshop.Game
             if (!inDungeonRun || runCleared)
                 return;
 
-            // Watch Bestiary immune bounce (PlayerPrefs written by parallel Bestiary PR)
-            int immune = DungeonTrackerStore.GetLastImmuneEnemyId();
-            if (immune >= 0 && immune != lastSeenImmunePrefs)
+            // Watch Bestiary immune bounce (PlayerPrefs) — scoped to this visit only.
+            // Never re-arm a blocker the player already killed during this run.
+            if (!runBlockingResolvedThisVisit)
             {
-                lastSeenImmunePrefs = immune;
-                runBlockingEnemyId = immune;
-                runBlockingEnemyName = DungeonTrackerStore.ResolveEnemyName(immune);
+                int immune = DungeonTrackerStore.GetLastImmuneEnemyId();
+                if (immune >= 0 && immune != lastSeenImmunePrefs)
+                {
+                    lastSeenImmunePrefs = immune;
+                    runBlockingEnemyId = immune;
+                    runBlockingEnemyName = DungeonTrackerStore.ResolveEnemyName(immune);
+                }
             }
 
             // Track boss chamber guardian while nearby
@@ -133,8 +146,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Continuous proximity: show banner while exterior + inside a tracked dungeon
-        /// location rect AND within a tight radius of the exterior dungeon entrance door.
+        /// Outdoor proximity: show the entrance banner for <see cref="BannerAutoHideSeconds"/>
+        /// when the player approaches (or exits) a tracked dungeon, then fade out.
+        /// Re-arms only after leaving &gt;22 m or entering/exiting the dungeon again.
         /// </summary>
         void RefreshBannerProximity()
         {
@@ -161,6 +175,7 @@ namespace DaggerfallWorkshop.Game
                 if (!gps.IsPlayerInLocationRect || !gps.HasCurrentLocation)
                 {
                     InvalidateDoorCache();
+                    ReArmBannerSession();
                     ClearBanner();
                     return;
                 }
@@ -169,6 +184,7 @@ namespace DaggerfallWorkshop.Game
                 if (!loc.Loaded || !loc.HasDungeon)
                 {
                     InvalidateDoorCache();
+                    ReArmBannerSession();
                     ClearBanner();
                     return;
                 }
@@ -200,23 +216,44 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 float distance = Vector3.Distance(playerTransform.position, anchor);
-                if (bannerProximityLatched)
+
+                // Left the hysteresis radius → re-arm for a future approach
+                if (distance > BannerHideDistanceMeters)
                 {
-                    if (distance > BannerHideDistanceMeters)
-                    {
-                        bannerProximityLatched = false;
-                        ClearBanner();
-                        return;
-                    }
-                }
-                else if (distance > BannerShowDistanceMeters)
-                {
-                    ClearBanner();
+                    bannerProximityLatched = false;
+                    ReArmBannerSession();
+                    ClearBannerKeepRearm();
                     return;
                 }
-                else
+
+                // Still inside radius but this approach session already auto-faded
+                if (bannerSessionSpent)
                 {
+                    if (DungeonEntranceScrollBanner.Instance.IsVisible)
+                        DungeonEntranceScrollBanner.Instance.SetActiveEntry(null);
+                    return;
+                }
+
+                // Not yet latched — only trigger a new show when entering the show radius
+                if (!bannerProximityLatched)
+                {
+                    if (distance > BannerShowDistanceMeters)
+                    {
+                        ClearBannerKeepRearm();
+                        return;
+                    }
+
                     bannerProximityLatched = true;
+                    bannerAutoHideAt = Time.unscaledTime + BannerAutoHideSeconds;
+                    bannerSessionSpent = false;
+                }
+
+                // Auto-fade after 6 seconds while still near the entrance
+                if (Time.unscaledTime >= bannerAutoHideAt)
+                {
+                    bannerSessionSpent = true;
+                    DungeonEntranceScrollBanner.Instance.SetActiveEntry(null);
+                    return;
                 }
 
                 DungeonEntranceScrollBanner.Instance.SetActiveEntry(entry);
@@ -226,6 +263,19 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogWarning("DungeonTrackerController RefreshBannerProximity: " + ex.Message);
                 ClearBanner();
             }
+        }
+
+        void ReArmBannerSession()
+        {
+            bannerSessionSpent = false;
+            bannerAutoHideAt = 0f;
+        }
+
+        /// <summary>Hide banner without spending / re-arming the approach session.</summary>
+        void ClearBannerKeepRearm()
+        {
+            if (DungeonEntranceScrollBanner.Instance != null)
+                DungeonEntranceScrollBanner.Instance.SetActiveEntry(null);
         }
 
         /// <summary>
@@ -423,12 +473,15 @@ namespace DaggerfallWorkshop.Game
                 runCleared = false;
                 runBlockingEnemyId = -1;
                 runBlockingEnemyName = string.Empty;
+                runBlockingResolvedThisVisit = false;
                 trackedBoss = null;
+                // Snapshot current immune prefs so only NEW immune events during this visit count
                 lastSeenImmunePrefs = DungeonTrackerStore.GetLastImmuneEnemyId();
 
                 DungeonTrackerStore.UpsertVisited(regionIndex, regionName, locationName, mapId);
 
-                // Entering dungeon — hide entrance scroll immediately
+                // Entering dungeon — hide entrance scroll; re-arm so exit can show again
+                ReArmBannerSession();
                 ClearBanner();
             }
             catch (Exception ex)
@@ -473,12 +526,21 @@ namespace DaggerfallWorkshop.Game
                     bool alreadyCleared = existing != null && existing.TrackStatus == DungeonTrackStatus.Cleared;
                     if (!alreadyCleared)
                     {
-                        // Prefer Bestiary last-immune if still set at exit
-                        int immune = DungeonTrackerStore.GetLastImmuneEnemyId();
-                        if (immune >= 0)
+                        // Prefer Bestiary last-immune if still set at exit — but never if
+                        // the player already killed that foe during this same visit.
+                        if (!runBlockingResolvedThisVisit)
                         {
-                            blockId = immune;
-                            blockName = DungeonTrackerStore.ResolveEnemyName(immune);
+                            int immune = DungeonTrackerStore.GetLastImmuneEnemyId();
+                            if (immune >= 0)
+                            {
+                                blockId = immune;
+                                blockName = DungeonTrackerStore.ResolveEnemyName(immune);
+                            }
+                        }
+                        else
+                        {
+                            blockId = -1;
+                            blockName = string.Empty;
                         }
 
                         bool lowHp = false;
@@ -502,6 +564,8 @@ namespace DaggerfallWorkshop.Game
                     // Proximity poll will pick up the entry once exterior + near entrance door
                 }
 
+                // Exiting outdoors — re-arm so the 6s entrance banner can show once
+                ReArmBannerSession();
                 ClearRunState(showBanner: false);
                 nextBannerProximityCheck = 0f; // force immediate proximity refresh
             }
@@ -552,7 +616,7 @@ namespace DaggerfallWorkshop.Game
 
         void OnEnemyDeath(object sender, EventArgs e)
         {
-            if (!inDungeonRun || runCleared)
+            if (!inDungeonRun)
                 return;
 
             try
@@ -562,6 +626,40 @@ namespace DaggerfallWorkshop.Game
                     return;
                 DaggerfallEntityBehaviour beh = death.GetComponent<DaggerfallEntityBehaviour>();
                 if (beh == null)
+                    return;
+
+                // Clear blocking / immune record when that foe is killed during this visit
+                EnemyEntity slain = beh.Entity as EnemyEntity;
+                if (slain != null)
+                {
+                    int slainId = slain.MobileEnemy.ID;
+                    int lastImmune = DungeonTrackerStore.GetLastImmuneEnemyId();
+                    bool matchesRunBlocker = runBlockingEnemyId >= 0 && slainId == runBlockingEnemyId;
+                    bool matchesStoredBlocker = false;
+                    bool matchesLastImmune = lastImmune >= 0 && slainId == lastImmune;
+
+                    DungeonTrackEntry tracked = null;
+                    if (!string.IsNullOrEmpty(runLocationName))
+                    {
+                        tracked = DungeonTrackerStore.Get(runRegionIndex, runLocationName);
+                        if (tracked == null && runMapId != 0)
+                            tracked = DungeonTrackerStore.GetByMapId(runMapId);
+                        if (tracked != null && tracked.BlockingEnemyId >= 0 && tracked.BlockingEnemyId == slainId)
+                            matchesStoredBlocker = true;
+                    }
+
+                    if (matchesRunBlocker || matchesStoredBlocker || matchesLastImmune)
+                    {
+                        runBlockingEnemyId = -1;
+                        runBlockingEnemyName = string.Empty;
+                        runBlockingResolvedThisVisit = true;
+                        if (matchesLastImmune)
+                            lastSeenImmunePrefs = lastImmune;
+                        DungeonTrackerStore.ClearBlockingEnemy(runRegionIndex, runLocationName, slainId);
+                    }
+                }
+
+                if (runCleared)
                     return;
 
                 bool isTrackedBoss = trackedBoss != null && beh == trackedBoss;
@@ -698,6 +796,7 @@ namespace DaggerfallWorkshop.Game
             runCleared = false;
             runBlockingEnemyId = -1;
             runBlockingEnemyName = string.Empty;
+            runBlockingResolvedThisVisit = false;
             trackedBoss = null;
             lastSeenImmunePrefs = -1;
         }
