@@ -1,0 +1,89 @@
+{"t":"0.00","utc":"2026-12-26T22:14:44.8739780Z","type":"session_start","mode":"controller","window":"GameplayHUD","device":"samsung SM-F971W","screen":"2009x1517","dpi":420.0,"aspect":1.324,"appVersion":"1.1.1.10","unity":"2022.3.62f3","product":"Daggerfall Unity","gitBuild":"1.0.75","platform":"Android","initialMode":"controller","region":"Daggerfall","location":"Privateer's Hold","area":"dungeon","SwapHealthAndFatigueColors":true,"ToggleSneak":true,"ShowEnemyHealthBars":true,"EnableModernChronicleQuests":true,"EnableModernMelee":true,"EnableSoftLockOn":true,"ShowFloatingCombatText":true,"ephemeralPreview":true}
+{"t":"0.09","utc":"2026-12-26T22:14:44.9673160Z","type":"hud_popup","mode":"controller","window":"PlaytestLabWindow","source":"PopupText","text":"Game saved.","count":1}
+{"t":"0.09","utc":"2026-12-26T22:14:44.9681410Z","type":"btn_up","mode":"controller","window":"PlaytestLabWindow","btn":"A","heldMs":0,"windowStack":[]}
+{"t":"0.09","utc":"2026-12-26T22:14:44.9681620Z","type":"window_change","mode":"controller","window":"PlaytestLabWindow","from":"none","to":"PlaytestLabWindow","windowCount":1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"0.09","utc":"2026-12-26T22:14:44.9681770Z","type":"focus_change","mode":"controller","window":"PlaytestLabWindow","focusLabel":"Chronicle & Contracts","focusType":"Button","focusIndex":-1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"0.69","utc":"2026-12-26T22:14:45.5667140Z","type":"btn_down","mode":"controller","window":"PlaytestLabWindow","btn":"D-Right","windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"0.69","utc":"2026-12-26T22:14:45.5668520Z","type":"focus_change","mode":"controller","window":"PlaytestLabWindow","focusLabel":"Spawn: Dungeon Entrance","focusType":"Button","focusIndex":-1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"0.81","utc":"2026-12-26T22:14:45.6835260Z","type":"btn_up","mode":"controller","window":"PlaytestLabWindow","btn":"D-Right","heldMs":117,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"1.03","utc":"2026-12-26T22:14:45.9000040Z","type":"btn_down","mode":"controller","window":"PlaytestLabWindow","btn":"D-Down","windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"1.03","utc":"2026-12-26T22:14:45.9000910Z","type":"focus_change","mode":"controller","window":"PlaytestLabWindow","focusLabel":"Spawn: Town (Daggerfall)","focusType":"Button","focusIndex":-1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"1.14","utc":"2026-12-26T22:14:46.0170410Z","type":"btn_up","mode":"controller","window":"PlaytestLabWindow","btn":"D-Down","heldMs":117,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"4.98","utc":"2026-12-26T22:14:49.8501490Z","type":"snapshot","mode":"controller","window":"PlaytestLabWindow","reason":"periodic","region":"Daggerfall","location":"Privateer's Hold","area":"dungeon","hp":45,"hpMax":45,"fatigue":7808,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":12.75,"y":0.96,"z":41.80,"fps":60.0}
+{"t":"7.45","utc":"2026-12-26T22:14:52.3238230Z","type":"touch","mode":"controller","window":"PlaytestLabWindow","phase":"Began","px":1910,"py":1487,"nx":0.951,"ny":0.980}
+{"t":"7.56","utc":"2026-12-26T22:14:52.4368280Z","type":"touch","mode":"touch","window":"PlaytestLabWindow","phase":"Ended","px":1877,"py":1309,"nx":0.934,"ny":0.863,"dragPx":181.2,"durationMs":117}
+{"t":"9.98","utc":"2026-12-26T22:14:54.8518010Z","type":"snapshot","mode":"touch","window":"PlaytestLabWindow","reason":"periodic","region":"Daggerfall","location":"Privateer's Hold","area":"dungeon","hp":45,"hpMax":45,"fatigue":7808,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":12.75,"y":0.96,"z":41.80,"fps":60.0}
+{"t":"14.33","utc":"2026-12-26T22:14:59.2005480Z","type":"btn_down","mode":"controller","window":"PlaytestLabWindow","btn":"D-Down","windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.33","utc":"2026-12-26T22:14:59.2006590Z","type":"focus_change","mode":"controller","window":"PlaytestLabWindow","focusLabel":"Telemetry Logging: toggle","focusType":"Button","focusIndex":-1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.44","utc":"2026-12-26T22:14:59.3172190Z","type":"btn_up","mode":"controller","window":"PlaytestLabWindow","btn":"D-Down","heldMs":117,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.73","utc":"2026-12-26T22:14:59.6001370Z","type":"btn_down","mode":"controller","window":"PlaytestLabWindow","btn":"D-Up","windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.73","utc":"2026-12-26T22:14:59.6002180Z","type":"focus_change","mode":"controller","window":"PlaytestLabWindow","focusLabel":"Spawn: Town (Daggerfall)","focusType":"Button","focusIndex":-1,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.83","utc":"2026-12-26T22:14:59.7003350Z","type":"btn_up","mode":"controller","window":"PlaytestLabWindow","btn":"D-Up","heldMs":100,"windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"14.99","utc":"2026-12-26T22:14:59.8671690Z","type":"snapshot","mode":"controller","window":"PlaytestLabWindow","reason":"periodic","region":"Daggerfall","location":"Privateer's Hold","area":"dungeon","hp":45,"hpMax":45,"fatigue":7808,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":12.75,"y":0.96,"z":41.80,"fps":60.0}
+{"t":"16.03","utc":"2026-12-26T22:15:00.9071590Z","type":"btn_down","mode":"controller","window":"GameplayHUD","btn":"A","windowStack":["GameplayHUD","PlaytestLabWindow"]}
+{"t":"16.03","utc":"2026-12-26T22:15:00.9072260Z","type":"window_change","mode":"controller","window":"GameplayHUD","from":"PlaytestLabWindow","to":"GameplayHUD","windowCount":0,"windowStack":["GameplayHUD"]}
+{"t":"16.08","utc":"2026-12-26T22:15:00.9509320Z","type":"hud_popup","mode":"controller","window":"GameplayHUD","source":"PopupText","text":"You are entering Daggerfall","count":1}
+{"t":"16.91","utc":"2026-12-26T22:15:01.7861320Z","type":"btn_up","mode":"controller","window":"GameplayHUD","btn":"A","heldMs":881,"windowStack":["GameplayHUD"]}
+{"t":"17.62","utc":"2026-12-26T22:15:02.4985290Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.00,"lm":0.00,"rx":-0.08,"ry":-0.01,"rm":0.08}
+{"t":"17.84","utc":"2026-12-26T22:15:02.7151540Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.06,"ly":0.84,"lm":0.84,"rx":-0.20,"ry":-0.03,"rm":0.21}
+{"t":"18.04","utc":"2026-12-26T22:15:02.9149360Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.16,"ly":0.99,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"18.49","utc":"2026-12-26T22:15:03.3647930Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.17,"ly":0.98,"lm":1.00,"rx":0.03,"ry":-0.01,"rm":0.03}
+{"t":"18.71","utc":"2026-12-26T22:15:03.5819580Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.17,"ly":0.98,"lm":1.00,"rx":0.27,"ry":-0.03,"rm":0.27}
+{"t":"18.97","utc":"2026-12-26T22:15:03.8486120Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.17,"ly":0.98,"lm":1.00,"rx":0.47,"ry":-0.05,"rm":0.48}
+{"t":"19.51","utc":"2026-12-26T22:15:04.3818480Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.19,"ly":0.98,"lm":1.00,"rx":0.26,"ry":-0.05,"rm":0.27}
+{"t":"19.71","utc":"2026-12-26T22:15:04.5815910Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":1.00,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"20.01","utc":"2026-12-26T22:15:04.8816920Z","type":"snapshot","mode":"controller","window":"GameplayHUD","reason":"periodic","region":"Daggerfall","location":"Daggerfall","area":"exterior","hp":45,"hpMax":45,"fatigue":7808,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":82.14,"y":320.47,"z":649.18,"fps":60.0}
+{"t":"20.27","utc":"2026-12-26T22:15:05.1485400Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.15,"ly":0.99,"lm":1.00,"rx":-0.07,"ry":-0.01,"rm":0.07}
+{"t":"20.47","utc":"2026-12-26T22:15:05.3485320Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.09,"ly":1.00,"lm":1.00,"rx":-0.98,"ry":-0.20,"rm":1.00}
+{"t":"20.67","utc":"2026-12-26T22:15:05.5482870Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.02,"ly":1.00,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"20.87","utc":"2026-12-26T22:15:05.7485090Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.21,"ly":0.98,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"22.79","utc":"2026-12-26T22:15:07.6644400Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.18,"ly":0.98,"lm":1.00,"rx":-0.12,"ry":0.00,"rm":0.12}
+{"t":"22.99","utc":"2026-12-26T22:15:07.8644770Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.32,"ly":0.95,"lm":1.00,"rx":-1.00,"ry":-0.02,"rm":1.00}
+{"t":"23.19","utc":"2026-12-26T22:15:08.0645190Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.43,"ly":0.90,"lm":1.00,"rx":-0.04,"ry":0.02,"rm":0.04}
+{"t":"23.39","utc":"2026-12-26T22:15:08.2644800Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.41,"ly":0.91,"lm":1.00,"rx":-0.37,"ry":0.07,"rm":0.38}
+{"t":"23.59","utc":"2026-12-26T22:15:08.4644390Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.32,"ly":0.95,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"23.79","utc":"2026-12-26T22:15:08.6646250Z","type":"btn_down","mode":"controller","window":"GameplayHUD","btn":"L3","windowStack":["GameplayHUD"]}
+{"t":"23.92","utc":"2026-12-26T22:15:08.7982820Z","type":"btn_up","mode":"controller","window":"GameplayHUD","btn":"L3","heldMs":133,"windowStack":["GameplayHUD"]}
+{"t":"24.21","utc":"2026-12-26T22:15:09.0816650Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.13,"ly":0.99,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"24.57","utc":"2026-12-26T22:15:09.4485480Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.07,"ly":1.00,"lm":1.00,"rx":0.04,"ry":0.00,"rm":0.04}
+{"t":"24.81","utc":"2026-12-26T22:15:09.6884600Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.15,"ly":0.99,"lm":1.00,"rx":0.97,"ry":-0.15,"rm":0.98}
+{"t":"25.01","utc":"2026-12-26T22:15:09.8824080Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.33,"ly":0.94,"lm":1.00,"rx":0.98,"ry":-0.20,"rm":1.00}
+{"t":"25.01","utc":"2026-12-26T22:15:09.8825410Z","type":"snapshot","mode":"controller","window":"GameplayHUD","reason":"periodic","region":"Daggerfall","location":"Daggerfall","area":"exterior","hp":45,"hpMax":45,"fatigue":7797,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":105.89,"y":320.47,"z":653.45,"fps":60.0}
+{"t":"25.24","utc":"2026-12-26T22:15:10.1153570Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.36,"ly":0.72,"lm":0.81,"rx":0.98,"ry":-0.21,"rm":1.00}
+{"t":"25.44","utc":"2026-12-26T22:15:10.3152010Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.00,"lm":0.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"25.64","utc":"2026-12-26T22:15:10.5157450Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.35,"ly":-0.79,"lm":0.86,"rx":-1.00,"ry":-0.02,"rm":1.00}
+{"t":"25.84","utc":"2026-12-26T22:15:10.7156930Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.53,"ly":-0.85,"lm":1.00,"rx":-1.00,"ry":0.00,"rm":1.00}
+{"t":"26.06","utc":"2026-12-26T22:15:10.9321110Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.70,"ly":-0.71,"lm":1.00,"rx":-1.00,"ry":0.02,"rm":1.00}
+{"t":"26.49","utc":"2026-12-26T22:15:11.3648600Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.81,"ly":-0.59,"lm":1.00,"rx":-0.61,"ry":0.04,"rm":0.61}
+{"t":"26.69","utc":"2026-12-26T22:15:11.5644850Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-1.00,"ly":0.08,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"26.89","utc":"2026-12-26T22:15:11.7647390Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.52,"ly":0.85,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"27.09","utc":"2026-12-26T22:15:11.9647680Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.20,"ly":0.98,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"27.31","utc":"2026-12-26T22:15:12.1822630Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.04,"ly":1.00,"lm":1.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"27.32","utc":"2026-12-26T22:15:12.1982540Z","type":"btn_down","mode":"controller","window":"GameplayHUD","btn":"L3","windowStack":["GameplayHUD"]}
+{"t":"27.52","utc":"2026-12-26T22:15:12.3986820Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.06,"ly":1.00,"lm":1.00,"rx":0.47,"ry":0.05,"rm":0.47}
+{"t":"27.54","utc":"2026-12-26T22:15:12.4150220Z","type":"btn_up","mode":"controller","window":"GameplayHUD","btn":"L3","heldMs":217,"windowStack":["GameplayHUD"]}
+{"t":"28.16","utc":"2026-12-26T22:15:13.0320690Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.14,"ly":0.99,"lm":1.00,"rx":0.67,"ry":0.09,"rm":0.68}
+{"t":"28.36","utc":"2026-12-26T22:15:13.2326040Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.36,"ly":0.93,"lm":1.00,"rx":0.98,"ry":0.19,"rm":1.00}
+{"t":"28.56","utc":"2026-12-26T22:15:13.4319750Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.63,"ly":0.77,"lm":1.00,"rx":0.98,"ry":0.20,"rm":1.00}
+{"t":"28.78","utc":"2026-12-26T22:15:13.6490350Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.26,"ly":0.07,"lm":0.27,"rx":0.61,"ry":0.06,"rm":0.62}
+{"t":"28.97","utc":"2026-12-26T22:15:13.8487130Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.06,"ly":-1.00,"lm":1.00,"rx":0.61,"ry":-0.79,"rm":1.00}
+{"t":"29.18","utc":"2026-12-26T22:15:14.0549260Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.13,"ly":-0.99,"lm":1.00,"rx":-0.03,"ry":-1.00,"rm":1.00}
+{"t":"29.37","utc":"2026-12-26T22:15:14.2488420Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.50,"ly":-0.86,"lm":1.00,"rx":-0.26,"ry":-0.71,"rm":0.75}
+{"t":"29.58","utc":"2026-12-26T22:15:14.4490770Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.99,"ly":-0.17,"lm":1.00,"rx":-0.46,"ry":-0.41,"rm":0.61}
+{"t":"29.79","utc":"2026-12-26T22:15:14.6647680Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.01,"ly":0.01,"lm":0.01,"rx":-0.15,"ry":-0.11,"rm":0.18}
+{"t":"29.99","utc":"2026-12-26T22:15:14.8646000Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.01,"lm":0.01,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"30.01","utc":"2026-12-26T22:15:14.8819150Z","type":"snapshot","mode":"controller","window":"GameplayHUD","reason":"periodic","region":"Daggerfall","location":"Daggerfall","area":"exterior","hp":45,"hpMax":45,"fatigue":7786,"fatigueMax":7808,"magicka":216,"magickaMax":216,"x":106.69,"y":320.47,"z":664.94,"fps":60.0}
+{"t":"30.19","utc":"2026-12-26T22:15:15.0645340Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.02,"ly":0.03,"lm":0.04,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"30.41","utc":"2026-12-26T22:15:15.2822470Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.00,"lm":0.00,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"30.61","utc":"2026-12-26T22:15:15.4821150Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.12,"ly":-0.71,"lm":0.72,"rx":-1.00,"ry":0.08,"rm":1.00}
+{"t":"30.81","utc":"2026-12-26T22:15:15.6827020Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.14,"ly":-0.99,"lm":1.00,"rx":-0.99,"ry":0.15,"rm":1.00}
+{"t":"31.02","utc":"2026-12-26T22:15:15.8984110Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.57,"ly":-0.82,"lm":1.00,"rx":-0.48,"ry":0.87,"rm":1.00}
+{"t":"31.22","utc":"2026-12-26T22:15:16.0984210Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.52,"ly":-0.52,"lm":0.74,"rx":-0.18,"ry":0.77,"rm":0.79}
+{"t":"31.42","utc":"2026-12-26T22:15:16.2982470Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.00,"lm":0.00,"rx":-0.01,"ry":0.08,"rm":0.08}
+{"t":"31.76","utc":"2026-12-26T22:15:16.6316720Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.32,"ly":0.26,"lm":0.41,"rx":0.23,"ry":0.17,"rm":0.28}
+{"t":"31.96","utc":"2026-12-26T22:15:16.8316560Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":-0.14,"ly":0.77,"lm":0.78,"rx":0.96,"ry":0.27,"rm":1.00}
+{"t":"32.16","utc":"2026-12-26T22:15:17.0316830Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.00,"ly":0.00,"lm":0.00,"rx":0.52,"ry":0.11,"rm":0.53}
+{"t":"32.36","utc":"2026-12-26T22:15:17.2317300Z","type":"stick","mode":"controller","window":"GameplayHUD","lx":0.01,"ly":0.00,"lm":0.01,"rx":0.00,"ry":0.00,"rm":0.00}
+{"t":"32.54","utc":"2026-12-26T22:15:17.4150300Z","type":"btn_down","mode":"controller","window":"GameplayHUD","btn":"Select","windowStack":["GameplayHUD"]}
+{"t":"32.69","utc":"2026-12-26T22:15:17.5644960Z","type":"btn_up","mode":"controller","window":"GameplayHUD","btn":"Select","heldMs":150,"windowStack":["GameplayHUD"]}
+{"t":"32.72","utc":"2026-12-26T22:15:17.5976730Z","type":"window_change","mode":"controller","window":"ModernChronicleWindow","from":"GameplayHUD","to":"ModernChronicleWindow","windowCount":1,"windowStack":["GameplayHUD","ModernChronicleWindow"]}
