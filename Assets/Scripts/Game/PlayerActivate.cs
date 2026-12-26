@@ -1659,8 +1659,6 @@ namespace DaggerfallWorkshop.Game
         {
             if (activable is DungeonAdventurerNote)
                 return "Read";
-            if (activable is TownContractBoard)
-                return "Read Contract Board";
             return "Activate";
         }
 

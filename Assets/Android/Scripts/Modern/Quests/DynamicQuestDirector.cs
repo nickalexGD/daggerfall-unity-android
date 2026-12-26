@@ -1171,51 +1171,52 @@ namespace DaggerfallWorkshop.Game
 
         #region Contracts
 
+        const double BoardRefreshIntervalSeconds = 3 * 86400.0; // 3 in-game days
+
         void MaybeRefreshContractBoard()
         {
-            // Pass 2: contracts are posted only on the physical town Contract Board
-            // (opened via TownContractBoard), never silently into a pocket board.
+            // Pass 2: contracts are posted only via the town-gated Local Board in Quest Journal.
         }
 
         public void RefreshTavernContracts()
         {
-            if (ModernQuestStateStore.Instance == null)
+            if (!TryGetCurrentTownScope(out string town, out string region, out int mapId))
                 return;
-
-            string town = string.Empty;
-            string region = "the Bay";
-            int mapId = 0;
-            try
-            {
-                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
-                    && GameManager.Instance.PlayerGPS.HasCurrentLocation)
-                {
-                    town = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
-                    string rn = GameManager.Instance.PlayerGPS.CurrentLocation.RegionName;
-                    if (!string.IsNullOrEmpty(rn))
-                        region = rn;
-                    mapId = GameManager.Instance.PlayerGPS.CurrentMapID;
-                }
-            }
-            catch { /* GPS may be mid-transition */ }
-
-            UpsertFreshContractsForScope(town, region, mapId, 3);
-            if (!tavernHintShown && GameManager.Instance.PlayerEnterExit != null
-                && GameManager.Instance.PlayerEnterExit.IsPlayerInsideTavern)
-            {
-                tavernHintShown = true;
-                ModernQuestToast.Show("Tavern board updated - check the town Contract Board.");
-            }
+            RefreshBoardContractsForTown(town, region, mapId, force: true);
         }
 
         /// <summary>
         /// Ensures up to three open (unaccepted) notices exist for a town board.
+        /// Refreshes at most every 3 in-game days unless forced; never touches accepted contracts.
         /// </summary>
-        public void RefreshBoardContractsForTown(string townName, string regionName, int mapId)
+        public void RefreshBoardContractsForTown(string townName, string regionName, int mapId, bool force = false)
         {
-            if (ModernQuestStateStore.Instance == null)
+            if (ModernQuestStateStore.Instance == null || mapId <= 0)
                 return;
 
+            double now = GetWorldSeconds();
+            if (!force)
+            {
+                double last = ModernQuestStateStore.Instance.GetBoardLastRefreshSeconds(mapId);
+                int open = CountOpenPostedForTown(mapId);
+                if (open >= 3 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
+                    return;
+                if (open > 0 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
+                    return;
+            }
+
+            UpsertFreshContractsForScope(townName, regionName, mapId, 3);
+            if (now > 0)
+            {
+                ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                ModernQuestStateStore.Instance.Save();
+            }
+        }
+
+        static int CountOpenPostedForTown(int mapId)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return 0;
             int open = 0;
             var posted = ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId);
             for (int i = 0; i < posted.Count; i++)
@@ -1223,10 +1224,7 @@ namespace DaggerfallWorkshop.Game
                 if (posted[i] != null && !posted[i].Accepted)
                     open++;
             }
-            if (open >= 3)
-                return;
-
-            UpsertFreshContractsForScope(townName, regionName, mapId, 3 - open);
+            return open;
         }
 
         void UpsertFreshContractsForScope(string townName, string regionName, int mapId, int count)
@@ -1258,7 +1256,120 @@ namespace DaggerfallWorkshop.Game
                     list[armored].ArmorRewardId = aid;
             }
 
-            ModernQuestStateStore.Instance.UpsertContracts(list);
+            ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        public static bool IsPlayerAtTownSettlement()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                return false;
+            if (GameManager.Instance.IsPlayerInsideDungeon)
+                return false;
+            PlayerGPS gps = GameManager.Instance.PlayerGPS;
+            if (!gps.HasCurrentLocation || !gps.CurrentLocation.Loaded)
+                return false;
+            if (!IsSettlementLocationType(gps.CurrentLocationType))
+                return false;
+            // Exterior inside the settlement rect, or interior of a building in that settlement.
+            if (gps.IsPlayerInLocationRect)
+                return true;
+            if (GameManager.Instance.IsPlayerInside && !GameManager.Instance.IsPlayerInsideDungeon)
+                return true;
+            return false;
+        }
+
+        public static bool IsSettlementLocationType(DFRegion.LocationTypes type)
+        {
+            switch (type)
+            {
+                case DFRegion.LocationTypes.TownCity:
+                case DFRegion.LocationTypes.TownHamlet:
+                case DFRegion.LocationTypes.TownVillage:
+                case DFRegion.LocationTypes.HomeFarms:
+                case DFRegion.LocationTypes.HomeWealthy:
+                case DFRegion.LocationTypes.HomePoor:
+                case DFRegion.LocationTypes.ReligionTemple:
+                case DFRegion.LocationTypes.ReligionCult:
+                case DFRegion.LocationTypes.Tavern:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool TryGetCurrentTownScope(out string town, out string region, out int mapId)
+        {
+            town = string.Empty;
+            region = "the Bay";
+            mapId = 0;
+            if (!IsPlayerAtTownSettlement())
+                return false;
+            try
+            {
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                town = gps.CurrentLocation.Name;
+                string rn = gps.CurrentLocation.RegionName;
+                if (!string.IsNullOrEmpty(rn))
+                    region = rn;
+                mapId = gps.CurrentMapID;
+                return mapId > 0 && !string.IsNullOrEmpty(town);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool IsPlayerAtContractOrigin(ModernContractState c)
+        {
+            if (c == null || !IsPlayerAtTownSettlement())
+                return false;
+            try
+            {
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                if (c.OriginMapId != 0 && gps.CurrentMapID == c.OriginMapId)
+                    return true;
+                if (!string.IsNullOrEmpty(c.OriginTown)
+                    && string.Equals(c.OriginTown, gps.CurrentLocation.Name, System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch { /* GPS mid-transition */ }
+            return false;
+        }
+
+        public static bool IsContractObjectiveMet(ModernContractState c)
+        {
+            if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
+                return false;
+
+            int baseline = Mathf.RoundToInt(c.IssuedAtRealtime);
+            int kills = ModernQuestStateStore.Instance.Data.EnemiesSlain - baseline;
+            if (kills < 0)
+                kills = 0;
+
+            if (c.Type == "hunt")
+                return kills >= 6;
+            if (c.Type == "investigate")
+                return kills >= 2;
+            if (c.Type == "bounty")
+                return kills >= 4;
+            return kills >= 3;
+        }
+
+        public static bool CanTurnInContract(ModernContractState c)
+        {
+            return IsContractObjectiveMet(c) && IsPlayerAtContractOrigin(c);
+        }
+
+        static double GetWorldSeconds()
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                    return DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+            }
+            catch { /* clock unavailable */ }
+            return 0;
         }
 
         struct ContractTemplate

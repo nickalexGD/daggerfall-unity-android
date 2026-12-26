@@ -479,6 +479,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (secondaryActionBtn != null && secondaryActionBtn.Enabled && secondaryAction != null)
                     secondaryAction();
             }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
+                && tab == Tab.Contracts)
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
+                TryOpenLocalBoard();
+            }
         }
 
         void ScrollList(int delta)
@@ -509,7 +516,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     subtitleLabel.Text = "Region reputation, titles, and world progress.";
                     break;
                 case Tab.Contracts:
-                    subtitleLabel.Text = "Accepted tavern contracts you are tracking.";
+                    subtitleLabel.Text = "Local Board in towns. Accepted contracts trackable anywhere.";
                     break;
                 default:
                     subtitleLabel.Text = "Guild, main, and Chronicle arcs together.";
@@ -1389,6 +1396,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildContractEntries()
         {
+            string town;
+            string region;
+            int mapId;
+            bool inTown = DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId);
+
+            if (inTown)
+            {
+                string boardLabel = "Local Board (" + town + ")";
+                listEntries.Add(new ListEntry
+                {
+                    Id = "local_board",
+                    Label = boardLabel,
+                    StatusBadge = "Open",
+                    LabelColor = ReadyGold,
+                    OnSelect = () =>
+                    {
+                        ShowGenericDetail(
+                            boardLabel,
+                            "Town",
+                            "Posted contracts for " + town + ". Accept work here, then track it anywhere.",
+                            "Press A or Y to open the Local Board.",
+                            "Open Board  [A]",
+                            () => OpenLocalBoard(town, region, mapId),
+                            null, null);
+                    }
+                });
+            }
+            else
+            {
+                listEntries.Add(new ListEntry
+                {
+                    Id = "local_board_locked",
+                    Label = "Local Board: Enter a town to view local contracts",
+                    StatusBadge = "Locked",
+                    OnSelect = () => ShowGenericDetail(
+                        "Local Board",
+                        "Locked",
+                        "Local Board: Enter a town to view local contracts",
+                        "Accepted contracts below can still be tracked anywhere. Turn-in requires the origin town.",
+                        null, null, null, null)
+                });
+            }
+
             List<ModernContractState> accepted = CollectAcceptedContracts();
             if (accepted.Count == 0)
             {
@@ -1400,8 +1450,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     OnSelect = () => ShowGenericDetail(
                         "No active contracts",
                         "Empty",
-                        "No active contracts. Check a town's Contract Board.",
-                        "Visit a tavern contract board in town to accept work.",
+                        "No active contracts. Enter a town and open Local Board.",
+                        inTown
+                            ? "Open Local Board (" + town + ") to accept work."
+                            : "Travel to a town to unlock the Local Board.",
                         null, null, null, null)
                 });
                 return;
@@ -1411,12 +1463,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 ModernContractState c = accepted[i];
                 ModernContractState captured = c;
+                bool ready = DynamicQuestDirector.IsContractObjectiveMet(captured);
+                bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(captured);
+                string badge = ready
+                    ? (atOrigin ? "Ready" : "Return")
+                    : "Active";
                 listEntries.Add(new ListEntry
                 {
                     Id = c.ContractId,
                     Label = c.Title,
-                    StatusBadge = "Active",
-                    LabelColor = ActiveBlue,
+                    StatusBadge = badge,
+                    LabelColor = ready && atOrigin ? ReadyGold : ActiveBlue,
                     OnSelect = () => ShowContractDetail(captured)
                 });
             }
@@ -1427,6 +1484,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (ModernQuestStateStore.Instance != null)
                 return ModernQuestStateStore.Instance.GetAcceptedContracts();
             return new List<ModernContractState>();
+        }
+
+        void TryOpenLocalBoard()
+        {
+            string town;
+            string region;
+            int mapId;
+            if (!DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+            {
+                inlineStatus = "Local Board: Enter a town to view local contracts";
+                if (detailStatusLine != null)
+                    detailStatusLine.Text = inlineStatus;
+                if (ModernQuestToast.Instance != null)
+                    ModernQuestToast.Show(inlineStatus, 2.8f);
+                return;
+            }
+            OpenLocalBoard(town, region, mapId);
+        }
+
+        void OpenLocalBoard(string town, string region, int mapId)
+        {
+            if (uiManager == null)
+                return;
+            uiManager.PushWindow(new ModernContractBoardWindow(uiManager, town, region, mapId));
         }
 
         void ShowContractDetail(ModernContractState c)
@@ -1453,8 +1534,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = sb.ToString().Trim();
-            detailObjectiveLabel.Text = string.IsNullOrEmpty(c.ObjectiveHint) ? string.Empty : ("Objective: " + c.ObjectiveHint);
+
+            bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(c);
+            bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
+            string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
+
+            if (objectiveMet && atOrigin)
+                detailObjectiveLabel.Text = "Objective complete. Turn in here.";
+            else if (objectiveMet)
+                detailObjectiveLabel.Text = "Return to " + originName + " to turn in";
+            else if (!string.IsNullOrEmpty(c.ObjectiveHint))
+                detailObjectiveLabel.Text = "Objective: " + c.ObjectiveHint;
+            else
+                detailObjectiveLabel.Text = "Complete the contract objective.";
+
             detailStatusLine.Text = inlineStatus ?? string.Empty;
+
+            if (DynamicQuestDirector.CanTurnInContract(c))
+            {
+                ModernContractState captured = c;
+                SetPrimaryAction("Turn In  [A]", () =>
+                {
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.TurnInContract(captured, false);
+                    inlineStatus = "Turned in: " + captured.Title;
+                    RebuildTab();
+                });
+            }
+            else if (objectiveMet && !atOrigin && primaryActionBtn != null)
+            {
+                primaryAction = null;
+                primaryActionBtn.Enabled = false;
+                primaryActionBtn.Label.Text = "Return to " + TruncateTitle(originName);
+                primaryActionBtn.BackgroundColor = ChipIdle;
+            }
 
             SetSecondaryAction("Track  [X]", () =>
             {
@@ -1775,9 +1888,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 controllerLegendAccent.BackgroundColor = ControllerLegendGold;
             }
 
-            string promptText = ModernMenuStyle.GamepadPrompt(
-                "D-Pad Select | LB/RB Tabs | A Action | X Track | B Close",
-                "Tap row / tabs   Page   Close");
+            string promptText = GetJournalControllerPrompt();
             float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
             float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
 
@@ -1803,7 +1914,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (footerLabel == null || (controllerLegendBar != null && controllerLegendBar.Enabled))
                 return;
-            footerLabel.Text = ModernMenuStyle.GamepadPrompt(
+            footerLabel.Text = GetJournalControllerPrompt();
+        }
+
+        string GetJournalControllerPrompt()
+        {
+            if (tab == Tab.Contracts)
+            {
+                return ModernMenuStyle.GamepadPrompt(
+                    "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Local Board | B Close",
+                    "Tap row / tabs   Local Board   Close");
+            }
+            return ModernMenuStyle.GamepadPrompt(
                 "D-Pad Select | LB/RB Tabs | A Action | X Track | B Close",
                 "Tap row / tabs   Page   Close");
         }

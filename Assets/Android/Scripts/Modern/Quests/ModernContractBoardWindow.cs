@@ -265,6 +265,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailLines.Add(string.Format("Reward: {0} gold", c.GoldReward));
             if (!string.IsNullOrEmpty(c.ArmorRewardId))
                 detailLines.Add("Bonus: unique armor on turn-in");
+            if (c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
+                && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
+            {
+                detailLines.Add(string.Empty);
+                detailLines.Add("Return to " + from + " to turn in");
+            }
         }
 
         void AppendWrapped(string text, int width)
@@ -378,9 +384,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (selected < 0 || selected >= contracts.Count || DynamicQuestDirector.Instance == null)
                 return;
             ModernContractState c = contracts[selected];
-            if (!CanTurnIn(c))
+            if (!DynamicQuestDirector.CanTurnInContract(c))
             {
-                ShowStatus("Not ready to turn in.");
+                if (DynamicQuestDirector.IsContractObjectiveMet(c)
+                    && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
+                {
+                    string town = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
+                    ShowStatus("Return to " + town + " to turn in");
+                }
+                else
+                    ShowStatus("Not ready to turn in.");
                 return;
             }
             DynamicQuestDirector.Instance.TurnInContract(c, false);
@@ -394,25 +407,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else
                 DaggerfallUI.AddHUDText(msg);
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-        }
-
-        static bool CanTurnIn(ModernContractState c)
-        {
-            if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
-                return false;
-
-            int baseline = Mathf.RoundToInt(c.IssuedAtRealtime);
-            int kills = ModernQuestStateStore.Instance.Data.EnemiesSlain - baseline;
-            if (kills < 0)
-                kills = 0;
-
-            if (c.Type == "hunt")
-                return kills >= 6;
-            if (c.Type == "investigate")
-                return kills >= 2;
-            if (c.Type == "bounty")
-                return kills >= 4;
-            return kills >= 3;
         }
 
         public override void Update()
@@ -493,7 +487,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (trackBtn != null)
                 trackBtn.Enabled = has;
             if (turnInBtn != null)
-                turnInBtn.Enabled = has && CanTurnIn(c);
+            {
+                bool canTurnIn = has && DynamicQuestDirector.CanTurnInContract(c);
+                turnInBtn.Enabled = canTurnIn;
+                if (has && DynamicQuestDirector.IsContractObjectiveMet(c)
+                    && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
+                    turnInBtn.Label.Text = "Return";
+                else
+                    turnInBtn.Label.Text = "Turn In";
+            }
         }
 
         void EnsureControllerLegend()
@@ -586,8 +588,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 parts.Add("[A] Accept");
             if (c != null)
                 parts.Add("[X] Track");
-            if (c != null && CanTurnIn(c))
+            if (c != null && DynamicQuestDirector.CanTurnInContract(c))
                 parts.Add("[Y] Turn In");
+            else if (c != null && c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
+                && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
+            {
+                string town = string.IsNullOrEmpty(c.OriginTown) ? "origin town" : c.OriginTown;
+                parts.Add("Return to " + town);
+            }
             parts.Add("[B] Close");
             controllerLegendLabel.Text = string.Join(" | ", parts.ToArray());
 
