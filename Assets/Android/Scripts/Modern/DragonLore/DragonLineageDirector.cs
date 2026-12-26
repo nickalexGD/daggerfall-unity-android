@@ -74,8 +74,12 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             lastOmenRealtime = Time.unscaledTime;
-            ModernQuestToast.Show("A scale-marked courier watches you from an alley — Chronicle heat stirs.");
-            TryBeginLineage("omen");
+            if (ModernQuestStateStore.Instance != null)
+            {
+                ModernQuestStateStore.Instance.MarkHook("lead_" + DragonLineageQuestCatalog.ArcId);
+                ModernQuestStateStore.Instance.Save();
+            }
+            ModernQuestToast.Show("A scale-marked courier watches you from an alley - check Local Leads or your Quest Journal.");
         }
 
         void PlayerEnterExit_OnTransitionDungeonInterior(PlayerEnterExit.TransitionEventArgs args)
@@ -133,8 +137,12 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            ModernQuestToast.Show("A sanctum of shed scales hums your name — the Speaker's trail opens.");
-            TryBeginLineage("sanctum");
+            if (ModernQuestStateStore.Instance != null)
+            {
+                ModernQuestStateStore.Instance.MarkHook("lead_" + DragonLineageQuestCatalog.ArcId);
+                ModernQuestStateStore.Instance.Save();
+            }
+            ModernQuestToast.Show("A sanctum of shed scales hums your name - check Local Leads or your Quest Journal.");
         }
 
         public void NotifyFirstParley()
@@ -184,53 +192,10 @@ namespace DaggerfallWorkshop.Game
             if (IsArcStartedOrDone())
                 return false;
 
-            // Prefer DynamicQuestDirector so Chronicle / pins / objectives stay unified.
             if (DynamicQuestDirector.Instance != null)
-            {
-                if (DynamicQuestDirector.Instance.BeginArc(DragonLineageQuestCatalog.ArcId))
-                    return true;
+                return DynamicQuestDirector.Instance.BeginArc(DragonLineageQuestCatalog.ArcId, respectHookCooldown: false);
 
-                // Cooldown may block — force-start once for organic dragon hooks.
-                return ForceBeginArc();
-            }
-
-            return ForceBeginArc();
-        }
-
-        bool ForceBeginArc()
-        {
-            if (ModernQuestStateStore.Instance == null)
-                return false;
-            if (IsArcStartedOrDone())
-                return false;
-
-            // Arc must live in ModernQuestCatalog for Chronicle / OpenCurrentBeat.
-            ModernQuestArc catalogDef;
-            if (!ModernQuestCatalog.TryGetArc(DragonLineageQuestCatalog.ArcId, out catalogDef))
-                return false;
-
-            var state = ModernQuestStateStore.Instance.GetOrCreateArc(DragonLineageQuestCatalog.ArcId);
-            state.StageId = catalogDef.IntroStageId;
-            state.StageFoesBaseline = ModernQuestStateStore.Instance.Data.EnemiesSlain;
-            state.StageDungeonMet = false;
-            state.StageBuildingMet = false;
-            state.StageTalkMet = false;
-            state.StageRestMet = false;
-            state.StageNightMet = false;
-            state.ObjectiveToastShown = false;
-            state.Completed = false;
-            ModernQuestStateStore.Instance.MarkHook(DragonLineageQuestCatalog.ArcId);
-            ModernQuestStateStore.Instance.MarkHook("dragon_lineage_force_" + Time.frameCount);
-            ModernQuestStateStore.Instance.Save();
-
-            ModernQuestToast.Show(catalogDef.HookToast);
-            if (QuestPinStore.Instance != null)
-            {
-                QuestPinStore.Instance.PinModernObjective(
-                    catalogDef.Title,
-                    DynamicQuestDirector.FormatLivePin(DragonLineageQuestCatalog.ArcId, state, catalogDef));
-            }
-            return true;
+            return false;
         }
 
         public bool IsArcStartedOrDone()

@@ -180,7 +180,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
             }));
-            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Chronicle & Contracts", () =>
+            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Quest Journal", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
             }));

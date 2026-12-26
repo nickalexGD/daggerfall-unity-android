@@ -715,8 +715,12 @@ namespace DaggerfallWorkshop.Game
                     uiManager.PushWindow(dfBookReaderWindow);
                     break;
                 case DaggerfallUIMessages.dfuiOpenQuestJournalWindow:
+#if UNITY_ANDROID
+                    uiManager.PushWindow(new ModernChronicleWindow(uiManager));
+#else
                     dfQuestJournalWindow.DisplayMode = DaggerfallQuestJournalWindow.JournalDisplay.ActiveQuests;
                     uiManager.PushWindow(dfQuestJournalWindow);
+#endif
                     break;
                 case DaggerfallUIMessages.dfuiOpenNotebookWindow:
                     dfQuestJournalWindow.DisplayMode = DaggerfallQuestJournalWindow.JournalDisplay.Notebook;

@@ -264,6 +264,21 @@ namespace DaggerfallWorkshop.Game
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
 
+            string leadArcId;
+            string leadTitle;
+            string leadBody;
+            if (TryGetPendingArcLead(out leadArcId, out leadTitle, out leadBody))
+            {
+                var leadWin = new ModernLocalLeadsWindow(
+                    DaggerfallUI.UIManager,
+                    leadTitle,
+                    leadBody,
+                    false,
+                    leadArcId);
+                DaggerfallUI.UIManager.PushWindow(leadWin);
+                return;
+            }
+
             CityHappening happening = default(CityHappening);
             bool isQuiet = true;
             bool hasTown = CityHappeningsDirector.Instance != null
@@ -289,6 +304,36 @@ namespace DaggerfallWorkshop.Game
                 BuildQuietTownTip(),
                 false);
             DaggerfallUI.UIManager.PushWindow(quiet);
+        }
+
+        static bool TryGetPendingArcLead(out string arcId, out string title, out string body)
+        {
+            arcId = null;
+            title = null;
+            body = null;
+            if (ModernQuestStateStore.Instance == null || DynamicQuestDirector.Instance == null)
+                return false;
+
+            for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+            {
+                ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
+                if (arc == null || string.IsNullOrEmpty(arc.Id))
+                    continue;
+                if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arc.Id))
+                    continue;
+                if (!ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arc.Id))
+                    continue;
+                if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arc.Id))
+                    continue;
+
+                arcId = arc.Id;
+                title = string.IsNullOrEmpty(arc.Title) ? "Local Lead" : arc.Title;
+                body = string.IsNullOrEmpty(arc.HookToast)
+                    ? "A rumor still waits for your word. Take it up, or leave it for now."
+                    : arc.HookToast;
+                return true;
+            }
+            return false;
         }
 
         static string BuildQuietTownTip()
@@ -362,21 +407,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly string titleText;
         readonly string bodyText;
         readonly bool happeningMode;
+        readonly string pendingArcId;
 
         Panel panel;
         Button[] choiceButtons;
         int focusIndex;
         float nextStick;
 
-        static readonly string[] HappeningLabels = { "Ask more", "Investigate", "Leave" };
+        static readonly string[] HappeningLabels = { "Ask more", "Leave" };
         static readonly string[] QuietLabels = { "Noted", "Leave" };
+        static readonly string[] LeadLabels = { "Take up this matter", "Leave it for now" };
 
         public ModernLocalLeadsWindow(IUserInterfaceManager uiManager, string title, string body, bool happeningMode)
+            : this(uiManager, title, body, happeningMode, null)
+        {
+        }
+
+        public ModernLocalLeadsWindow(IUserInterfaceManager uiManager, string title, string body, bool happeningMode, string pendingArcId)
             : base(uiManager)
         {
             titleText = title ?? "Local Leads";
             bodyText = body ?? string.Empty;
             this.happeningMode = happeningMode;
+            this.pendingArcId = pendingArcId;
             AllowCancel = true;
         }
 
@@ -411,9 +464,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             body.WrapWords = true;
             body.MaxWidth = (int)(width - 16);
 
-            string[] labels = happeningMode ? HappeningLabels : QuietLabels;
+            bool leadMode = !string.IsNullOrEmpty(pendingArcId);
+            string[] labels = leadMode ? LeadLabels : (happeningMode ? HappeningLabels : QuietLabels);
             choiceButtons = new Button[labels.Length];
-            float y = happeningMode ? 88f : 96f;
+            float y = leadMode || happeningMode ? 104f : 96f;
             for (int i = 0; i < labels.Length; i++)
             {
                 Button b = DaggerfallUI.AddButton(new Vector2(10, y), new Vector2(width - 20, 16), panel);
@@ -491,12 +545,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void Confirm(int index)
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (!string.IsNullOrEmpty(pendingArcId))
+            {
+                if (index == 0)
+                {
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.BeginArc(pendingArcId, false);
+                }
+                else if (ModernQuestStateStore.Instance != null)
+                {
+                    ModernQuestStateStore.Instance.MarkHook("declined_" + pendingArcId);
+                    ModernQuestStateStore.Instance.Save();
+                }
+                CloseWindow();
+                return;
+            }
+
             if (happeningMode)
             {
                 var director = DaggerfallWorkshop.Game.CityHappeningsDirector.Instance;
                 if (index == 0)
                 {
-                    // Ask more — surface rumor line if available
                     string rumor = director != null ? director.GetRumorLine() : null;
                     if (!string.IsNullOrEmpty(rumor))
                     {
@@ -505,15 +574,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                     else
                     {
-                        DaggerfallUI.AddHUDText("You press for more detail…");
+                        DaggerfallUI.AddHUDText("You press for more detail - explore town for leads.");
                     }
-                }
-                else if (index == 1)
-                {
-                    if (director != null)
-                        director.InvestigateCurrent();
-                    else
-                        DaggerfallUI.AddHUDText("You mark this happening to investigate.");
+
+                    CityHappening h;
+                    bool quiet;
+                    if (director != null && director.TryGetCurrentHappening(out h, out quiet) && !quiet
+                        && !string.IsNullOrEmpty(h.Id) && ModernQuestStateStore.Instance != null)
+                    {
+                        ModernQuestStateStore.Instance.MarkHook("lead_happening_" + h.Id);
+                        if (!string.IsNullOrEmpty(h.LinkedArcId))
+                            ModernQuestStateStore.Instance.MarkHook("lead_" + h.LinkedArcId);
+                        if (ModernQuestToast.Instance != null)
+                            ModernQuestToast.Show("Noted - wander town and ask locals about this.");
+                        else
+                            DaggerfallUI.AddHUDText("Noted - explore town for more on this lead.");
+                    }
                 }
             }
             else if (index == 0)

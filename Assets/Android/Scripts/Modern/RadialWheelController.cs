@@ -7,6 +7,7 @@ using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -159,7 +160,8 @@ namespace DaggerfallWorkshop.Game
 
         void OpenJournalFromTap()
         {
-            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenNotebookWindow);
+            if (DaggerfallUI.UIManager != null)
+                DaggerfallUI.UIManager.PushWindow(new ModernChronicleWindow(DaggerfallUI.UIManager));
         }
 
         void OpenWheel()

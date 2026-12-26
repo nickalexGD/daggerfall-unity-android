@@ -48,6 +48,12 @@ namespace DaggerfallWorkshop.Game
         public bool Completed;
         public string TwistChoice;
         public float IssuedAtRealtime;
+        public bool Accepted;
+        public string OriginTown;
+        public string OriginRegion;
+        public int OriginMapId;
+        public double IssuedAtGameSeconds;
+        public double DeadlineGameSeconds;
     }
 
     [Serializable]
@@ -410,10 +416,80 @@ namespace DaggerfallWorkshop.Game
         {
             if (blob.Contracts == null)
                 blob.Contracts = new List<ModernContractState>();
-            // Keep completed history, replace inactive board slots
-            blob.Contracts.RemoveAll(c => c.Active && !c.Completed);
-            blob.Contracts.AddRange(fresh);
+            // Keep completed history and player-accepted contracts; refresh only open board slots.
+            blob.Contracts.RemoveAll(c => c.Active && !c.Completed && !c.Accepted);
+            if (fresh != null)
+            {
+                for (int i = 0; i < fresh.Count; i++)
+                {
+                    ModernContractState incoming = fresh[i];
+                    if (incoming == null)
+                        continue;
+                    bool keepAccepted = false;
+                    for (int j = 0; j < blob.Contracts.Count; j++)
+                    {
+                        ModernContractState existing = blob.Contracts[j];
+                        if (existing == null || !existing.Accepted)
+                            continue;
+                        if (existing.ContractId == incoming.ContractId)
+                        {
+                            keepAccepted = true;
+                            break;
+                        }
+                    }
+                    if (!keepAccepted)
+                        blob.Contracts.Add(incoming);
+                }
+            }
             Save();
+        }
+
+        public List<ModernContractState> GetAcceptedContracts()
+        {
+            var list = new List<ModernContractState>();
+            if (blob.Contracts == null)
+                return list;
+            for (int i = 0; i < blob.Contracts.Count; i++)
+            {
+                ModernContractState c = blob.Contracts[i];
+                if (c != null && c.Accepted && c.Active && !c.Completed)
+                    list.Add(c);
+            }
+            return list;
+        }
+
+        public List<ModernContractState> GetPostedContractsForTown(int mapId)
+        {
+            var list = new List<ModernContractState>();
+            if (blob.Contracts == null)
+                return list;
+            for (int i = 0; i < blob.Contracts.Count; i++)
+            {
+                ModernContractState c = blob.Contracts[i];
+                if (c == null || !c.Active || c.Completed)
+                    continue;
+                if (c.OriginMapId == mapId)
+                    list.Add(c);
+                else if (c.OriginMapId == 0 && !c.Accepted)
+                    list.Add(c);
+            }
+            return list;
+        }
+
+        public bool TryAcceptContract(string contractId)
+        {
+            if (string.IsNullOrEmpty(contractId) || blob.Contracts == null)
+                return false;
+            for (int i = 0; i < blob.Contracts.Count; i++)
+            {
+                if (blob.Contracts[i].ContractId != contractId || blob.Contracts[i].Completed)
+                    continue;
+                blob.Contracts[i].Accepted = true;
+                blob.Contracts[i].IssuedAtRealtime = blob.EnemiesSlain;
+                Save();
+                return true;
+            }
+            return false;
         }
 
         public void CompleteContract(string contractId, string twist)
