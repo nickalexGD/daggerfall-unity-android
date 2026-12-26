@@ -11,12 +11,16 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class GamepadMapInput
     {
-        // ~3x PR #51 dungeon pan (was 420). 3D scale is also boosted in AutomapWindow.
-        public const float PanSpeed = 1260f;
+        // ~4.3x PR #51 dungeon pan (was 420). 3D scale is also boosted in AutomapWindow.
+        public const float PanSpeed = 1800f;
         /// <summary>Local/Town map pan multiplier (~2.4x PR #51's 0.4 scale) with quadratic stick curve.</summary>
         public const float LocalMapPanSpeedScale = 0.96f;
         public const float ZoomSpeed = 1.35f;
-        public const float OrbitSpeed = 90f;
+        /// <summary>
+        /// Degrees/sec at full right-stick tilt. Callers (ActionRotateCamera etc.) multiply by
+        /// unscaledDeltaTime — do not pre-scale here or orbit becomes framerate-squared slow.
+        /// </summary>
+        public const float OrbitSpeed = 130f;
         public const float StickRepeatDelay = 0.28f;
         public const float StickRepeatRate = 0.12f;
 
@@ -70,6 +74,10 @@ namespace DaggerfallWorkshop.Game
             return (stick / mag) * curved * LocalMapPanSpeedScale;
         }
 
+        /// <summary>
+        /// Right-stick orbit rates in degrees/sec (curved). Not pre-multiplied by deltaTime —
+        /// ActionRotateCamera / ActionrotateCameraOnCameraYZplaneAroundObject apply that.
+        /// </summary>
         public static Vector2 GetRightStickDelta()
         {
             Vector2 stick = AndroidXboxGamepadAdapter.RightStick;
@@ -77,7 +85,7 @@ namespace DaggerfallWorkshop.Game
                 return Vector2.zero;
             float mag = stick.magnitude;
             float curved = Mathf.Pow(mag, 1.35f);
-            return (stick / mag * curved) * OrbitSpeed * Time.unscaledDeltaTime;
+            return (stick / mag * curved) * OrbitSpeed;
         }
 
         /// <summary>Positive = zoom in, negative = zoom out.</summary>
