@@ -96,25 +96,11 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(pinnedTitle))
                 pinnedTitle = quest.QuestName;
 
-            pinnedBody = "Active objective";
-            if (logMessage != null)
-            {
-                var tokens = logMessage.GetTextTokens();
-                if (tokens != null && tokens.Length > 0)
-                {
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder();
-                    for (int i = 0; i < tokens.Length && i < 8; i++)
-                    {
-                        if (!string.IsNullOrEmpty(tokens[i].text))
-                        {
-                            if (sb.Length > 0) sb.Append(' ');
-                            sb.Append(tokens[i].text);
-                        }
-                    }
-                    if (sb.Length > 0)
-                        pinnedBody = sb.ToString();
-                }
-            }
+            pinnedBody = ExtractMessageText(logMessage);
+            if (string.IsNullOrEmpty(pinnedBody))
+                pinnedBody = ExtractBestQuestSummary(quest);
+            if (string.IsNullOrEmpty(pinnedBody))
+                pinnedBody = !string.IsNullOrEmpty(pinnedTitle) ? pinnedTitle : "Active objective";
 
             if (place != null && !string.IsNullOrEmpty(place.SiteDetails.locationName))
             {
@@ -374,7 +360,82 @@ namespace DaggerfallWorkshop.Game
                 Clear();
                 return false;
             }
+
+            // Keep vanilla pin body current as log steps are added/removed (e.g. Lady Brisienna).
+            RefreshVanillaPinnedBody(q);
+            body = pinnedBody;
+            title = pinnedTitle;
             return true;
+        }
+
+        static string ExtractMessageText(Message message)
+        {
+            if (message == null)
+                return string.Empty;
+            var tokens = message.GetTextTokens();
+            if (tokens == null || tokens.Length == 0)
+                return string.Empty;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < tokens.Length && i < 8; i++)
+            {
+                if (!string.IsNullOrEmpty(tokens[i].text))
+                {
+                    if (sb.Length > 0) sb.Append(' ');
+                    sb.Append(tokens[i].text);
+                }
+            }
+            return sb.ToString().Trim();
+        }
+
+        static string ExtractBestQuestSummary(Quest quest)
+        {
+            if (quest == null)
+                return string.Empty;
+
+            // Prefer any remaining non-empty log entry (newest first).
+            Quest.LogEntry[] logs = quest.GetLogMessages();
+            if (logs != null && logs.Length > 0)
+            {
+                for (int i = logs.Length - 1; i >= 0; i--)
+                {
+                    Message msg = quest.GetMessage(logs[i].messageID);
+                    string text = ExtractMessageText(msg);
+                    if (!string.IsNullOrEmpty(text))
+                        return text;
+                }
+            }
+
+            // Fall back to offer / during-quest rumor when step 0 was removed.
+            string offer = ExtractMessageText(quest.GetMessage((int)QuestMachine.QuestMessages.QuestorOffer));
+            if (!string.IsNullOrEmpty(offer))
+                return offer;
+            string rumors = ExtractMessageText(quest.GetMessage((int)QuestMachine.QuestMessages.RumorsDuringQuest));
+            if (!string.IsNullOrEmpty(rumors))
+                return rumors;
+            string accept = ExtractMessageText(quest.GetMessage((int)QuestMachine.QuestMessages.AcceptQuest));
+            if (!string.IsNullOrEmpty(accept))
+                return accept;
+
+            if (!string.IsNullOrEmpty(quest.DisplayName))
+                return quest.DisplayName;
+            return quest.QuestName ?? string.Empty;
+        }
+
+        void RefreshVanillaPinnedBody(Quest quest)
+        {
+            if (quest == null || modernPinActive)
+                return;
+
+            string next = ExtractBestQuestSummary(quest);
+            if (!string.IsNullOrEmpty(next) && next != "Active objective")
+                pinnedBody = next;
+
+            if (string.IsNullOrEmpty(pinnedTitle))
+            {
+                pinnedTitle = quest.DisplayName;
+                if (string.IsNullOrEmpty(pinnedTitle))
+                    pinnedTitle = quest.QuestName;
+            }
         }
 
         public bool TryGetPinnedDestination(out Vector3 worldPos, out string label)

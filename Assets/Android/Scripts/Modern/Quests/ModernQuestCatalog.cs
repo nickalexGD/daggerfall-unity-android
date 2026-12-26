@@ -32,7 +32,7 @@ namespace DaggerfallWorkshop.Game
     {
         public string Id;
         public string Label;
-        public string Tone; // Mercy / Defiance / Pragmatic / Press for Truth
+        public string Tone; // Mercy / Defiance / Pragmatic / Press for Truth (data only; never shown in UI)
         public string NextStage;
         public string RewardWeaponId; // optional, granted when reaching this choice's ending
         public string RewardWeaponId2; // optional second blade (epic endings that already grant one)
@@ -63,7 +63,7 @@ namespace DaggerfallWorkshop.Game
         public bool RequireAnyHouse;
         /// <summary>Stage objective must be met at night (WorldTime.Now.IsNight).</summary>
         public bool RequireNight;
-        /// <summary>Open talk / rumor dialogue with an NPC.</summary>
+        /// <summary>Ask an NPC a topic and receive an answer.</summary>
         public bool RequireTalkNpc;
         /// <summary>Finish a rest (DaggerfallRestWindow.OnRestFinished).</summary>
         public bool RequireRest;
@@ -78,6 +78,16 @@ namespace DaggerfallWorkshop.Game
         public string IntroStageId;
         public ModernQuestStage[] Stages;
         public ModernQuestTier Tier;
+
+        // Optional organic Talk discovery script (verbatim creative writing).
+        public string TalkRumorLine;
+        public string TalkTopicCaption;
+        public string TalkFollowUpReply;
+        public string TalkAcceptOption;
+        public string TalkAcceptReply;
+        public string TalkDeclineOption;
+        public string TalkDeclineReply;
+        public OrganicTalkBucket[] TalkBuckets;
     }
 
     /// <summary>
@@ -211,77 +221,87 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Ash-Crowned Debt",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.TavernRumor,
-                HookToast = "In the tavern haze, a courier's whisper finds you — a noble house drowning in ash and debt.",
+                HookToast = "",
                 IntroStageId = "a1",
+                TalkRumorLine = "Word around the taproom is a Wayrest clerk has been buying sour wine for anyone who'll listen. Keeps muttering about House Vayne and collectors arriving at dawn.",
+                TalkTopicCaption = "The Wayrest clerk",
+                TalkFollowUpReply = "Poor man looked like he hadn't slept in a week. Said House Vayne owes the Ash-Crowned Company more than coin, and that the men coming to collect don't settle debts with ink. If someone doesn't step in before morning, it'll get ugly.",
+                TalkAcceptOption = "I'll look into House Vayne.",
+                TalkAcceptReply = "Keep your hand near your hilt, then. Start by asking around town about Vayne.",
+                TalkDeclineOption = "Noble debts aren't my problem.",
+                TalkDeclineReply = "Smart. Folks who meddle in Wayrest ledgers rarely keep their fingers.",
+                TalkBuckets = new[] { OrganicTalkBucket.Tavern, OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.StreetLocal },
                 Stages = new ModernQuestStage[]
                 {
                     S("a1", "Embers in the Cup",
-                        "A Wayrest ledger-man buys your silence with sour wine. House Vayne owes the Ash-Crowned Company — and the collectors arrive at dawn. He begs you to find what they truly want before blood answers numbers.",
-                        "Talk to townsfolk about House Vayne",
+                        "A clerk from Wayrest spoke in hushed tones about House Vayne. Their creditors, the Ash-Crowned Company, have sent armed men to collect by dawn. Ask around town to learn what the Company is really after before blood settles the ledger.",
+                        "Ask locals about House Vayne",
                         new[]
                         {
-                            C("listen", "Hear the collectors out", "Pragmatic", "a2"),
-                            C("hide", "Hide the ledger-man first", "Mercy", "a2b"),
+                            C("listen", "Meet the collectors and hear their terms", "Pragmatic", "a2"),
+                            C("hide", "Get the clerk out of sight first", "Mercy", "a2b"),
                         },
                         requireTalkNpc: true,
-                        objectiveReadyToast: "Rumors name House Vayne — the collectors are already at the gate."),
+                        objectiveReadyToast: ""),
                     S("a2", "Ash at the Gate",
-                        "Three sellswords in soot-black cloaks. Their captain smiles without warmth: the debt is a blade, not a purse. They offer you a cut if you open Vayne's vault tonight.",
-                        "Enter a noble house at night",
+                        "Three sellswords in soot-dark cloaks wait near the lane. Their captain speaks plainly: Vayne's debt isn't measured in gold, and they'll pay well if you slip into the family residence tonight and open the vault from the inside.",
+                        "Enter a residence after nightfall",
                         new[]
                         {
-                            C("side_company", "Take the Company's gold", "Pragmatic", "a3_company"),
-                            C("side_vayne", "Stand with House Vayne", "Defiance", "a3_vayne"),
-                            C("press", "Ask what the vault really holds", "Press for Truth", "a3_truth"),
+                            C("side_company", "Open the vault for the Company", "Pragmatic", "a3_company"),
+                            C("side_vayne", "Refuse them and warn House Vayne", "Defiance", "a3_vayne"),
+                            C("press", "Demand to know what is inside the vault", "Press for Truth", "a3_truth"),
                         },
                         requireAnyHouse: true, requireNight: true,
-                        objectiveReadyToast: "Night hush settles on the residence — the vault wait ends."),
+                        objectiveReadyToast: ""),
                     S("a2b", "Cellar Shadows",
-                        "You stash the ledger-man beneath a tannery. He confesses: the Ash-Crowned don't want coin — they want a relic blade smuggled from Wayrest's ashes. The Company already knows your name.",
-                        "Slip into an unsuspecting house cellar",
+                        "You move the clerk to a quiet back room. Once the door is barred, he admits the truth: the Company never wanted coin. They are hunting a relic blade smuggled out of Wayrest, and they already know you've been asking questions.",
+                        "Check a quiet house for Vayne's contact",
                         new[]
                         {
-                            C("warn_vayne", "Warn House Vayne", "Mercy", "a3_vayne"),
-                            C("steal_first", "Take the relic yourself", "Pragmatic", "a3_truth"),
+                            C("warn_vayne", "Carry the warning to House Vayne", "Mercy", "a3_vayne"),
+                            C("steal_first", "Go after the relic yourself", "Pragmatic", "a3_truth"),
                         },
                         requireAnyHouse: true,
-                        objectiveReadyToast: "The cellar door yields — ash and debt wait upstairs."),
+                        objectiveReadyToast: ""),
                     S("a3_company", "Soot Ledger",
-                        "You walk the Company into the vault. Lady Vayne's heir draws steel — then falters when the captain names her brother's secret war-debt. Betrayal cuts both ways. The relic waits. So does a choice.",
-                        "Claim or refuse the Ashblade",
+                        "Inside the vault, steel flashes before a word is spoken. Once the room goes quiet, the Company captain lays bare a secret war-debt signed by the heir's own brother. The heir stands cornered beside the open strongbox, waiting to see what you do.",
+                        "Fight through the vault guard (2 foes)",
                         new[]
                         {
-                            C("end_company", "Claim Ashblade — leave them to their war", "Pragmatic", "done",
+                            C("end_company", "Take the vault blade and leave them to settle it", "Pragmatic", "done",
                                 ending: "ash_company", weapon: "ashblade_of_wayrest", armor: "cuirass_of_wayrest_debt",
                                 title: "Ash-Broker", rep: -5),
-                            C("end_spare", "Spare the heir — take Court of Venom instead", "Mercy", "done",
+                            C("end_spare", "Let the heir walk and take the court blade instead", "Mercy", "done",
                                 ending: "ash_spare", weapon: "court_of_venom", armor: "formal_cloak_of_venom_court",
                                 title: "Quiet Arbiter", rep: 5),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("a3_vayne", "House of Cinders",
-                        "You bar the gate with Vayne steel. The captain laughs — then reveals their 'debt' was forged by Vayne's own kin to invite conquest. The heir knew. The relic is payment for silence.",
-                        "Face the heir's truth",
+                        "You hold the threshold until the collectors break. With his last breath, the captain laughs and drops a sealed deed: Vayne's own kin forged the debt to invite an occupation, and the heir knew all along. The relic was hush money.",
+                        "Defeat the Company's men (2 foes)",
                         new[]
                         {
-                            C("end_justice", "Expose the heir — seize Ashblade for the Bay", "Defiance", "done",
+                            C("end_justice", "Expose the heir and seize the relic for the Bay", "Defiance", "done",
                                 ending: "ash_justice", weapon: "ashblade_of_wayrest", armor: "buckler_of_broken_oaths",
                                 title: "Debtbreaker", rep: 8),
-                            C("end_mercy_v", "Burn the ledger — keep Court of Venom hidden", "Mercy", "done",
+                            C("end_mercy_v", "Burn the forged deed and bury the scandal", "Mercy", "done",
                                 ending: "ash_mercy", weapon: "court_of_venom", armor: "cloak_of_harbor_fog",
                                 title: "Ash-Silent", rep: 2),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("a3_truth", "What Fire Remembers",
-                        "The vault holds more than steel: names of towns marked for 'collection.' The Company and Vayne wrote the list together. You alone hold the pages now.",
-                        "Choose who inherits the ash",
+                        "Beside the steel sits a ledger listing half a dozen towns marked for quiet collection. House Vayne and the Ash-Crowned Company drew up the list together. With both sides exposed, the pages are yours to spend.",
+                        "Visit a Palace or Bank with the ledger",
                         new[]
                         {
-                            C("end_publish", "Publish the list — take Ashblade as proof", "Defiance", "done",
+                            C("end_publish", "Hand the list to the magistrates", "Defiance", "done",
                                 ending: "ash_truth", weapon: "ashblade_of_wayrest", armor: "helm_of_iliac_watch",
                                 title: "Witness of Ash", rep: 10),
-                            C("end_sell", "Sell silence to both — keep Venom close", "Pragmatic", "done",
+                            C("end_sell", "Sell your silence to both houses", "Pragmatic", "done",
                                 ending: "ash_sell", weapon: "court_of_venom", armor: "gauntlets_of_fair_coin",
                                 title: "Two-Faced Broker", rep: -8),
-                        }),
+                        },
+                        requiredBuilding: DFLocation.BuildingTypes.Palace,
+                        objectiveReadyToast: ""),
                 }
             };
         }
@@ -298,60 +318,69 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Hollow Vigil",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ItemDiscovery,
-                HookToast = "You find a cracked monastic seal — blood still dark in the grooves. A hollow order is calling.",
+                HookToast = "",
                 IntroStageId = "h1",
+                TalkRumorLine = "Strange thing, someone left a cracked monastic seal on the chapel steps this morning. Old Pelin markings, still dark with dried blood.",
+                TalkTopicCaption = "The cracked monastic seal",
+                TalkFollowUpReply = "The Vigil of Saint Pelin swore to watch a barrow and never leave their post. That was generations ago, yet travellers swear armoured figures still patrol the stones after dark. The priests won't touch the seal.",
+                TalkAcceptOption = "I'll see what the priests know.",
+                TalkAcceptReply = "Best bring silver or steel if you go near that crypt.",
+                TalkDeclineOption = "Leave old oaths to the dead.",
+                TalkDeclineReply = "Wise enough. Some doors were barred for a reason.",
+                TalkBuckets = new[] { OrganicTalkBucket.Temple, OrganicTalkBucket.GuildOrScholar, OrganicTalkBucket.StreetLocal },
                 Stages = new ModernQuestStage[]
                 {
                     S("h1", "Seal of Dust",
-                        "The seal names the Vigil of Saint Pelin — knights who swore to watch a barrow and never leave. Locals say the watch still walks. Something in the crypt answers when the seal is warm.",
-                        "Consult a Temple, then seek the barrow",
+                        "The cracked seal bears the crest of the Vigil of Saint Pelin, an order that vanished guarding a sealed barrow. Visit a temple to learn what the clergy still remember before you go looking for the crypt.",
+                        "Visit a Temple to ask about the Vigil",
                         new[]
                         {
-                            C("enter", "Enter the barrow at dusk", "Defiance", "h2"),
-                            C("ask", "Ask the chapel's last acolyte", "Press for Truth", "h2b"),
+                            C("enter", "Head straight for the barrow", "Defiance", "h2"),
+                            C("ask", "Press the youngest acolyte for the truth", "Press for Truth", "h2b"),
                         }, dungeon: true,
                         requiredBuilding: DFLocation.BuildingTypes.Temple,
-                        objectiveReadyToast: "Temple incense clings to the seal — the barrow path is clear."),
+                        objectiveReadyToast: ""),
                     S("h2", "Oath in the Dark",
-                        "A helmeted figure bars the inner gate — not mindless. It speaks of a broken vow and a hunger sealed beneath. It begs you to kill the 'saint's heart' before the order rises wrong.",
-                        "Choose the knight's plea",
+                        "Deep inside the barrow, an armoured knight bars the inner gate. Its voice is dry as parchment, yet clear: something hungrier sleeps beneath the crypt, and the order's vow is failing. It asks you to destroy the saint's heart before the seal breaks.",
+                        "Delve into a dungeon and cut through the dead (2 foes)",
                         new[]
                         {
-                            C("trust", "Trust the warden — descend deeper", "Mercy", "h3_warden"),
-                            C("strike", "Strike the warden down", "Defiance", "h3_strike"),
-                        }, combat: true, dungeon: true),
+                            C("trust", "Hear the knight out and descend deeper", "Mercy", "h3_warden"),
+                            C("strike", "Cut the knight down", "Defiance", "h3_strike"),
+                        }, combat: true, dungeon: true, requiresDungeon: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("h2b", "Last Candle",
-                        "The acolyte admits the Vigil bound a living saint to starve a worse thing. The 'monster' is the lock. Break it, and the barrow empties into the Bay.",
-                        "Return to the barrow with open eyes",
+                        "Away from the elders, the acolyte confesses. The Vigil bound a living saint inside the barrow to starve something far worse. The creature the knights warn outsiders about is actually the lock holding the crypt shut.",
+                        "Enter a dungeon to reach the barrow's seal",
                         new[]
                         {
-                            C("keep_lock", "Keep the lock — end the false hunt", "Mercy", "h3_warden"),
-                            C("break_lock", "Break the lock for power", "Pragmatic", "h3_strike"),
-                        }),
+                            C("keep_lock", "Leave the lock intact and end the hunt", "Mercy", "h3_warden"),
+                            C("break_lock", "Break the seal and claim what lies beneath", "Pragmatic", "h3_strike"),
+                        }, dungeon: true, requiresDungeon: true, objectiveReadyToast: ""),
                     S("h3_warden", "Dawn Below",
-                        "Together you reinforce the seal. The warden offers the Vigil's blade — or the barrow's heavier steel — then asks to be forgotten as a knight, not a beast.",
-                        "Accept a relic of the Vigil",
+                        "Together you mend the ward stones until the hum beneath the floor goes still. Before returning to the dark, the knight lays two old blades across the altar and asks only to be remembered as a soldier, not a ghost.",
+                        "Rest to let the ward settle",
                         new[]
                         {
-                            C("end_vigil", "Take Vigil of Saint Pelin", "Mercy", "done",
+                            C("end_vigil", "Take the knight's ceremonial blade", "Mercy", "done",
                                 ending: "vigil_kept", weapon: "vigil_of_saint_pelin", armor: "amulet_of_hollow_vigil",
                                 title: "Oathkeeper", rep: 6),
-                            C("end_barrow", "Take Barrow-Warden", "Pragmatic", "done",
+                            C("end_barrow", "Take the heavy barrow steel", "Pragmatic", "done",
                                 ending: "barrow_kept", weapon: "barrow_warden", armor: "bracer_of_barrow_dust",
                                 title: "Barrow Ally", rep: 3),
-                        }),
+                        },
+                        requireRest: true, objectiveReadyToast: ""),
                     S("h3_strike", "Hollow Victory",
-                        "The warden falls. Something older uncoils. You survive — barely — and the barrow's prizes are yours. The Bay will feel the leak for years.",
-                        "Claim what the dark leaves",
+                        "When the warden falls, the air in the crypt turns bitter and cold. Something ancient slips past the broken stones into the night. You walk out alive with the barrow's relics, though the coast will pay for what escaped.",
+                        "Fight your way out of the dark (3 foes)",
                         new[]
                         {
-                            C("end_ruin_v", "Claim Vigil — wear the guilt", "Defiance", "done",
+                            C("end_ruin_v", "Claim the order's blade and bear the blame", "Defiance", "done",
                                 ending: "vigil_broken", weapon: "vigil_of_saint_pelin", armor: "round_of_saint_pelin",
                                 title: "Vow-Slayer", rep: -6),
-                            C("end_ruin_b", "Claim Barrow-Warden — own the hunger", "Pragmatic", "done",
+                            C("end_ruin_b", "Claim the barrow blade and embrace what woke", "Pragmatic", "done",
                                 ending: "barrow_broken", weapon: "barrow_warden", armor: "pauldron_left_oathbound",
                                 title: "Hollow Heir", rep: -10),
-                        }, combat: true, dungeon: true),
+                        }, combat: true, dungeon: true, requiredFoes: 3, objectiveReadyToast: ""),
                 }
             };
         }
@@ -368,63 +397,71 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Pale Sovereign",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.ReputationMilestone,
-                HookToast = "A courier presses a wax-pale letter into your hand. The Ledger has noticed you.",
+                HookToast = "",
                 IntroStageId = "p1",
+                TalkRumorLine = "If someone hands you a letter sealed in pale wax, don't open it. Folks who get named in the Pale Ledger tend to vanish before the week is out.",
+                TalkTopicCaption = "The Pale Ledger",
+                TalkFollowUpReply = "They're debt-breakers, of a sort. They erase a debt by erasing the person who owes it, and their inquisitor, the Sovereign, never drops a trail. Word is someone in town already gave them a fresh name matching your description.",
+                TalkAcceptOption = "I'd rather meet them on my own terms.",
+                TalkAcceptReply = "Then watch your back on the roads. Their hunters don't announce themselves.",
+                TalkDeclineOption = "Sounds like tavern gossip.",
+                TalkDeclineReply = "Hope you're right. Still, check the locks tonight.",
+                TalkBuckets = new[] { OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.Tavern, OrganicTalkBucket.StreetLocal },
                 Stages = new ModernQuestStage[]
                 {
                     S("p1", "Ink Without Mercy",
-                        "The Pale Ledger erases debts by erasing debtors. Their inquisitor — the Sovereign — never loses a hunt. Your 'allies' in town already sold your route. Stand, or be filed under ash.",
-                        "Survive the first Ledger ambush",
+                        "The Pale Ledger has put a mark on your trail, and someone in town sold your route to their hunters. Clear out the thugs shadowing you before you decide whether to stand your ground or slip away.",
+                        "Survive the hunters on your trail (2 foes)",
                         new[]
                         {
-                            C("stand", "Stand and fight the hunters", "Defiance", "p2"),
-                            C("vanish", "Vanish into the alleys", "Pragmatic", "p2b"),
-                        }, combat: true),
+                            C("stand", "Hunt down whoever gave them your name", "Defiance", "p2"),
+                            C("vanish", "Go quiet and trace their safehouse", "Pragmatic", "p2b"),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("p2", "Names on Pale Paper",
-                        "You break the ambush. A dying hunter names your contact as the tipster. The Sovereign wants a winter-bound blade — or a storm-forged one — from your corpse either way.",
-                        "Ask around town, then confront the tipster",
+                        "One of the hunters carried a folded route slip naming a local tipster. Ask around town until you pin down who sold you out, then decide what to do with them.",
+                        "Ask locals to track down the tipster",
                         new[]
                         {
-                            C("execute", "End the tipster", "Defiance", "p3"),
-                            C("use", "Force them to bait the Sovereign", "Pragmatic", "p3"),
-                            C("forgive", "Spare them — find another way", "Mercy", "p3b"),
+                            C("execute", "Put an end to the tipster", "Defiance", "p3"),
+                            C("use", "Force them to lure the Sovereign out", "Pragmatic", "p3"),
+                            C("forgive", "Let them go and find another angle", "Mercy", "p3b"),
                         },
                         requireTalkNpc: true,
-                        objectiveReadyToast: "A nervous tipster's name surfaces — the Ledger's ink runs toward you."),
+                        objectiveReadyToast: ""),
                     S("p2b", "Cold Trail",
-                        "You slip the net. In a rain-slick warehouse you find cages of 'ledgered' folk and a map of the Sovereign's next purge. Your tipster's handwriting marks your inn.",
-                        "Rest at an inn, then turn the hunt",
+                        "Staying out of sight pays off. Behind a locked warehouse door you find holding cells and a ledger mapping the Sovereign's next sweep, with your own inn circled in ink. Get some rest and decide how to spring the counter.",
+                        "Rest and prepare your move",
                         new[]
                         {
-                            C("free", "Free the caged — announce war", "Mercy", "p3"),
-                            C("trap", "Turn the warehouse into a trap", "Pragmatic", "p3"),
+                            C("free", "Break the cells open and force a fight", "Mercy", "p3"),
+                            C("trap", "Rig the warehouse as an ambush", "Pragmatic", "p3"),
                         },
                         requireRest: true,
-                        objectiveReadyToast: "Dawn after restless sleep — the warehouse map burns in your mind."),
+                        objectiveReadyToast: ""),
                     S("p3", "Against the Ledger",
-                        "The Sovereign arrives like winter given a voice. Allies scatter. You are the only name left unchecked. The duel decides which blade leaves the field.",
-                        "Finish the Sovereign",
+                        "The Sovereign arrives after dark with hired steel at their heels. There is no talking your way out of the Ledger once your name is written. Cut through their retinue and settle the score.",
+                        "Defeat the Sovereign's retinue (3 foes)",
                         new[]
                         {
-                            C("end_winter", "Break them — claim Winter's Oath", "Defiance", "done",
+                            C("end_winter", "Take the frost-etched blade from the Sovereign", "Defiance", "done",
                                 ending: "pale_winter", weapon: "winters_oath", armor: "kite_of_the_pale_ledger",
                                 title: "Ledger-Bane", rep: 12),
-                            C("end_tempest", "Outlast them — claim Tempest's Reckoning", "Pragmatic", "done",
+                            C("end_tempest", "Take the storm-forged blade as your trophy", "Pragmatic", "done",
                                 ending: "pale_tempest", weapon: "tempests_reckoning", armor: "torc_of_tempest_claim",
                                 title: "Storm Debtor", rep: 8),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 3, objectiveReadyToast: ""),
                     S("p3b", "Borrowed Dawn",
-                        "Mercy buys a hidden route under the docks. The Sovereign still comes — fewer blades at your back, cleaner conscience. Choose your answer in steel.",
-                        "Final stand beneath the piers",
+                        "Sparing the tipster buys you a quiet route under the piers. The Sovereign still tracks you down, but with fewer blades at their back and no surprise left. Finish the fight beneath the docks.",
+                        "Win the final fight (2 foes)",
                         new[]
                         {
-                            C("end_winter_m", "Winter's Oath — mercy remembered", "Mercy", "done",
+                            C("end_winter_m", "Claim the frost-etched blade", "Mercy", "done",
                                 ending: "pale_winter_m", weapon: "winters_oath", armor: "helm_of_night_courier",
                                 title: "Pale Defiant", rep: 10),
-                            C("end_tempest_m", "Tempest's Reckoning — no more running", "Defiance", "done",
+                            C("end_tempest_m", "Claim the storm-forged blade", "Defiance", "done",
                                 ending: "pale_tempest_m", weapon: "tempests_reckoning", armor: "pauldron_right_ledger",
                                 title: "Unfiled", rep: 9),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                 }
             };
         }
@@ -441,60 +478,69 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Silence Beneath the Spire",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
-                HookToast = "Night air thins. A spire-shaped silence settles over the road — something below is listening.",
+                HookToast = "",
                 IntroStageId = "s1",
+                TalkRumorLine = "A mage-archivist came through here looking pale as chalk. Said their apprentice went down into a buried spire and hasn't come back up.",
+                TalkTopicCaption = "The missing apprentice",
+                TalkFollowUpReply = "They left half their notes at the local library. Talked about standing stones that drink sound right out of the air, and an apprentice's journal that stops mid-sentence. Nobody in the guild wants to go looking.",
+                TalkAcceptOption = "I'll check the library for those notes.",
+                TalkAcceptReply = "If the air goes dead quiet down there, turn around.",
+                TalkDeclineOption = "Mages can clean up their own messes.",
+                TalkDeclineReply = "Can't blame you. Half their expeditions end in smoke.",
+                TalkBuckets = new[] { OrganicTalkBucket.GuildOrScholar, OrganicTalkBucket.Temple, OrganicTalkBucket.StreetLocal },
                 Stages = new ModernQuestStage[]
                 {
                     S("s1", "Quiet Geometry",
-                        "Waystones hum when you pass. A mage-archivist claims a buried spire eats sound — and secrets. Their apprentice already went down. The notes stop mid-sentence.",
-                        "Visit a Library or Bookseller, then find the spire",
+                        "The archivist left sketches and partial notes behind in town. Visit a library or bookseller to piece together where the buried spire lies, then decide whose trail to trust.",
+                        "Visit a Library or Bookseller for the spire notes",
                         new[]
                         {
-                            C("follow_notes", "Follow the apprentice's notes", "Press for Truth", "s2"),
-                            C("trust_arch", "Trust the archivist's map", "Pragmatic", "s2b"),
+                            C("follow_notes", "Follow the apprentice's margin notes", "Press for Truth", "s2"),
+                            C("trust_arch", "Follow the archivist's official map", "Pragmatic", "s2b"),
                         }, dungeon: true,
                         requiredBuilding: DFLocation.BuildingTypes.Library,
-                        objectiveReadyToast: "Dusty shelves yield a spire sketch — the silence has an address."),
+                        objectiveReadyToast: ""),
                     S("s2", "Echo Without Voice",
-                        "Below, you find the apprentice alive — and wrong. They mouth words you hear in your skull: the archivist built the spire to bottle a god of silence. The apprentice wants it opened.",
-                        "Believe whom?",
+                        "In the buried halls you find the apprentice still breathing, though their lips move without sound and their words echo inside your skull. They claim the archivist built this vault to bottle an ancient power of silence, and they beg you to break it open.",
+                        "Explore a dungeon to reach the lower vault",
                         new[]
                         {
-                            C("believe_app", "Side with the apprentice", "Defiance", "s3_open"),
-                            C("believe_arch", "Drag them back to the archivist", "Pragmatic", "s3_seal"),
-                        }, dungeon: true),
+                            C("believe_app", "Trust the apprentice and break the vault", "Defiance", "s3_open"),
+                            C("believe_arch", "Refuse and drag the apprentice back", "Pragmatic", "s3_seal"),
+                        }, dungeon: true, requiresDungeon: true, objectiveReadyToast: ""),
                     S("s2b", "Archivist's Gift",
-                        "The map leads true — into a ritual circle still warm. The archivist waits above a chained figure that looks like the apprentice. 'Silence must have a throat,' they say.",
-                        "Interrupt the rite",
+                        "The archivist's map leads straight to a warm ritual circle where the apprentice sits bound in silver wire. The archivist turns calmly from the brazier: the vault needs a living voice to stay sealed, and the rite is nearly done.",
+                        "Reach a dungeon chamber and fight the guards (2 foes)",
                         new[]
                         {
-                            C("stop_rite", "Stop the rite", "Mercy", "s3_seal"),
-                            C("finish_rite", "Finish what they started", "Pragmatic", "s3_open"),
-                        }, combat: true, dungeon: true),
+                            C("stop_rite", "Cut the apprentice free and seal the vault yourself", "Mercy", "s3_seal"),
+                            C("finish_rite", "Let the archivist finish the binding", "Pragmatic", "s3_open"),
+                        }, combat: true, dungeon: true, requiresDungeon: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("s3_seal", "Sealed Hymn",
-                        "You bind the spire shut. The archivist either flees or falls. A violet-edged blade — or a darker claymore — answers the quiet you kept.",
-                        "Choose the spire's gift",
+                        "With the last ward pressed shut, normal sound rushes back into the stone corridor. The archivist's work lies broken on the floor, leaving two old relics resting beside the cold brazier.",
+                        "Rest and let the ringing in your ears fade",
                         new[]
                         {
-                            C("end_vesper", "Claim Vesper's Edge", "Mercy", "done",
+                            C("end_vesper", "Take the violet-edged blade", "Mercy", "done",
                                 ending: "spire_vesper", weapon: "vespers_edge", armor: "ring_of_vesper_ink",
                                 title: "Spire-Warden", rep: 7),
-                            C("end_oath_s", "Claim Oathbreaker", "Defiance", "done",
+                            C("end_oath_s", "Take the dark heavy blade", "Defiance", "done",
                                 ending: "spire_oath", weapon: "oathbreaker", armor: "mark_of_silent_spire",
                                 title: "Silence-Sworn", rep: 4),
-                        }),
+                        },
+                        requireRest: true, objectiveReadyToast: ""),
                     S("s3_open", "The Throat Opens",
-                        "Sound dies across a mile of night. You live. The Bay will whisper of what you freed. The blades left behind are payment — or warning.",
-                        "Take a relic from the open throat",
+                        "Sound dies across the stone passages in a single breathless wave. Something slips free into the dark while the vault's wards shatter around you. Fight clear of the ruins and claim what was left behind.",
+                        "Fight clear of the collapsing wards (2 foes)",
                         new[]
                         {
-                            C("end_vesper_o", "Vesper's Edge — keep one voice", "Pragmatic", "done",
+                            C("end_vesper_o", "Take the violet-edged blade", "Pragmatic", "done",
                                 ending: "spire_open_v", weapon: "vespers_edge", armor: "amulet_of_ash_crowned",
                                 title: "Last Echo", rep: -4),
-                            C("end_oath_o", "Oathbreaker — wear the quiet crime", "Defiance", "done",
+                            C("end_oath_o", "Take the dark heavy blade", "Defiance", "done",
                                 ending: "spire_open_o", weapon: "oathbreaker", armor: "ring_of_crimson_pact",
                                 title: "Throat-Opener", rep: -12),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                 }
             };
         }
@@ -511,73 +557,83 @@ namespace DaggerfallWorkshop.Game
                 Title = "Sands of the Red Pact",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.CombatMilestone,
-                HookToast = "A red-thread token appears among your spoils. The Pact has begun hunting you.",
+                HookToast = "",
                 IntroStageId = "r1",
+                TalkRumorLine = "Heard a coastal magistrate bought himself another year of life by trading names to the Red Pact. Desert killers don't forget a contract.",
+                TalkTopicCaption = "The Red Pact",
+                TalkFollowUpReply = "They tie a strip of red thread to a mark's belongings before they strike. Word is the judge handed over a fresh list of troublesome outsiders, and a hunter from the dunes was seen asking around the gates this morning.",
+                TalkAcceptOption = "I'll keep my eyes open for this hunter.",
+                TalkAcceptReply = "Don't wait for the second arrow. Their scouts work in pairs.",
+                TalkDeclineOption = "Desert politics don't concern me.",
+                TalkDeclineReply = "Just hope your name wasn't on that magistrate's parchment.",
+                TalkBuckets = new[] { OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.Tavern, OrganicTalkBucket.GuildOrScholar },
                 Stages = new ModernQuestStage[]
                 {
                     S("r1", "Thread on the Blade",
-                        "Desert assassins of the Red Pact mark magistrates and mercenaries alike. A corrupt coast judge sold your name to buy another year of life. Their hunter does not miss twice.",
-                        "Survive the hunter's first pass",
+                        "A corrupt coastal magistrate sold your name to the Red Pact to buy himself more time. Their hunters are already in the region. Deal with their scouts before deciding whether to confront the hunter head-on or trace them back to camp.",
+                        "Defeat the Pact's scouts (2 foes)",
                         new[]
                         {
-                            C("fight_h", "Face the hunter now", "Defiance", "r2"),
-                            C("track_h", "Track them back to the Pact", "Press for Truth", "r2b"),
-                        }, combat: true),
+                            C("fight_h", "Force a meeting with the hunter", "Defiance", "r2"),
+                            C("track_h", "Follow their trail back to camp", "Press for Truth", "r2b"),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("r2", "Sand and Sentence",
-                        "You wound the hunter. They offer a pact of their own: expose the magistrate, and the Red Pact calls off the hunt — if you also kill a witness who can hang them all.",
-                        "Visit the Palace or Bank, then answer the hunter",
+                        "Wounded and cornered, the hunter makes an offer: expose the magistrate at court and the Pact will cancel your contract, provided you also silence a witness who can link the Pact to the palace.",
+                        "Visit a Palace or Bank to check the magistrate's records",
                         new[]
                         {
-                            C("expose", "Expose the magistrate — spare the witness", "Mercy", "r3"),
-                            C("kill_w", "Kill the witness — buy the Pact's peace", "Pragmatic", "r3b"),
-                            C("refuse", "Refuse both — finish the hunter", "Defiance", "r3c"),
+                            C("expose", "Expose the magistrate and protect the witness", "Mercy", "r3"),
+                            C("kill_w", "Silence the witness to buy peace", "Pragmatic", "r3b"),
+                            C("refuse", "Refuse the deal and finish the hunter", "Defiance", "r3c"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Palace,
-                        objectiveReadyToast: "Palace clerks whisper the magistrate's route — the Pact waits on your answer."),
+                        objectiveReadyToast: ""),
                     S("r2b", "Camp of Red Thread",
-                        "You find the Pact's coastal camp. The magistrate's gold chests sit open. The hunter returns smiling: you walked into the second half of the trap on purpose — theirs, or yours?",
-                        "Flip the hunt",
+                        "Outside town, the Pact's coastal camp sits stocked with the magistrate's own silver chests. The hunter steps out of the brush with a tight smile: you walked straight into the trap, and now steel decides who leaves.",
+                        "Clear out the Pact's ambushers (2 foes)",
                         new[]
                         {
-                            C("burn_camp", "Burn the camp — free the marked", "Defiance", "r3"),
-                            C("deal_camp", "Deal: magistrate dies, you walk", "Pragmatic", "r3b"),
-                        }, combat: true),
+                            C("burn_camp", "Burn the camp and free the marked prisoners", "Defiance", "r3"),
+                            C("deal_camp", "Strike a deal: the magistrate falls, you walk", "Pragmatic", "r3b"),
+                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("r3", "Clear Horizon",
-                        "Truth spills into the harbor. The Pact loses face; the magistrate flees. Their saber — or a crimson katana — is left as apology or challenge.",
-                        "Claim the desert's answer",
+                        "Once the magistrate's ledgers hit the harbor, the judge flees before sundown and the Pact pulls its blades back to the dunes. A fine desert weapon lies wrapped in red cloth outside your door, half apology and half warning.",
+                        "Rest and let the harbor settle",
                         new[]
                         {
-                            C("end_sirocco", "Claim Sirocco's Bite", "Mercy", "done",
+                            C("end_sirocco", "Claim the curved desert saber", "Mercy", "done",
                                 ending: "pact_sirocco", weapon: "siroccos_bite", armor: "boots_of_salt_and_sand",
                                 title: "Sand-Cleared", rep: 9),
-                            C("end_crimson", "Claim Crimson Vow", "Defiance", "done",
+                            C("end_crimson", "Claim the crimson-wrapped katana", "Defiance", "done",
                                 ending: "pact_crimson", weapon: "crimson_vow", armor: "bracelet_of_red_pact",
                                 title: "Thread-Cutter", rep: 6),
-                        }),
+                        },
+                        requireRest: true, objectiveReadyToast: ""),
                     S("r3b", "Bought Quiet",
-                        "The witness falls. The Pact honors the coin of blood. You gain a legendary edge — and a rumor that never dries.",
-                        "Take the Pact's price",
+                        "The witness is gone, and the Pact keeps its word. Your name is struck from their parchment, and a wrapped weapon waits at the crossroads as payment for a job nobody will speak of aloud.",
+                        "Rest after closing the contract",
                         new[]
                         {
-                            C("end_sirocco_b", "Sirocco's Bite — ride out", "Pragmatic", "done",
+                            C("end_sirocco_b", "Take the curved saber and ride on", "Pragmatic", "done",
                                 ending: "pact_buy_s", weapon: "siroccos_bite", armor: "cloth_amulet_of_tide_luck",
                                 title: "Red Quiet", rep: -5),
-                            C("end_crimson_b", "Crimson Vow — keep the stain", "Pragmatic", "done",
+                            C("end_crimson_b", "Take the crimson katana and own the bargain", "Pragmatic", "done",
                                 ending: "pact_buy_c", weapon: "crimson_vow", armor: "gauntlets_of_quiet_knives",
                                 title: "Pact-Touched", rep: -7),
-                        }),
+                        },
+                        requireRest: true, objectiveReadyToast: ""),
                     S("r3c", "Hunter Hunted",
-                        "No deals. Steel in the dunes. When it ends, only one hunter still breathes — and the magistrate still owes someone. You choose which trophy sings of it.",
-                        "Claim victory steel",
+                        "No bargains and no middlemen. When the dust settles after the final clash, the Pact's best hunter is down and the magistrate's debt is dead with them. Take your pick from what they carried.",
+                        "Finish the hunter's last guards (3 foes)",
                         new[]
                         {
-                            C("end_sirocco_c", "Sirocco's Bite", "Defiance", "done",
+                            C("end_sirocco_c", "Take the curved desert saber", "Defiance", "done",
                                 ending: "pact_duel_s", weapon: "siroccos_bite", armor: "greaves_of_the_long_road",
                                 title: "Dune Duelist", rep: 5),
-                            C("end_crimson_c", "Crimson Vow", "Defiance", "done",
+                            C("end_crimson_c", "Take the crimson katana", "Defiance", "done",
                                 ending: "pact_duel_c", weapon: "crimson_vow", armor: "cuirass_of_carry_toll",
                                 title: "Red Victor", rep: 5),
-                        }, combat: true),
+                        }, combat: true, requiredFoes: 3, objectiveReadyToast: ""),
                 }
             };
         }

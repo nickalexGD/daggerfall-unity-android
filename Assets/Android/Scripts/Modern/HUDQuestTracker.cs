@@ -195,7 +195,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             if (string.IsNullOrEmpty(s)) return string.Empty;
             s = s.Replace('\n', ' ').Replace('\r', ' ');
-            return s.Length <= max ? s : s.Substring(0, max - 2) + "..";
+            if (s.Length <= max)
+                return s;
+            int cut = max - 2;
+            if (cut <= 0)
+                return "..";
+            string head = s.Substring(0, cut);
+            int lastSpace = head.LastIndexOf(' ');
+            if (lastSpace > 0)
+                head = head.Substring(0, lastSpace);
+            return head.TrimEnd() + "..";
         }
     }
 }

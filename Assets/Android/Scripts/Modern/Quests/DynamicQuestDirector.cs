@@ -32,9 +32,6 @@ namespace DaggerfallWorkshop.Game
         bool tavernHintShown;
         float lastArcHookRealtime = -999f;
         float lastRelicDropRealtime = -999f;
-        bool uiHooked;
-        string lastTalkWindowKey = string.Empty;
-
         struct RelicHook
         {
             public string ArcId;
@@ -90,7 +87,6 @@ namespace DaggerfallWorkshop.Game
             DaggerfallRestWindow.OnRestFinished -= DaggerfallRestWindow_OnRestFinished;
             EnemyDeath.OnEnemyDeath -= EnemyDeath_OnEnemyDeath;
             SaveLoadManager.OnLoad -= SaveLoadManager_OnLoad;
-            UnhookUi();
         }
 
         void Update()
@@ -102,7 +98,6 @@ namespace DaggerfallWorkshop.Game
             if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.EnableModernChronicleQuests)
                 return;
 
-            EnsureUiHook();
             EnsureStoreBound();
 
             if (Time.unscaledTime < nextPoll)
@@ -123,34 +118,46 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        void EnsureUiHook()
-        {
-            if (uiHooked || DaggerfallUI.UIManager == null)
-                return;
-            DaggerfallUI.UIManager.OnWindowChange += UIManager_OnWindowChange;
-            uiHooked = true;
-        }
-
-        void UnhookUi()
-        {
-            if (!uiHooked)
-                return;
-            if (DaggerfallUI.UIManager != null)
-                DaggerfallUI.UIManager.OnWindowChange -= UIManager_OnWindowChange;
-            uiHooked = false;
-        }
-
         #region Objective gating
+
+        /// <summary>
+        /// Combat-hint stages with no other gameplay requirement implicitly need foes (or a dungeon).
+        /// </summary>
+        public static void GetEffectiveCombatRequirements(ModernQuestStage stage, out int requiredFoes, out bool requiresDungeon)
+        {
+            requiredFoes = stage.RequiredFoes;
+            requiresDungeon = stage.RequiresDungeon;
+
+            bool hasOther = stage.RequiresDungeon
+                || stage.RequiredFoes > 0
+                || stage.RequiredBuilding != DFLocation.BuildingTypes.None
+                || stage.RequireAnyHouse
+                || stage.RequireTalkNpc
+                || stage.RequireRest;
+
+            if (stage.IsCombatHint && !hasOther)
+            {
+                if (stage.IsDungeonHint)
+                    requiresDungeon = true;
+                else
+                    requiredFoes = Mathf.Max(requiredFoes, 2);
+            }
+        }
 
         public static bool StageHasGameplayObjective(ModernQuestStage stage)
         {
-            return stage.RequiresDungeon
-                || stage.RequiredFoes > 0
+            int requiredFoes;
+            bool requiresDungeon;
+            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
+
+            return requiresDungeon
+                || requiredFoes > 0
                 || stage.RequiredBuilding != DFLocation.BuildingTypes.None
                 || stage.RequireAnyHouse
                 || stage.RequireNight
                 || stage.RequireTalkNpc
-                || stage.RequireRest;
+                || stage.RequireRest
+                || stage.IsCombatHint;
         }
 
         public static bool IsStageObjectiveMet(ModernQuestArcState arcState, ModernQuestStage stage)
@@ -160,15 +167,19 @@ namespace DaggerfallWorkshop.Game
             if (!StageHasGameplayObjective(stage))
                 return true;
 
-            if (stage.RequiresDungeon && !arcState.StageDungeonMet)
+            int requiredFoes;
+            bool requiresDungeon;
+            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
+
+            if (requiresDungeon && !arcState.StageDungeonMet)
                 return false;
 
-            if (stage.RequiredFoes > 0)
+            if (requiredFoes > 0)
             {
                 int slain = ModernQuestStateStore.Instance != null
                     ? ModernQuestStateStore.Instance.Data.EnemiesSlain
                     : 0;
-                if ((slain - arcState.StageFoesBaseline) < stage.RequiredFoes)
+                if ((slain - arcState.StageFoesBaseline) < requiredFoes)
                     return false;
             }
 
@@ -190,8 +201,13 @@ namespace DaggerfallWorkshop.Game
             if (!StageHasGameplayObjective(stage))
                 return string.Empty;
 
+            // When the objective is met, HUD shows the stage PinText via FormatLivePin.
             if (IsStageObjectiveMet(arcState, stage))
-                return "Open Quest Journal - Decision Ready";
+                return string.Empty;
+
+            int requiredFoes;
+            bool requiresDungeon;
+            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
 
             var parts = new List<string>(4);
 
@@ -208,25 +224,25 @@ namespace DaggerfallWorkshop.Game
             if (stage.RequireRest && !arcState.StageRestMet)
                 parts.Add("Rest");
 
-            if (stage.RequiresDungeon || stage.RequiredFoes > 0)
+            if (requiresDungeon || requiredFoes > 0)
             {
                 int slain = ModernQuestStateStore.Instance != null
                     ? ModernQuestStateStore.Instance.Data.EnemiesSlain
                     : 0;
                 int foesProgress = Mathf.Max(0, slain - arcState.StageFoesBaseline);
-                if (stage.RequiresDungeon && stage.RequiredFoes > 0)
+                if (requiresDungeon && requiredFoes > 0)
                 {
                     string delve = arcState.StageDungeonMet
                         ? "Dungeon entered"
                         : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage));
-                    parts.Add(string.Format("{0} and defeat {1}/{2} foes", delve, Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
+                    parts.Add(string.Format("{0} and defeat {1}/{2} foes", delve, Mathf.Min(foesProgress, requiredFoes), requiredFoes));
                 }
-                else if (stage.RequiresDungeon && !arcState.StageDungeonMet)
+                else if (requiresDungeon && !arcState.StageDungeonMet)
                 {
                     parts.Add(QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage)));
                 }
-                else if (stage.RequiredFoes > 0)
-                    parts.Add(string.Format("Defeat {0}/{1} foes", Mathf.Min(foesProgress, stage.RequiredFoes), stage.RequiredFoes));
+                else if (requiredFoes > 0)
+                    parts.Add(string.Format("Defeat {0}/{1} foes", Mathf.Min(foesProgress, requiredFoes), requiredFoes));
             }
 
             if (parts.Count == 0)
@@ -322,10 +338,9 @@ namespace DaggerfallWorkshop.Game
                 {
                     arcState.ObjectiveToastShown = true;
                     dirty = true;
-                    string toast = !string.IsNullOrEmpty(stage.ObjectiveReadyToast)
-                        ? stage.ObjectiveReadyToast
-                        : ("Quest Journal ready: " + def.Title);
-                    ModernQuestToast.Show(toast);
+                    // Story stages stay silent — only show an authored non-empty ready toast.
+                    if (!string.IsNullOrEmpty(stage.ObjectiveReadyToast))
+                        ModernQuestToast.Show(stage.ObjectiveReadyToast);
                     if (QuestPinStore.Instance != null)
                         QuestPinStore.Instance.RefreshModernPin();
                 }
@@ -426,7 +441,7 @@ namespace DaggerfallWorkshop.Game
             return (Time.unscaledTime - lastArcHookRealtime) >= ArcHookCooldownSeconds;
         }
 
-        /// <summary>Public entry used by City Happenings / Local Leads.</summary>
+        /// <summary>Public entry for diegetic world-find discovery prompts.</summary>
         public bool TryDiscoverArc(string arcId, string discoveryToast = null)
         {
             string prompt = discoveryToast;
@@ -435,16 +450,23 @@ namespace DaggerfallWorkshop.Game
                 ModernQuestArc def;
                 if (ModernQuestCatalog.TryGetArc(arcId, out def) && !string.IsNullOrEmpty(def.HookToast))
                     prompt = def.HookToast;
+                if (string.IsNullOrEmpty(prompt) && ModernQuestCatalog.TryGetArc(arcId, out def))
+                    prompt = def.Title;
             }
             return OfferArcDiscovery(arcId, prompt);
         }
 
-        /// <summary>Records a lead and opens an explicit accept/decline prompt — never silently starts an arc.</summary>
+        /// <summary>
+        /// Opens an explicit accept/decline discovery note — never silently starts an arc,
+        /// never adds to the Quest Journal until the player accepts.
+        /// </summary>
         public bool OfferArcDiscovery(string arcId, string promptBody)
         {
             if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
                 return false;
             if (IsArcStartedOrDone(arcId))
+                return false;
+            if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arcId))
                 return false;
             if (ModernQuestStateStore.Instance.HasTriggeredHook("offered_" + arcId))
                 return false;
@@ -455,43 +477,19 @@ namespace DaggerfallWorkshop.Game
             if (!ModernQuestCatalog.TryGetArc(arcId, out def))
                 return false;
 
-            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
+            // Mark offered only — lead_ / journal entry happens on explicit accept (BeginArc).
             ModernQuestStateStore.Instance.MarkHook("offered_" + arcId);
             ModernQuestStateStore.Instance.Save();
             lastArcHookRealtime = Time.unscaledTime;
 
             string body = !string.IsNullOrEmpty(promptBody) ? promptBody : def.HookToast;
             if (string.IsNullOrEmpty(body))
+                body = !string.IsNullOrEmpty(def.TalkRumorLine) ? def.TalkRumorLine : def.Title;
+            if (string.IsNullOrEmpty(body))
                 body = "Something in the Iliac Bay tugs at your attention.";
 
             if (DaggerfallUI.UIManager != null)
                 DaggerfallUI.UIManager.PushWindow(new ModernDiscoveryOfferWindow(DaggerfallUI.UIManager, arcId, body));
-            return true;
-        }
-
-        bool OfferTalkLeadDiscovery(string arcId)
-        {
-            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
-                return false;
-            if (IsArcStartedOrDone(arcId))
-                return false;
-            if (ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arcId))
-                return false;
-            if (!CanFireNewArcHook())
-                return false;
-
-            ModernQuestArc def;
-            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
-                return false;
-
-            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
-            ModernQuestStateStore.Instance.Save();
-            lastArcHookRealtime = Time.unscaledTime;
-
-            string title = string.IsNullOrEmpty(def.Title) ? arcId : def.Title;
-            ModernQuestToast.Show(string.Format(
-                "Rumor heard: {0} - check Local Leads or your Quest Journal.",
-                title));
             return true;
         }
 
@@ -695,70 +693,44 @@ namespace DaggerfallWorkshop.Game
 
             if (IsHouseBuilding(buildingType))
             {
-                if (!IsArcStartedOrDone("stolen_grimoire") && Random.value < 0.15f)
-                { OfferArcDiscovery("stolen_grimoire", null); return; }
-                if (!IsArcStartedOrDone("spirit_forge") && Random.value < 0.12f)
-                { OfferArcDiscovery("spirit_forge", null); return; }
-                if (!IsArcStartedOrDone("underground_pit") && Random.value < 0.1f)
-                { OfferArcDiscovery("underground_pit", null); return; }
-                if (!IsArcStartedOrDone("cursed_portrait") && Random.value < 0.12f)
-                { OfferArcDiscovery("cursed_portrait", null); return; }
-                if (!IsArcStartedOrDone("counterfeit_press") && Random.value < 0.1f)
-                { OfferArcDiscovery("counterfeit_press", null); return; }
-                if (!IsArcStartedOrDone("escaped_slime") && Random.value < 0.1f)
-                    OfferArcDiscovery("escaped_slime", null);
-            }
-        }
+                // Occasional unsuspecting interior finds (~12%), long cooldown via CanFireNewArcHook.
+                if (Random.value > 0.12f)
+                    return;
 
-        void TryTalkDiscovery()
-        {
-            // Rumor / talk can surface epic & medium arcs (missable if you never talk)
-            if (!CanFireNewArcHook())
-                return;
+                string[] houseLeads =
+                {
+                    "hollow_vigil",
+                    "stolen_grimoire",
+                    "spirit_forge",
+                    "underground_pit",
+                    "cursed_portrait",
+                    "counterfeit_press",
+                    "escaped_slime",
+                };
+                List<string> available = new List<string>(houseLeads.Length);
+                for (int i = 0; i < houseLeads.Length; i++)
+                {
+                    if (!IsArcStartedOrDone(houseLeads[i])
+                        && !ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + houseLeads[i]))
+                        available.Add(houseLeads[i]);
+                }
+                if (available.Count == 0)
+                    return;
 
-            if (!IsArcStartedOrDone("ash_crowned") && ModernQuestStateStore.Instance.Data.FirstTavernVisited)
-            {
-                OfferTalkLeadDiscovery("ash_crowned");
-                return;
+                string pick = available[Random.Range(0, available.Count)];
+                string prompt = null;
+                ModernQuestArc def;
+                if (ModernQuestCatalog.TryGetArc(pick, out def))
+                {
+                    if (!string.IsNullOrEmpty(def.TalkRumorLine))
+                        prompt = def.TalkRumorLine;
+                    else if (!string.IsNullOrEmpty(def.HookToast))
+                        prompt = def.HookToast;
+                    else
+                        prompt = "A quiet house holds something unfinished: " + def.Title + ".";
+                }
+                OfferArcDiscovery(pick, prompt);
             }
-            if (!IsArcStartedOrDone("bounty_on_a_ghost") && Random.value < 0.22f)
-            {
-                OfferTalkLeadDiscovery("bounty_on_a_ghost");
-                return;
-            }
-            if (!IsArcStartedOrDone("drowned_choir") && Random.value < 0.12f)
-            {
-                OfferTalkLeadDiscovery("drowned_choir");
-                return;
-            }
-            if (!IsArcStartedOrDone("pale_sovereign") && Random.value < 0.1f)
-            {
-                OfferTalkLeadDiscovery("pale_sovereign");
-                return;
-            }
-            if (!IsArcStartedOrDone("red_pact") && ModernQuestStateStore.Instance.Data.EnemiesSlain >= 4 && Random.value < 0.12f)
-            {
-                OfferTalkLeadDiscovery("red_pact");
-                return;
-            }
-            // Wave 2 talk hooks
-            if (!IsArcStartedOrDone("doppel_magistrate") && Random.value < 0.1f)
-            {
-                OfferTalkLeadDiscovery("doppel_magistrate");
-                return;
-            }
-            if (!IsArcStartedOrDone("haunted_lighthouse") && Random.value < 0.12f)
-            {
-                OfferTalkLeadDiscovery("haunted_lighthouse");
-                return;
-            }
-            if (!IsArcStartedOrDone("orc_banner") && Random.value < 0.1f)
-            {
-                OfferTalkLeadDiscovery("orc_banner");
-                return;
-            }
-            if (!IsArcStartedOrDone("runaway_noble") && Random.value < 0.14f)
-                OfferTalkLeadDiscovery("runaway_noble");
         }
 
         void TryRestDiscovery()
@@ -770,12 +742,8 @@ namespace DaggerfallWorkshop.Game
             if (!inTown && !inTavern)
                 return;
 
-            if (!IsArcStartedOrDone("ash_crowned") && inTavern)
-            {
-                OfferArcDiscovery("ash_crowned", null);
-                return;
-            }
-            if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.2f)
+            // Rest discoveries stay rare atmospheric finds — epic Talk arcs are conversation-first.
+            if (!IsArcStartedOrDone("moonlit_pack") && Random.value < 0.12f)
             {
                 OfferArcDiscovery("moonlit_pack", null);
                 return;
@@ -814,9 +782,9 @@ namespace DaggerfallWorkshop.Game
             lastRelicDropRealtime = Time.unscaledTime;
             ModernQuestStateStore.Instance.MarkHook("relic_" + pick.ArcId);
             string relicPrompt = string.Format(
-                "Strange relic: {0} - a sealed call from the deep. Will you answer it?",
+                "Among the spoils lies a {0}. Its markings tug at something unfinished.",
                 pick.RelicName);
-            ModernQuestToast.Show(relicPrompt);
+            // Diegetic discovery note only — no HUD toast spam.
             OfferArcDiscovery(pick.ArcId, relicPrompt);
         }
 
@@ -892,6 +860,14 @@ namespace DaggerfallWorkshop.Game
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.RefreshModernPin();
             }
+        }
+
+        /// <summary>
+        /// Satisfy RequireTalkNpc only after the player asks a topic and receives an answer.
+        /// </summary>
+        public void NotifyNpcTalkAnswered()
+        {
+            ApplyTalkToActiveStages();
         }
 
         void ApplyTalkToActiveStages()
@@ -1028,10 +1004,11 @@ namespace DaggerfallWorkshop.Game
             state.StageId = def.IntroStageId;
             ResetStageObjectiveTracking(state);
             ModernQuestStateStore.Instance.MarkHook(arcId);
+            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
             ModernQuestStateStore.Instance.Save();
             lastArcHookRealtime = Time.unscaledTime;
 
-            ModernQuestToast.Show(def.HookToast);
+            // Silent start — player already accepted in Talk or a discovery note.
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.PinModernObjective(
                     def.Title,
@@ -1074,7 +1051,10 @@ namespace DaggerfallWorkshop.Game
             if (StageHasGameplayObjective(stage) && !IsStageObjectiveMet(state, stage))
             {
                 string progress = FormatStageObjectiveProgress(state, stage);
-                ModernQuestToast.Show(progress + " — then return to the Quest Journal.");
+                if (!string.IsNullOrEmpty(progress))
+                    ModernQuestToast.Show(progress);
+                else if (!string.IsNullOrEmpty(stage.PinText))
+                    ModernQuestToast.Show(stage.PinText);
                 return;
             }
 
@@ -1098,7 +1078,6 @@ namespace DaggerfallWorkshop.Game
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
                 ApplyRep(choice.RepDelta);
                 ModernQuestStateStore.Instance.CompleteArc(arcId, choice.EndingId);
-                ModernQuestToast.Show("Quest Journal closed on this story — but the Bay remembers.");
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.ClearModernPin();
                 return;
@@ -1128,10 +1107,8 @@ namespace DaggerfallWorkshop.Game
                 {
                     arcState.ObjectiveToastShown = true;
                     ModernQuestStateStore.Instance.Save();
-                    string toast = !string.IsNullOrEmpty(nextStage.ObjectiveReadyToast)
-                        ? nextStage.ObjectiveReadyToast
-                        : ("Quest Journal updated: " + def.Title);
-                    ModernQuestToast.Show(toast);
+                    if (!string.IsNullOrEmpty(nextStage.ObjectiveReadyToast))
+                        ModernQuestToast.Show(nextStage.ObjectiveReadyToast);
                 }
             }
         }
@@ -1597,27 +1574,6 @@ namespace DaggerfallWorkshop.Game
             EvaluateStageObjectives();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
-        }
-
-        void UIManager_OnWindowChange(object sender, System.EventArgs e)
-        {
-            if (DaggerfallUI.UIManager == null)
-                return;
-            var top = DaggerfallUI.UIManager.TopWindow;
-            if (top is DaggerfallTalkWindow)
-            {
-                // Once per talk open
-                string key = "talk_" + Time.frameCount;
-                if (key == lastTalkWindowKey)
-                    return;
-                lastTalkWindowKey = key;
-
-                ApplyTalkToActiveStages();
-                TryTalkDiscovery();
-
-                if (CityHappeningsDirector.Instance != null)
-                    CityHappeningsDirector.Instance.NotifyNpcTalkOpened();
-            }
         }
 
         void SaveLoadManager_OnLoad(SaveData_v1 saveData)

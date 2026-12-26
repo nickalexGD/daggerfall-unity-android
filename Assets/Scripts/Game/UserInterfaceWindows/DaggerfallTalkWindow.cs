@@ -16,6 +16,7 @@ using System.Collections;
 using System.Collections.Generic;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
+using DaggerfallWorkshop.Game;
 
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
@@ -298,6 +299,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public override void OnPop()
         {
             base.OnPop();
+            OrganicTalkDiscovery.OnTalkClosed();
 
             controllerLegendWanted = false;
             if (controllerLegendBar != null)
@@ -368,6 +370,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 string oldTopic = listboxTopic.SelectedIndex >= 0 ? listboxTopic.SelectedItem : null;
                 if (selectedTalkOption == TalkOption.TellMeAbout)
                 {
+                    OrganicTalkDiscovery.EnsureFollowUpTopicsInjected();
                     SetListboxTopics(ref listboxTopic, TalkManager.Instance.ListTopicTellMeAbout);
                 }
                 else if (selectedTalkOption == TalkOption.WhereIs)
@@ -953,7 +956,35 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         protected virtual void SetListboxTopics(ref ListBox listboxTopic, List<TalkManager.ListItem> listTopic)
         {
-            listCurrentTopics = listTopic;
+            // Deduplicate captions while always preserving NavigationBack ("Previous List") rows.
+            // Keep listCurrentTopics index-aligned with the visual listbox.
+            List<TalkManager.ListItem> filtered = new List<TalkManager.ListItem>(listTopic != null ? listTopic.Count : 0);
+            HashSet<string> seenCaptions = new HashSet<string>();
+            if (listTopic != null)
+            {
+                for (int i = 0; i < listTopic.Count; i++)
+                {
+                    TalkManager.ListItem item = listTopic[i];
+                    if (item == null)
+                        continue;
+                    if (item.type == TalkManager.ListItemType.NavigationBack)
+                    {
+                        filtered.Add(item);
+                        continue;
+                    }
+                    string caption = item.caption;
+                    if (caption == null)
+                        caption = item.key ?? String.Empty;
+                    if (caption == String.Empty)
+                        caption = TextManager.Instance.GetLocalizedText("resolvingError");
+                    if (seenCaptions.Contains(caption))
+                        continue;
+                    seenCaptions.Add(caption);
+                    filtered.Add(item);
+                }
+            }
+            listCurrentTopics = filtered;
+            listTopic = filtered;
 
             listboxTopic.ClearItems();            
             for (int i = 0; i < listTopic.Count; i++)
@@ -1426,9 +1457,20 @@ namespace DaggerfallWorkshop.Game.UserInterface
             }
             else if (listItem.type == TalkManager.ListItemType.Item)
             {
-                string answer = TalkManager.Instance.GetAnswerText(listItem);
+                string answer;
+                bool customHandled = OrganicTalkDiscovery.TryHandleCustomTopic(listItem, out answer);
+                if (!customHandled)
+                {
+                    answer = TalkManager.Instance.GetAnswerText(listItem);
+                    if (DynamicQuestDirector.Instance != null)
+                        DynamicQuestDirector.Instance.NotifyNpcTalkAnswered();
+                    answer = OrganicTalkDiscovery.MaybeWeaveRumor(listItem, answer);
+                }
 
                 SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
+
+                if (customHandled || OrganicTalkDiscovery.HasPendingFollowUp)
+                    UpdateListboxTopic();
 
                 UpdateQuestion(listboxTopic.SelectedIndex); // and get new question text for textlabel
             }
@@ -1639,8 +1681,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 TalkManager.ListItem listItem = new TalkManager.ListItem();
                 listItem.questionType = TalkManager.QuestionType.Work;
                 string answer = TalkManager.Instance.GetAnswerText(listItem);
+                if (DynamicQuestDirector.Instance != null)
+                    DynamicQuestDirector.Instance.NotifyNpcTalkAnswered();
+                answer = OrganicTalkDiscovery.MaybeWeaveRumor(listItem, answer);
 
                 SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
+                if (OrganicTalkDiscovery.HasPendingFollowUp)
+                {
+                    // Surface the follow-up under Tell Me About so the player can pursue it.
+                    selectedTalkOption = TalkOption.TellMeAbout;
+                    SetTalkModeTellMeAbout();
+                }
             }
             else
             {
