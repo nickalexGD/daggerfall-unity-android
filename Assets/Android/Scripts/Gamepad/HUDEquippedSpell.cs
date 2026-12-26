@@ -16,12 +16,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
     {
         readonly TextLabel label = new TextLabel();
 
+        // Classic large HUD art height in native units (MAIN00I0.IMG).
+        const float LargeHudNativeHeight = 46f;
+        const float LabelHeight = 14f;
+
         public HUDEquippedSpell()
         {
             // Panel (not BaseScreenComponent) owns Components for child labels — same pattern as HUDVitals
-            HorizontalAlignment = HorizontalAlignment.Center;
+            HorizontalAlignment = HorizontalAlignment.None;
             VerticalAlignment = VerticalAlignment.None;
-            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.Position = Vector2.zero;
             label.TextColor = new Color(0.85f, 0.9f, 1f, 0.85f);
             label.ShadowColor = new Color(0, 0, 0, 0.6f);
             label.ShadowPosition = new Vector2(0.5f, 0.5f);
@@ -51,21 +56,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
             (int _, int cost) = FormulaHelper.CalculateTotalEffectCosts(settings.Effects, settings.TargetType, null, settings.MinimumCastingCost);
             label.Text = string.Format("{0}  ·  {1}", settings.Name, cost);
 
-            // Sit just above the bottom vitals / compass area
-            float y = NativeScreenHeight * 0.78f;
+            // 10-unit left margin, tucked near the bottom; when large HUD is docked, sit just above it.
+            float y = 182f;
             if (DaggerfallUnity.Settings.LargeHUD && DaggerfallUnity.Settings.LargeHUDDocked
-                && DaggerfallUI.Instance.DaggerfallHUD != null)
+                && DaggerfallUI.Instance != null && DaggerfallUI.Instance.DaggerfallHUD != null)
             {
-                y = NativeScreenHeight * 0.62f;
+                y = NativeScreenHeight - LargeHudNativeHeight - LabelHeight;
             }
-            Position = new Vector2(0, y);
-            Size = new Vector2(NativeScreenWidth, 16);
-            label.Size = Size;
-        }
 
-        float NativeScreenWidth
-        {
-            get { return 320f; }
+            Position = new Vector2(10f, y);
+            float textW = label.TextWidth > 0 ? label.TextWidth : 120f;
+            float textH = label.TextHeight > 0 ? label.TextHeight : LabelHeight;
+            Size = new Vector2(textW + 2f, Mathf.Max(LabelHeight, textH + 2f));
+            label.Position = Vector2.zero;
         }
 
         float NativeScreenHeight

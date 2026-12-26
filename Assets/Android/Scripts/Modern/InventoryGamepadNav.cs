@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Text;
 using UnityEngine;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.UserInterface;
@@ -23,9 +24,10 @@ namespace DaggerfallWorkshop.Game
         const float TriggerEdge = 0.45f;
 
         static readonly Color FocusGold = new Color(0.98f, 0.82f, 0.22f, 1f);
-        static readonly Color LegendBg = new Color(0.02f, 0.03f, 0.06f, 0.92f);
+        static readonly Color LegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color LegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
         static readonly Color LegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
-        static readonly Color BadgeBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+        static readonly Color HeaderText = new Color(0.96f, 0.93f, 0.82f, 1f);
 
         // Native 320x200 rects matching DaggerfallInventoryWindow tab / list layout
         static readonly Rect WeaponsArmorRect = new Rect(0, 0, 92, 10);
@@ -35,23 +37,32 @@ namespace DaggerfallWorkshop.Game
         static readonly Rect LocalListRect = new Rect(163, 48, 59, 152);
         static readonly Rect RemoteListRect = new Rect(261, 48, 59, 152);
 
+        // Condition thresholds matching ItemMacroDataSource (%qua).
+        static readonly int[] ConditionThresholds = { 1, 5, 15, 40, 60, 75, 91, 101 };
+        static readonly string[] ConditionLabels =
+        {
+            "Broken", "Useless", "Battered", "Worn", "Used", "Slightly Used", "Almost New", "New"
+        };
+
         static float nextNavTime;
         static int heldDx;
         static int heldDy;
         static bool prevLeftTrigger;
         static bool prevRightTrigger;
         static bool focusRemote;
-        static Panel compareStrip;
-        static TextLabel compareLabel;
         static Button sendToWagonBtn;
         static Panel legendBar;
+        static Panel legendAccent;
         static TextLabel legendLabel;
         static Panel tabHighlight;
         static Panel paneHighlight;
+        static Panel headerBar;
+        static Panel headerAccent;
         static Panel ltBadge;
         static TextLabel ltBadgeLabel;
         static Panel rtBadge;
         static TextLabel rtBadgeLabel;
+        static TextLabel headerItemLabel;
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
@@ -71,7 +82,6 @@ namespace DaggerfallWorkshop.Game
             if (!gamepadActive)
             {
                 SuppressVirtualCursor = false;
-                HideCompare(window);
                 HideGamepadOverlays();
                 ItemListScroller touchLocal = window.ModernLocalScroller;
                 ItemListScroller touchRemote = window.ModernRemoteScroller;
@@ -125,10 +135,9 @@ namespace DaggerfallWorkshop.Game
             HandleTabCycle(window);
             HandleGridNavigate(window, local, remote, focused);
             HandleActions(window, local, remote, focused);
-            UpdateCompareStrip(window, focused != null ? focused.SelectedItem : null);
             UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
             UpdateTabAndPaneHighlights(window, focused == local);
-            UpdateTabBadges(window);
+            UpdateTopHeader(window, focused != null ? focused.SelectedItem : null);
             UpdateLegend(window, focused == local);
         }
 
@@ -141,8 +150,6 @@ namespace DaggerfallWorkshop.Game
             prevLeftTrigger = prevRightTrigger = false;
             boundWindow = null;
             seededForBoundWindow = false;
-            if (compareStrip != null)
-                compareStrip.Enabled = false;
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
             HideGamepadOverlays();
@@ -325,60 +332,6 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void UpdateCompareStrip(DaggerfallInventoryWindow window, DaggerfallUnityItem highlighted)
-        {
-            if (!DaggerfallUnity.Settings.EnableGearStatCompare)
-            {
-                HideCompare(window);
-                return;
-            }
-
-            EnsureCompareStrip(window);
-
-            string text;
-            Color tint;
-            if (!InventoryGearCompare.TryBuildCompareText(highlighted, out text, out tint))
-            {
-                compareStrip.Enabled = false;
-                return;
-            }
-
-            compareStrip.Enabled = true;
-            compareLabel.Text = text;
-            compareLabel.TextColor = tint;
-        }
-
-        static void EnsureCompareStrip(DaggerfallInventoryWindow window)
-        {
-            if (compareStrip != null)
-                return;
-
-            compareStrip = new Panel
-            {
-                Position = new Vector2(4, 176),
-                Size = new Vector2(210, 12),
-                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
-            };
-            compareLabel = new TextLabel
-            {
-                Position = new Vector2(3, 1),
-                Size = new Vector2(204, 10),
-                TextScale = 0.65f,
-                TextColor = new Color(0.92f, 0.94f, 0.88f),
-                ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.Left
-            };
-            compareStrip.Components.Add(compareLabel);
-            window.ModernNativePanel.Components.Add(compareStrip);
-            compareStrip.Enabled = false;
-        }
-
-        static void HideCompare(DaggerfallInventoryWindow window)
-        {
-            if (compareStrip != null)
-                compareStrip.Enabled = false;
-        }
-
         static void UpdateSendToWagonButton(DaggerfallInventoryWindow window, DaggerfallUnityItem item, bool isLocal)
         {
             EnsureSendToWagonButton(window);
@@ -444,13 +397,6 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void UpdateTabBadges(DaggerfallInventoryWindow window)
-        {
-            EnsureNativeOverlays(window);
-            EnsureLetterboxBadges(window);
-            ApplyLetterboxBadgeLayout(window);
-        }
-
         static void EnsureNativeOverlays(DaggerfallInventoryWindow window)
         {
             if (window == null || window.ModernNativePanel == null)
@@ -483,128 +429,267 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void EnsureLetterboxBadges(DaggerfallInventoryWindow window)
+        static void UpdateTopHeader(DaggerfallInventoryWindow window, DaggerfallUnityItem item)
+        {
+            EnsureTopHeader(window);
+            ApplyTopHeaderLayout(window, item);
+        }
+
+        static void EnsureTopHeader(DaggerfallInventoryWindow window)
         {
             if (window == null || window.ParentPanel == null)
                 return;
 
-            // Badges live on ParentPanel in the top letterbox — recreate if parent changed.
-            if (ltBadge != null && ltBadge.Parent == window.ParentPanel
-                && rtBadge != null && rtBadge.Parent == window.ParentPanel)
+            if (headerBar != null && headerBar.Parent == window.ParentPanel
+                && ltBadge != null && ltBadge.Parent == headerBar
+                && rtBadge != null && rtBadge.Parent == headerBar
+                && headerItemLabel != null)
                 return;
 
-            RemoveFromParent(ltBadge);
-            RemoveFromParent(rtBadge);
+            RemoveFromParent(headerBar);
+            headerBar = null;
+            headerAccent = null;
             ltBadge = null;
             ltBadgeLabel = null;
             rtBadge = null;
             rtBadgeLabel = null;
+            headerItemLabel = null;
+
+            headerBar = new Panel
+            {
+                BackgroundColor = LegendBg,
+                Enabled = false,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+
+            headerAccent = new Panel
+            {
+                BackgroundColor = LegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            headerBar.Components.Add(headerAccent);
 
             ltBadge = new Panel
             {
-                BackgroundColor = BadgeBg,
-                Enabled = false
+                BackgroundColor = new Color(0.10f, 0.10f, 0.13f, 1f),
+                Enabled = true
             };
             ltBadge.Outline.Enabled = true;
             ltBadge.Outline.Color = FocusGold;
             ltBadgeLabel = new TextLabel
             {
                 Position = Vector2.zero,
-                TextScale = 0.7f,
+                TextScale = 1.0f,
                 TextColor = FocusGold,
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
                 Text = "[LT]"
             };
             ltBadge.Components.Add(ltBadgeLabel);
-            window.ParentPanel.Components.Add(ltBadge);
+            headerBar.Components.Add(ltBadge);
 
             rtBadge = new Panel
             {
-                BackgroundColor = BadgeBg,
-                Enabled = false
+                BackgroundColor = new Color(0.10f, 0.10f, 0.13f, 1f),
+                Enabled = true
             };
             rtBadge.Outline.Enabled = true;
             rtBadge.Outline.Color = FocusGold;
             rtBadgeLabel = new TextLabel
             {
                 Position = Vector2.zero,
-                TextScale = 0.7f,
+                TextScale = 1.0f,
                 TextColor = FocusGold,
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
                 Text = "[RT]"
             };
             rtBadge.Components.Add(rtBadgeLabel);
-            window.ParentPanel.Components.Add(rtBadge);
+            headerBar.Components.Add(rtBadge);
+
+            headerItemLabel = new TextLabel
+            {
+                TextColor = HeaderText,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center,
+                TextScale = 1.0f,
+                Text = string.Empty
+            };
+            headerBar.Components.Add(headerItemLabel);
+
+            window.ParentPanel.Components.Add(headerBar);
         }
 
         /// <summary>
-        /// Place [LT]/[RT] in the top letterbox strip just above NativePanel,
-        /// aligned to its left/right edges. Hide when there is no top letterbox
-        /// (folded 16:10 fills the screen) so badges never cover accessory slots.
+        /// Full-width opaque top letterbox header: [LT] · item readout · [RT].
+        /// Only shown when letterboxAbove >= 14 (unfolded 4:3 Fold 8).
         /// </summary>
-        static void ApplyLetterboxBadgeLayout(DaggerfallInventoryWindow window)
+        static void ApplyTopHeaderLayout(DaggerfallInventoryWindow window, DaggerfallUnityItem item)
         {
-            if (ltBadge == null || rtBadge == null || window == null
-                || window.ParentPanel == null || window.ModernNativePanel == null)
+            if (headerBar == null || window == null || window.ParentPanel == null)
                 return;
 
             float letterboxAbove = GetLetterboxAboveNative(window);
             const float minTopLetterbox = 14f;
             if (letterboxAbove < minTopLetterbox)
             {
-                ltBadge.Enabled = false;
-                rtBadge.Enabled = false;
+                headerBar.Enabled = false;
                 return;
+            }
+
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = window.ParentPanel.Rectangle.width;
+
+            headerBar.Enabled = true;
+            headerBar.HorizontalAlignment = HorizontalAlignment.None;
+            headerBar.VerticalAlignment = VerticalAlignment.None;
+            headerBar.Position = new Vector2(0f, 0f);
+            headerBar.Size = new Vector2(parentW, letterboxAbove);
+            headerBar.BackgroundColor = LegendBg;
+
+            // Subtle 2px warm gold bottom border.
+            float accentH = Mathf.Clamp(letterboxAbove * 0.08f, 1.5f, 2f);
+            if (headerAccent != null)
+            {
+                headerAccent.Position = new Vector2(0f, letterboxAbove - accentH);
+                headerAccent.Size = new Vector2(parentW, accentH);
+                headerAccent.BackgroundColor = LegendGold;
             }
 
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
-            float sy = Mathf.Max(1f, nativeScale.y);
 
-            float badgeW = Mathf.Clamp(28f * sx * 0.55f, 36f, 72f);
-            float badgeH = Mathf.Clamp(10f * sy * 0.7f, 14f, 28f);
-            if (badgeH + 2f > letterboxAbove)
-                badgeH = Mathf.Max(12f, letterboxAbove - 2f);
+            float badgeW = Mathf.Clamp(42f * sx * 0.35f, 48f, 90f);
+            float badgeH = Mathf.Clamp(letterboxAbove - 6f, 16f, letterboxAbove - 4f);
+            float badgeY = Mathf.Max(2f, (letterboxAbove - badgeH) * 0.5f);
+            float badgePad = Mathf.Max(6f, 8f * sx * 0.25f);
+            float textScale = Mathf.Clamp(0.95f * sx * 0.45f, 1.0f, 1.85f);
 
-            float textScale = Mathf.Clamp(0.7f * sx * 0.55f, 0.85f, 1.6f);
+            if (ltBadge != null && ltBadgeLabel != null)
+            {
+                ltBadge.Position = new Vector2(badgePad, badgeY);
+                ltBadge.Size = new Vector2(badgeW, badgeH);
+                ltBadgeLabel.Text = "[LT]";
+                ltBadgeLabel.Position = Vector2.zero;
+                ltBadgeLabel.Size = ltBadge.Size;
+                ltBadgeLabel.TextScale = textScale;
+            }
 
-            Rect parentR = window.ParentPanel.Rectangle;
-            Rect nativeR = window.ModernNativePanel.Rectangle;
-            float leftX = nativeR.xMin - parentR.xMin;
-            float rightX = nativeR.xMax - parentR.xMin - badgeW;
-            float y = (nativeR.yMin - parentR.yMin) - badgeH - 1f;
-            if (y < 0f)
-                y = Mathf.Max(0f, (letterboxAbove - badgeH) * 0.5f);
+            if (rtBadge != null && rtBadgeLabel != null)
+            {
+                rtBadge.Position = new Vector2(parentW - badgePad - badgeW, badgeY);
+                rtBadge.Size = new Vector2(badgeW, badgeH);
+                rtBadgeLabel.Text = "[RT]";
+                rtBadgeLabel.Position = Vector2.zero;
+                rtBadgeLabel.Size = rtBadge.Size;
+                rtBadgeLabel.TextScale = textScale;
+            }
 
-            ltBadge.Enabled = true;
-            ltBadge.HorizontalAlignment = HorizontalAlignment.None;
-            ltBadge.VerticalAlignment = VerticalAlignment.None;
-            ltBadge.Position = new Vector2(leftX, y);
-            ltBadge.Size = new Vector2(badgeW, badgeH);
-            ltBadgeLabel.Text = "[LT]";
-            ltBadgeLabel.Position = Vector2.zero;
-            ltBadgeLabel.Size = ltBadge.Size;
-            ltBadgeLabel.TextScale = textScale;
+            if (headerItemLabel != null)
+            {
+                float centerX = badgePad + badgeW + 8f;
+                float centerW = Mathf.Max(8f, parentW - centerX - badgePad - badgeW - 8f);
+                headerItemLabel.HorizontalAlignment = HorizontalAlignment.None;
+                headerItemLabel.VerticalAlignment = VerticalAlignment.None;
+                headerItemLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+                headerItemLabel.Position = new Vector2(centerX, Mathf.Max(1f, (letterboxAbove - badgeH) * 0.5f));
+                headerItemLabel.Size = new Vector2(centerW, badgeH);
+                headerItemLabel.TextScale = Mathf.Clamp(textScale * 0.92f, 0.95f, 1.7f);
+                headerItemLabel.TextColor = HeaderText;
+                headerItemLabel.Text = BuildItemHeaderText(item);
+            }
+        }
 
-            rtBadge.Enabled = true;
-            rtBadge.HorizontalAlignment = HorizontalAlignment.None;
-            rtBadge.VerticalAlignment = VerticalAlignment.None;
-            rtBadge.Position = new Vector2(rightX, y);
-            rtBadge.Size = new Vector2(badgeW, badgeH);
-            rtBadgeLabel.Text = "[RT]";
-            rtBadgeLabel.Position = Vector2.zero;
-            rtBadgeLabel.Size = rtBadge.Size;
-            rtBadgeLabel.TextScale = textScale;
+        static string BuildItemHeaderText(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return string.Empty;
+
+            var sb = new StringBuilder(96);
+            string name = item.LongName ?? item.shortName ?? "Item";
+            sb.Append(name);
+
+            if (item.ItemGroup == ItemGroups.Weapons)
+            {
+                int matMod = item.GetWeaponMaterialModifier();
+                int dMin = item.GetBaseDamageMin() + matMod;
+                int dMax = item.GetBaseDamageMax() + matMod;
+                sb.Append("   ·   Dmg ").Append(dMin).Append('-').Append(dMax);
+            }
+            else if (item.ItemGroup == ItemGroups.Armor)
+            {
+                sb.Append("   ·   AR ").Append(item.GetMaterialArmorValue());
+            }
+
+            float wt = item.weightInKg * Mathf.Max(1, item.stackCount);
+            sb.Append("   ·   Wt ").Append(wt.ToString(wt % 1f == 0f ? "0" : "0.##")).Append("kg");
+
+            string mat = GetMaterialName(item);
+            if (!string.IsNullOrEmpty(mat))
+                sb.Append("   ·   ").Append(mat);
+
+            int gold = item.value * Mathf.Max(1, item.stackCount);
+            sb.Append("   ·   ").Append(gold).Append('g');
+
+            string cond = GetConditionLabel(item);
+            if (!string.IsNullOrEmpty(cond))
+                sb.Append("   ·   ").Append(cond);
+
+            return sb.ToString();
+        }
+
+        static string GetMaterialName(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return string.Empty;
+            try
+            {
+                if (item.ItemGroup == ItemGroups.Weapons)
+                {
+                    if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.TextProvider != null)
+                        return DaggerfallUnity.Instance.TextProvider.GetWeaponMaterialName((WeaponMaterialTypes)item.NativeMaterialValue);
+                    return ((WeaponMaterialTypes)item.NativeMaterialValue).ToString().Replace('_', ' ');
+                }
+                if (item.ItemGroup == ItemGroups.Armor)
+                {
+                    if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.TextProvider != null)
+                        return DaggerfallUnity.Instance.TextProvider.GetArmorMaterialName((ArmorMaterialTypes)item.NativeMaterialValue);
+                    return ((ArmorMaterialTypes)item.NativeMaterialValue).ToString().Replace('_', ' ');
+                }
+            }
+            catch
+            {
+                return string.Empty;
+            }
+            return string.Empty;
+        }
+
+        static string GetConditionLabel(DaggerfallUnityItem item)
+        {
+            if (item == null || item.maxCondition <= 0 || item.currentCondition > item.maxCondition)
+                return string.Empty;
+
+            int pct = item.ConditionPercentage;
+            int i = 0;
+            while (i < ConditionThresholds.Length - 1 && pct > ConditionThresholds[i])
+                i++;
+            if (i >= 0 && i < ConditionLabels.Length)
+                return ConditionLabels[i];
+            return string.Empty;
         }
 
         static void HideGamepadOverlays()
         {
             if (tabHighlight != null) tabHighlight.Enabled = false;
             if (paneHighlight != null) paneHighlight.Enabled = false;
-            if (ltBadge != null) ltBadge.Enabled = false;
-            if (rtBadge != null) rtBadge.Enabled = false;
+            if (headerBar != null) headerBar.Enabled = false;
             if (legendBar != null) legendBar.Enabled = false;
         }
 
@@ -619,11 +704,11 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             bool lootOpen = window.ModernHasRemoteItems;
-            string xAction = (!lootOpen || localFocused) ? "X Drop" : "X Loot All";
+            string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
             bool wagon = WagonQuickTransfer.CanAccessWagon(window);
-            string yPart = wagon ? " | Y Wagon" : string.Empty;
-            legendLabel.Text = "D-Pad Move | LT/RT Tabs | LB/RB Column | A Equip/Take | "
-                + xAction + yPart + " | B Close";
+            string yPart = wagon ? "    [Y] Wagon" : string.Empty;
+            legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
+                + xAction + yPart + "    [B] Close";
         }
 
         static void EnsureLegend(DaggerfallInventoryWindow window)
@@ -643,18 +728,26 @@ namespace DaggerfallWorkshop.Game
             legendBar = new Panel
             {
                 BackgroundColor = LegendBg,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
                 Position = Vector2.zero
             };
-            legendBar.Outline.Enabled = true;
-            legendBar.Outline.Color = new Color(0.85f, 0.72f, 0.28f, 0.9f);
+            legendAccent = new Panel
+            {
+                BackgroundColor = LegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero
+            };
+            legendBar.Components.Add(legendAccent);
             legendLabel = new TextLabel
             {
                 TextColor = LegendText,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Text = "D-Pad Move | LT/RT Tabs | LB/RB Column | A Equip/Take | X Drop | B Close"
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center,
+                Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] Drop    [B] Close"
             };
             legendBar.Components.Add(legendLabel);
             window.ParentPanel.Components.Add(legendBar);
@@ -662,9 +755,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// ParentPanel is screen pixels; NativePanel is 320x200 with ScaleToFit.
-        /// Bake NativePanel.LocalScale into Size/TextScale (PR #57 UniversalMenuGamepadNav pattern)
-        /// and prefer the vertical letterbox under NativePanel so the bar never covers items.
+        /// Fill the entire bottom letterbox edge-to-edge with a solid opaque legend bar.
         /// </summary>
         static void ApplyLegendLayout(DaggerfallInventoryWindow window)
         {
@@ -672,7 +763,6 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             float letterboxBelow = GetLetterboxBelowNative(window);
-            // Folded 16:10 has no bottom letterbox — never cover the item grid / Exit button.
             const float minBottomLetterbox = 18f;
             if (letterboxBelow < minBottomLetterbox)
             {
@@ -680,45 +770,45 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            Vector2 nativeScale = GetNativeScreenScale(window);
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float sy = Mathf.Max(1f, nativeScale.y);
-
-            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float nativeH = unfolded ? 14f : 12f;
-            float nativeW = unfolded ? 300f : 310f;
-            float nativeTextScale = unfolded ? 0.72f : 0.64f;
-
-            float barH = nativeH * sy;
-            float barW = nativeW * sx;
-            float textScale = nativeTextScale * sx;
-
-            const float letterboxPad = 4f;
-            if (letterboxBelow < barH + letterboxPad)
-            {
-                float compactH = Mathf.Min(barH, letterboxBelow - letterboxPad);
-                compactH = Mathf.Clamp(compactH, 14f, barH);
-                float shrink = compactH / Mathf.Max(1f, barH);
-                barH = compactH;
-                textScale *= Mathf.Clamp(shrink, 0.45f, 1f);
-            }
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel != null
+                ? window.ModernNativePanel.Rectangle
+                : parentR;
 
             float parentW = window.ParentPanel.Size.x;
-            if (parentW > 8f)
-                barW = Mathf.Min(barW, parentW - 8f);
+            if (parentW < 8f)
+                parentW = parentR.width;
 
-            float padX = Mathf.Max(4f, 4f * sx * 0.4f);
-            float padY = Mathf.Max(2f, barH * 0.12f);
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
 
             legendBar.Enabled = true;
-            legendBar.Size = new Vector2(barW, barH);
-            legendBar.HorizontalAlignment = HorizontalAlignment.Center;
-            legendBar.VerticalAlignment = VerticalAlignment.Bottom;
-            legendBar.Position = Vector2.zero;
+            legendBar.BackgroundColor = LegendBg;
+            legendBar.HorizontalAlignment = HorizontalAlignment.None;
+            legendBar.VerticalAlignment = VerticalAlignment.None;
+            legendBar.Position = new Vector2(0f, barY);
+            legendBar.Size = new Vector2(parentW, barH);
 
-            legendLabel.Position = new Vector2(padX, padY);
-            legendLabel.Size = new Vector2(Mathf.Max(8f, barW - padX * 2f), Mathf.Max(8f, barH - padY * 2f));
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            if (legendAccent != null)
+            {
+                legendAccent.Position = new Vector2(0f, 0f);
+                legendAccent.Size = new Vector2(parentW, accentH);
+                legendAccent.BackgroundColor = LegendGold;
+            }
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float textScale = Mathf.Clamp(0.72f * sx * 0.55f, 0.9f, 1.7f);
+
+            float padX = Mathf.Max(6f, 8f * sx * 0.3f);
+            legendLabel.HorizontalAlignment = HorizontalAlignment.None;
+            legendLabel.VerticalAlignment = VerticalAlignment.None;
+            legendLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+            legendLabel.Position = new Vector2(padX, accentH);
+            legendLabel.Size = new Vector2(Mathf.Max(8f, parentW - padX * 2f), Mathf.Max(8f, barH - accentH));
             legendLabel.TextScale = textScale;
+            legendLabel.TextColor = LegendText;
         }
 
         static Vector2 GetNativeScreenScale(DaggerfallInventoryWindow window)
@@ -782,20 +872,24 @@ namespace DaggerfallWorkshop.Game
         {
             RemoveFromParent(legendBar);
             legendBar = null;
+            legendAccent = null;
             legendLabel = null;
+
+            RemoveFromParent(headerBar);
+            headerBar = null;
+            headerAccent = null;
+            ltBadge = null;
+            ltBadgeLabel = null;
+            rtBadge = null;
+            rtBadgeLabel = null;
+            headerItemLabel = null;
 
             // Native overlays are tied to a specific inventory NativePanel — drop them on close
             // so the next open recreates them on the live panel.
             RemoveFromParent(tabHighlight);
             RemoveFromParent(paneHighlight);
-            RemoveFromParent(ltBadge);
-            RemoveFromParent(rtBadge);
             tabHighlight = null;
             paneHighlight = null;
-            ltBadge = null;
-            ltBadgeLabel = null;
-            rtBadge = null;
-            rtBadgeLabel = null;
         }
     }
 

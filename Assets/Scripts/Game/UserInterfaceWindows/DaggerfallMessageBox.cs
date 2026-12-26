@@ -52,8 +52,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         float textScale = 1.0f;
 
         // Controller hint under parchment ("[A] Continue") — ASCII for DFU bitmap fonts
+        Panel controllerPromptBar;
+        Panel controllerPromptAccent;
         TextLabel controllerPromptLabel;
         bool controllerPromptAdded;
+        static readonly Color ControllerPromptBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color ControllerPromptGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
 
         /// <summary>
         /// Change the scale of text inside message box.
@@ -394,6 +398,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!show)
             {
+                if (controllerPromptBar != null)
+                    controllerPromptBar.Enabled = false;
                 if (controllerPromptLabel != null)
                     controllerPromptLabel.Enabled = false;
                 return;
@@ -401,46 +407,69 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!controllerPromptAdded)
             {
-                // ParentPanel is raw screen pixels (LocalScale ~ 1). Native 160x12 / 0.85
-                // TextScale would render microscopic on Fold-class resolutions — scale in
-                // ApplyControllerPromptLayout using NativePanel.LocalScale each Update.
+                // Solid opaque full-width bar in the bottom letterbox on ParentPanel.
+                controllerPromptBar = new Panel
+                {
+                    BackgroundColor = ControllerPromptBg,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Enabled = false
+                };
+                controllerPromptAccent = new Panel
+                {
+                    BackgroundColor = ControllerPromptGold,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None
+                };
+                controllerPromptBar.Components.Add(controllerPromptAccent);
                 controllerPromptLabel = new TextLabel
                 {
                     Text = "[A] Continue",
-                    TextColor = new Color(0.95f, 0.92f, 0.78f, 0.95f),
-                    ShadowColor = new Color(0f, 0f, 0f, 0.85f),
-                    ShadowPosition = new Vector2(0.6f, 0.6f),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Bottom
+                    TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center
                 };
-                ParentPanel.Components.Add(controllerPromptLabel);
+                controllerPromptBar.Components.Add(controllerPromptLabel);
+                ParentPanel.Components.Add(controllerPromptBar);
                 controllerPromptAdded = true;
             }
 
             ApplyControllerPromptLayout();
-            if (controllerPromptLabel != null)
-                controllerPromptLabel.Enabled = true;
         }
 
         /// <summary>
-        /// Scale "[A] Continue" for ParentPanel screen space using NativePanel.LocalScale
-        /// (same pattern as pause version text / HUD arrow count). Re-applied every Update
-        /// so frame-0 LocalScale=(1,1) never sticks.
+        /// Fill the entire bottom letterbox edge-to-edge with a solid opaque "[A] Continue" bar
+        /// when letterboxBelow >= 18. Re-applied every Update so frame-0 layout never sticks.
         /// </summary>
         void ApplyControllerPromptLayout()
         {
-            if (controllerPromptLabel == null || ParentPanel == null)
+            if (controllerPromptBar == null || controllerPromptLabel == null || ParentPanel == null)
                 return;
 
-            Vector2 nativeScale = Vector2.one;
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
             if (NativePanel != null)
             {
                 _ = NativePanel.Rectangle;
-                nativeScale = NativePanel.LocalScale;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
             }
+
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
+            {
+                controllerPromptBar.Enabled = false;
+                return;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
             if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
             {
-                _ = ParentPanel.Rectangle;
                 float pw = ParentPanel.Size.x;
                 float ph = ParentPanel.Size.y;
                 if (pw > 1f && ph > 1f)
@@ -453,16 +482,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float sy = Mathf.Max(1f, nativeScale.y);
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
 
-            // Original intent on NativePanel-ish coords: Size (160,12), TextScale 0.85
-            controllerPromptLabel.TextScale = 0.85f * sx;
-            controllerPromptLabel.Size = new Vector2(160f * sx, 12f * sy);
-            controllerPromptLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            controllerPromptLabel.VerticalAlignment = VerticalAlignment.Bottom;
-            controllerPromptLabel.Position = Vector2.zero;
-            controllerPromptLabel.ShadowPosition = new Vector2(0.6f * sx, 0.6f * sy);
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerPromptBar.Enabled = true;
+            controllerPromptBar.BackgroundColor = ControllerPromptBg;
+            controllerPromptBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerPromptBar.VerticalAlignment = VerticalAlignment.None;
+            controllerPromptBar.Position = new Vector2(0f, barY);
+            controllerPromptBar.Size = new Vector2(parentW, barH);
+
+            if (controllerPromptAccent != null)
+            {
+                controllerPromptAccent.Position = new Vector2(0f, 0f);
+                controllerPromptAccent.Size = new Vector2(parentW, accentH);
+                controllerPromptAccent.BackgroundColor = ControllerPromptGold;
+            }
+
+            float padX = Mathf.Max(6f, 8f * sx * 0.3f);
+            controllerPromptLabel.Enabled = true;
+            controllerPromptLabel.Text = "[A] Continue";
+            controllerPromptLabel.HorizontalAlignment = HorizontalAlignment.None;
+            controllerPromptLabel.VerticalAlignment = VerticalAlignment.None;
+            controllerPromptLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+            controllerPromptLabel.Position = new Vector2(padX, accentH);
+            controllerPromptLabel.Size = new Vector2(Mathf.Max(8f, parentW - padX * 2f), Mathf.Max(8f, barH - accentH));
+            controllerPromptLabel.TextScale = Mathf.Clamp(0.85f * sx * 0.55f, 0.95f, 1.8f);
+            controllerPromptLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
         }
 
         void HandleGamepadScroll()

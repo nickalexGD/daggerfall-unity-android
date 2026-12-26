@@ -7,8 +7,9 @@ using UnityEngine;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Tap RT = light alternating swing; hold RT ≥0.35s = charged heavy overhead.
+    /// Hold RT to continuously cycle light swings; release does not queue an extra swing.
     /// Consumes RT so InjectSpecialActions does not auto-fire SwingWeapon every frame.
+    /// Bows stay on the classic RT → SwingWeapon injection path.
     /// </summary>
     public class ModernMeleeController : MonoBehaviour
     {
@@ -33,8 +34,6 @@ namespace DaggerfallWorkshop.Game
         };
 
         int lightIndex;
-        float holdStart = -1f;
-        bool heavyFired;
         bool triggerWasDown;
 
         void Awake()
@@ -67,10 +66,31 @@ namespace DaggerfallWorkshop.Game
         {
             get
             {
-                return DaggerfallUnity.Settings != null
-                    && DaggerfallUnity.Settings.EnableModernMelee
-                    && AndroidXboxGamepadAdapter.IsGamepadConnected;
+                if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableModernMelee)
+                    return false;
+                if (!AndroidXboxGamepadAdapter.IsGamepadConnected)
+                    return false;
+                // Bows / ranged stay on classic RT → SwingWeapon path.
+                if (IsBowEquipped())
+                    return false;
+                return true;
             }
+        }
+
+        static bool IsBowEquipped()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.WeaponManager == null)
+                return false;
+            FPSWeapon screenWeapon = GameManager.Instance.WeaponManager.ScreenWeapon;
+            return screenWeapon != null && screenWeapon.WeaponType == WeaponTypes.Bow;
+        }
+
+        static bool IsWeaponAttacking()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.WeaponManager == null)
+                return false;
+            FPSWeapon screenWeapon = GameManager.Instance.WeaponManager.ScreenWeapon;
+            return screenWeapon != null && screenWeapon.IsAttacking();
         }
 
         void Update()
@@ -79,8 +99,6 @@ namespace DaggerfallWorkshop.Game
             {
                 ForcedSwingDirection = WeaponManager.MouseDirections.None;
                 PendingHeavyAttack = false;
-                holdStart = -1f;
-                heavyFired = false;
                 triggerWasDown = false;
                 return;
             }
@@ -91,29 +109,34 @@ namespace DaggerfallWorkshop.Game
             if (RadialWheelController.IsOpen)
                 return;
 
+            // Leave bow / ranged on the existing SwingWeapon injection path.
+            if (IsBowEquipped())
+            {
+                ForcedSwingDirection = WeaponManager.MouseDirections.None;
+                PendingHeavyAttack = false;
+                triggerWasDown = false;
+                return;
+            }
+
             bool rtDown = AndroidXboxGamepadAdapter.RightTriggerDown;
             bool rtHeld = AndroidXboxGamepadAdapter.RightTriggerHeld;
             bool rtUp = AndroidXboxGamepadAdapter.RightTriggerUp;
 
             if (rtDown)
             {
-                holdStart = Time.unscaledTime;
-                heavyFired = false;
                 triggerWasDown = true;
+                QueueSwing(LightCycle[lightIndex++ % LightCycle.Length], heavy: false);
             }
 
-            if (rtHeld && triggerWasDown && !heavyFired && holdStart > 0f
-                && (Time.unscaledTime - holdStart) >= HeavyHoldSeconds)
+            // While held, keep cycling the light attack as soon as the previous swing finishes.
+            if (rtHeld && triggerWasDown && !HasPendingSwing && !IsWeaponAttacking())
             {
-                QueueSwing(WeaponManager.MouseDirections.Up, heavy: true);
-                heavyFired = true;
+                QueueSwing(LightCycle[lightIndex++ % LightCycle.Length], heavy: false);
             }
 
+            // Do not queue an extra swing on RT release.
             if (rtUp && triggerWasDown)
             {
-                if (!heavyFired)
-                    QueueSwing(LightCycle[lightIndex++ % LightCycle.Length], heavy: false);
-                holdStart = -1f;
                 triggerWasDown = false;
             }
         }

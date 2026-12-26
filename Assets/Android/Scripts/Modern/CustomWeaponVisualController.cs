@@ -569,7 +569,8 @@ namespace DaggerfallWorkshop.Game
             }
             else if (t <= hitT)
             {
-                float u = EaseOutCubic((t - windEnd) / Mathf.Max(1e-4f, hitT - windEnd));
+                // EaseInQuad so the blade reaches peak strike at t == hitT (damage frame).
+                float u = EaseInQuad((t - windEnd) / Mathf.Max(1e-4f, hitT - windEnd));
                 angle = Mathf.Lerp(windAng, peakAng, u);
                 offset = Vector2.Lerp(windOff, peakOff, u);
                 scale = Mathf.Lerp(1f, peakScale, u);
@@ -737,6 +738,11 @@ namespace DaggerfallWorkshop.Game
         {
             float u = 1f - t;
             return 1f - u * u * u;
+        }
+
+        static float EaseInQuad(float t)
+        {
+            return t * t;
         }
     }
 }
