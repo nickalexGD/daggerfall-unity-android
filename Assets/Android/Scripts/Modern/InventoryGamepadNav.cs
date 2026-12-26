@@ -515,9 +515,9 @@ namespace DaggerfallWorkshop.Game
             {
                 TextColor = HeaderText,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.None,
-                HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
                 TextScale = 1.0f,
                 Text = string.Empty
             };
@@ -566,44 +566,62 @@ namespace DaggerfallWorkshop.Game
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
 
-            float badgeW = Mathf.Clamp(42f * sx * 0.35f, 48f, 90f);
-            float badgeH = Mathf.Clamp(letterboxAbove - 6f, 16f, letterboxAbove - 4f);
+            // ParentPanel is raw screen pixels — size badges/text from NativePanel scale.
+            float badgeW = Mathf.Clamp(22f * sx, 64f, 130f);
+            float badgeH = Mathf.Clamp(letterboxAbove * 0.56f, 24f, 56f);
+            if (badgeH + 4f > letterboxAbove)
+                badgeH = Mathf.Max(16f, letterboxAbove - 4f);
             float badgeY = Mathf.Max(2f, (letterboxAbove - badgeH) * 0.5f);
-            float badgePad = Mathf.Max(6f, 8f * sx * 0.25f);
-            float textScale = Mathf.Clamp(0.95f * sx * 0.45f, 1.0f, 1.85f);
+            float badgePad = Mathf.Max(8f, 10f * sx * 0.2f);
+
+            float headerMaxScale = Mathf.Max(1.0f, ((letterboxAbove - accentH) * 0.40f) / 7f);
+            float badgeTextScale = Mathf.Clamp(0.55f * sx, 1.1f, Mathf.Min(3.6f, headerMaxScale));
+            float itemTextScale = Mathf.Clamp(0.58f * sx, 1.1f, Mathf.Min(3.8f, headerMaxScale));
 
             if (ltBadge != null && ltBadgeLabel != null)
             {
                 ltBadge.Position = new Vector2(badgePad, badgeY);
                 ltBadge.Size = new Vector2(badgeW, badgeH);
-                ltBadgeLabel.Text = "[LT]";
+                ltBadgeLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                ltBadgeLabel.VerticalAlignment = VerticalAlignment.Middle;
                 ltBadgeLabel.Position = Vector2.zero;
-                ltBadgeLabel.Size = ltBadge.Size;
-                ltBadgeLabel.TextScale = textScale;
+                ltBadgeLabel.TextScale = badgeTextScale;
+                ltBadgeLabel.Text = "[LT]";
+                // Do not force Size — TextLabel.RefreshLayout sizes to glyphs so Middle centers it.
             }
 
             if (rtBadge != null && rtBadgeLabel != null)
             {
                 rtBadge.Position = new Vector2(parentW - badgePad - badgeW, badgeY);
                 rtBadge.Size = new Vector2(badgeW, badgeH);
-                rtBadgeLabel.Text = "[RT]";
+                rtBadgeLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                rtBadgeLabel.VerticalAlignment = VerticalAlignment.Middle;
                 rtBadgeLabel.Position = Vector2.zero;
-                rtBadgeLabel.Size = rtBadge.Size;
-                rtBadgeLabel.TextScale = textScale;
+                rtBadgeLabel.TextScale = badgeTextScale;
+                rtBadgeLabel.Text = "[RT]";
             }
 
             if (headerItemLabel != null)
             {
-                float centerX = badgePad + badgeW + 8f;
-                float centerW = Mathf.Max(8f, parentW - centerX - badgePad - badgeW - 8f);
-                headerItemLabel.HorizontalAlignment = HorizontalAlignment.None;
-                headerItemLabel.VerticalAlignment = VerticalAlignment.None;
-                headerItemLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
-                headerItemLabel.Position = new Vector2(centerX, Mathf.Max(1f, (letterboxAbove - badgeH) * 0.5f));
-                headerItemLabel.Size = new Vector2(centerW, badgeH);
-                headerItemLabel.TextScale = Mathf.Clamp(textScale * 0.92f, 0.95f, 1.7f);
+                float centerW = Mathf.Max(8f, parentW - (badgePad + badgeW) * 2f - 12f);
+                string readout = BuildItemHeaderText(item);
                 headerItemLabel.TextColor = HeaderText;
-                headerItemLabel.Text = BuildItemHeaderText(item);
+                headerItemLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                headerItemLabel.VerticalAlignment = VerticalAlignment.Middle;
+                headerItemLabel.Position = Vector2.zero;
+                headerItemLabel.TextScale = itemTextScale;
+                headerItemLabel.Text = readout;
+
+                float maxItemW = Mathf.Max(8f, centerW - 12f);
+                float itemW = headerItemLabel.TextWidth > 0
+                    ? headerItemLabel.TextWidth
+                    : (readout != null ? readout.Length : 0) * 5.5f * itemTextScale;
+                if (itemW > maxItemW && itemW > 0.01f)
+                {
+                    itemTextScale *= maxItemW / itemW;
+                    headerItemLabel.TextScale = itemTextScale;
+                    headerItemLabel.Text = readout;
+                }
             }
         }
 
@@ -699,16 +717,15 @@ namespace DaggerfallWorkshop.Game
             if (legendBar == null || legendLabel == null)
                 return;
 
-            ApplyLegendLayout(window);
-            if (legendBar == null || !legendBar.Enabled)
-                return;
-
             bool lootOpen = window.ModernHasRemoteItems;
             string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
             bool wagon = WagonQuickTransfer.CanAccessWagon(window);
             string yPart = wagon ? "    [Y] Wagon" : string.Empty;
             legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
                 + xAction + yPart + "    [B] Close";
+
+            // Layout after text so width-fit uses the live legend string.
+            ApplyLegendLayout(window);
         }
 
         static void EnsureLegend(DaggerfallInventoryWindow window)
@@ -744,9 +761,9 @@ namespace DaggerfallWorkshop.Game
             {
                 TextColor = LegendText,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.None,
-                HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
                 Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] Drop    [B] Close"
             };
             legendBar.Components.Add(legendLabel);
@@ -756,6 +773,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Fill the entire bottom letterbox edge-to-edge with a solid opaque legend bar.
+        /// TextScale is driven by NativePanel scale so bitmap glyphs stay readable in screen pixels.
         /// </summary>
         static void ApplyLegendLayout(DaggerfallInventoryWindow window)
         {
@@ -799,16 +817,30 @@ namespace DaggerfallWorkshop.Game
 
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
-            float textScale = Mathf.Clamp(0.72f * sx * 0.55f, 0.9f, 1.7f);
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
 
-            float padX = Mathf.Max(6f, 8f * sx * 0.3f);
-            legendLabel.HorizontalAlignment = HorizontalAlignment.None;
-            legendLabel.VerticalAlignment = VerticalAlignment.None;
-            legendLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
-            legendLabel.Position = new Vector2(padX, accentH);
-            legendLabel.Size = new Vector2(Mathf.Max(8f, parentW - padX * 2f), Mathf.Max(8f, barH - accentH));
-            legendLabel.TextScale = textScale;
+            string text = legendLabel.Text ?? string.Empty;
             legendLabel.TextColor = LegendText;
+            legendLabel.TextScale = textScale;
+            legendLabel.Text = text;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = legendLabel.TextWidth > 0
+                ? legendLabel.TextWidth
+                : text.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                legendLabel.TextScale = textScale;
+                legendLabel.Text = text;
+            }
+
+            // Center in the bar; nudge down by half the accent so text sits clear of the gold line.
+            legendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            legendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            legendLabel.Position = new Vector2(0f, accentH * 0.5f);
+            // Do not force Size — leave TextLabel auto size from RefreshLayout.
         }
 
         static Vector2 GetNativeScreenScale(DaggerfallInventoryWindow window)

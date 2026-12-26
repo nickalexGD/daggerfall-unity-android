@@ -807,9 +807,9 @@ namespace DaggerfallWorkshop.Game
             {
                 TextColor = LegendText,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.None,
-                HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
                 Text = "[A] Select    [B] Back    [LB/RB] Tabs    [LT/RT] Scroll"
             };
             legendBar.Components.Add(legendLabel);
@@ -820,6 +820,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Fill the entire bottom letterbox edge-to-edge with a solid opaque legend bar
         /// when letterboxBelow >= 18. Hide on journal / message box / automap as before.
+        /// TextScale is driven by NativePanel scale so bitmap glyphs stay readable in screen pixels.
         /// </summary>
         void ApplyLegendLayout(UserInterfaceWindow window)
         {
@@ -871,16 +872,30 @@ namespace DaggerfallWorkshop.Game
 
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
-            float textScale = Mathf.Clamp(0.7f * sx * 0.55f, 0.9f, 1.7f);
-            float padX = Mathf.Max(6f, 8f * sx * 0.3f);
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
 
-            legendLabel.HorizontalAlignment = HorizontalAlignment.None;
-            legendLabel.VerticalAlignment = VerticalAlignment.None;
-            legendLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
-            legendLabel.Position = new Vector2(padX, accentH);
-            legendLabel.Size = new Vector2(Mathf.Max(8f, parentW - padX * 2f), Mathf.Max(8f, barH - accentH));
-            legendLabel.TextScale = textScale;
+            string text = legendLabel.Text ?? string.Empty;
             legendLabel.TextColor = LegendText;
+            legendLabel.TextScale = textScale;
+            legendLabel.Text = text;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = legendLabel.TextWidth > 0
+                ? legendLabel.TextWidth
+                : text.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                legendLabel.TextScale = textScale;
+                legendLabel.Text = text;
+            }
+
+            // Center in the bar; nudge by half the accent so text sits clear of the gold line.
+            legendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            legendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            legendLabel.Position = new Vector2(0f, accentH * 0.5f);
+            // Do not force Size — leave TextLabel auto size from RefreshLayout.
         }
 
         static bool ShouldHideLegend(UserInterfaceWindow window)
@@ -1027,23 +1042,22 @@ namespace DaggerfallWorkshop.Game
             if (legendLabel == null || legendBar == null)
                 return;
 
-            UserInterfaceWindow window = boundWindow as UserInterfaceWindow;
-            if (window != null)
-                ApplyLegendLayout(window);
-
-            if (legendBar == null || !legendBar.Enabled)
-                return;
-
             string extra = string.Empty;
             if (boundWindow is DaggerfallQuestJournalWindow)
             {
                 legendLabel.Text = "[D-Pad] Quest    [A] Open    [X] Pin    [LB/RB] Category    [LT/RT] Page    [B] Back";
-                return;
             }
-            if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
-                extra = "    [LT/RT] Adjust";
+            else
+            {
+                if (focused is HorizontalSlider || (focused is Button && focused.Size.x > 80f && focused.Size.y < 10f))
+                    extra = "    [LT/RT] Adjust";
+                legendLabel.Text = "[A] Select    [B] Back    [LB/RB] Tabs    [LT/RT] Scroll" + extra;
+            }
 
-            legendLabel.Text = "[A] Select    [B] Back    [LB/RB] Tabs    [LT/RT] Scroll" + extra;
+            // Layout after text so width-fit uses the live legend string.
+            UserInterfaceWindow window = boundWindow as UserInterfaceWindow;
+            if (window != null)
+                ApplyLegendLayout(window);
         }
     }
 }

@@ -427,9 +427,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     Text = "[A] Continue",
                     TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
                     ShadowColor = Color.clear,
-                    HorizontalAlignment = HorizontalAlignment.None,
-                    VerticalAlignment = VerticalAlignment.None,
-                    HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Position = Vector2.zero
                 };
                 controllerPromptBar.Components.Add(controllerPromptLabel);
                 ParentPanel.Components.Add(controllerPromptBar);
@@ -442,6 +442,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// <summary>
         /// Fill the entire bottom letterbox edge-to-edge with a solid opaque "[A] Continue" bar
         /// when letterboxBelow >= 18. Re-applied every Update so frame-0 layout never sticks.
+        /// TextScale is driven by NativePanel scale so bitmap glyphs stay readable in screen pixels.
         /// </summary>
         void ApplyControllerPromptLayout()
         {
@@ -505,16 +506,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 controllerPromptAccent.BackgroundColor = ControllerPromptGold;
             }
 
-            float padX = Mathf.Max(6f, 8f * sx * 0.3f);
+            const string promptText = "[A] Continue";
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
             controllerPromptLabel.Enabled = true;
-            controllerPromptLabel.Text = "[A] Continue";
-            controllerPromptLabel.HorizontalAlignment = HorizontalAlignment.None;
-            controllerPromptLabel.VerticalAlignment = VerticalAlignment.None;
-            controllerPromptLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
-            controllerPromptLabel.Position = new Vector2(padX, accentH);
-            controllerPromptLabel.Size = new Vector2(Mathf.Max(8f, parentW - padX * 2f), Mathf.Max(8f, barH - accentH));
-            controllerPromptLabel.TextScale = Mathf.Clamp(0.85f * sx * 0.55f, 0.95f, 1.8f);
             controllerPromptLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
+            controllerPromptLabel.TextScale = textScale;
+            controllerPromptLabel.Text = promptText;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerPromptLabel.TextWidth > 0
+                ? controllerPromptLabel.TextWidth
+                : promptText.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                controllerPromptLabel.TextScale = textScale;
+                controllerPromptLabel.Text = promptText;
+            }
+
+            // Center in the bar; nudge by half the accent so text sits clear of the gold line.
+            controllerPromptLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerPromptLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerPromptLabel.Position = new Vector2(0f, accentH * 0.5f);
+            // Do not force Size — leave TextLabel auto size from RefreshLayout.
         }
 
         void HandleGamepadScroll()
