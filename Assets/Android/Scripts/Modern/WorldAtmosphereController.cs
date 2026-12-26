@@ -194,8 +194,9 @@ namespace DaggerfallWorkshop.Game
             RenderSettings.fogDensity = currentFogDensity;
             RenderSettings.fogStartDistance = currentFogStart;
             RenderSettings.fogEndDistance = currentFogEnd;
-            // Blend our atmospheric tint with whatever DaggerfallSky last wrote
-            RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, currentFogColor, 0.55f);
+            // currentFogColor already eases toward targetFogColor above; do not re-lerp
+            // against RenderSettings.fogColor (that self-feeds and discards sky color).
+            RenderSettings.fogColor = currentFogColor;
         }
 
         static float EvaluateTimeOfDayFactor(int hour, int minute)
@@ -316,6 +317,82 @@ namespace DaggerfallWorkshop.Game
                     mode = FogMode.Linear;
                     break;
             }
+
+            // After all climate/weather tints: pull night fog toward the live sky clear color
+            // so distant terrain never forms a bright pale band under the dark sky dome.
+            float nightAmount = GetSmoothNightAmount();
+            if (nightAmount > 0f)
+            {
+                Color nightTarget = ResolveNightFogTarget(weather);
+                color = Color.Lerp(color, nightTarget, nightAmount);
+            }
+        }
+
+        /// <summary>
+        /// 1 at night (20:00–05:00), 0 during day (07:00–17:00), SmoothStep ramps at dusk/dawn.
+        /// </summary>
+        static float GetSmoothNightAmount()
+        {
+            if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
+                return 0f;
+
+            DaggerfallDateTime now = DaggerfallUnity.Instance.WorldTime.Now;
+            if (now == null)
+                return 0f;
+
+            float hourFloat = now.Hour + now.Minute / 60f;
+            if (hourFloat >= 20f || hourFloat < 5f)
+                return 1f;
+            if (hourFloat >= 7f && hourFloat < 17f)
+                return 0f;
+            if (hourFloat >= 17f)
+                return Mathf.SmoothStep(0f, 1f, (hourFloat - 17f) / 3f);
+            // 05:00–07:00
+            return Mathf.SmoothStep(1f, 0f, (hourFloat - 5f) / 2f);
+        }
+
+        static Color ResolveNightFogTarget(WeatherType weather)
+        {
+            const float maxSafeChannel = 0.20f;
+            Color fallback = new Color(0.02f, 0.03f, 0.08f, 1f);
+            Color nightCap = new Color(0.07f, 0.08f, 0.14f, 1f);
+
+            DaggerfallSky sky = null;
+            WeatherManager weatherManager = GameManager.Instance != null
+                ? GameManager.Instance.WeatherManager
+                : null;
+            if (weatherManager != null)
+                sky = weatherManager.DaggerfallSky;
+            if (sky == null && GameManager.Instance != null)
+                sky = GameManager.Instance.SkyRig;
+
+            Color nightTarget = fallback;
+            if (sky != null)
+            {
+                Color clear = sky.CameraClearColor;
+                clear.a = 1f;
+                float maxChannel = Mathf.Max(clear.r, Mathf.Max(clear.g, clear.b));
+                if (maxChannel <= maxSafeChannel)
+                    nightTarget = clear;
+            }
+
+            // Never allow night fog brighter than a dim night-blue cap
+            nightTarget.r = Mathf.Min(nightTarget.r, nightCap.r);
+            nightTarget.g = Mathf.Min(nightTarget.g, nightCap.g);
+            nightTarget.b = Mathf.Min(nightTarget.b, nightCap.b);
+            nightTarget.a = 1f;
+
+            // Tiny atmospheric haze for snow/fog at night — still well below mountain silhouette (~0.082)
+            if (weather == WeatherType.Snow || weather == WeatherType.Fog)
+            {
+                const float silhouetteSafe = 0.07f;
+                nightTarget += new Color(0.015f, 0.018f, 0.025f, 0f);
+                nightTarget.r = Mathf.Min(nightTarget.r, silhouetteSafe);
+                nightTarget.g = Mathf.Min(nightTarget.g, silhouetteSafe);
+                nightTarget.b = Mathf.Min(nightTarget.b, silhouetteSafe);
+            }
+
+            return nightTarget;
         }
 
         static float EvaluatePresetFogMultiplier()

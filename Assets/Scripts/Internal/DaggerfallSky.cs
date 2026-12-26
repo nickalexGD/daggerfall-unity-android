@@ -93,6 +93,11 @@ namespace DaggerfallWorkshop
             get { return myCamera; }
         }
 
+        public Color CameraClearColor
+        {
+            get { return cameraClearColor; }
+        }
+
         void Start()
         {
             dfUnity = DaggerfallUnity.Instance;
@@ -320,7 +325,15 @@ namespace DaggerfallWorkshop
                 WeatherManager.FogSettings currentFogSettings = GameManager.Instance.WeatherManager.currentOutdoorFogSettings;
                 WeatherManager.FogSettings rainyFogSettings = GameManager.Instance.WeatherManager.RainyFogSettings;
                 if (currentFogSettings.fogMode == FogMode.Exponential && currentFogSettings.density > rainyFogSettings.density)
-                    RenderSettings.fogColor = Color.gray;
+                {
+                    // Dense snow/fog used flat Color.gray, which creates a bright band under the night sky.
+                    // Blend toward the live sky clear color at night so horizon fog matches the dome.
+                    Color denseFogColor = Color.gray;
+                    float nightFactor = GetSmoothNightFactor();
+                    if (nightFactor > 0f)
+                        denseFogColor = Color.Lerp(Color.gray, cameraClearColor, nightFactor);
+                    RenderSettings.fogColor = denseFogColor;
+                }
                 else
                     RenderSettings.fogColor = cameraClearColor;
             }
@@ -328,6 +341,29 @@ namespace DaggerfallWorkshop
             {
                 RenderSettings.fogColor = cameraClearColor;
             }
+        }
+
+        /// <summary>
+        /// 1 at night (20:00–05:00), 0 during day (07:00–17:00), SmoothStep ramps at dusk/dawn.
+        /// </summary>
+        static float GetSmoothNightFactor()
+        {
+            if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
+                return 0f;
+
+            DaggerfallDateTime now = DaggerfallUnity.Instance.WorldTime.Now;
+            if (now == null)
+                return 0f;
+
+            float hourFloat = now.Hour + now.Minute / 60f;
+            if (hourFloat >= 20f || hourFloat < 5f)
+                return 1f;
+            if (hourFloat >= 7f && hourFloat < 17f)
+                return 0f;
+            if (hourFloat >= 17f)
+                return Mathf.SmoothStep(0f, 1f, (hourFloat - 17f) / 3f);
+            // 05:00–07:00
+            return Mathf.SmoothStep(1f, 0f, (hourFloat - 5f) / 2f);
         }
 
         private void ApplyTimeAndSpace()
