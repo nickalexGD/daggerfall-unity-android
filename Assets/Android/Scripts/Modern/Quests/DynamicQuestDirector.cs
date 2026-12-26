@@ -372,6 +372,71 @@ namespace DaggerfallWorkshop.Game
             if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon
                 && (!haveStage || CurrentDungeonMatchesStage(stage, def)))
                 arcState.StageDungeonMet = true;
+
+            // If the player is already inside a matching house/building when the stage starts,
+            // satisfy the entry requirement immediately so HUD never says "Enter a Town House"
+            // while standing inside that house.
+            if (haveStage)
+                TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage);
+        }
+
+        /// <summary>
+        /// When a stage requires a house or specific building and the player is already inside
+        /// a matching interior, mark StageBuildingMet (and night if required and it is night).
+        /// </summary>
+        void TrySatisfyBuildingRequirementIfAlreadyInside(ModernQuestArcState arcState, ModernQuestStage stage)
+        {
+            if (arcState == null)
+                return;
+            bool needsBuilding = stage.RequireAnyHouse || stage.RequiredBuilding != DFLocation.BuildingTypes.None;
+            if (!needsBuilding || arcState.StageBuildingMet)
+                return;
+
+            PlayerEnterExit pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+            if (pee == null || !pee.IsPlayerInsideBuilding)
+                return;
+
+            DFLocation.BuildingTypes buildingType = DFLocation.BuildingTypes.None;
+            try
+            {
+                buildingType = pee.BuildingType;
+            }
+            catch
+            {
+                return;
+            }
+
+            bool buildingMatch = false;
+            if (stage.RequireAnyHouse
+                && (IsHouseBuilding(buildingType) || pee.IsPlayerInsideResidence))
+                buildingMatch = true;
+            else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None)
+            {
+                if (stage.RequiredBuilding == buildingType)
+                    buildingMatch = true;
+                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Library && buildingType == DFLocation.BuildingTypes.Bookseller)
+                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bookseller && buildingType == DFLocation.BuildingTypes.Library))
+                    buildingMatch = true;
+                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.WeaponSmith && buildingType == DFLocation.BuildingTypes.Armorer)
+                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Armorer && buildingType == DFLocation.BuildingTypes.WeaponSmith))
+                    buildingMatch = true;
+                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Palace && buildingType == DFLocation.BuildingTypes.Bank)
+                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bank && buildingType == DFLocation.BuildingTypes.Palace))
+                    buildingMatch = true;
+                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.PawnShop && buildingType == DFLocation.BuildingTypes.GeneralStore)
+                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.GeneralStore && buildingType == DFLocation.BuildingTypes.PawnShop))
+                    buildingMatch = true;
+            }
+
+            if (!buildingMatch)
+                return;
+
+            if (stage.RequireNight && !IsNightNow())
+                return;
+
+            arcState.StageBuildingMet = true;
+            if (stage.RequireNight)
+                arcState.StageNightMet = true;
         }
 
         /// <summary>
@@ -1425,6 +1490,38 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
+        /// <summary>Never let raw #alias# or {token} placeholders reach the contract board UI.</summary>
+        static string SanitizeContractTemplateText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            var sb = new System.Text.StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '#')
+                {
+                    int end = text.IndexOf('#', i + 1);
+                    if (end > i)
+                    {
+                        i = end;
+                        continue;
+                    }
+                }
+                if (ch == '{')
+                {
+                    int end = text.IndexOf('}', i + 1);
+                    if (end > i)
+                    {
+                        i = end;
+                        continue;
+                    }
+                }
+                sb.Append(ch);
+            }
+            return sb.ToString().Trim();
+        }
+
         ModernContractState MakeContract(string type, string title, string body, string objective, int gold, int rep,
             string originTown = null, string originRegion = null, int originMapId = 0)
         {
@@ -1459,9 +1556,9 @@ namespace DaggerfallWorkshop.Game
             return new ModernContractState
             {
                 ContractId = type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
-                Title = title,
-                Body = body,
-                ObjectiveHint = objective,
+                Title = SanitizeContractTemplateText(title),
+                Body = SanitizeContractTemplateText(body),
+                ObjectiveHint = SanitizeContractTemplateText(objective),
                 Type = type,
                 GoldReward = gold + Random.Range(0, 80),
                 RepDelta = rep,

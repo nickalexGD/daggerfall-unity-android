@@ -7,6 +7,7 @@ using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Guilds;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
 namespace DaggerfallWorkshop.Game
@@ -31,6 +32,7 @@ namespace DaggerfallWorkshop.Game
         public const string LeadKeyPrefix = "modern_lead:";
         public const string AcceptKeyPrefix = "modern_accept:";
         public const string DeclineKeyPrefix = "modern_decline:";
+        public const string HowKnowMeKey = "modern_how_know_me";
 
         const float TownVisitCooldownSeconds = 180f;
         const float DomainWeaveChance = 0.35f;
@@ -198,6 +200,12 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
 
+            if (listItem.key == HowKnowMeKey)
+            {
+                answer = BuildHowKnowMeReply();
+                return true;
+            }
+
             return false;
         }
 
@@ -244,6 +252,8 @@ namespace DaggerfallWorkshop.Game
             if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
                 return;
 
+            EnsureHowKnowMeTopicInjected();
+
             if (choiceTopicsActive && !string.IsNullOrEmpty(pendingFollowUpArcId))
             {
                 ModernQuestArc arc;
@@ -268,6 +278,271 @@ namespace DaggerfallWorkshop.Game
             }
 
             InjectFollowUpTopic(pendingFollowUpArcId, GetTopicCaption(script));
+        }
+
+        /// <summary>Keep the "How do you know me?" / "Have we met?" topic present after list rebuilds.</summary>
+        public static void EnsureHowKnowMeTopicInjected()
+        {
+            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
+                return;
+
+            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
+            string caption = ResolveHowKnowMeCaption();
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].key == HowKnowMeKey)
+                {
+                    list[i].caption = caption;
+                    return;
+                }
+            }
+
+            TalkManager.ListItem item = new TalkManager.ListItem();
+            item.type = TalkManager.ListItemType.Item;
+            item.questionType = TalkManager.QuestionType.News;
+            item.key = HowKnowMeKey;
+            item.caption = caption;
+            // After Any News / Where Am I when present.
+            int insertAt = Mathf.Min(2, list.Count);
+            list.Insert(insertAt, item);
+        }
+
+        static string ResolveHowKnowMeCaption()
+        {
+            int reaction = TalkManager.Instance != null ? TalkManager.Instance.ReactionToPlayer : 0;
+            bool recognized = reaction <= -10 || reaction >= 10
+                || HasWorldTitle()
+                || HasSharedGuildMembership()
+                || GetRegionalLegalRep() <= -15
+                || GetRegionalLegalRep() >= 15
+                || GetSocialGroupRep() >= 10;
+            return recognized ? "How do you know me?" : "Have we met?";
+        }
+
+        static string BuildHowKnowMeReply()
+        {
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+            // Most specific true-to-state reply first.
+            string title;
+            if (TryGetWorldTitle(out title))
+            {
+                string[] lines =
+                {
+                    "Hard not to hear of someone folks are calling " + title + ". Word travels fast along the Iliac Bay when a job gets settled like that.",
+                    "People around here still talk about " + title + ". You made enough noise that even quiet towns caught wind of it.",
+                };
+                return PickDeterministic(lines, seed);
+            }
+
+            string guild;
+            if (TryGetSharedGuildName(out guild))
+            {
+                string[] lines =
+                {
+                    "We wear the same colors, don't we? Anyone who puts in work for the " + guild + " gets their name passed around the hall.",
+                    "Your name's on the " + guild + " rolls. Even if we haven't shared a table, folks here know who's pulling their weight.",
+                };
+                return PickDeterministic(lines, seed);
+            }
+
+            int regional = GetRegionalLegalRep();
+            string region = GetCurrentRegionName();
+            if (regional >= 15)
+            {
+                string[] lines =
+                {
+                    "You've made a good name for yourself around " + region + ". Shopkeepers and tavern folk remember someone who actually gets things done.",
+                    "Folks in " + region + " speak well of you. That's rare enough around here that people pay attention when you walk in.",
+                };
+                return PickDeterministic(lines, seed);
+            }
+            if (regional <= -15)
+            {
+                string[] lines =
+                {
+                    "Half the watch in " + region + " knows your face by now. People keep an eye out when trouble walks down the street.",
+                    "Your name comes up whenever folks talk about who to stay clear of in " + region + ". I'd rather keep this brief.",
+                };
+                return PickDeterministic(lines, seed);
+            }
+
+            string socialLine;
+            if (TryGetSocialGroupReply(out socialLine))
+                return socialLine;
+
+            string[] stranger =
+            {
+                "I don't, really. You've got the look of someone fresh off the road, and word travels quickly in a town this size.",
+                "Never met you before today, stranger. Just heard your name tossed around the square earlier.",
+                "Couldn't say I know you at all. Folks here just like to size up every new face that passes through the gates.",
+            };
+            return PickDeterministic(stranger, seed);
+        }
+
+        static bool HasWorldTitle()
+        {
+            string unused;
+            return TryGetWorldTitle(out unused);
+        }
+
+        static bool TryGetWorldTitle(out string title)
+        {
+            title = null;
+            if (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.Data == null)
+                return false;
+            List<string> titles = ModernQuestStateStore.Instance.Data.WorldTitles;
+            if (titles == null || titles.Count == 0)
+                return false;
+            // Prefer the most recently earned title.
+            for (int i = titles.Count - 1; i >= 0; i--)
+            {
+                if (!string.IsNullOrEmpty(titles[i]))
+                {
+                    title = titles[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool HasSharedGuildMembership()
+        {
+            string unused;
+            return TryGetSharedGuildName(out unused);
+        }
+
+        static bool TryGetSharedGuildName(out string guildName)
+        {
+            guildName = null;
+            if (GameManager.Instance == null || GameManager.Instance.GuildManager == null)
+                return false;
+
+            // Prefer shared membership with the NPC's guild / building context.
+            TalkManager.NPCData npc = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCData : null;
+            if (npc != null && npc.guildGroup != FactionFile.GuildGroups.None
+                && GameManager.Instance.GuildManager.HasJoined(npc.guildGroup))
+            {
+                IGuild shared = GameManager.Instance.GuildManager.GetGuild(npc.guildGroup);
+                if (shared != null && shared.IsMember())
+                {
+                    guildName = shared.GetGuildName();
+                    if (!string.IsNullOrEmpty(guildName))
+                        return true;
+                }
+            }
+
+            // Inside a guildhall / temple — any membership counts as shared hall recognition.
+            OrganicTalkBucket bucket = ResolveContextBucket();
+            if (bucket == OrganicTalkBucket.GuildOrScholar || bucket == OrganicTalkBucket.Temple)
+            {
+                List<IGuild> memberships = GameManager.Instance.GuildManager.GetMemberships();
+                if (memberships != null)
+                {
+                    for (int i = 0; i < memberships.Count; i++)
+                    {
+                        if (memberships[i] != null && memberships[i].IsMember())
+                        {
+                            guildName = memberships[i].GetGuildName();
+                            if (!string.IsNullOrEmpty(guildName))
+                                return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        static int GetRegionalLegalRep()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null
+                    || GameManager.Instance.PlayerGPS == null)
+                    return 0;
+                int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                var pe = GameManager.Instance.PlayerEntity;
+                if (pe.RegionData != null && idx >= 0 && idx < pe.RegionData.Length)
+                    return pe.RegionData[idx].LegalRep;
+            }
+            catch { /* region data unavailable */ }
+            return 0;
+        }
+
+        static string GetCurrentRegionName()
+        {
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                {
+                    string name = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                    if (!string.IsNullOrEmpty(name))
+                        return name;
+                }
+            }
+            catch { /* GPS unavailable */ }
+            return "these parts";
+        }
+
+        static int GetSocialGroupRep()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null
+                    || TalkManager.Instance == null)
+                    return 0;
+                TalkManager.NPCData npc = TalkManager.Instance.CurrentNPCData;
+                if (npc == null)
+                    return 0;
+                int sgroup = (int)npc.socialGroup;
+                short[] reps = GameManager.Instance.PlayerEntity.SGroupReputations;
+                if (reps != null && sgroup >= 0 && sgroup < reps.Length)
+                    return reps[sgroup];
+            }
+            catch { /* sgroup unavailable */ }
+            return 0;
+        }
+
+        static bool TryGetSocialGroupReply(out string reply)
+        {
+            reply = null;
+            if (GetSocialGroupRep() < 10 || TalkManager.Instance == null)
+                return false;
+
+            TalkManager.NPCData npc = TalkManager.Instance.CurrentNPCData;
+            if (npc == null)
+                return false;
+
+            switch (npc.socialGroup)
+            {
+                case FactionFile.SocialGroups.Nobility:
+                    reply = "The courts keep track of capable outsiders. Your name came up in decent company recently.";
+                    return true;
+                case FactionFile.SocialGroups.Merchants:
+                    reply = "Caravan masters and shopkeepers talk. Word is you're reliable when coin's on the line.";
+                    return true;
+                case FactionFile.SocialGroups.Scholars:
+                    reply = "Word gets around the halls of learning faster than you'd think. Someone mentioned your name in passing.";
+                    return true;
+                case FactionFile.SocialGroups.Underworld:
+                    reply = "In my line of work, it pays to know who's moving through town. Let's just say your name's been mentioned.";
+                    return true;
+                case FactionFile.SocialGroups.Commoners:
+                    reply = "Ordinary folk notice when someone treats them decently. People around town have a good word for you.";
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        static string PickDeterministic(string[] lines, int seed)
+        {
+            if (lines == null || lines.Length == 0)
+                return string.Empty;
+            int idx = (int)((uint)seed % (uint)lines.Length);
+            if (idx < 0)
+                idx = -idx % lines.Length;
+            return lines[idx];
         }
 
         static bool IsEligibleQuestion(TalkManager.ListItem listItem)

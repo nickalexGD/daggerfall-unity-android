@@ -66,6 +66,7 @@ namespace DaggerfallWorkshop.Game
         static readonly List<DirEntry> entries = new List<DirEntry>(64);
         static int selectedIndex;
         static Panel highlightMarker;
+        static Panel legendPanel;
 
         public static void Tick(DaggerfallExteriorAutomapWindow window)
         {
@@ -132,12 +133,12 @@ namespace DaggerfallWorkshop.Game
             };
             window.NativePanel.Components.Add(overlayRoot);
 
-            // Side directory
+            // Side directory — taller row spacing so building names never overlap.
             directoryPanel = new Panel
             {
                 Position = new Vector2(2, 18),
-                Size = new Vector2(112, 152),
-                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
+                Size = new Vector2(118, 148),
+                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.88f)
             };
             directoryPanel.Outline.Enabled = true;
             directoryPanel.Outline.Color = new Color(0.85f, 0.7f, 0.3f, 0.7f);
@@ -146,33 +147,46 @@ namespace DaggerfallWorkshop.Game
             tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 3), "All", directoryPanel);
             tabLabel.TextColor = CategoryColors[0];
             tabLabel.ShadowColor = Color.clear;
-            tabLabel.TextScale = 0.85f;
+            tabLabel.TextScale = 0.8f;
 
-            // Shorter list + padding so "A Pin · X Clear" never overlaps list glyphs
+            // Fewer visible rows + larger spacing so glyphs never stack on top of each other.
             directoryList = new ListBox
             {
-                Position = new Vector2(3, 16),
-                Size = new Vector2(106, 108),
-                RowsDisplayed = 9,
-                RowSpacing = 2,
-                TextScale = 0.75f,
+                Position = new Vector2(3, 15),
+                Size = new Vector2(112, 98),
+                RowsDisplayed = 7,
+                RowSpacing = 4,
+                TextScale = 0.68f,
                 SelectedTextColor = new Color(1f, 0.9f, 0.45f),
                 ShadowColor = Color.clear
                 // Navigation is owned by ModernTownMapController (not ListBox D-Pad)
             };
             directoryPanel.Components.Add(directoryList);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 128),
-                "A Pin · X Clear · R3 Me", directoryPanel);
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 116),
+                "D-Pad List · A Pin · X Clear", directoryPanel);
             hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
             hintLabel.ShadowColor = Color.clear;
-            hintLabel.TextScale = 0.75f;
+            hintLabel.TextScale = 0.62f;
+
+            // Compact building color legend matching DFU exterior automap paints.
+            legendPanel = new Panel
+            {
+                Position = new Vector2(4, 128),
+                Size = new Vector2(110, 16),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
+            };
+            directoryPanel.Components.Add(legendPanel);
+            AddLegendSwatch(legendPanel, 1, DaggerfallUnity.Settings.AutomapTavernColor, "Tav");
+            AddLegendSwatch(legendPanel, 28, DaggerfallUnity.Settings.AutomapShopColor, "Shop");
+            AddLegendSwatch(legendPanel, 58, DaggerfallUnity.Settings.AutomapTempleColor, "Guild");
+            AddLegendSwatch(legendPanel, 88, DaggerfallUnity.Settings.AutomapHouseColor, "House");
 
             statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 186),
                 string.Empty, overlayRoot);
             statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
             statusLabel.ShadowColor = Color.clear;
-            statusLabel.TextScale = 0.75f;
+            statusLabel.TextScale = 0.7f;
 
             highlightMarker = new Panel
             {
@@ -185,6 +199,21 @@ namespace DaggerfallWorkshop.Game
             overlayRoot.Components.Add(highlightMarker);
 
             RebuildDirectory();
+        }
+
+        static void AddLegendSwatch(Panel parent, float x, Color color, string label)
+        {
+            Panel swatch = new Panel
+            {
+                Position = new Vector2(x, 4),
+                Size = new Vector2(5, 5),
+                BackgroundColor = color
+            };
+            parent.Components.Add(swatch);
+            TextLabel lbl = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(x + 6, 3), label, parent);
+            lbl.TextColor = new Color(0.85f, 0.85f, 0.8f);
+            lbl.ShadowColor = Color.clear;
+            lbl.TextScale = 0.55f;
         }
 
         static void Teardown()
@@ -201,6 +230,7 @@ namespace DaggerfallWorkshop.Game
             tabLabel = null;
             hintLabel = null;
             statusLabel = null;
+            legendPanel = null;
             highlightMarker = null;
             boundWindow = null;
             entries.Clear();
@@ -269,12 +299,7 @@ namespace DaggerfallWorkshop.Game
             if (directoryList != null)
                 directoryList.ClearItems();
 
-            if (tabLabel != null)
-            {
-                tabLabel.Text = string.Format("{0}  ({1}/{2})",
-                    CategoryLabels[(int)category], (int)category + 1, (int)TownCategory.Count);
-                tabLabel.TextColor = CategoryColors[(int)category];
-            }
+            // Tab caption updated after entries are built so All (17) reflects building count.
 
             if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
                 return;
@@ -325,14 +350,24 @@ namespace DaggerfallWorkshop.Game
 
             for (int i = 0; i < entries.Count; i++)
             {
-                string line = string.Format("{0} ({1})", entries[i].Name, entries[i].TypeLabel);
-                if (line.Length > 28)
-                    line = line.Substring(0, 27) + "…";
+                // Prefer the building name alone; type is implied by category / legend.
+                string line = entries[i].Name;
+                if (string.IsNullOrEmpty(line))
+                    line = entries[i].TypeLabel;
+                if (line.Length > 22)
+                    line = line.Substring(0, 21) + "..";
                 directoryList.AddItem(line);
             }
 
             if (entries.Count == 0)
                 directoryList.AddItem("(none in category)");
+
+            if (tabLabel != null)
+            {
+                tabLabel.Text = string.Format("{0} ({1})",
+                    CategoryLabels[(int)category], entries.Count);
+                tabLabel.TextColor = CategoryColors[(int)category];
+            }
 
             // Keep the map centered on the player when first opened / category rebuilt.
             // Only pan to a directory entry when the user actually navigates (HandleDirectoryNav).

@@ -13,9 +13,9 @@ namespace DaggerfallWorkshop.Game
     {
         // ~4.3x PR #51 dungeon pan (was 420). 3D scale is also boosted in AutomapWindow.
         public const float PanSpeed = 1800f;
-        /// <summary>Local/Town map pan multiplier (~2.4x PR #51's 0.4 scale) with quadratic stick curve.</summary>
-        public const float LocalMapPanSpeedScale = 0.96f;
-        public const float ZoomSpeed = 1.35f;
+        /// <summary>Local/Town map pan multiplier — kept low so right-stick nudges feel controllable.</summary>
+        public const float LocalMapPanSpeedScale = 0.42f;
+        public const float ZoomSpeed = 2.4f;
         /// <summary>
         /// Degrees/sec at full right-stick tilt. Callers (ActionRotateCamera etc.) multiply by
         /// unscaledDeltaTime — do not pre-scale here or orbit becomes framerate-squared slow.

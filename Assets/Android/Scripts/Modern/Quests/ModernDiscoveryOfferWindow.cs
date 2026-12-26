@@ -94,12 +94,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bodyLabel.WrapWords = true;
             bodyLabel.MaxWidth = (int)(panelWidth - 16);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, panelHeight - 12),
+            // Footer sits under the choices; leave a clear gap so buttons never cover prompts.
+            const float footerH = 12f;
+            const float choiceH = 16f;
+            const float choiceGap = 4f;
+            float footerY = panelHeight - footerH - 2f;
+            float declineY = footerY - choiceH - 4f;
+            float acceptY = declineY - choiceH - choiceGap;
+
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, footerY),
                 string.Empty, panel);
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;
             hintLabel.TextScale = 0.62f;
-            hintLabel.Size = new Vector2(panelWidth - 16, 10);
+            hintLabel.Size = new Vector2(panelWidth - 16, footerH);
 
             string title = arcId;
             ModernQuestArc def;
@@ -107,9 +115,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 title = def.Title;
             speakerLabel.Text = Truncate(title, 42);
             bodyLabel.Text = promptBody;
+            bodyLabel.Size = new Vector2(panelWidth - 16, Mathf.Max(24f, acceptY - 24f));
 
-            float choicesStartY = panelHeight - 48f;
-            acceptBtn = DaggerfallUI.AddButton(new Vector2(10, choicesStartY), new Vector2(panelWidth - 20, 18), panel);
+            acceptBtn = DaggerfallUI.AddButton(new Vector2(10, acceptY), new Vector2(panelWidth - 20, choiceH), panel);
             acceptBtn.Label.Text = Truncate("Take up this matter", 52);
             acceptBtn.Label.TextScale = 0.68f;
             acceptBtn.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
@@ -119,7 +127,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             acceptBtn.Outline.Color = DimOutline;
             acceptBtn.OnMouseClick += (s, p) => Accept();
 
-            declineBtn = DaggerfallUI.AddButton(new Vector2(10, choicesStartY + 20f), new Vector2(panelWidth - 20, 18), panel);
+            declineBtn = DaggerfallUI.AddButton(new Vector2(10, declineY), new Vector2(panelWidth - 20, choiceH), panel);
             declineBtn.Label.Text = Truncate("Leave it for now", 52);
             declineBtn.Label.TextScale = 0.68f;
             declineBtn.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);

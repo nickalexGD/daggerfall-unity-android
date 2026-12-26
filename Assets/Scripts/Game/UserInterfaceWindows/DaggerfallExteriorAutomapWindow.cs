@@ -116,6 +116,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Panel panelTempleColor;
         protected Panel panelShopColor;
         protected Panel panelTavernColor;
+        protected Panel panelHouseColor;
+
+        // Gamepad mode: opaque cover over classic mouse chrome + ParentPanel letterbox legend.
+        Panel controllerChromeCover;
+        TextLabel controllerChromeLabel;
+        Panel controllerLegendBar;
+        Panel controllerLegendAccent;
+        TextLabel controllerLegendLabel;
+        bool controllerLegendAdded;
 
         // these boolean flags are used to indicate which mouse button was pressed over which gui button/element - these are set in the event callbacks
         bool leftMouseDownOnPanelAutomap = false;
@@ -434,6 +443,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
+            // Cover classic 1996 mouse chrome in gamepad mode (same pattern as dungeon automap).
+            controllerChromeCover = DaggerfallUI.AddPanel(new Rect(0, 170, 320, 30), NativePanel);
+            controllerChromeCover.BackgroundColor = new Color(0.04f, 0.04f, 0.05f, 0.96f);
+            controllerChromeCover.Enabled = false;
+            controllerChromeLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 8),
+                "[L-Stick] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [R3] Focus  [B] Back", controllerChromeCover);
+            controllerChromeLabel.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.95f);
+            controllerChromeLabel.TextScale = 0.62f;
+            controllerChromeLabel.ShadowColor = Color.clear;
+            controllerChromeLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerChromeLabel.MaxWidth = 312;
+
             // Focus on Me — touch + R3 (see GamepadMapInput.RecenterPressed)
             Button focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
             focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
@@ -498,6 +519,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             panelTavernColor = DaggerfallUI.AddPanel(new Rect(new Vector2(183, 2), new Vector2(5, 5)), panelCaption);
             panelTavernColor.BackgroundColor = DaggerfallUnity.Settings.AutomapTavernColor;
+
+            // Residences/houses swatch (matches ExteriorAutomap house paint color).
+            panelHouseColor = DaggerfallUI.AddPanel(new Rect(new Vector2(225, 2), new Vector2(5, 5)), panelCaption);
+            panelHouseColor.BackgroundColor = DaggerfallUnity.Settings.AutomapHouseColor;
         }
 
         /// <summary>
@@ -624,6 +649,91 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Pan is applied in Update() so directory D-Pad is not stolen by left-stick pan.
         }
 
+        void RefreshExteriorControllerChrome()
+        {
+            bool gamepad = AndroidXboxGamepadAdapter.IsGamepadMode
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                && GamepadMapInput.IsActive;
+
+            if (controllerChromeCover != null)
+                controllerChromeCover.Enabled = gamepad;
+
+            if (!gamepad)
+            {
+                if (controllerLegendBar != null)
+                    controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            if (!controllerLegendAdded)
+            {
+                controllerLegendBar = new Panel
+                {
+                    BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f),
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Enabled = false
+                };
+                controllerLegendAccent = new Panel
+                {
+                    BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.85f),
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None
+                };
+                controllerLegendBar.Components.Add(controllerLegendAccent);
+                controllerLegendLabel = new TextLabel
+                {
+                    TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Text = "[D-Pad] List  [L-Stick] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [X] Clear  [Select] World Map  [R3] Focus  [B] Back"
+                };
+                controllerLegendBar.Components.Add(controllerLegendLabel);
+                ParentPanel.Components.Add(controllerLegendBar);
+                controllerLegendAdded = true;
+            }
+
+            if (controllerLegendBar == null || ParentPanel == null)
+                return;
+
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+            }
+
+            if (letterboxBelow < 18f)
+            {
+                controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerLegendBar.Enabled = true;
+            controllerLegendBar.Position = new Vector2(0f, barY);
+            controllerLegendBar.Size = new Vector2(parentW, barH);
+            if (controllerLegendAccent != null)
+            {
+                controllerLegendAccent.Position = Vector2.zero;
+                controllerLegendAccent.Size = new Vector2(parentW, accentH);
+            }
+            controllerLegendLabel.TextScale = Mathf.Clamp(barH / 28f, 0.55f, 0.85f);
+            controllerLegendLabel.Position = new Vector2(0f, accentH);
+            controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
+        }
+
         public override void Draw()
         {
             base.Draw();
@@ -680,6 +790,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             ResizeGUIelementsOnDemand();
 
+            RefreshExteriorControllerChrome();
+
             if (GamepadMapInput.IsActive)
             {
                 GamepadMapInput.SuppressVirtualCursor();
@@ -687,19 +799,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Phase-1 town map UX: directory + category tabs + waypoints
                 ModernTownMapController.Tick(this);
 
-                // Pan with right stick (quadratic curve, ~40% prior speed — fine control near center)
+                // Pan with right stick (quadratic curve, reduced for smooth control).
                 // Left stick / D-Pad drive the town directory when the overlay is active.
                 Vector2 pan = GamepadMapInput.GetLocalMapPanStick();
                 if (pan.sqrMagnitude > 0.0001f)
                 {
-                    float speed = cameraExteriorAutomap.orthographicSize * 1.35f * Time.unscaledDeltaTime;
-                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed * 40f, 0f, pan.y * speed * 40f);
+                    float speed = cameraExteriorAutomap.orthographicSize * 0.85f * Time.unscaledDeltaTime;
+                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed * 28f, 0f, pan.y * speed * 28f);
                     UpdateAutomapView();
                 }
 
                 float zoomDelta = GamepadMapInput.GetZoomDelta();
                 if (Mathf.Abs(zoomDelta) > 0.0001f)
-                    ActionZoom(-zoomDelta * 40f); // RT zoom in (smaller ortho size)
+                    ActionZoom(-zoomDelta * 70f); // RT zoom in (smaller ortho size); faster response
 
                 if (GamepadMapInput.RecenterPressed)
                 {

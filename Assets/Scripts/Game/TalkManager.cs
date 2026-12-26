@@ -429,6 +429,33 @@ namespace DaggerfallWorkshop.Game
             get { return nameNPC; }
         }
 
+        /// <summary>Current talk-session disposition toward the player (faction + social-group mods).</summary>
+        public int ReactionToPlayer
+        {
+            get { return reactionToPlayer; }
+        }
+
+        /// <summary>NPC faction/social metadata for the active talk partner.</summary>
+        public NPCData CurrentNPCData
+        {
+            get { return npcData; }
+        }
+
+        /// <summary>Deterministic seed for the current talk NPC (nameSeed or stable hash).</summary>
+        public int CurrentNPCNameSeed
+        {
+            get
+            {
+                if (currentNPCType == NPCType.Static && lastTargetStaticNPC != null)
+                    return lastTargetStaticNPC.Data.nameSeed;
+                if (currentNPCType == NPCType.Mobile && lastTargetMobileNPC != null)
+                    return lastTargetMobileNPC.GetInstanceID().GetHashCode();
+                if (!string.IsNullOrEmpty(nameNPC))
+                    return nameNPC.GetHashCode();
+                return 0;
+            }
+        }
+
         public string GreetingNameNPC
         {
             get { return greetingNameNPC; }

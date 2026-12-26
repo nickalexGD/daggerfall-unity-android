@@ -1597,7 +1597,7 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Grab;
             }
 
-            // Building / dungeon portals / static doors that transition → Enter
+            // Building / dungeon portals / static doors that transition → Enter or Exit
             Transform doorOwner;
             DaggerfallStaticDoors doors = GetDoors(hit.transform, out doorOwner);
             StaticDoor staticDoor;
@@ -1608,7 +1608,17 @@ namespace DaggerfallWorkshop.Game
                     || staticDoor.doorType == DoorTypes.DungeonEntrance
                     || staticDoor.doorType == DoorTypes.DungeonExit)
                 {
-                    prompt = XboxButtonNames.FormatPrompt(btn, "Enter");
+                    bool exiting = false;
+                    PlayerEnterExit pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+                    if (pee != null)
+                    {
+                        // Exterior-bound exit: building door from inside a building, or dungeon exit from inside.
+                        if (staticDoor.doorType == DoorTypes.Building && pee.IsPlayerInsideBuilding)
+                            exiting = true;
+                        else if (staticDoor.doorType == DoorTypes.DungeonExit && pee.IsPlayerInsideDungeon)
+                            exiting = true;
+                    }
+                    prompt = XboxButtonNames.FormatPrompt(btn, exiting ? "Exit" : "Enter");
                     return PlayerActivateModes.Grab;
                 }
             }

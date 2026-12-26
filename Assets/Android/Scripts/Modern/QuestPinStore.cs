@@ -7,6 +7,7 @@ using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Questing;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -95,6 +96,7 @@ namespace DaggerfallWorkshop.Game
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
                 pinnedTitle = quest.QuestName;
+            pinnedTitle = ModernChronicleWindow.FriendlyVanillaQuestTitle(pinnedTitle);
 
             pinnedBody = ExtractMessageText(logMessage);
             if (string.IsNullOrEmpty(pinnedBody))
@@ -436,6 +438,7 @@ namespace DaggerfallWorkshop.Game
                 if (string.IsNullOrEmpty(pinnedTitle))
                     pinnedTitle = quest.QuestName;
             }
+            pinnedTitle = ModernChronicleWindow.FriendlyVanillaQuestTitle(pinnedTitle);
         }
 
         public bool TryGetPinnedDestination(out Vector3 worldPos, out string label)

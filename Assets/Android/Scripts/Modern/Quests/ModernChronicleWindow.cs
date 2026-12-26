@@ -966,21 +966,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Quest.LogEntry[] logs = quest.GetLogMessages();
             if (logs == null || logs.Length == 0)
             {
-                sb.Append("No log entries yet.");
+                string fallback = FriendlyVanillaQuestSummary(quest);
+                sb.Append(string.IsNullOrEmpty(fallback)
+                    ? "No journal entries yet. Follow the story as it unfolds."
+                    : fallback);
                 return;
             }
 
+            bool wroteBody = false;
             for (int i = 0; i < logs.Length; i++)
             {
                 Message msg = quest.GetMessage(logs[i].messageID);
                 if (msg == null)
                     continue;
+                string body = MessageToPlainText(msg);
+                if (string.IsNullOrEmpty(body))
+                    continue;
                 if (logs[i].dateTime != null)
                     sb.AppendLine(logs[i].dateTime.DateString());
-                sb.AppendLine(MessageToPlainLine(msg));
+                sb.AppendLine(body);
+                wroteBody = true;
                 if (i < logs.Length - 1)
                     sb.AppendLine();
             }
+
+            if (!wroteBody)
+            {
+                string fallback = FriendlyVanillaQuestSummary(quest);
+                sb.Append(string.IsNullOrEmpty(fallback)
+                    ? "The journal is waiting for your next step in this quest."
+                    : fallback);
+            }
+        }
+
+        static string FriendlyVanillaQuestSummary(Quest quest)
+        {
+            if (quest == null)
+                return string.Empty;
+            string id = quest.QuestName ?? string.Empty;
+            if (string.Equals(id, "S0000999", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(quest.DisplayName, "Main Quest Backbone", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return "You carry the emperor's charge to investigate the shade of King Lysandus and the fate of a royal letter. Begin among the powers of the Iliac Bay.";
+            }
+            if (!string.IsNullOrEmpty(quest.DisplayName))
+                return "Active quest: " + FriendlyVanillaQuestTitle(quest.DisplayName) + ". Check taverns, courts, and your compass as the story advances.";
+            return string.Empty;
         }
 
         static Message GetLatestLogMessage(Quest quest)
@@ -1025,7 +1056,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (quest == null)
                 return "Quest";
             if (!string.IsNullOrEmpty(quest.DisplayName))
-                return quest.DisplayName.Trim();
+                return FriendlyVanillaQuestTitle(quest.DisplayName.Trim());
 
             Message msg = GetLatestLogMessage(quest);
             if (msg == null)
@@ -1037,10 +1068,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             string fromLog = MessageToPlainLine(msg);
             if (!string.IsNullOrEmpty(fromLog))
                 return TruncateTitle(fromLog);
-            return QuestTimerSafetyHelper.ResolveQuestName(quest);
+            return FriendlyVanillaQuestTitle(QuestTimerSafetyHelper.ResolveQuestName(quest));
+        }
+
+        /// <summary>Display rename for known vanilla quests (underlying ID unchanged).</summary>
+        public static string FriendlyVanillaQuestTitle(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName))
+                return displayName;
+            if (string.Equals(displayName.Trim(), "Main Quest Backbone", System.StringComparison.OrdinalIgnoreCase))
+                return "The Emperor's Commission";
+            return displayName;
         }
 
         static string MessageToPlainLine(Message message)
+        {
+            string full = MessageToPlainText(message);
+            if (string.IsNullOrEmpty(full))
+                return string.Empty;
+            int nl = full.IndexOf('\n');
+            if (nl >= 0)
+                full = full.Substring(0, nl);
+            return full.Trim();
+        }
+
+        /// <summary>Full journal message body (all lines), for the Chronicle detail pane.</summary>
+        static string MessageToPlainText(Message message)
         {
             if (message == null)
                 return string.Empty;
@@ -1050,12 +1103,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             var sb = new StringBuilder();
             for (int i = 0; i < tokens.Length; i++)
             {
-                if (tokens[i].formatting == TextFile.Formatting.NewLine && sb.Length > 0)
-                    break;
-                if (tokens[i].formatting == TextFile.Formatting.Text && !string.IsNullOrEmpty(tokens[i].text))
+                if (tokens[i].formatting == TextFile.Formatting.NewLine)
                 {
-                    if (sb.Length > 0) sb.Append(' ');
-                    sb.Append(tokens[i].text);
+                    sb.AppendLine();
+                    continue;
+                }
+                if ((tokens[i].formatting == TextFile.Formatting.Text
+                    || tokens[i].formatting == TextFile.Formatting.TextHighlight
+                    || tokens[i].formatting == TextFile.Formatting.TextQuestion)
+                    && !string.IsNullOrEmpty(tokens[i].text))
+                {
+                    string t = tokens[i].text.Trim();
+                    // Skip bare date-macro leftovers when the expanded date is already printed separately.
+                    if (t == "%qdt:" || t == "%qdt")
+                        continue;
+                    if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
+                        sb.Append(' ');
+                    sb.Append(tokens[i].text.TrimEnd());
+                }
+                else if (!string.IsNullOrEmpty(tokens[i].text)
+                    && tokens[i].formatting != TextFile.Formatting.NewLine)
+                {
+                    // Capture other text-bearing tokens (justify, etc.) without inventing copy.
+                    if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
+                        sb.Append(' ');
+                    sb.Append(tokens[i].text.TrimEnd());
                 }
             }
             return sb.ToString().Trim();
@@ -1227,27 +1299,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildTownEntries()
         {
-            CityHappening h;
-            bool quiet;
             string townName = "this town";
             if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null
                 && GameManager.Instance.PlayerGPS.HasCurrentLocation)
                 townName = GameManager.Instance.PlayerGPS.CurrentLocation.Name;
 
-            if (CityHappeningsDirector.Instance == null
-                || !CityHappeningsDirector.Instance.TryGetCurrentHappening(out h, out quiet)
-                || quiet)
+            // Only show town notices the player has actually heard (Talk rumor / investigated),
+            // never unsolicited auto-populated leads from simply entering a town.
+            CityHappening h;
+            bool quiet;
+            bool heard = false;
+            if (CityHappeningsDirector.Instance != null
+                && CityHappeningsDirector.Instance.TryGetCurrentHappening(out h, out quiet)
+                && !quiet
+                && ModernQuestStateStore.Instance != null)
+            {
+                string id = h.Id ?? string.Empty;
+                heard = ModernQuestStateStore.Instance.HasTriggeredHook("lead_happening_" + id)
+                    || ModernQuestStateStore.Instance.HasTriggeredHook("heard_happening_" + id)
+                    || ModernQuestStateStore.Instance.HasTriggeredHook("happening_done_" + id)
+                    || (!string.IsNullOrEmpty(h.LinkedArcId)
+                        && ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + h.LinkedArcId));
+            }
+
+            if (!heard)
             {
                 listEntries.Add(new ListEntry
                 {
                     Id = "quiet",
-                    Label = "Quiet streets",
+                    Label = "Town notices",
                     StatusBadge = "Idle",
                     OnSelect = () => ShowGenericDetail(
                         townName,
                         "Idle",
-                        "Nothing unusual is stirring here.",
-                        "Ask locals later via Talk.",
+                        "No town notices yet. Ask locals about news and rumors as you explore.",
+                        "Use Talk to learn what people are saying.",
                         null, null, null, null)
                 });
                 return;
@@ -1255,7 +1341,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool hasQuest = !string.IsNullOrEmpty(h.LinkedArcId);
             string capturedArc = h.LinkedArcId;
-            string capturedId = h.Id;
             bool arcAlreadyStarted = hasQuest
                 && DynamicQuestDirector.Instance != null
                 && DynamicQuestDirector.Instance.IsArcStartedOrDone(capturedArc);
@@ -1272,10 +1357,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         hasQuest ? "Lead" : "News",
                         h.Bulletin,
                         hasQuest
-                            ? "A story lead is tied to this happening. Explore town and talk to locals."
-                            : "Explore town and talk to locals.",
-                        "Note lead  [A]",
-                        () => MarkTownHappeningLead(capturedId, capturedArc),
+                            ? "A story lead you heard in town. Explore and talk to locals to pursue it."
+                            : "Something you heard while exploring town.",
+                        null,
+                        null,
                         (hasQuest && arcAlreadyStarted) ? "Track  [X]" : null,
                         (hasQuest && arcAlreadyStarted)
                             ? (System.Action)(() =>
@@ -1288,20 +1373,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             : null);
                 }
             });
-        }
-
-        void MarkTownHappeningLead(string happeningId, string linkedArcId)
-        {
-            if (ModernQuestStateStore.Instance == null)
-                return;
-            if (!string.IsNullOrEmpty(happeningId))
-                ModernQuestStateStore.Instance.MarkHook("lead_happening_" + happeningId);
-            if (!string.IsNullOrEmpty(linkedArcId))
-                ModernQuestStateStore.Instance.MarkHook("lead_" + linkedArcId);
-            ModernQuestStateStore.Instance.Save();
-            inlineStatus = "Lead noted - explore town, or accept it under Quests.";
-            detailStatusLine.Text = inlineStatus;
-            DaggerfallUI.AddHUDText(inlineStatus);
         }
 
         #endregion
@@ -1325,10 +1396,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 LabelColor = ReadyGold,
                 OnSelect = () =>
                 {
+                    string activeStory = "None pinned right now.";
+                    string title;
+                    string body;
+                    if (QuestPinStore.Instance != null
+                        && QuestPinStore.Instance.TryGetPinnedText(out title, out body)
+                        && !string.IsNullOrEmpty(title))
+                    {
+                        activeStory = "Currently tracked: " + title
+                            + (string.IsNullOrEmpty(body) ? string.Empty : (". " + body));
+                    }
                     ShowGenericDetail(
-                        "Pin Active Story to Compass",
+                        "Pin Active Story",
                         "Action",
-                        "Pins the first active Chronicle story (or contract) to the compass HUD.",
+                        "Pins or unpins your current story objective on the top-right HUD tracker.\n\n" + activeStory,
                         "Use when you want a live objective reminder while exploring.",
                         "Pin Now  [A]",
                         () =>
