@@ -117,6 +117,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         protected Panel panelNameNPC;
         protected TextLabel labelNameNPC = null;
+        protected TextLabel labelAttitudeNPC = null;
 
         protected Texture2D textureTellMeAboutGrayedOut; // tried without this texture by just setting button background to null, but then pixel-perfect fit is no longer achieved
         protected Texture2D textureWhereIsGrayedOut; // tried without this texture by just setting button background to null, but then pixel-perfect fit is no longer achieved
@@ -420,6 +421,48 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 labelNameNPC.Text = TalkManager.Instance.NameNPC;
             }
+            RefreshAttitudeIndicator();
+        }
+
+        /// <summary>
+        /// Compact disposition pill under/beside the NPC name (Warm / Friendly / Neutral / Wary / Cold).
+        /// </summary>
+        public virtual void RefreshAttitudeIndicator()
+        {
+            if (labelAttitudeNPC == null || TalkManager.Instance == null)
+                return;
+
+            int reaction = TalkManager.Instance.ReactionToPlayer;
+            string label;
+            Color tint;
+            if (reaction >= 30)
+            {
+                label = "Warm";
+                tint = new Color(0.72f, 0.82f, 0.42f, 1f); // soft gold/green
+            }
+            else if (reaction >= 10)
+            {
+                label = "Friendly";
+                tint = new Color(0.45f, 0.78f, 0.48f, 1f); // soft green
+            }
+            else if (reaction >= -9)
+            {
+                label = "Neutral";
+                tint = new Color(0.62f, 0.58f, 0.52f, 1f); // muted warm gray
+            }
+            else if (reaction >= -29)
+            {
+                label = "Wary";
+                tint = new Color(0.88f, 0.68f, 0.32f, 1f); // soft amber
+            }
+            else
+            {
+                label = "Cold";
+                tint = new Color(0.78f, 0.38f, 0.36f, 1f); // muted red
+            }
+
+            labelAttitudeNPC.Text = label;
+            labelAttitudeNPC.TextColor = tint;
         }
 
         protected override void Setup()
@@ -450,16 +493,27 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             panelNameNPC = DaggerfallUI.AddPanel(mainPanel, AutoSizeModes.None);
             panelNameNPC.Position = new Vector2(117, 52);
-            panelNameNPC.Size = new Vector2(197, 10);
+            panelNameNPC.Size = new Vector2(197, 14);
 
             labelNameNPC = new TextLabel();
             labelNameNPC.Position = new Vector2(0, 0);
-            labelNameNPC.Size = new Vector2(197, 10);
+            labelNameNPC.Size = new Vector2(197, 8);
             labelNameNPC.Name = "label_npcName";
             labelNameNPC.MaxCharacters = -1;
             labelNameNPC.HorizontalAlignment = HorizontalAlignment.Center;
-            labelNameNPC.VerticalAlignment = VerticalAlignment.Middle;
+            labelNameNPC.VerticalAlignment = VerticalAlignment.None;
             panelNameNPC.Components.Add(labelNameNPC);
+
+            labelAttitudeNPC = new TextLabel();
+            labelAttitudeNPC.Position = new Vector2(0, 8);
+            labelAttitudeNPC.Size = new Vector2(197, 6);
+            labelAttitudeNPC.Name = "label_npcAttitude";
+            labelAttitudeNPC.MaxCharacters = -1;
+            labelAttitudeNPC.TextScale = 0.7f;
+            labelAttitudeNPC.HorizontalAlignment = HorizontalAlignment.Center;
+            labelAttitudeNPC.VerticalAlignment = VerticalAlignment.None;
+            labelAttitudeNPC.ShadowColor = Color.clear;
+            panelNameNPC.Components.Add(labelAttitudeNPC);
 
             UpdateNameNPC();
 
@@ -1079,6 +1133,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             buttonCategoryThings.BackgroundTexture = textureCategoryThingGrayedOut;
             buttonCategoryWork.BackgroundTexture = textureCategoryWorkGrayedOut;
 
+            OrganicTalkDiscovery.EnsureFollowUpTopicsInjected();
             SetListboxTopics(ref listboxTopic, TalkManager.Instance.ListTopicTellMeAbout);
             listboxTopic.Update();
 

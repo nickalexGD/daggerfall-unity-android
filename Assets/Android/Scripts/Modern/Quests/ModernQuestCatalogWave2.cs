@@ -1388,7 +1388,7 @@ namespace DaggerfallWorkshop.Game
                 Title = "Press Under the Hearth",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "An unsuspecting house hides a counterfeiter's press — the coins almost pass, except they hum.",
+                HookToast = "A loose hearthstone shifts beneath your boot, revealing a soot-blackened coin press and a handful of freshly stamped gold pieces still warm to the touch. Whoever lives here is running a quiet counterfeiting ring right under the watch's nose.",
                 IntroStageId = "cf1",
                 Stages = new ModernQuestStage[]
                 {

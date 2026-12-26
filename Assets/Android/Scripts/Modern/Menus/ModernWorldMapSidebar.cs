@@ -23,8 +23,8 @@ namespace DaggerfallWorkshop.Game
         enum Tab { Quests, Recent, Favorites, Dungeons }
 
         const int TabCount = 4;
-        /// <summary>Expanded drawer width in 320×200 NativePanel space (x: 2..102).</summary>
-        const float SideW = 100f;
+        /// <summary>Expanded drawer width in 320×200 NativePanel space — widened to reduce truncation.</summary>
+        const float SideW = 118f;
         /// <summary>Expanded drawer height — clears Focus on Me (y≤17) and filter row (y≥175).</summary>
         const float SideH = 154f;
 
@@ -631,10 +631,23 @@ namespace DaggerfallWorkshop.Game
                 else
                 {
                     ModernTravelDestEntry e = entries[idx];
-                    string text = string.IsNullOrEmpty(e.RegionName)
-                        ? e.LocationName
-                        : string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                    text = DungeonTrackerStore.TruncateEllipsis(text, 20);
+                    // Prefer location name alone so rows aren't truncated by a redundant
+                    // ", <CurrentRegion>" suffix (region is visible on the travel map itself).
+                    // Keep the region only when it differs from the player's current region.
+                    string text = e.LocationName ?? string.Empty;
+                    string currentRegion = null;
+                    try
+                    {
+                        if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                            currentRegion = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                    }
+                    catch { /* GPS unavailable */ }
+                    bool sameRegion = !string.IsNullOrEmpty(e.RegionName)
+                        && !string.IsNullOrEmpty(currentRegion)
+                        && string.Equals(e.RegionName, currentRegion, System.StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(e.RegionName) && !sameRegion)
+                        text = string.Format("{0}, {1}", e.LocationName, e.RegionName);
+                    text = DungeonTrackerStore.TruncateEllipsis(text, 26);
                     if (label != null)
                     {
                         label.Text = text;

@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Utility;
 
@@ -246,16 +247,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (c == null)
                 return;
 
-            detailLines.Add(c.Title);
-            detailLines.Add(new string('-', Mathf.Min(32, c.Title != null ? c.Title.Length : 8)));
+            int wrapCols = ResolveWrapColumns();
+            detailLines.Add(SanitizeContractText(c.Title));
             detailLines.Add(string.Empty);
             if (!string.IsNullOrEmpty(c.Body))
-                AppendWrapped(c.Body, 38);
+                AppendWrapped(SanitizeContractText(c.Body), wrapCols);
             detailLines.Add(string.Empty);
             if (!string.IsNullOrEmpty(c.ObjectiveHint))
             {
                 detailLines.Add("Objective:");
-                AppendWrapped(c.ObjectiveHint, 36);
+                AppendWrapped(SanitizeContractText(c.ObjectiveHint), wrapCols);
             }
             string from = string.IsNullOrEmpty(c.OriginTown) ? "Unknown" : c.OriginTown;
             string reg = string.IsNullOrEmpty(c.OriginRegion) ? "" : (", " + c.OriginRegion);
@@ -273,10 +274,53 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        int ResolveWrapColumns()
+        {
+            // Approximate glyph width for DefaultFont at TextScale 0.72 inside the detail panel.
+            float panelW = detailPanel != null ? detailPanel.Size.x : 140f;
+            float usable = Mathf.Max(40f, panelW - 10f);
+            int cols = Mathf.FloorToInt(usable / 4.4f);
+            return Mathf.Clamp(cols, 18, 42);
+        }
+
+        /// <summary>Strip any leftover #alias# / {token} placeholders so they never reach the UI.</summary>
+        static string SanitizeContractText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            var sb = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '#')
+                {
+                    int end = text.IndexOf('#', i + 1);
+                    if (end > i)
+                    {
+                        i = end;
+                        continue;
+                    }
+                }
+                if (ch == '{')
+                {
+                    int end = text.IndexOf('}', i + 1);
+                    if (end > i)
+                    {
+                        i = end;
+                        continue;
+                    }
+                }
+                sb.Append(ch);
+            }
+            return sb.ToString().Trim();
+        }
+
         void AppendWrapped(string text, int width)
         {
             if (string.IsNullOrEmpty(text))
                 return;
+            if (width < 8)
+                width = 8;
             string[] words = text.Replace('\n', ' ').Split(' ');
             var line = new StringBuilder(width + 8);
             for (int i = 0; i < words.Length; i++)
@@ -284,6 +328,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string word = words[i];
                 if (word.Length == 0)
                     continue;
+                // Hard-break overlong tokens so they cannot clip the panel edge.
+                while (word.Length > width)
+                {
+                    if (line.Length > 0)
+                    {
+                        detailLines.Add(line.ToString());
+                        line.Length = 0;
+                    }
+                    detailLines.Add(word.Substring(0, width));
+                    word = word.Substring(width);
+                }
                 if (line.Length == 0)
                 {
                     line.Append(word);
@@ -425,10 +480,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             int dy = 0;
+            int dx = 0;
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp))
                 dy = -1;
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown))
                 dy = 1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight))
+                dx = 1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft))
+                dx = -1;
 
             if (dy != 0)
             {
@@ -438,12 +498,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                     RefreshFocus();
             }
+            else if (dx != 0)
+            {
+                // From list → Accept; from actions → back to selected list row.
+                if (dx > 0 && focusIndex < listButtons.Count && acceptBtn != null && acceptBtn.Enabled)
+                    focusIndex = listButtons.Count + ActionAccept;
+                else if (dx < 0 && focusIndex >= listButtons.Count && selected >= 0)
+                    focusIndex = selected;
+                else
+                    focusIndex = (focusIndex + dx + totalFocus) % totalFocus;
+                RefreshFocus();
+            }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
-                if (focusIndex == listButtons.Count + ActionAccept)
+                // A accepts the highlighted contract from the list OR when Accept is focused.
+                if (focusIndex < listButtons.Count)
                     DoAccept();
+                else if (focusIndex == listButtons.Count + ActionAccept)
+                    DoAccept();
+                else if (focusIndex == listButtons.Count + ActionTrack)
+                    DoTrack();
+                else if (focusIndex == listButtons.Count + ActionTurnIn)
+                    DoTurnIn();
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
@@ -454,8 +532,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
-                if (focusIndex == listButtons.Count + ActionTurnIn)
+                if (focusIndex == listButtons.Count + ActionTurnIn || focusIndex < listButtons.Count)
                     DoTurnIn();
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                || InputManager.Instance.GetBackButtonDown())
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                CloseWindow();
             }
         }
 
@@ -584,7 +669,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
             var parts = new List<string>(4);
-            if (c != null && !c.Accepted && focusIndex == listButtons.Count + ActionAccept)
+            if (c != null && !c.Accepted)
                 parts.Add("[A] Accept");
             if (c != null)
                 parts.Add("[X] Track");
@@ -599,7 +684,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             parts.Add("[B] Close");
             controllerLegendLabel.Text = string.Join(" | ", parts.ToArray());
 
-            float textScale = Mathf.Clamp(0.62f, 1f, 3.5f);
+            float textScale = Mathf.Clamp(barH / 22f, 0.62f, 1f);
             controllerLegendLabel.TextScale = textScale;
             controllerLegendLabel.Position = new Vector2(0f, accentH);
             controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
