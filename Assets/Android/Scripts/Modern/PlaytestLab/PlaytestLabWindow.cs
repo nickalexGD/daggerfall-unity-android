@@ -37,6 +37,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int lastNavColumn;
         bool gamepadFocusActive;
         string statusMessage = string.Empty;
+        string lastTelemetryText;
+        string lastTokenText;
+        string lastStatusText;
+
+        Panel controllerLegendBar;
+        Panel controllerLegendAccent;
+        TextLabel controllerLegendLabel;
+        bool controllerLegendAdded;
+        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
 
         public PlaytestLabWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -113,7 +124,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 SetStatus("Marker dropped at t=" + PlaytestTelemetryLogger.SessionElapsedSeconds.ToString("0.00"));
             }, 1, row, 0); y += gap; row++;
             AddLabButton(rightX, y, rw, bh, "Copy / Share Log", ExportLog, 1, row, 0); y += gap; row++;
-            AddLabButton(rightX, y, rw, bh, "Upload Log to GitHub", UploadLog, 1, row, 0); y += gap; row++;
+            // Slightly taller tap target for the primary upload action.
+            AddLabButton(rightX, y, rw, bh + 2.2f, "Upload Log to GitHub", UploadLog, 1, row, 0); y += gap + 2.2f; row++;
             AddLabButton(rightX, y, rw * 0.58f, bh, "Paste GitHub Token", PasteToken, 1, row, 0);
             AddLabButton(rightX + rw * 0.6f, y, rw * 0.38f, bh, "Clear Token", ClearToken, 1, row, 1);
             y += gap + 2f;
@@ -126,7 +138,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             tokenLabel = ModernMenuStyle.Label(card, new Vector2(rightX, y), PlaytestGitHubUploader.MaskedTokenStatus, ModernMenuStyle.MutedText, 0.70f);
 
-            // Reserved footer strip sits below every button so upload status never covers Potion/Item/Bank.
+            // Compact in-card status strip (controller legend lives on ParentPanel letterbox).
             Panel footer = new Panel
             {
                 Position = new Vector2(4, footerTop),
@@ -135,14 +147,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             card.Components.Add(footer);
 
-            ModernMenuStyle.Label(footer, new Vector2(4, 1),
-                ModernMenuStyle.GamepadPrompt("A Activate   B Close   D-Pad Navigate", "Tap any button  |  X Close"),
-                ModernMenuStyle.MutedText, 0.62f);
-
-            statusLabel = ModernMenuStyle.Label(footer, new Vector2(4, 9), string.Empty, new Color(0.75f, 0.88f, 1f), 0.70f);
+            statusLabel = ModernMenuStyle.Label(footer, new Vector2(4, 3), string.Empty, new Color(0.75f, 0.88f, 1f), 0.70f);
             statusLabel.WrapText = true;
             statusLabel.WrapWords = true;
             statusLabel.MaxWidth = (int)(width - 16);
+
+            // Surface last auto-upload result on open when no local status yet.
+            if (string.IsNullOrEmpty(statusMessage)
+                && !string.IsNullOrEmpty(PlaytestGitHubUploader.LastAutoUploadStatus))
+                statusMessage = PlaytestGitHubUploader.LastAutoUploadStatus;
+
+            EnsureControllerLegend();
 
             focusables.Clear();
             for (int i = 0; i < focusButtons.Count; i++)
@@ -206,6 +221,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Update();
             HandleGamepadNavigation();
+            EnsureControllerLegend();
+            ApplyControllerLegendLayout();
             RefreshTelemetryLabels();
         }
 
@@ -374,20 +391,161 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string onOff = PlaytestTelemetryLogger.IsRecording ? "ON" : "OFF";
                 string pill = PlaytestTelemetryLogger.ShowOnScreenOverlay ? "ON" : "OFF";
                 string file = PlaytestTelemetryLogger.CurrentLogFileName ?? "-";
-                telemetryLabel.Text = string.Format(
+                string telemetry = string.Format(
                     "Log: {0}  |  Pill: {1}\nEvents: {2}  |  {3}",
                     onOff, pill, PlaytestTelemetryLogger.EventCount, file);
+                if (!string.Equals(telemetry, lastTelemetryText, System.StringComparison.Ordinal))
+                {
+                    lastTelemetryText = telemetry;
+                    telemetryLabel.Text = telemetry;
+                }
             }
             if (tokenLabel != null)
-                tokenLabel.Text = PlaytestGitHubUploader.MaskedTokenStatus;
+            {
+                string token = PlaytestGitHubUploader.MaskedTokenStatus;
+                if (!string.Equals(token, lastTokenText, System.StringComparison.Ordinal))
+                {
+                    lastTokenText = token;
+                    tokenLabel.Text = token;
+                }
+            }
             if (statusLabel != null)
-                statusLabel.Text = statusMessage ?? string.Empty;
+            {
+                string status = statusMessage ?? string.Empty;
+                if (string.IsNullOrEmpty(status)
+                    && !string.IsNullOrEmpty(PlaytestGitHubUploader.LastAutoUploadStatus))
+                    status = PlaytestGitHubUploader.LastAutoUploadStatus;
+                if (!string.Equals(status, lastStatusText, System.StringComparison.Ordinal))
+                {
+                    lastStatusText = status;
+                    statusLabel.Text = status;
+                }
+            }
         }
 
         void SetStatus(string msg)
         {
             statusMessage = msg ?? string.Empty;
             RefreshTelemetryLabels();
+        }
+
+        void EnsureControllerLegend()
+        {
+            bool show = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+
+            if (!show)
+            {
+                if (controllerLegendBar != null)
+                    controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            if (!controllerLegendAdded)
+            {
+                controllerLegendBar = new Panel
+                {
+                    BackgroundColor = ControllerLegendBg,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Enabled = false
+                };
+                controllerLegendAccent = new Panel
+                {
+                    BackgroundColor = ControllerLegendGold,
+                    HorizontalAlignment = HorizontalAlignment.None,
+                    VerticalAlignment = VerticalAlignment.None
+                };
+                controllerLegendBar.Components.Add(controllerLegendAccent);
+                controllerLegendLabel = new TextLabel
+                {
+                    TextColor = ControllerLegendText,
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Position = Vector2.zero,
+                    Text = "A Activate   B Close   D-Pad Navigate"
+                };
+                controllerLegendBar.Components.Add(controllerLegendLabel);
+                ParentPanel.Components.Add(controllerLegendBar);
+                controllerLegendAdded = true;
+            }
+        }
+
+        void ApplyControllerLegendLayout()
+        {
+            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+                return;
+
+            bool gamepad = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+            if (!gamepad)
+            {
+                controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+            }
+
+            const float minBottomLetterbox = 18f;
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+            float parentH = ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            float barY;
+            float barH;
+            if (letterboxBelow >= minBottomLetterbox)
+            {
+                barY = nativeR.yMax - parentR.yMin;
+                barH = letterboxBelow;
+            }
+            else
+            {
+                // Compact opaque strip inside the bottom edge when letterbox is tiny.
+                barH = Mathf.Clamp(parentH * 0.09f, 14f, 22f);
+                barY = parentH - barH;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = ControllerLegendBg;
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendBar.Position = new Vector2(0f, barY);
+            controllerLegendBar.Size = new Vector2(parentW, barH);
+
+            if (controllerLegendAccent != null)
+            {
+                controllerLegendAccent.Position = new Vector2(0f, 0f);
+                controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
+            }
+
+            const string promptText = "A Activate   B Close   D-Pad Navigate";
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+            controllerLegendLabel.TextColor = ControllerLegendText;
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptText;
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
         }
 
         void Post(string message)

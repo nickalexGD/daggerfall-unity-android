@@ -466,7 +466,7 @@ namespace DaggerfallWorkshop.Game
             if (RightTriggerHeld && !ModernMeleeController.SuppressTriggerSwingInjection)
                 AddUnique(currentActions, InputManager.Actions.SwingWeapon);
 
-            bool quickLootBlocksDpad = HUDQuickLoot.IsVisible;
+            bool quickLootBlocksDpad = HUDQuickLoot.SuppressMapRestActive;
 
             // Don't cycle spells while LT is casting
             if (!LeftTriggerHeld)
@@ -501,6 +501,12 @@ namespace DaggerfallWorkshop.Game
             // Soft-lock toggle moved to LB (R3 is Sneak). Suppress Run if anything still maps LB→Run.
             if (SoftLockOnController.SuppressCenterView && GetButton(IdxLB))
                 currentActions.RemoveAll(a => a == InputManager.Actions.Run);
+
+            if (HUDQuickLoot.SuppressMapRestActive)
+            {
+                currentActions.RemoveAll(a =>
+                    a == InputManager.Actions.Rest || a == InputManager.Actions.SmartMap);
+            }
 
             if (HUDQuickLoot.IsVisible)
             {

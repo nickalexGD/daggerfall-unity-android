@@ -18,7 +18,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public static bool IsVisible { get { return Instance != null && Instance.contentVisible && Instance.activeLoot != null; } }
         public static DaggerfallLoot ActiveLoot { get { return Instance != null ? Instance.activeLoot : null; } }
 
+        /// <summary>
+        /// True while Rest/SmartMap must stay suppressed after Quick Loot used D-Pad Up/Down
+        /// (held through release, or briefly after close).
+        /// </summary>
+        public static bool SuppressRestUntilRelease { get; private set; }
+        public static bool SuppressMapRestActive
+        {
+            get
+            {
+                return IsVisible
+                    || SuppressRestUntilRelease
+                    || (SuppressRestTimer > 0f && Time.unscaledTime < SuppressRestTimer);
+            }
+        }
+        static float SuppressRestTimer;
+
         bool contentVisible;
+        bool dpadDownLatch;
+        bool dpadUpLatch;
 
         readonly Panel listBg = new Panel();
         readonly TextLabel titleLabel = new TextLabel();
@@ -91,6 +109,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public override void Update()
         {
             base.Update();
+            UpdateRestSuppressLatch();
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuickLoot)
             {
@@ -206,6 +225,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 OpenFullLoot();
         }
 
+        void UpdateRestSuppressLatch()
+        {
+            // Latch Rest/SmartMap from the frame D-Pad went down while Quick Loot was visible
+            // until that D-Pad direction is fully released (plus a short cooldown).
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown) && IsVisible)
+                dpadDownLatch = true;
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp) && IsVisible)
+                dpadUpLatch = true;
+
+            if (dpadDownLatch && !AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
+                dpadDownLatch = false;
+            if (dpadUpLatch && !AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp))
+                dpadUpLatch = false;
+
+            SuppressRestUntilRelease = dpadDownLatch || dpadUpLatch
+                || (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown) && IsVisible)
+                || (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp) && IsVisible);
+        }
+
         void TakeHighlighted()
         {
             if (activeLoot == null || highlight < 0 || highlight >= cachedItems.Count)
@@ -261,11 +299,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void Clear()
         {
+            bool wasVisible = contentVisible && activeLoot != null;
             activeLoot = null;
             SetContentVisible(false);
             highlight = 0;
             scrollOffset = 0;
             cachedItems.Clear();
+            if (wasVisible)
+                SuppressRestTimer = Time.unscaledTime + 0.35f;
         }
 
         DaggerfallLoot FindLookLoot()
@@ -307,13 +348,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         static void SuppressMapRest()
         {
-            // Consumption handled in adapter InjectSpecialActions via IsVisible
+            SuppressRestUntilRelease = true;
+            SuppressRestTimer = Time.unscaledTime + 0.35f;
         }
 
         static string Truncate(string s, int max)
         {
             if (string.IsNullOrEmpty(s)) return string.Empty;
-            return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+            return s.Length <= max ? s : s.Substring(0, Mathf.Max(0, max - 3)) + "...";
         }
     }
 }

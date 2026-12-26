@@ -740,7 +740,12 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            TearDownLegend();
+            // Only rebuild the bottom legend strip. Never tear down headerBar / tabHighlight /
+            // paneHighlight here — UpdateTopHeader may have just created them this same frame.
+            RemoveFromParent(legendBar);
+            legendBar = null;
+            legendAccent = null;
+            legendLabel = null;
 
             legendBar = new Panel
             {
@@ -780,14 +785,6 @@ namespace DaggerfallWorkshop.Game
             if (legendBar == null || legendLabel == null || window == null || window.ParentPanel == null)
                 return;
 
-            float letterboxBelow = GetLetterboxBelowNative(window);
-            const float minBottomLetterbox = 18f;
-            if (letterboxBelow < minBottomLetterbox)
-            {
-                legendBar.Enabled = false;
-                return;
-            }
-
             Rect parentR = window.ParentPanel.Rectangle;
             Rect nativeR = window.ModernNativePanel != null
                 ? window.ModernNativePanel.Rectangle
@@ -796,9 +793,26 @@ namespace DaggerfallWorkshop.Game
             float parentW = window.ParentPanel.Size.x;
             if (parentW < 8f)
                 parentW = parentR.width;
+            float parentH = window.ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
 
-            float barY = nativeR.yMax - parentR.yMin;
-            float barH = letterboxBelow;
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float minBottomLetterbox = 18f;
+            float barY;
+            float barH;
+            if (letterboxBelow >= minBottomLetterbox)
+            {
+                barY = nativeR.yMax - parentR.yMin;
+                barH = letterboxBelow;
+            }
+            else
+            {
+                // Wide/folded fallback: compact opaque strip inside the bottom edge
+                // instead of hiding the legend with no replacement.
+                barH = Mathf.Clamp(parentH * 0.09f, 14f, 22f);
+                barY = parentH - barH;
+            }
 
             legendBar.Enabled = true;
             legendBar.BackgroundColor = LegendBg;
