@@ -54,6 +54,9 @@ namespace DaggerfallWorkshop.Game
         string fallbackLocationName = string.Empty;
         Vector3 fallbackExitAnchor;
         bool hasFallbackExitAnchor;
+        // Cache StaticDoors hierarchy walk per location GameObject instance
+        GameObject cachedDoorsLocationObject;
+        DaggerfallStaticDoors[] cachedStaticDoors;
 
         void Awake()
         {
@@ -275,8 +278,10 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Lowest ground-level DoorTypes.DungeonEntrance — same heuristic as StreamingWorld /
         /// TownRegionalDressing. Uses CurrentPlayerLocationObject; no FindObjectsOfType per tick.
+        /// Caches DaggerfallStaticDoors[] per location GameObject so 0.25s poll misses never
+        /// re-walk the hierarchy.
         /// </summary>
-        static bool TryFindDungeonEntranceDoor(out Vector3 worldPos)
+        bool TryFindDungeonEntranceDoor(out Vector3 worldPos)
         {
             worldPos = Vector3.zero;
             try
@@ -286,9 +291,7 @@ namespace DaggerfallWorkshop.Game
                 if (dfLoc == null)
                     return false;
 
-                DaggerfallStaticDoors[] doors = dfLoc.StaticDoorCollections;
-                if (doors == null || doors.Length == 0)
-                    doors = dfLoc.GetComponentsInChildren<DaggerfallStaticDoors>(true);
+                DaggerfallStaticDoors[] doors = GetCachedStaticDoors(dfLoc);
                 if (doors == null || doors.Length == 0)
                     return false;
 
@@ -326,12 +329,33 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        DaggerfallStaticDoors[] GetCachedStaticDoors(DaggerfallLocation dfLoc)
+        {
+            if (dfLoc == null)
+                return null;
+
+            GameObject go = dfLoc.gameObject;
+            // Keep a successful non-empty cache; empty results re-query so late-streamed doors work.
+            if (cachedDoorsLocationObject == go && cachedStaticDoors != null && cachedStaticDoors.Length > 0)
+                return cachedStaticDoors;
+
+            DaggerfallStaticDoors[] doors = dfLoc.StaticDoorCollections;
+            if (doors == null || doors.Length == 0)
+                doors = dfLoc.GetComponentsInChildren<DaggerfallStaticDoors>(true);
+
+            cachedDoorsLocationObject = go;
+            cachedStaticDoors = doors;
+            return cachedStaticDoors;
+        }
+
         void InvalidateDoorCache()
         {
             hasCachedDoorPos = false;
             cachedDoorRegionIndex = -1;
             cachedDoorLocationName = string.Empty;
             bannerProximityLatched = false;
+            cachedDoorsLocationObject = null;
+            cachedStaticDoors = null;
         }
 
         void ClearBanner()

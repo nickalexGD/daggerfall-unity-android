@@ -31,6 +31,10 @@ namespace DaggerfallWorkshop.Game
         public string BlockingEnemyName = string.Empty;
         public long LastUpdatedTicks;
 
+        [NonSerialized] string cachedKey;
+        [NonSerialized] int cachedKeyRegion = int.MinValue;
+        [NonSerialized] string cachedKeyLocation;
+
         public DungeonTrackStatus TrackStatus
         {
             get { return (DungeonTrackStatus)Status; }
@@ -39,7 +43,18 @@ namespace DaggerfallWorkshop.Game
 
         public string Key
         {
-            get { return DungeonTrackerStore.MakeKey(RegionIndex, LocationName); }
+            get
+            {
+                if (cachedKey == null
+                    || cachedKeyRegion != RegionIndex
+                    || !string.Equals(cachedKeyLocation, LocationName, StringComparison.Ordinal))
+                {
+                    cachedKeyRegion = RegionIndex;
+                    cachedKeyLocation = LocationName;
+                    cachedKey = DungeonTrackerStore.MakeKey(RegionIndex, LocationName);
+                }
+                return cachedKey;
+            }
         }
     }
 

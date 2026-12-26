@@ -34,10 +34,17 @@ namespace DaggerfallWorkshop.Game
         Color subtitleColor = IvoryGold;
         string activeKey = string.Empty;
         DungeonTrackEntry activeEntry;
+        int lastSubtitleStatus = int.MinValue;
+        int lastSubtitleBlockingId = int.MinValue;
 
         GUIStyle titleStyle;
         GUIStyle subtitleStyle;
+        readonly GUIContent titleContent = new GUIContent();
+        readonly GUIContent subtitleContent = new GUIContent();
         Texture2D pixel;
+
+        /// <summary>True while the banner is fading in or fully visible.</summary>
+        public bool IsVisible { get { return alpha > 0.01f; } }
 
         void Awake()
         {
@@ -61,6 +68,8 @@ namespace DaggerfallWorkshop.Game
             {
                 activeEntry = null;
                 activeKey = string.Empty;
+                lastSubtitleStatus = int.MinValue;
+                lastSubtitleBlockingId = int.MinValue;
                 targetAlpha = 0f;
                 return;
             }
@@ -92,6 +101,8 @@ namespace DaggerfallWorkshop.Game
         {
             activeEntry = null;
             activeKey = string.Empty;
+            lastSubtitleStatus = int.MinValue;
+            lastSubtitleBlockingId = int.MinValue;
             targetAlpha = 0f;
             alpha = 0f;
             slide = 0f;
@@ -104,7 +115,8 @@ namespace DaggerfallWorkshop.Game
             else if (activeEntry != null)
             {
                 targetAlpha = 1f;
-                RefreshSubtitleFromEntry();
+                // Only re-resolve subtitle when status / studied state actually changes
+                RefreshSubtitleIfChanged();
             }
 
             if (alpha <= 0.001f && targetAlpha <= 0f)
@@ -154,8 +166,10 @@ namespace DaggerfallWorkshop.Game
             subtitleStyle.fontSize = Mathf.Clamp(
                 Mathf.RoundToInt(Screen.height * (unfolded ? 0.014f : 0.016f)), 13, 28);
 
-            Vector2 titleSz = titleStyle.CalcSize(new GUIContent(titleText));
-            Vector2 subSz = subtitleStyle.CalcSize(new GUIContent(subtitleText));
+            titleContent.text = titleText;
+            subtitleContent.text = subtitleText;
+            Vector2 titleSz = titleStyle.CalcSize(titleContent);
+            Vector2 subSz = subtitleStyle.CalcSize(subtitleContent);
 
             float padY = Mathf.Clamp(Screen.height * 0.008f, 8f, 18f);
             float padX = Mathf.Clamp(Screen.width * 0.018f, 18f, 44f);
@@ -167,11 +181,7 @@ namespace DaggerfallWorkshop.Game
                 Screen.width * 0.22f,
                 Screen.width * 0.44f);
 
-            bool compassBarOn = DaggerfallUnity.Settings != null
-                && DaggerfallUnity.Settings.EnableCompassBar;
-            float topFrac = compassBarOn
-                ? (unfolded ? 0.088f : 0.095f)
-                : (unfolded ? 0.024f : 0.020f);
+            float topFrac = unfolded ? 0.024f : 0.020f;
 
             float topY = Screen.height * topFrac
                          + safeY * (Screen.height / 200f) * 0.15f
@@ -221,12 +231,12 @@ namespace DaggerfallWorkshop.Game
             Color titleCol = IvoryGold;
             titleCol.a = a;
             titleStyle.normal.textColor = titleCol;
-            GUI.Label(titleRect, titleText, titleStyle);
+            GUI.Label(titleRect, titleContent, titleStyle);
 
             Color subCol = subtitleColor;
             subCol.a = a;
             subtitleStyle.normal.textColor = subCol;
-            GUI.Label(subRect, subtitleText, subtitleStyle);
+            GUI.Label(subRect, subtitleContent, subtitleStyle);
 
             GUI.color = prev;
         }
@@ -237,20 +247,33 @@ namespace DaggerfallWorkshop.Game
             subtitleText = DungeonTrackerStore.TruncateEllipsis(
                 DungeonTrackerStore.GetReadinessSubtitle(entry), 48);
             subtitleColor = DungeonTrackerStore.GetStatusColor(entry);
+            lastSubtitleStatus = entry.Status;
+            lastSubtitleBlockingId = entry.BlockingEnemyId;
         }
 
-        void RefreshSubtitleFromEntry()
+        void RefreshSubtitleIfChanged()
         {
             if (activeEntry == null)
                 return;
 
-            // Re-fetch from store so Bestiary study / status flips update live
+            // Cheap local check first — avoid store lookups / string work every frame
+            if (activeEntry.Status == lastSubtitleStatus
+                && activeEntry.BlockingEnemyId == lastSubtitleBlockingId)
+                return;
+
             DungeonTrackEntry fresh = DungeonTrackerStore.Get(
                 activeEntry.RegionIndex, activeEntry.LocationName);
             if (fresh == null && activeEntry.MapId != 0)
                 fresh = DungeonTrackerStore.GetByMapId(activeEntry.MapId);
             if (fresh == null)
                 fresh = activeEntry;
+
+            if (fresh.Status == lastSubtitleStatus
+                && fresh.BlockingEnemyId == lastSubtitleBlockingId)
+            {
+                activeEntry = fresh;
+                return;
+            }
 
             activeEntry = fresh;
             ApplyEntryTexts(fresh);

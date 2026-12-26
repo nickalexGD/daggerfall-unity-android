@@ -124,7 +124,7 @@ namespace DaggerfallWorkshop.Game
                 : textSize.y;
             float h = Mathf.Max(textH + 20f, style.fontSize * 2.4f);
 
-            // Below DFU yellow HUDText (y≈4) and the top compass bar — never overlap either.
+            // Below DFU yellow HUDText (y≈4) and top HUD chrome — never overlap either.
             float topY = Screen.height * 0.135f;
             Rect r = new Rect((Screen.width - w) * 0.5f, topY, w, h);
 

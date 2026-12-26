@@ -307,7 +307,6 @@ namespace DaggerfallWorkshop
         public bool EnableCombatScreenShake { get; set; }
         public bool EnableDamageDirectionIndicators { get; set; }
         public bool EnableSoftLockOn { get; set; }
-        public bool EnableCompassBar { get; set; }
         public bool EnableQuickLoot { get; set; }
         public bool EnableQuestTracker { get; set; }
         public bool EnableSmartAutoSave { get; set; }
@@ -622,7 +621,6 @@ namespace DaggerfallWorkshop
             EnableCombatScreenShake = GetBool(sectionControls, "EnableCombatScreenShake");
             EnableDamageDirectionIndicators = GetBool(sectionControls, "EnableDamageDirectionIndicators");
             EnableSoftLockOn = GetBool(sectionControls, "EnableSoftLockOn");
-            EnableCompassBar = GetBool(sectionControls, "EnableCompassBar");
             EnableQuickLoot = GetBool(sectionControls, "EnableQuickLoot");
             EnableQuestTracker = GetBool(sectionControls, "EnableQuestTracker");
             EnableSmartAutoSave = GetBool(sectionControls, "EnableSmartAutoSave");
@@ -854,7 +852,6 @@ namespace DaggerfallWorkshop
             SetBool(sectionControls, "EnableCombatScreenShake", EnableCombatScreenShake);
             SetBool(sectionControls, "EnableDamageDirectionIndicators", EnableDamageDirectionIndicators);
             SetBool(sectionControls, "EnableSoftLockOn", EnableSoftLockOn);
-            SetBool(sectionControls, "EnableCompassBar", EnableCompassBar);
             SetBool(sectionControls, "EnableQuickLoot", EnableQuickLoot);
             SetBool(sectionControls, "EnableQuestTracker", EnableQuestTracker);
             SetBool(sectionControls, "EnableSmartAutoSave", EnableSmartAutoSave);

@@ -228,7 +228,7 @@ namespace DaggerfallWorkshop.Game
 
             // Top-left, below vitals / compass — never overlap quest tracker (right) or target HP (center)
             float left = Mathf.Max(8f * dpiScale, safeX * (Screen.width / 320f) * 0.35f);
-            // Compass bar ~ top 5–8%; vitals sit under it when HUDGoesOnTop
+            // Classic compass / vitals occupy the top band when HUDGoesOnTop
             float topY = Screen.height * (unfolded ? 0.105f : 0.118f) + safeY * (Screen.height / 200f) * 0.25f;
             float pillH = Mathf.Max(18f, Screen.height * 0.022f * hudScale);
             float gap = Mathf.Max(4f, 5f * dpiScale * hudScale);

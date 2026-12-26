@@ -207,7 +207,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             }
 
             // Sit just under the dungeon compass banner (top-center), never overlapping it
-            float y = (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.EnableCompassBar) ? 22f : 8f;
+            float y = 8f;
             Position = new Vector2(0, y);
             HorizontalAlignment = HorizontalAlignment.Center;
 

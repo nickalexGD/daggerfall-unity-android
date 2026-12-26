@@ -98,6 +98,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void LoadAssets()
         {
             compassTexture = DaggerfallUI.GetTextureFromImg(compassFilename);
+            // Bilinear + Clamp so sub-pixel UV scroll is smooth on high-DPI displays.
+            // Keep the brass frame on Point so the outline stays crisp.
+            if (compassTexture != null)
+            {
+                compassTexture.filterMode = FilterMode.Bilinear;
+                compassTexture.wrapMode = TextureWrapMode.Clamp;
+            }
             compassSize = TextureReplacement.GetSize(compassTexture, compassFilename, true);
             compassBoxTexture = DaggerfallUI.GetTextureFromImg(compassBoxFilename);
             compassBoxSize = TextureReplacement.GetSize(compassBoxTexture, compassBoxFilename, true);
@@ -122,8 +129,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             else
                 percent = eulerAngle;
 
-            // Calculate scroll offset
-            int scroll = (int)((float)nonWrappedPart * percent);
+            // Calculate scroll offset (float for smooth sub-pixel UV scrolling)
+            float scroll = (float)nonWrappedPart * percent;
 
             // Compass box rect
             Rect compassBoxRect = new Rect();

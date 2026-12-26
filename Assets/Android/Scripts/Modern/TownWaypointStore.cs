@@ -9,7 +9,7 @@ using DaggerfallWorkshop;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Lightweight active town-building waypoint for HUDCompassBar + town map directory.
+    /// Lightweight active town-building waypoint for classic HUDCompass + town map directory.
     /// Auto-clears when the player arrives (~10 m) or leaves the location.
     /// </summary>
     public class TownWaypointStore : MonoBehaviour
