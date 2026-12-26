@@ -121,9 +121,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             focusIndex = 0;
 
             string header = stage.Title;
-            ModernQuestArc arc;
-            if (ModernQuestCatalog.TryGetArc(arcId, out arc))
-                header = ModernQuestCatalog.TierBadge(arc.Tier) + "  " + stage.Title;
             speakerLabel.Text = Truncate(header, 42);
             speakerLabel.MaxWidth = (int)(panelWidth - 62);
             if (closeBtn != null)

@@ -98,15 +98,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void LoadAssets()
         {
             compassTexture = DaggerfallUI.GetTextureFromImg(compassFilename);
-            // Bilinear + Clamp so sub-pixel UV scroll is smooth on high-DPI displays.
-            // Keep the brass frame on Point so the outline stays crisp.
+            // Point filtering + float UV scroll: razor-crisp pixel art on high-DPI screens
+            // without bilinear smear (Fold 8 ~6.3x native scale).
             if (compassTexture != null)
             {
-                compassTexture.filterMode = FilterMode.Bilinear;
+                compassTexture.filterMode = FilterMode.Point;
                 compassTexture.wrapMode = TextureWrapMode.Clamp;
             }
             compassSize = TextureReplacement.GetSize(compassTexture, compassFilename, true);
             compassBoxTexture = DaggerfallUI.GetTextureFromImg(compassBoxFilename);
+            if (compassBoxTexture != null)
+                compassBoxTexture.filterMode = FilterMode.Point;
             compassBoxSize = TextureReplacement.GetSize(compassBoxTexture, compassBoxFilename, true);
 
             defaultTrackingIcon = Resources.Load<Texture2D>(trackingIconFilename);

@@ -166,7 +166,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             modernArcId = arcId;
             PinModernObjective(
-                ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                def.Title,
                 DynamicQuestDirector.FormatLivePin(arcId, state, def));
         }
 
@@ -217,7 +217,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            modernPinTitle = ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title;
+            modernPinTitle = def.Title;
             modernPinBody = DynamicQuestDirector.FormatLivePin(modernArcId, state, def);
             pinnedTitle = modernPinTitle;
             pinnedBody = modernPinBody;
@@ -345,7 +345,7 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 modernArcId = arc.Id;
                 PinModernObjective(
-                    ModernQuestCatalog.TierBadge(arc.Tier) + " " + arc.Title,
+                    arc.Title,
                     DynamicQuestDirector.FormatLivePin(arc.Id, state, arc));
                 return;
             }

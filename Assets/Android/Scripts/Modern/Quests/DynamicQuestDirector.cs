@@ -972,7 +972,7 @@ namespace DaggerfallWorkshop.Game
             ModernQuestToast.Show(def.HookToast);
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.PinModernObjective(
-                    ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                    def.Title,
                     FormatLivePin(arcId, state, def));
 
             EvaluateStageObjectives();
@@ -1054,7 +1054,7 @@ namespace DaggerfallWorkshop.Game
                 if (QuestPinStore.Instance != null)
                 {
                     QuestPinStore.Instance.PinModernObjective(
-                        ModernQuestCatalog.TierBadge(def.Tier) + " " + def.Title,
+                        def.Title,
                         FormatLivePin(arcId, arcState, def));
                 }
 
