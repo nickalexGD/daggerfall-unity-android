@@ -8,7 +8,7 @@ using DaggerfallConnect;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Deterministic ~32% town happenings. Once-per-visit toasts; Chronicle Town + NPC rumor hooks.
+    /// Deterministic ~32% town happenings. Viewable in Quest Journal -> Town; NPC rumor hooks.
     /// </summary>
     public class CityHappeningsDirector : MonoBehaviour
     {
@@ -16,7 +16,6 @@ namespace DaggerfallWorkshop.Game
 
         const int ActiveThreshold = 32; // ~32% of MapIds
         int visitMapId = int.MinValue;
-        bool toastShownThisVisit;
         bool talkRumorShownThisVisit;
 
         void Awake()
@@ -48,28 +47,11 @@ namespace DaggerfallWorkshop.Game
             if (mapId != visitMapId)
             {
                 visitMapId = mapId;
-                toastShownThisVisit = false;
                 talkRumorShownThisVisit = false;
             }
 
-            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
-                return;
-            if (!GameManager.Instance.PlayerGPS.IsPlayerInTown())
-                return;
-
-            CityHappening happening;
-            bool quiet;
-            if (!TryGetHappeningForMapId(mapId, out happening, out quiet) || quiet)
-                return;
-            if (toastShownThisVisit)
-                return;
-            toastShownThisVisit = true;
-
-            string town = location.Name;
-            string hint = !string.IsNullOrEmpty(happening.ToastHint)
-                ? happening.ToastHint
-                : string.Format("Whispers stir in {0} - open Quest Journal - Town to see what's happening.", town);
-            ModernQuestToast.Show(hint);
+            // Town News stays viewable in Quest Journal -> Town via TryGetCurrentHappening.
+            // Do not auto-toast on town spawn/entry — that bombards players with quest-like popups.
         }
 
         public bool TryGetCurrentHappening(out CityHappening happening, out bool isQuiet)
@@ -166,7 +148,7 @@ namespace DaggerfallWorkshop.Game
                 if (DynamicQuestDirector.Instance != null
                     && DynamicQuestDirector.Instance.IsArcStartedOrDone(h.LinkedArcId))
                 {
-                    ModernQuestToast.Show("That trail is already in your Chronicle.");
+                    ModernQuestToast.Show("That trail is already in your Quest Journal.");
                     ModernQuestStateStore.Instance.Save();
                     return true;
                 }

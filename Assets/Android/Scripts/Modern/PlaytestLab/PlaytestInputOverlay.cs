@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using UnityEngine;
 
 namespace DaggerfallWorkshop.Game
@@ -47,33 +48,33 @@ namespace DaggerfallWorkshop.Game
                 styleForHeight = Screen.height;
             }
 
-            float elapsed = PlaytestTelemetryLogger.SessionElapsedSeconds;
-            int mins = Mathf.FloorToInt(elapsed / 60f);
-            int secs = Mathf.FloorToInt(elapsed % 60f);
-            string rec = PlaytestTelemetryLogger.IsRecording
-                ? string.Format("REC {0:00}:{1:00}", mins, secs)
-                : "LOG OFF";
-
+            string clock = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            string rec = FormatRecordingDuration();
             string mode = PlaytestTelemetryLogger.LiveModeLabel;
             string window = PlaytestTelemetryLogger.LiveWindowShortName;
             string pressed = PlaytestTelemetryLogger.LivePressedButtons;
             string trail = PlaytestTelemetryLogger.LivePressTrail;
 
-            string line1 = string.Format("{0}  [{1}]  {2}", rec, mode, window);
+            // Compact clock + duration line sits above the input status lines.
+            string line0 = string.Format("{0} | {1}", clock, rec);
+            string line1 = string.Format("[{0}]  {1}", mode, window);
             string line2 = string.IsNullOrEmpty(trail)
                 ? pressed
                 : string.Format("{0}  |  {1}", pressed, trail);
 
+            Vector2 s0 = style.CalcSize(new GUIContent(line0));
             Vector2 s1 = style.CalcSize(new GUIContent(line1));
             Vector2 s2 = style.CalcSize(new GUIContent(line2));
             float padX = 20f;
             float padY = 14f;
-            float w = Mathf.Max(s1.x, s2.x) + padX * 2f;
-            float h = s1.y + s2.y + padY * 2f + 4f;
+            float w = Mathf.Max(s0.x, Mathf.Max(s1.x, s2.x)) + padX * 2f;
+            float h = s0.y + s1.y + s2.y + padY * 2f + 8f;
 
             float margin = Mathf.Max(16f, Screen.dpi > 1f ? Screen.dpi * 0.08f : 16f);
+            // Lift above the bottom letterbox controller bar (~10% of screen height).
+            float letterboxClearance = Mathf.Max(margin, Screen.height * 0.10f);
             float x = Screen.width - w - margin;
-            float y = Screen.height - h - margin;
+            float y = Screen.height - h - letterboxClearance;
 
             // Dark semi-transparent pill
             Color prev = GUI.color;
@@ -92,9 +93,28 @@ namespace DaggerfallWorkshop.Game
             else
                 style.normal.textColor = new Color(0.75f, 0.78f, 0.8f, 0.9f);
 
-            GUI.Label(new Rect(x + padX, y + padY, w - padX * 2f, s1.y), line1, style);
+            float rowY = y + padY;
+            GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s0.y), line0, style);
+            rowY += s0.y + 4f;
             style.normal.textColor = new Color(0.95f, 0.93f, 0.85f, 0.95f);
-            GUI.Label(new Rect(x + padX, y + padY + s1.y + 4f, w - padX * 2f, s2.y), line2, style);
+            GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s1.y), line1, style);
+            rowY += s1.y + 4f;
+            GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s2.y), line2, style);
+        }
+
+        static string FormatRecordingDuration()
+        {
+            if (!PlaytestTelemetryLogger.IsRecording)
+                return "LOG OFF";
+
+            float elapsed = PlaytestTelemetryLogger.SessionElapsedSeconds;
+            int totalSecs = Mathf.Max(0, Mathf.FloorToInt(elapsed));
+            int hours = totalSecs / 3600;
+            int mins = (totalSecs % 3600) / 60;
+            int secs = totalSecs % 60;
+            if (hours > 0)
+                return string.Format("REC {0:00}:{1:00}:{2:00}", hours, mins, secs);
+            return string.Format("REC {0:00}:{1:00}", mins, secs);
         }
     }
 }

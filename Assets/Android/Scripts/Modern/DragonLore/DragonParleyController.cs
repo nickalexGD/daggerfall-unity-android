@@ -356,7 +356,7 @@ namespace DaggerfallWorkshop.Game
 
                 case "oath_lead":
                     GrantBlessing(pe);
-                    ModernQuestToast.Show("The old tongue opens a trail — your Chronicle stirs.");
+                    ModernQuestToast.Show("The old tongue opens a trail — your Quest Journal stirs.");
                     if (pe != null)
                         pe.TallySkill(DFCareer.Skills.Dragonish, 3);
                     if (DragonLineageDirector.Instance != null)

@@ -1901,10 +1901,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ? controllerLegendLabel.TextWidth
                 : promptText.Length * 5.5f * textScale;
             if (textW > maxW && textW > 0.01f)
-                controllerLegendLabel.TextScale = textScale * (maxW / textW);
+            {
+                textScale *= maxW / textW;
+                controllerLegendLabel.TextScale = textScale;
+                controllerLegendLabel.Text = promptText;
+            }
 
-            controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(1f, barH - accentH));
-            controllerLegendLabel.Position = new Vector2(0f, accentH);
+            // Center in the bar; nudge by half the accent so text sits clear of the gold line.
+            // Do not force Size — leave TextLabel auto size from RefreshLayout so Center/Middle work.
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
 
             if (footerLabel != null)
                 footerLabel.Enabled = false;
@@ -1919,6 +1926,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         string GetJournalControllerPrompt()
         {
+            if (tab == Tab.Quests
+                && focusIndex >= 0
+                && focusIndex < listEntries.Count
+                && listEntries[focusIndex].Id == "notebook")
+            {
+                return ModernMenuStyle.GamepadPrompt(
+                    "D-Pad Select  |  LB/RB Tabs  |  A Notebook  |  X Messages  |  B Close",
+                    "Tap Notebook / Messages   Close");
+            }
             if (tab == Tab.Contracts)
             {
                 return ModernMenuStyle.GamepadPrompt(
