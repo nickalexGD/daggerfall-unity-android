@@ -317,7 +317,7 @@ namespace DaggerfallWorkshop.Game
             for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
             {
                 ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
-                if (arc == null || string.IsNullOrEmpty(arc.Id))
+                if (string.IsNullOrEmpty(arc.Id))
                     continue;
                 if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arc.Id))
                     continue;
