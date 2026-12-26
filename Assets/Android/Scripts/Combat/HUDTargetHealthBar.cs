@@ -30,6 +30,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
         float lingerUntil;
         bool visible;
 
+        /// <summary>True when the health bar content is actually drawn (outer panel stays Enabled).</summary>
+        public bool IsShowing { get { return contentPanel != null && contentPanel.Enabled; } }
+
         static readonly Color PanelBg = new Color(0.03f, 0.03f, 0.05f, 0.96f);
         static readonly Color PanelBorder = new Color(0.98f, 0.82f, 0.28f, 1f);
         static readonly Color CrimsonBorder = new Color(0.86f, 0.16f, 0.18f, 0.98f);

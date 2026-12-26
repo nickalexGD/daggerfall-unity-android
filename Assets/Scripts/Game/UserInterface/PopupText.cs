@@ -111,17 +111,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     return 0f;
 
                 var hud = DaggerfallUI.Instance.DaggerfallHUD;
-                if (hud.CompassBar != null && hud.CompassBar.Enabled)
+                if (hud.CompassBar != null && hud.CompassBar.IsShowing)
                     clearance = Mathf.Max(clearance, hud.CompassBar.Position.y + hud.CompassBar.Size.y + 2f);
 
                 if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop
                     && hud.HUDCompass != null && hud.HUDCompass.Enabled)
                     clearance = Mathf.Max(clearance, hud.HUDCompass.Size.y + 2f);
 
-                if (hud.TargetHealthBar != null && hud.TargetHealthBar.Enabled)
+                if (hud.TargetHealthBar != null && hud.TargetHealthBar.IsShowing)
                     clearance = Mathf.Max(clearance, hud.TargetHealthBar.Position.y + hud.TargetHealthBar.Size.y + 3f);
 
-                if (hud.BossHealthBanner != null && hud.BossHealthBanner.Enabled)
+                if (hud.BossHealthBanner != null && hud.BossHealthBanner.IsShowing)
                     clearance = Mathf.Max(clearance, hud.BossHealthBanner.Position.y + hud.BossHealthBanner.Size.y + 3f);
 
                 if (IsDungeonEntranceBannerVisible())

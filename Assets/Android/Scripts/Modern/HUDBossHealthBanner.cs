@@ -14,6 +14,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
     /// </summary>
     public class HUDBossHealthBanner : Panel
     {
+        readonly Panel frame = new Panel();
         readonly Panel barBackground = new Panel();
         readonly Panel barFill = new Panel();
         readonly Panel accentLeft = new Panel();
@@ -24,6 +25,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         DaggerfallEntityBehaviour currentBoss;
         bool visible;
+        bool contentVisible;
+
+        /// <summary>True when the boss banner content is actually drawn (outer panel stays Enabled).</summary>
+        public bool IsShowing { get { return contentVisible; } }
 
         static readonly Color BgColor = new Color(0.02f, 0.02f, 0.04f, 0.72f);
         static readonly Color FillColor = new Color(0.72f, 0.12f, 0.1f, 0.96f);
@@ -40,7 +45,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Size = new Vector2(200, 28);
             BackgroundColor = Color.clear;
 
-            Panel frame = new Panel();
             frame.Position = new Vector2(4, 12);
             frame.Size = new Vector2(192, 11);
             frame.BackgroundColor = FrameColor;
@@ -102,8 +106,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void SetContentVisible(bool show)
         {
-            for (int i = 0; i < Components.Count; i++)
-                Components[i].Enabled = show;
+            contentVisible = show;
+            // Toggle only named content — never the built-in Outline (white by default).
+            frame.Enabled = show;
+            barBackground.Enabled = show;
+            barFill.Enabled = show;
+            accentLeft.Enabled = show;
+            accentRight.Enabled = show;
+            tagLabel.Enabled = show;
+            nameLabel.Enabled = show;
+            hpLabel.Enabled = show;
         }
 
         public void ShowBoss(DaggerfallEntityBehaviour boss)

@@ -447,21 +447,8 @@ namespace DaggerfallWorkshop.Game
         static void UpdateTabBadges(DaggerfallInventoryWindow window)
         {
             EnsureNativeOverlays(window);
-            if (ltBadge == null || rtBadge == null)
-                return;
-
-            // [LT] left of first tab, [RT] right of last tab — sit beside the category row
-            ltBadge.Enabled = true;
-            ltBadge.Position = new Vector2(0, 11);
-            ltBadge.Size = new Vector2(28, 10);
-            ltBadgeLabel.Text = "[LT]";
-            ltBadgeLabel.Size = ltBadge.Size;
-
-            rtBadge.Enabled = true;
-            rtBadge.Position = new Vector2(292, 11);
-            rtBadge.Size = new Vector2(28, 10);
-            rtBadgeLabel.Text = "[RT]";
-            rtBadgeLabel.Size = rtBadge.Size;
+            EnsureLetterboxBadges(window);
+            ApplyLetterboxBadgeLayout(window);
         }
 
         static void EnsureNativeOverlays(DaggerfallInventoryWindow window)
@@ -494,50 +481,122 @@ namespace DaggerfallWorkshop.Game
                 paneHighlight.Outline.Thickness = 2;
                 window.ModernNativePanel.Components.Add(paneHighlight);
             }
+        }
 
-            if (ltBadge == null)
+        static void EnsureLetterboxBadges(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+
+            // Badges live on ParentPanel in the top letterbox — recreate if parent changed.
+            if (ltBadge != null && ltBadge.Parent == window.ParentPanel
+                && rtBadge != null && rtBadge.Parent == window.ParentPanel)
+                return;
+
+            RemoveFromParent(ltBadge);
+            RemoveFromParent(rtBadge);
+            ltBadge = null;
+            ltBadgeLabel = null;
+            rtBadge = null;
+            rtBadgeLabel = null;
+
+            ltBadge = new Panel
             {
-                ltBadge = new Panel
-                {
-                    BackgroundColor = BadgeBg,
-                    Enabled = false
-                };
-                ltBadge.Outline.Enabled = true;
-                ltBadge.Outline.Color = FocusGold;
-                ltBadgeLabel = new TextLabel
-                {
-                    Position = Vector2.zero,
-                    TextScale = 0.7f,
-                    TextColor = FocusGold,
-                    ShadowColor = Color.clear,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Text = "[LT]"
-                };
-                ltBadge.Components.Add(ltBadgeLabel);
-                window.ModernNativePanel.Components.Add(ltBadge);
+                BackgroundColor = BadgeBg,
+                Enabled = false
+            };
+            ltBadge.Outline.Enabled = true;
+            ltBadge.Outline.Color = FocusGold;
+            ltBadgeLabel = new TextLabel
+            {
+                Position = Vector2.zero,
+                TextScale = 0.7f,
+                TextColor = FocusGold,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "[LT]"
+            };
+            ltBadge.Components.Add(ltBadgeLabel);
+            window.ParentPanel.Components.Add(ltBadge);
+
+            rtBadge = new Panel
+            {
+                BackgroundColor = BadgeBg,
+                Enabled = false
+            };
+            rtBadge.Outline.Enabled = true;
+            rtBadge.Outline.Color = FocusGold;
+            rtBadgeLabel = new TextLabel
+            {
+                Position = Vector2.zero,
+                TextScale = 0.7f,
+                TextColor = FocusGold,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "[RT]"
+            };
+            rtBadge.Components.Add(rtBadgeLabel);
+            window.ParentPanel.Components.Add(rtBadge);
+        }
+
+        /// <summary>
+        /// Place [LT]/[RT] in the top letterbox strip just above NativePanel,
+        /// aligned to its left/right edges. Hide when there is no top letterbox
+        /// (folded 16:10 fills the screen) so badges never cover accessory slots.
+        /// </summary>
+        static void ApplyLetterboxBadgeLayout(DaggerfallInventoryWindow window)
+        {
+            if (ltBadge == null || rtBadge == null || window == null
+                || window.ParentPanel == null || window.ModernNativePanel == null)
+                return;
+
+            float letterboxAbove = GetLetterboxAboveNative(window);
+            const float minTopLetterbox = 14f;
+            if (letterboxAbove < minTopLetterbox)
+            {
+                ltBadge.Enabled = false;
+                rtBadge.Enabled = false;
+                return;
             }
 
-            if (rtBadge == null)
-            {
-                rtBadge = new Panel
-                {
-                    BackgroundColor = BadgeBg,
-                    Enabled = false
-                };
-                rtBadge.Outline.Enabled = true;
-                rtBadge.Outline.Color = FocusGold;
-                rtBadgeLabel = new TextLabel
-                {
-                    Position = Vector2.zero,
-                    TextScale = 0.7f,
-                    TextColor = FocusGold,
-                    ShadowColor = Color.clear,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Text = "[RT]"
-                };
-                rtBadge.Components.Add(rtBadgeLabel);
-                window.ModernNativePanel.Components.Add(rtBadge);
-            }
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float sy = Mathf.Max(1f, nativeScale.y);
+
+            float badgeW = Mathf.Clamp(28f * sx * 0.55f, 36f, 72f);
+            float badgeH = Mathf.Clamp(10f * sy * 0.7f, 14f, 28f);
+            if (badgeH + 2f > letterboxAbove)
+                badgeH = Mathf.Max(12f, letterboxAbove - 2f);
+
+            float textScale = Mathf.Clamp(0.7f * sx * 0.55f, 0.85f, 1.6f);
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel.Rectangle;
+            float leftX = nativeR.xMin - parentR.xMin;
+            float rightX = nativeR.xMax - parentR.xMin - badgeW;
+            float y = (nativeR.yMin - parentR.yMin) - badgeH - 1f;
+            if (y < 0f)
+                y = Mathf.Max(0f, (letterboxAbove - badgeH) * 0.5f);
+
+            ltBadge.Enabled = true;
+            ltBadge.HorizontalAlignment = HorizontalAlignment.None;
+            ltBadge.VerticalAlignment = VerticalAlignment.None;
+            ltBadge.Position = new Vector2(leftX, y);
+            ltBadge.Size = new Vector2(badgeW, badgeH);
+            ltBadgeLabel.Text = "[LT]";
+            ltBadgeLabel.Position = Vector2.zero;
+            ltBadgeLabel.Size = ltBadge.Size;
+            ltBadgeLabel.TextScale = textScale;
+
+            rtBadge.Enabled = true;
+            rtBadge.HorizontalAlignment = HorizontalAlignment.None;
+            rtBadge.VerticalAlignment = VerticalAlignment.None;
+            rtBadge.Position = new Vector2(rightX, y);
+            rtBadge.Size = new Vector2(badgeW, badgeH);
+            rtBadgeLabel.Text = "[RT]";
+            rtBadgeLabel.Position = Vector2.zero;
+            rtBadgeLabel.Size = rtBadge.Size;
+            rtBadgeLabel.TextScale = textScale;
         }
 
         static void HideGamepadOverlays()
@@ -612,6 +671,15 @@ namespace DaggerfallWorkshop.Game
             if (legendBar == null || legendLabel == null || window == null || window.ParentPanel == null)
                 return;
 
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            // Folded 16:10 has no bottom letterbox — never cover the item grid / Exit button.
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
+            {
+                legendBar.Enabled = false;
+                return;
+            }
+
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
             float sy = Mathf.Max(1f, nativeScale.y);
@@ -625,14 +693,11 @@ namespace DaggerfallWorkshop.Game
             float barW = nativeW * sx;
             float textScale = nativeTextScale * sx;
 
-            float letterboxBelow = GetLetterboxBelowNative(window);
             const float letterboxPad = 4f;
-            bool fitsInLetterbox = letterboxBelow >= barH + letterboxPad;
-            if (!fitsInLetterbox)
+            if (letterboxBelow < barH + letterboxPad)
             {
-                float compactH = Mathf.Clamp(24f * (sx / 6.28f), 22f, 36f);
-                if (letterboxBelow > letterboxPad)
-                    compactH = Mathf.Min(compactH, letterboxBelow - letterboxPad);
+                float compactH = Mathf.Min(barH, letterboxBelow - letterboxPad);
+                compactH = Mathf.Clamp(compactH, 14f, barH);
                 float shrink = compactH / Mathf.Max(1f, barH);
                 barH = compactH;
                 textScale *= Mathf.Clamp(shrink, 0.45f, 1f);
@@ -692,6 +757,16 @@ namespace DaggerfallWorkshop.Game
             Rect parentR = window.ParentPanel.Rectangle;
             Rect nativeR = window.ModernNativePanel.Rectangle;
             return Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+        }
+
+        static float GetLetterboxAboveNative(DaggerfallInventoryWindow window)
+        {
+            if (window.ModernNativePanel == null || window.ParentPanel == null)
+                return 0f;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel.Rectangle;
+            return Mathf.Max(0f, nativeR.yMin - parentR.yMin);
         }
 
         static void RemoveFromParent(Panel panel)

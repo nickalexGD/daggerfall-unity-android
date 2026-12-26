@@ -84,6 +84,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             SetContentVisible(false);
         }
 
+        /// <summary>True when the compass content is actually drawn (outer panel stays Enabled).</summary>
+        public bool IsShowing { get { return bg != null && bg.Enabled; } }
+
         void SetContentVisible(bool show)
         {
             bg.Enabled = show;
