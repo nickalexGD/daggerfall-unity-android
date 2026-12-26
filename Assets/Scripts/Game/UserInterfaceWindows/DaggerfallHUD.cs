@@ -219,11 +219,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             contextPrompt.Size = NativePanel.Size;
             NativePanel.Components.Add(contextPrompt);
 
-            // Match HUDTargetHealthBar internal panel (280x46) — prior 240x36 clipped the bar
-            targetHealthBar.Size = new Vector2(280, 46);
+            // Match HUDTargetHealthBar compact panel (112x11) — top-center, clears F1–F5 & right HUD
+            targetHealthBar.Size = new Vector2(112, 11);
             NativePanel.Components.Add(targetHealthBar);
 
-            bossHealthBanner.Size = new Vector2(200, 28);
+            bossHealthBanner.Size = new Vector2(116, 12);
             NativePanel.Components.Add(bossHealthBanner);
 
             NativePanel.Components.Add(radialWheel);

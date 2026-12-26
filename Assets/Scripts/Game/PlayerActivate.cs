@@ -1559,6 +1559,15 @@ namespace DaggerfallWorkshop.Game
                     : TreasureActivationDistance;
                 if (hit.distance > lootRange)
                     return PlayerActivateModes.Grab;
+                // Empty corpses / world loot: no interact prompt. Shop shelves and house
+                // containers populate items only when first opened, so exclude those.
+                if (loot.ContainerType != LootContainerTypes.ShopShelves
+                    && loot.ContainerType != LootContainerTypes.HouseContainers
+                    && (loot.Items == null || loot.Items.Count == 0))
+                {
+                    prompt = string.Empty;
+                    return PlayerActivateModes.Grab;
+                }
                 if (sneak && loot.ContainerType == LootContainerTypes.ShopShelves)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Steal");

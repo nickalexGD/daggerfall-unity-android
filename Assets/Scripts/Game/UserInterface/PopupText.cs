@@ -9,7 +9,6 @@
 // Notes:
 //
 
-using System.Diagnostics;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -19,16 +18,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Popup text for notifications, etc.
+    /// Left-side compact stack — clears top HUD, crosshair, and right-side touch buttons.
     /// </summary>
     public class PopupText : Panel
     {
         const float textSpacing = 2f;
-        const float minLineHeight = 10f;
+        const float minLineHeight = 8f;
 
         const float popDelay = 1.0f;
         const int maxRows = 7;
 
         const float rubberbandFactor = 0.8f;
+
+        /// <summary>Left-side x in native 320x200 HUD space.</summary>
+        const float LeftX = 6f;
+        /// <summary>Start y in the open band between left touch buttons and virtual joystick.</summary>
+        const float StartY = 92f;
+        /// <summary>Max native width so lines stay left of the center crosshair.</summary>
+        const int LineMaxWidth = 115;
+        const float LineTextScale = 0.72f;
 
         /// <summary>Raised for every new HUD popup line (playtest telemetry hook).</summary>
         public static event System.Action<string> OnTextAdded;
@@ -76,9 +84,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Draw();
 
-            // Draw text with guaranteed vertical spacing so rows never overlap
+            // Left-aligned compact stack — no centering, no broken top-HUD clearance offset
             int count = 0;
-            float y = 4f + ComputeTopHudClearance();
+            float y = StartY;
             if (textRows.Count > 0 && timer < 0)
                 y += (Mathf.Max(textRows.First.Value.TextHeight, minLineHeight) + textSpacing) * timer / popDelay;
             int maxCount = (textRows.Count > maxRows) ? maxRows : textRows.Count;
@@ -88,7 +96,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 TextLabel label = enumerator.Current as TextLabel;
                 if (label != null)
                 {
-                    label.Position = new Vector2(0, y);
+                    label.Position = new Vector2(LeftX, y);
                     label.Draw();
                     float lineH = Mathf.Max(label.TextHeight, minLineHeight);
                     y += lineH + textSpacing;
@@ -96,49 +104,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 if (++count >= maxCount)
                     break;
             }
-        }
-
-        /// <summary>
-        /// Shift popup lines below the classic compass, dungeon entrance banner, and target HP
-        /// so yellow HUD text never overlaps those top-center elements.
-        /// </summary>
-        static float ComputeTopHudClearance()
-        {
-            float clearance = 0f;
-            try
-            {
-                if (DaggerfallUI.Instance == null || DaggerfallUI.Instance.DaggerfallHUD == null)
-                    return 0f;
-
-                var hud = DaggerfallUI.Instance.DaggerfallHUD;
-
-                if (DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop
-                    && hud.HUDCompass != null && hud.HUDCompass.Enabled)
-                    clearance = Mathf.Max(clearance, hud.HUDCompass.Size.y + 2f);
-
-                if (hud.TargetHealthBar != null && hud.TargetHealthBar.IsShowing)
-                    clearance = Mathf.Max(clearance, hud.TargetHealthBar.Position.y + hud.TargetHealthBar.Size.y + 3f);
-
-                if (hud.BossHealthBanner != null && hud.BossHealthBanner.IsShowing)
-                    clearance = Mathf.Max(clearance, hud.BossHealthBanner.Position.y + hud.BossHealthBanner.Size.y + 3f);
-
-                if (IsDungeonEntranceBannerVisible())
-                {
-                    float bannerBottom = Mathf.Max(clearance + 28f, 32f);
-                    clearance = Mathf.Max(clearance, bannerBottom);
-                }
-            }
-            catch
-            {
-                return clearance;
-            }
-            return clearance;
-        }
-
-        static bool IsDungeonEntranceBannerVisible()
-        {
-            DaggerfallWorkshop.Game.DungeonEntranceScrollBanner banner = DaggerfallWorkshop.Game.DungeonEntranceScrollBanner.Instance;
-            return banner != null && banner.IsVisible;
         }
 
         /// <summary>
@@ -178,7 +143,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 // set next no-scroll delay
                 nextPopDelay = Mathf.Max(nextPopDelay, delayInSeconds);
             TextLabel label = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, text);
-            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.TextScale = LineTextScale;
+            label.MaxWidth = LineMaxWidth;
+            label.WrapText = true;
+            label.WrapWords = true;
             label.Parent = Parent;
             textRows.AddLast(label);
             GameManager.Instance.PlayerEntity.Notebook.AddMessage(text);

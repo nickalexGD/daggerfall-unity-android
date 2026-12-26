@@ -137,12 +137,11 @@ namespace DaggerfallWorkshop.Game
             float sx = HudScale;
             Vector2 inset = SafeInsets;
 
-            float targetY = inset.y + 8f;
-            // Keep the target bar at its internal 280x46 layout (never shrink below) so it stays centered.
-            float targetScale = Mathf.Max(1f, sx);
-            Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(280f * targetScale, 46f * targetScale), HorizontalAlignment.Center);
-            float bossY = targetY + 46f * targetScale + 2f;
-            Layout(hud.BossHealthBanner, new Vector2(0, bossY), new Vector2(200f * sx, 28f * sx), HorizontalAlignment.Center);
+            // Compact top-center slot (y=4): target 112x11 / boss 116x12 share the same band.
+            // Do not scale wider than native width — keeps clearance from F1–F5 and right HUD icons.
+            float targetY = inset.y + 4f;
+            Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(112f, 11f), HorizontalAlignment.Center);
+            Layout(hud.BossHealthBanner, new Vector2(0, targetY), new Vector2(116f, 12f), HorizontalAlignment.Center);
 
             Layout(hud.QuickLoot, new Vector2(175f - inset.x * 0.25f, 70f), new Vector2(130f * sx, 90f * sx), HorizontalAlignment.None);
             Layout(hud.QuestTracker, new Vector2(inset.x + 4f, inset.y + 28f), new Vector2(120f * sx, 42f * sx), HorizontalAlignment.None);
