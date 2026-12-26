@@ -120,6 +120,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel controllerLegendAccent;
         TextLabel controllerLegendLabel;
         bool controllerLegendAdded;
+        string lastLegendPromptText;
+        float lastLegendParentW = -1f;
+        float lastLegendBarH = -1f;
+        float lastLegendTextScale = -1f;
 
         Tab tab = Tab.Quests;
         int focusIndex;
@@ -1892,17 +1896,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
             float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
 
-            controllerLegendLabel.TextColor = ControllerLegendText;
-            controllerLegendLabel.TextScale = textScale;
-            controllerLegendLabel.Text = promptText;
-
+            // Fit-to-width estimate without assigning Text (avoids RefreshLayout GC churn).
             float maxW = Mathf.Max(8f, parentW - 24f);
-            float textW = controllerLegendLabel.TextWidth > 0
-                ? controllerLegendLabel.TextWidth
-                : promptText.Length * 5.5f * textScale;
-            if (textW > maxW && textW > 0.01f)
+            float estW = promptText != null ? promptText.Length * 5.5f * textScale : 0f;
+            if (estW > maxW && estW > 0.01f)
+                textScale *= maxW / estW;
+
+            bool layoutUnchanged =
+                string.Equals(promptText, lastLegendPromptText, System.StringComparison.Ordinal)
+                && Mathf.Abs(parentW - lastLegendParentW) < 0.05f
+                && Mathf.Abs(barH - lastLegendBarH) < 0.05f
+                && Mathf.Abs(textScale - lastLegendTextScale) < 0.001f;
+
+            if (!layoutUnchanged)
             {
-                textScale *= maxW / textW;
+                lastLegendPromptText = promptText;
+                lastLegendParentW = parentW;
+                lastLegendBarH = barH;
+                lastLegendTextScale = textScale;
+
+                controllerLegendLabel.TextColor = ControllerLegendText;
                 controllerLegendLabel.TextScale = textScale;
                 controllerLegendLabel.Text = promptText;
             }

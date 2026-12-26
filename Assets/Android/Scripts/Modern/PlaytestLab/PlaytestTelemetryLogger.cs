@@ -130,13 +130,16 @@ namespace DaggerfallWorkshop.Game
 
         void Start()
         {
-            // Upload any prior-session logs (including crash leftovers) without requiring a button press.
+            // Capture Android exit reasons from the prior process, then upload leftovers on launch
+            // (never start a network request while Android is suspending sockets on pause/quit).
+            PlaytestAndroidExitInfo.CaptureOnLaunch();
             if (PlaytestGitHubUploader.HasToken)
                 PlaytestGitHubUploader.UploadPendingPreviousSessions(this, CurrentLogPath);
         }
 
         void OnDestroy()
         {
+            PlaytestGitHubUploader.ClearUploadLatch();
             UnsubscribeCrashLogHandler();
             // Death / scene reload must keep the same .jsonl. Only quit (or explicit stop) ends the file.
             if (applicationQuitting)
@@ -179,19 +182,16 @@ namespace DaggerfallWorkshop.Game
         {
             if (!pauseStatus)
                 return;
+            // Flush only — Android suspends sockets on pause; upload on next Start().
             Flush();
-            // Best-effort non-blocking upload of completed prior sessions.
-            if (PlaytestGitHubUploader.HasToken)
-                PlaytestGitHubUploader.UploadPendingPreviousSessions(this, CurrentLogPath);
         }
 
         void OnApplicationQuit()
         {
             applicationQuitting = true;
             persistAcrossReload = false;
+            // Android kills the process immediately on quit; flush to disk and let next launch upload.
             Flush();
-            if (PlaytestGitHubUploader.HasToken)
-                PlaytestGitHubUploader.UploadPendingPreviousSessions(this, null);
             StopRecording(flush: true);
         }
 

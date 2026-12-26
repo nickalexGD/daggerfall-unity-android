@@ -18,7 +18,9 @@ namespace DaggerfallWorkshop.Game
         // v1 = GUI/controls/map/climbing defaults
         // v2 = snappier look sensitivity + Xbox layout rewrite (Y Jump, L3 Sprint, R3 Sneak)
         // v3 = L3=ToggleRun, look polarity (stick up = look up), InvertMouseVertical=false
-        const string MigrationKey = "ModernUxSettingsMigration_v3";
+        // v4 = EnableInventoryGridNav (+ EnableQuickLoot) for existing settings.ini installs
+        const string MigrationKey = "ModernUxSettingsMigration_v4";
+        const string MigrationKeyV3 = "ModernUxSettingsMigration_v3";
         const string MigrationKeyV2 = "ModernUxSettingsMigration_v2";
         const string MigrationKeyV1 = "ModernUxSettingsMigration_v1";
 
@@ -36,6 +38,7 @@ namespace DaggerfallWorkshop.Game
                 var settings = DaggerfallUnity.Settings;
                 bool alreadyDidV1 = PlayerPrefs.GetInt(MigrationKeyV1, 0) != 0;
                 bool alreadyDidV2 = PlayerPrefs.GetInt(MigrationKeyV2, 0) != 0;
+                bool alreadyDidV3 = PlayerPrefs.GetInt(MigrationKeyV3, 0) != 0;
 
                 if (!alreadyDidV1)
                 {
@@ -66,11 +69,19 @@ namespace DaggerfallWorkshop.Game
                     settings.JoystickLookSensitivity = 1.65f;
                 }
 
-                // v3: Right-Stick Up = Look Up. InvertMouseVertical remains the user-facing toggle.
-                // Do not overwrite if the player already flipped Invert Look in settings after v2 —
-                // only force false on first v3 migration from the known-bad default.
-                settings.InvertMouseVertical = false;
-                settings.ToggleSneak = true;
+                if (!alreadyDidV3)
+                {
+                    // v3: Right-Stick Up = Look Up. InvertMouseVertical remains the user-facing toggle.
+                    // Do not overwrite if the player already flipped Invert Look in settings after v2 —
+                    // only force false on first v3 migration from the known-bad default.
+                    settings.InvertMouseVertical = false;
+                    settings.ToggleSneak = true;
+                }
+
+                // v4: inventory grid nav + quick loot for existing installs (defaults.ini alone
+                // does not rewrite a saved settings.ini).
+                settings.EnableInventoryGridNav = true;
+                settings.EnableQuickLoot = true;
 
                 // AO intentionally NOT enabled here — VisualPresetApplier / thermal profiles force
                 // AmbientOcclusionEnable=false on Android for GLES3/Vulkan thermals. See PR notes.
@@ -107,20 +118,25 @@ namespace DaggerfallWorkshop.Game
 
                 // Rewrite Xbox secondary KeyBinds so Phase-1 Y=Crouch / B=Jump / L3=ToggleRun installs
                 // pick up Y=Jump, L3=ToggleRun (sprint toggle), R3=Sneak (ResetDefaults autofill will not overwrite).
-                try
+                // Only rewrite when v3 bindings have not already been applied.
+                if (!alreadyDidV3)
                 {
-                    MigrateXboxSecondaryBindings();
-                }
-                catch (Exception bindEx)
-                {
-                    Debug.LogWarning("ModernUxSettingsMigration: keybind rewrite skipped — " + bindEx.Message);
+                    try
+                    {
+                        MigrateXboxSecondaryBindings();
+                    }
+                    catch (Exception bindEx)
+                    {
+                        Debug.LogWarning("ModernUxSettingsMigration: keybind rewrite skipped — " + bindEx.Message);
+                    }
                 }
 
                 PlayerPrefs.SetInt(MigrationKeyV1, 1);
                 PlayerPrefs.SetInt(MigrationKeyV2, 1);
+                PlayerPrefs.SetInt(MigrationKeyV3, 1);
                 PlayerPrefs.SetInt(MigrationKey, 1);
                 PlayerPrefs.Save();
-                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v3).");
+                Debug.Log("ModernUxSettingsMigration: applied modern UX defaults (v4).");
             }
             catch (Exception ex)
             {

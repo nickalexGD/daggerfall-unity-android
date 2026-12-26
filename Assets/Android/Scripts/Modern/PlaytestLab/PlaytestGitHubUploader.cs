@@ -78,13 +78,43 @@ namespace DaggerfallWorkshop.Game
             PlayerPrefs.Save();
         }
 
+        const int RequestTimeoutSeconds = 15;
+        const float UploadStaleSeconds = 60f;
+
         static bool isUploading;
+        static float uploadStartedRealtime;
+
+        /// <summary>Last auto-upload result for Playtest Lab status display.</summary>
+        public static string LastAutoUploadStatus { get; private set; }
 
         public static bool IsLogUploaded(string fileName)
         {
             if (string.IsNullOrEmpty(fileName))
                 return false;
             return LoadUploadedNames().Contains(fileName);
+        }
+
+        /// <summary>Clear a stuck upload latch (host destroyed / stale coroutine).</summary>
+        public static void ClearUploadLatch()
+        {
+            isUploading = false;
+        }
+
+        static bool TryBeginUpload()
+        {
+            if (isUploading)
+            {
+                if (Time.realtimeSinceStartup - uploadStartedRealtime > UploadStaleSeconds)
+                {
+                    Debug.LogWarning("[PlaytestUpload] Clearing stale isUploading latch.");
+                    isUploading = false;
+                }
+                else
+                    return false;
+            }
+            isUploading = true;
+            uploadStartedRealtime = Time.realtimeSinceStartup;
+            return true;
         }
 
         public static void UploadLatest(MonoBehaviour host, Action<string> onStatus)
@@ -95,7 +125,7 @@ namespace DaggerfallWorkshop.Game
                     onStatus("Internal error: no host for upload coroutine.");
                 return;
             }
-            if (isUploading)
+            if (!TryBeginUpload())
             {
                 if (onStatus != null)
                     onStatus("Upload already in progress...");
@@ -106,24 +136,27 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Best-effort upload of prior-session .jsonl files (skips the active recording file).
-        /// Safe to call on launch / pause / quit — guarded against concurrent duplicates.
+        /// Call on launch — guarded against concurrent duplicates.
         /// </summary>
         public static void UploadPendingPreviousSessions(MonoBehaviour host, string activeLogPath)
         {
             if (host == null || !HasToken)
                 return;
-            if (isUploading)
+            if (!TryBeginUpload())
                 return;
             host.StartCoroutine(UploadPendingPreviousSessionsRoutine(activeLogPath));
         }
 
         static IEnumerator UploadPendingPreviousSessionsRoutine(string activeLogPath)
         {
-            if (isUploading)
-                yield break;
-            isUploading = true;
-            yield return UploadPendingPreviousSessionsBody(activeLogPath);
-            isUploading = false;
+            try
+            {
+                yield return UploadPendingPreviousSessionsBody(activeLogPath);
+            }
+            finally
+            {
+                isUploading = false;
+            }
         }
 
         static IEnumerator UploadPendingPreviousSessionsBody(string activeLogPath)
@@ -147,12 +180,22 @@ namespace DaggerfallWorkshop.Game
                 : Path.GetFileName(activeLogPath);
 
             bool branchOk = false;
-            yield return EnsureBranchExists(token, err => { branchOk = string.IsNullOrEmpty(err); });
+            string branchErr = null;
+            yield return EnsureBranchExists(token, err =>
+            {
+                branchOk = string.IsNullOrEmpty(err);
+                branchErr = err;
+            });
             if (!branchOk)
+            {
+                SetAutoUploadStatus("Auto-upload error: " + (branchErr ?? "branch check failed"), true);
                 yield break;
+            }
 
             Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(a).CompareTo(File.GetLastWriteTimeUtc(b)));
             HashSet<string> uploaded = LoadUploadedNames();
+            int okCount = 0;
+            string lastError = null;
             for (int i = 0; i < files.Length; i++)
             {
                 string path = files[i];
@@ -168,25 +211,45 @@ namespace DaggerfallWorkshop.Game
                     continue;
 
                 bool ok = false;
-                yield return UploadOneFile(token, path, (success, err) => { ok = success; });
+                string err = null;
+                yield return UploadOneFile(token, path, (success, e) => { ok = success; err = e; });
                 if (ok)
                 {
                     MarkUploaded(name);
                     uploaded.Add(name);
+                    okCount++;
                 }
+                else if (!string.IsNullOrEmpty(err))
+                    lastError = err;
             }
+
+            if (okCount > 0 && string.IsNullOrEmpty(lastError))
+                SetAutoUploadStatus(string.Format("Auto-uploaded {0} log{1} [OK]", okCount, okCount == 1 ? string.Empty : "s"), false);
+            else if (okCount > 0)
+                SetAutoUploadStatus(string.Format("Auto-uploaded {0} log{1} (some failed: {2})", okCount, okCount == 1 ? string.Empty : "s", lastError), true);
+            else if (!string.IsNullOrEmpty(lastError))
+                SetAutoUploadStatus("Auto-upload error: " + lastError, true);
+        }
+
+        static void SetAutoUploadStatus(string msg, bool warn)
+        {
+            LastAutoUploadStatus = msg ?? string.Empty;
+            if (warn)
+                Debug.LogWarning("[PlaytestUpload] " + LastAutoUploadStatus);
+            else if (!string.IsNullOrEmpty(LastAutoUploadStatus))
+                Debug.Log("[PlaytestUpload] " + LastAutoUploadStatus);
         }
 
         static IEnumerator UploadLatestRoutine(Action<string> onStatus)
         {
-            if (isUploading)
+            try
             {
-                Report(onStatus, "Upload already in progress...");
-                yield break;
+                yield return UploadLatestBody(onStatus);
             }
-            isUploading = true;
-            yield return UploadLatestBody(onStatus);
-            isUploading = false;
+            finally
+            {
+                isUploading = false;
+            }
         }
 
         static IEnumerator UploadLatestBody(Action<string> onStatus)
@@ -290,7 +353,7 @@ namespace DaggerfallWorkshop.Game
         {
             string fileName = Path.GetFileName(path);
             string content;
-            try { content = File.ReadAllText(path, Encoding.UTF8); }
+            try { content = ReadAllTextShared(path); }
             catch (Exception ex)
             {
                 onDone(false, "Read failed: " + ex.Message);
@@ -313,6 +376,7 @@ namespace DaggerfallWorkshop.Game
                 req.downloadHandler = new DownloadHandlerBuffer();
                 ApplyAuth(req, token);
                 req.SetRequestHeader("Content-Type", "application/json");
+                req.timeout = RequestTimeoutSeconds;
 
                 yield return req.SendWebRequest();
 
@@ -343,6 +407,7 @@ namespace DaggerfallWorkshop.Game
                             retry.downloadHandler = new DownloadHandlerBuffer();
                             ApplyAuth(retry, token);
                             retry.SetRequestHeader("Content-Type", "application/json");
+                            retry.timeout = RequestTimeoutSeconds;
                             yield return retry.SendWebRequest();
 #if UNITY_2020_2_OR_NEWER
                             bool retryFailed = retry.result != UnityWebRequest.Result.Success;
@@ -369,6 +434,16 @@ namespace DaggerfallWorkshop.Game
 
                 onDone(true, null);
             }
+        }
+
+        /// <summary>
+        /// Read a log that may still be open by the telemetry writer (FileShare.ReadWrite).
+        /// </summary>
+        static string ReadAllTextShared(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var sr = new StreamReader(fs, Encoding.UTF8))
+                return sr.ReadToEnd();
         }
 
         static List<string> CollectUnuploadedLogs(string latestFileName)
@@ -435,6 +510,7 @@ namespace DaggerfallWorkshop.Game
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
                 ApplyAuth(req, token);
+                req.timeout = RequestTimeoutSeconds;
                 yield return req.SendWebRequest();
 #if UNITY_2020_2_OR_NEWER
                 bool failed = req.result != UnityWebRequest.Result.Success;
@@ -456,6 +532,7 @@ namespace DaggerfallWorkshop.Game
             using (UnityWebRequest getRef = UnityWebRequest.Get(refUrl))
             {
                 ApplyAuth(getRef, token);
+                getRef.timeout = RequestTimeoutSeconds;
                 yield return getRef.SendWebRequest();
 
 #if UNITY_2020_2_OR_NEWER
@@ -503,6 +580,7 @@ namespace DaggerfallWorkshop.Game
                 create.downloadHandler = new DownloadHandlerBuffer();
                 ApplyAuth(create, token);
                 create.SetRequestHeader("Content-Type", "application/json");
+                create.timeout = RequestTimeoutSeconds;
                 yield return create.SendWebRequest();
 
 #if UNITY_2020_2_OR_NEWER
@@ -528,6 +606,7 @@ namespace DaggerfallWorkshop.Game
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
                 ApplyAuth(req, token);
+                req.timeout = RequestTimeoutSeconds;
                 yield return req.SendWebRequest();
 
 #if UNITY_2020_2_OR_NEWER

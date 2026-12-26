@@ -30,14 +30,16 @@ namespace DaggerfallWorkshop.Game
             if (Event.current.type != EventType.Repaint && Event.current.type != EventType.Layout)
                 return;
 
+            // Draw above DaggerfallUI / Quest Journal (matches GitHubReleaseUpdater).
+            GUI.depth = -1000;
+
             if (style == null || styleForWidth != Screen.width || styleForHeight != Screen.height)
             {
-                float dpi = Screen.dpi > 1f ? Screen.dpi : 160f;
-                float fromDpi = dpi * 0.14f;
-                float fromHeight = Screen.height / 42f;
+                // Compact readable size — avoid DPI-inflated 38px giants on Fold 8 @ 420 DPI.
+                int fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height * 0.016f), 14, 24);
                 style = new GUIStyle(GUI.skin.label)
                 {
-                    fontSize = Mathf.RoundToInt(Mathf.Clamp(Mathf.Max(fromDpi, fromHeight), 16f, 38f)),
+                    fontSize = fontSize,
                     alignment = TextAnchor.MiddleLeft,
                     wordWrap = false,
                     clipping = TextClipping.Overflow,
@@ -65,16 +67,21 @@ namespace DaggerfallWorkshop.Game
             Vector2 s0 = style.CalcSize(new GUIContent(line0));
             Vector2 s1 = style.CalcSize(new GUIContent(line1));
             Vector2 s2 = style.CalcSize(new GUIContent(line2));
-            float padX = 20f;
-            float padY = 14f;
+            float padX = 12f;
+            float padY = 8f;
             float w = Mathf.Max(s0.x, Mathf.Max(s1.x, s2.x)) + padX * 2f;
-            float h = s0.y + s1.y + s2.y + padY * 2f + 8f;
+            float h = s0.y + s1.y + s2.y + padY * 2f + 4f;
+            // Cap pill height so it stays a compact ~3-line strip.
+            h = Mathf.Min(h, 84f);
 
-            float margin = Mathf.Max(16f, Screen.dpi > 1f ? Screen.dpi * 0.08f : 16f);
-            // Lift above the bottom letterbox controller bar (~10% of screen height).
-            float letterboxClearance = Mathf.Max(margin, Screen.height * 0.10f);
+            float margin = Mathf.Max(10f, Screen.dpi > 1f ? Screen.dpi * 0.04f : 10f);
+            // Clear bottom letterbox (~8-10%) PLUS NativePanel bottom button band
+            // ([A] Continue / A Confirm | B Cancel) — ~16% of screen on Fold 8 4:3.
+            float bottomClear = Mathf.Max(Screen.height * 0.16f, EstimateLetterboxClearance() + 12f);
             float x = Screen.width - w - margin;
-            float y = Screen.height - h - letterboxClearance;
+            float y = Screen.height - h - bottomClear;
+            if (y < margin)
+                y = margin;
 
             // Dark semi-transparent pill
             Color prev = GUI.color;
@@ -95,11 +102,26 @@ namespace DaggerfallWorkshop.Game
 
             float rowY = y + padY;
             GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s0.y), line0, style);
-            rowY += s0.y + 4f;
+            rowY += s0.y + 2f;
             style.normal.textColor = new Color(0.95f, 0.93f, 0.85f, 0.95f);
             GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s1.y), line1, style);
-            rowY += s1.y + 4f;
+            rowY += s1.y + 2f;
             GUI.Label(new Rect(x + padX, rowY, w - padX * 2f, s2.y), line2, style);
+        }
+
+        /// <summary>
+        /// Approximate bottom letterbox height in screen pixels for 320x200 native UI.
+        /// Fold 8 2009x1517 -> NativePanel ~1256px tall, letterbox ~131px.
+        /// </summary>
+        static float EstimateLetterboxClearance()
+        {
+            float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 1.6f;
+            // Classic DF native aspect is 1.6; taller screens (closer to 4:3 ~1.33) get letterbox.
+            if (aspect >= 1.55f)
+                return Mathf.Max(16f, Screen.height * 0.06f);
+            float nativeH = Screen.width * (200f / 320f);
+            float letterbox = Mathf.Max(0f, (Screen.height - nativeH) * 0.5f);
+            return Mathf.Max(letterbox, Screen.height * 0.08f);
         }
 
         static string FormatRecordingDuration()
