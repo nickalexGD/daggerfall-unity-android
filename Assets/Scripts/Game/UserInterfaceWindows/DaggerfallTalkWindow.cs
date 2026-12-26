@@ -299,6 +299,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.OnPop();
 
+            controllerLegendWanted = false;
+            if (controllerLegendBar != null)
+                controllerLegendBar.Enabled = false;
+            if (topicSelectionHighlight != null)
+                topicSelectionHighlight.Enabled = false;
+            if (topicSelectionAccent != null)
+                topicSelectionAccent.Enabled = false;
+
             // Send any copied conversation text to notebook
             copyIndexes.Sort();
             List<TextFile.Token> copiedEntries = new List<TextFile.Token>(copyIndexes.Count);
@@ -318,7 +326,23 @@ namespace DaggerfallWorkshop.Game.UserInterface
             GameManager.Instance.PlayerEntity.Notebook.AddNote(copiedEntries);
         }
 
-        TextLabel gamepadHintsLabel;
+        // Full-width ParentPanel bottom letterbox controller legend (PR #62/#65 pattern).
+        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1f);
+        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+        Panel controllerLegendBar;
+        Panel controllerLegendAccent;
+        TextLabel controllerLegendLabel;
+        bool controllerLegendAdded;
+        string controllerLegendText = string.Empty;
+        bool controllerLegendWanted;
+
+        // Topic-list selection highlight (amber fill + gold left accent).
+        static readonly Color TopicHighlightFill = new Color(0.85f, 0.68f, 0.22f, 0.30f);
+        static readonly Color TopicHighlightAccent = new Color(0.95f, 0.80f, 0.32f, 0.90f);
+        static readonly Color TopicSelectedCream = new Color(1.0f, 0.98f, 0.88f, 1.0f);
+        Panel topicSelectionHighlight;
+        Panel topicSelectionAccent;
 
         public override void Update()
         {
@@ -333,11 +357,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            if (gamepadHintsLabel != null)
-            {
-                gamepadHintsLabel.Enabled = InputManager.Instance != null
-                    && (InputManager.Instance.UsingController || InputManager.Instance.UsingPhysicalGamepad);
-            }
+            ApplyControllerLegendLayout();
+            UpdateTopicSelectionHighlight();
         }
 
         public virtual void UpdateListboxTopic()
@@ -592,6 +613,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
             textlabelPlayerSays.TextColor = textcolorPlayerSays;
             mainPanel.Components.Add(textlabelPlayerSays);                   
 
+            // Selection highlight panels sit behind the topic list (drawn first).
+            topicSelectionHighlight = new Panel
+            {
+                BackgroundColor = TopicHighlightFill,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Enabled = false
+            };
+            topicSelectionAccent = new Panel
+            {
+                BackgroundColor = TopicHighlightAccent,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Enabled = false
+            };
+            mainPanel.Components.Add(topicSelectionHighlight);
+            mainPanel.Components.Add(topicSelectionAccent);
+
             listboxTopic = new ListBox();
             listboxTopic.OnScroll += ListBoxTopic_OnScroll;
             listboxTopic.Position = new Vector2(6, 71);
@@ -610,16 +649,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             listboxTopic.OnSelectItem += ListboxTopic_OnSelectItem;
             listboxTopic.AlwaysAcceptKeyboardInput = true;
             mainPanel.Components.Add(listboxTopic);
-
-            gamepadHintsLabel = new TextLabel();
-            gamepadHintsLabel.Position = new Vector2(110, 178);
-            gamepadHintsLabel.Size = new Vector2(200, 12);
-            gamepadHintsLabel.TextScale = 0.75f;
-            gamepadHintsLabel.TextColor = new Color(0.85f, 0.85f, 0.7f, 0.9f);
-            gamepadHintsLabel.ShadowColor = Color.clear;
-            gamepadHintsLabel.Text = "[A] Select   [B] Back";
-            gamepadHintsLabel.Enabled = false;
-            mainPanel.Components.Add(gamepadHintsLabel);
 
             // Cut out red up/down arrows (topic)
             Texture2D redArrowsTexture = ImageReader.GetTexture(redArrowsTextureName);
@@ -1687,8 +1716,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         #region Gamepad helpers
 
-        static readonly Color GamepadTopicGold = new Color(1f, 0.82f, 0.28f, 0.95f);
-        static readonly Color GamepadTopicGoldBright = new Color(1f, 0.9f, 0.45f, 1f);
+        static readonly Color GamepadTopicGold = TopicSelectedCream;
+        static readonly Color GamepadTopicGoldBright = TopicSelectedCream;
 
         /// <summary>Topic row count for the dedicated GamepadTalkNavigator.</summary>
         public int GamepadTopicCount
@@ -1806,16 +1835,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
             CloseWindow();
         }
 
-        /// <summary>Update the in-window gamepad footer hint label.</summary>
+        /// <summary>Update the ParentPanel bottom letterbox controller legend (PR #62/#65).</summary>
         public void GamepadSetHints(string text)
         {
-            if (gamepadHintsLabel == null)
-                return;
-            gamepadHintsLabel.Text = text ?? string.Empty;
-            gamepadHintsLabel.Enabled = true;
+            controllerLegendText = text ?? string.Empty;
+            controllerLegendWanted = !string.IsNullOrEmpty(controllerLegendText);
+            EnsureControllerLegend();
+            ApplyControllerLegendLayout();
         }
 
-        /// <summary>Force crisp gold selection colors on the topic list (gamepad active).</summary>
+        /// <summary>Force cream-white selection text + amber row highlight on the topic list.</summary>
         public void GamepadApplyGoldHighlight()
         {
             if (listboxTopic == null)
@@ -1830,6 +1859,208 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 item.selectedTextColor = GamepadTopicGold;
                 item.highlightedSelectedTextColor = GamepadTopicGoldBright;
             }
+
+            UpdateTopicSelectionHighlight();
+        }
+
+        void EnsureControllerLegend()
+        {
+            if (controllerLegendAdded || ParentPanel == null)
+                return;
+
+            controllerLegendBar = new Panel
+            {
+                BackgroundColor = ControllerLegendBg,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Enabled = false
+            };
+            controllerLegendAccent = new Panel
+            {
+                BackgroundColor = ControllerLegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            controllerLegendBar.Components.Add(controllerLegendAccent);
+            controllerLegendLabel = new TextLabel
+            {
+                TextColor = ControllerLegendText,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero
+            };
+            controllerLegendBar.Components.Add(controllerLegendLabel);
+            ParentPanel.Components.Add(controllerLegendBar);
+            controllerLegendAdded = true;
+        }
+
+        /// <summary>
+        /// Full-width solid opaque legend in the bottom letterbox band (PR #62/#65 style).
+        /// Only shown when hints are wanted and letterboxBelow &gt;= 18.
+        /// </summary>
+        void ApplyControllerLegendLayout()
+        {
+            if (!controllerLegendWanted)
+            {
+                if (controllerLegendBar != null)
+                    controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            EnsureControllerLegend();
+            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+                return;
+
+            float letterboxBelow = 0f;
+            Rect parentR = ParentPanel.Rectangle;
+            Rect nativeR = parentR;
+            if (NativePanel != null)
+            {
+                _ = NativePanel.Rectangle;
+                nativeR = NativePanel.Rectangle;
+                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+            }
+
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
+            {
+                controllerLegendBar.Enabled = false;
+                return;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
+            }
+
+            float parentW = ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+
+            float barY = nativeR.yMax - parentR.yMin;
+            float barH = letterboxBelow;
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+
+            controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = ControllerLegendBg;
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendBar.Position = new Vector2(0f, barY);
+            controllerLegendBar.Size = new Vector2(parentW, barH);
+
+            if (controllerLegendAccent != null)
+            {
+                controllerLegendAccent.Position = new Vector2(0f, 0f);
+                controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
+            }
+
+            string promptText = controllerLegendText;
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            controllerLegendLabel.TextColor = ControllerLegendText;
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptText;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerLegendLabel.TextWidth > 0
+                ? controllerLegendLabel.TextWidth
+                : promptText.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                controllerLegendLabel.TextScale = textScale;
+                controllerLegendLabel.Text = promptText;
+            }
+
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
+        }
+
+        /// <summary>
+        /// Position amber selection fill + gold left accent behind the selected topic row.
+        /// Hidden when empty or scrolled out of the listbox viewport.
+        /// </summary>
+        void UpdateTopicSelectionHighlight()
+        {
+            if (topicSelectionHighlight == null || topicSelectionAccent == null || listboxTopic == null)
+                return;
+
+            int selected = listboxTopic.SelectedIndex;
+            if (listboxTopic.Count <= 0 || selected < 0 || selected >= listboxTopic.Count)
+            {
+                topicSelectionHighlight.Enabled = false;
+                topicSelectionAccent.Enabled = false;
+                return;
+            }
+
+            ListBox.ListItem selectedItem = listboxTopic.GetItem(selected);
+            if (selectedItem == null || selectedItem.textLabel == null)
+            {
+                topicSelectionHighlight.Enabled = false;
+                topicSelectionAccent.Enabled = false;
+                return;
+            }
+
+            // PixelWise scroll: accumulate heights above selection, then subtract scroll offset.
+            float y = 0f;
+            for (int i = 0; i < selected; i++)
+            {
+                ListBox.ListItem item = listboxTopic.GetItem(i);
+                if (item == null || item.textLabel == null)
+                    continue;
+                y += item.textLabel.TextHeight + listboxTopic.RowSpacing;
+            }
+            y -= listboxTopic.ScrollIndex;
+
+            float rowH = Mathf.Max(8f, selectedItem.textLabel.TextHeight);
+            // Hide when scrolled out of the listbox viewport.
+            if (y + rowH <= 0f || y >= listboxTopic.Size.y)
+            {
+                topicSelectionHighlight.Enabled = false;
+                topicSelectionAccent.Enabled = false;
+                return;
+            }
+
+            // Clip highlight to visible portion of the listbox.
+            float clippedY = Mathf.Max(0f, y);
+            float clippedBottom = Mathf.Min(listboxTopic.Size.y, y + rowH);
+            float clippedH = clippedBottom - clippedY;
+            if (clippedH < 1f)
+            {
+                topicSelectionHighlight.Enabled = false;
+                topicSelectionAccent.Enabled = false;
+                return;
+            }
+
+            float listX = listboxTopic.Position.x;
+            float listY = listboxTopic.Position.y;
+
+            topicSelectionHighlight.Enabled = true;
+            topicSelectionHighlight.BackgroundColor = TopicHighlightFill;
+            topicSelectionHighlight.Position = new Vector2(listX, listY + clippedY);
+            topicSelectionHighlight.Size = new Vector2(listboxTopic.Size.x, clippedH);
+
+            topicSelectionAccent.Enabled = true;
+            topicSelectionAccent.BackgroundColor = TopicHighlightAccent;
+            topicSelectionAccent.Position = new Vector2(listX, listY + clippedY);
+            topicSelectionAccent.Size = new Vector2(1f, clippedH);
         }
 
         /// <summary>Current talk tone for HUD feedback (Polite / Normal / Blunt).</summary>

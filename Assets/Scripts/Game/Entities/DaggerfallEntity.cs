@@ -330,13 +330,16 @@ namespace DaggerfallWorkshop.Game.Entity
             int before = currentHealth;
             int result = SetHealth(currentHealth - amount);
             int delta = before - result;
+            // Floating combat text only — do NOT call MarkEnemyDamaged here.
+            // Unattributed damage (enemy-vs-enemy, falls, ambient/AoE) must never
+            // trigger Bestiary encounter/immunity alerts; those stay on direct
+            // player paths (WeaponManager / DamageHealthFromSource).
             if (delta > 0
                 && !CombatFeedback.SuppressNextHealthFeedback
                 && EntityBehaviour != null
                 && (EntityBehaviour.EntityType == EntityTypes.EnemyMonster || EntityBehaviour.EntityType == EntityTypes.EnemyClass))
             {
                 CombatFeedback.Spawn(CombatFeedback.GetEntityAnchor(EntityBehaviour), delta, CombatTextKind.SpellDamage);
-                CombatFeedback.MarkEnemyDamaged(EntityBehaviour);
             }
             CombatFeedback.SuppressNextHealthFeedback = false;
 

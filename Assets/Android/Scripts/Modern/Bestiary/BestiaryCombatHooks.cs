@@ -57,11 +57,16 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Called when an enemy deals actual damage to the player.
-        /// Requires proximity — never logs a distant Imp from a resisted spell through a wall.
+        /// Only active EnemyEntity sources in close combat — never ambient/unattributed damage.
+        /// MarkEnemyEngaged records the encounter (and immunity toast on first true-immunity foe).
         /// </summary>
         public static void OnPlayerAttackedBy(DaggerfallEntityBehaviour source)
         {
             if (source == null || GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
+                return;
+
+            // Direct enemy combat only — ignore non-EnemyEntity / ambient sources.
+            if (!(source.Entity is EnemyEntity))
                 return;
 
             float dist = Vector3.Distance(
@@ -70,8 +75,8 @@ namespace DaggerfallWorkshop.Game
             if (dist > MaxEncounterDistance)
                 return;
 
-            BestiaryStore.NotifyEnemyEngaged(source);
-            // Keep the HUD target bar on the attacker after they land a melee hit.
+            // Keep the HUD target bar on the attacker and record Bestiary encounter once
+            // via MarkEnemyEngaged → OnEnemyDamaged (no duplicate NotifyEnemyEngaged).
             CombatFeedback.MarkEnemyEngaged(source);
         }
     }

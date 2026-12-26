@@ -227,7 +227,7 @@ namespace DaggerfallWorkshop.Game
             if (QuestPinStore.Instance != null)
             {
                 QuestPinStore.Instance.PinModernObjective(
-                    ModernQuestCatalog.TierBadge(catalogDef.Tier) + " " + catalogDef.Title,
+                    catalogDef.Title,
                     DynamicQuestDirector.FormatLivePin(DragonLineageQuestCatalog.ArcId, state, catalogDef));
             }
             return true;

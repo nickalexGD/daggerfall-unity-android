@@ -193,6 +193,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ShowBreathBar = true;
             ShowCompass = true;
             ShowInteractionModeIcon = DaggerfallUnity.Settings.InteractionModeIcon.ToLower() != "none";
+#if UNITY_ANDROID
+            // ContextualInteract replaces the classic hand icon; hide it even if a saved
+            // settings.ini still has InteractionModeIcon = classic.
+            if (DaggerfallUnity.Settings.ContextualInteract)
+                ShowInteractionModeIcon = false;
+#endif
             ShowEscortingFaces = true;
             ShowLocalQuestPlaces = true;
             ShowActiveSpells = true;
@@ -231,7 +237,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             quickLoot.Size = new Vector2(130, 90);
             NativePanel.Components.Add(quickLoot);
 
-            questTracker.Size = new Vector2(120, 52); // room for SystemsQoL timer badge
+            // Size is owned by HUDQuestTracker (69×dynamic, matching compass width).
             NativePanel.Components.Add(questTracker);
 
             damageDirection.Size = NativePanel.Size;
@@ -273,6 +279,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             vitals.Enabled = ShowVitals;
             breathBar.Enabled = ShowBreathBar;
             compass.Enabled = ShowCompass;
+#if UNITY_ANDROID
+            if (DaggerfallUnity.Settings.ContextualInteract)
+                ShowInteractionModeIcon = false;
+#endif
             interactionModeIcon.Enabled = ShowInteractionModeIcon;
             placeMarker.Enabled = ShowLocalQuestPlaces;
             escortingFaces.EnableBorder = ShowEscortingFaces;

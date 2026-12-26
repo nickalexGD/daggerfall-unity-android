@@ -20,8 +20,8 @@ namespace DaggerfallWorkshop.Game
         const float StickDeadzone = 0.55f;
         const float StickRepeatDelay = 0.28f;
         const float StickRepeatRate = 0.11f;
-        const string FooterHints = "D-Pad Navigate · A Ask · LB/RB Category · Y Tone · X Local Leads · B Leave";
-        const string TouchFooterHints = "Tap topic · Ask · Category · Tone · Local Leads · Leave";
+        const string FooterHints = "D-Pad Navigate  |  A Ask  |  LB/RB Category  |  Y Tone  |  X Local Leads  |  B Leave";
+        const string TouchFooterHints = "Tap topic  |  Ask  |  Category  |  Tone  |  Local Leads  |  Leave";
 
         float nextNavTime;
         int heldDy;
@@ -78,6 +78,7 @@ namespace DaggerfallWorkshop.Game
             {
                 bound = false;
                 SuppressVirtualCursor = false;
+                talk.GamepadSetHints(string.Empty);
                 return;
             }
 
@@ -87,6 +88,7 @@ namespace DaggerfallWorkshop.Game
             {
                 bound = false;
                 SuppressVirtualCursor = false;
+                talk.GamepadSetHints(string.Empty);
                 return;
             }
 

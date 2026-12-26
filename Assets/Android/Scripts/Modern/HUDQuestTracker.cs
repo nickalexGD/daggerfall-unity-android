@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using UnityEngine;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
@@ -9,10 +10,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Compact pinned quest objective box (top-right) with remaining-time badge for timed quests.
+    /// Matches compass width (69 native px) and right-alignment under the compass.
     /// </summary>
     public class HUDQuestTracker : Panel
     {
+        const float TrackerWidth = 69f;
+        const float MaxTrackerHeight = 64f;
+        const float TitleMaxChars = 80f;
+        const float BodyMaxChars = 160f;
+
         readonly Panel bg = new Panel();
+        readonly Panel topAccent = new Panel();
         readonly TextLabel titleLabel = new TextLabel();
         readonly TextLabel bodyLabel = new TextLabel();
         readonly TextLabel timerBadge = new TextLabel();
@@ -21,36 +29,45 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             HorizontalAlignment = HorizontalAlignment.Right;
             VerticalAlignment = VerticalAlignment.None;
-            Position = new Vector2(0, 24);
-            Size = new Vector2(120, 52);
+            // 3px below compass (compass occupies native y 0..17)
+            Position = new Vector2(0, 20);
+            Size = new Vector2(TrackerWidth, 40);
             BackgroundColor = Color.clear;
 
             bg.Position = Vector2.zero;
             bg.Size = Size;
-            bg.BackgroundColor = new Color(0.02f, 0.04f, 0.07f, 0.72f);
+            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.36f);
             Components.Add(bg);
 
-            titleLabel.Position = new Vector2(4, 2);
-            titleLabel.Size = new Vector2(112, 10);
-            titleLabel.TextScale = 0.7f;
-            titleLabel.TextColor = new Color(0.7f, 0.9f, 1f);
+            topAccent.Position = Vector2.zero;
+            topAccent.Size = new Vector2(TrackerWidth, 1f);
+            topAccent.BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.35f);
+            Components.Add(topAccent);
+
+            titleLabel.Position = new Vector2(3, 3);
+            titleLabel.Size = new Vector2(63, 10);
+            titleLabel.TextScale = 0.60f;
+            titleLabel.TextColor = new Color(0.95f, 0.88f, 0.68f, 0.95f);
             titleLabel.ShadowColor = Color.clear;
+            titleLabel.WrapText = true;
+            titleLabel.WrapWords = true;
+            titleLabel.MaxWidth = 63;
             titleLabel.Text = "Tracked Quest";
             Components.Add(titleLabel);
 
-            bodyLabel.Position = new Vector2(4, 13);
-            bodyLabel.Size = new Vector2(112, 26);
-            bodyLabel.TextScale = 0.65f;
-            bodyLabel.TextColor = new Color(0.92f, 0.92f, 0.9f);
+            bodyLabel.Position = new Vector2(3, 14);
+            bodyLabel.Size = new Vector2(63, 20);
+            bodyLabel.TextScale = 0.55f;
+            bodyLabel.TextColor = new Color(0.88f, 0.90f, 0.92f, 0.92f);
             bodyLabel.ShadowColor = Color.clear;
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
-            bodyLabel.MaxWidth = 112;
+            bodyLabel.MaxWidth = 63;
             Components.Add(bodyLabel);
 
-            timerBadge.Position = new Vector2(4, 40);
-            timerBadge.Size = new Vector2(112, 10);
-            timerBadge.TextScale = 0.6f;
+            timerBadge.Position = new Vector2(3, 30);
+            timerBadge.Size = new Vector2(63, 8);
+            timerBadge.TextScale = 0.52f;
             timerBadge.TextColor = QuestTimerSafetyHelper.GoldWarm;
             timerBadge.ShadowColor = Color.clear;
             timerBadge.Text = string.Empty;
@@ -64,6 +81,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void SetContentVisible(bool show)
         {
             bg.Enabled = show;
+            topAccent.Enabled = show;
             titleLabel.Enabled = show;
             bodyLabel.Enabled = show;
             timerBadge.Enabled = show;
@@ -88,7 +106,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (DaggerfallUI.UIManager != null)
             {
                 var top = DaggerfallUI.UIManager.TopWindow;
-                if (top != null && !(top is UserInterfaceWindows.DaggerfallHUD))
+                if (top != null && !(top is DaggerfallHUD))
                 {
                     SetContentVisible(false);
                     return;
@@ -103,36 +121,81 @@ namespace DaggerfallWorkshop.Game.UserInterface
             }
 
             SetContentVisible(true);
-            titleLabel.Text = Truncate(title, 22);
-            bodyLabel.Text = Truncate(body, 90);
+            titleLabel.Text = Truncate(StripTierPrefix(title), (int)TitleMaxChars);
+            bodyLabel.Text = Truncate(body, (int)BodyMaxChars);
 
-            RefreshTimerBadge();
+            LayoutContent();
         }
 
-        void RefreshTimerBadge()
+        void LayoutContent()
+        {
+            const float titleX = 3f;
+            const float titleY = 3f;
+            const float contentWidth = 63f;
+            const float bottomPad = 4f;
+
+            float titleHeight = Mathf.Max(7f, titleLabel.TextHeight);
+            titleLabel.Position = new Vector2(titleX, titleY);
+            titleLabel.Size = new Vector2(contentWidth, titleHeight);
+
+            float bodyY = titleY + titleHeight + 2f;
+            float bodyHeight = Mathf.Max(7f, bodyLabel.TextHeight);
+            bodyLabel.Position = new Vector2(titleX, bodyY);
+            bodyLabel.Size = new Vector2(contentWidth, bodyHeight);
+
+            float nextY = bodyY + bodyHeight;
+
+            bool hasTimer = RefreshTimerBadge(nextY + 2f);
+            if (hasTimer)
+                nextY = timerBadge.Position.y + Mathf.Max(7f, timerBadge.TextHeight);
+
+            float height = Mathf.Min(MaxTrackerHeight, nextY + bottomPad);
+            Size = new Vector2(TrackerWidth, height);
+            bg.Size = Size;
+            topAccent.Size = new Vector2(TrackerWidth, 1f);
+        }
+
+        bool RefreshTimerBadge(float y)
         {
             ulong uid = QuestPinStore.Instance.PinnedQuestUid;
             QuestTimerSafetyHelper.TimedQuestInfo info;
             if (uid != 0 && QuestTimerSafetyHelper.TryGetTimedQuest(uid, out info))
             {
+                timerBadge.Enabled = true;
                 timerBadge.Text = QuestTimerSafetyHelper.FormatCompactRemaining(info.RemainingSeconds);
                 timerBadge.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
-                Size = new Vector2(120, 52);
-                bg.Size = Size;
+                timerBadge.TextScale = 0.52f;
+                timerBadge.Position = new Vector2(3f, y);
+                timerBadge.Size = new Vector2(63f, Mathf.Max(7f, timerBadge.TextHeight));
+                return true;
             }
-            else
-            {
-                timerBadge.Text = string.Empty;
-                Size = new Vector2(120, 42);
-                bg.Size = Size;
-            }
+
+            timerBadge.Text = string.Empty;
+            timerBadge.Enabled = false;
+            return false;
+        }
+
+        /// <summary>Strip legacy [Epic]/[Side]/[Short] prefixes from saved pins.</summary>
+        static string StripTierPrefix(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+                return string.Empty;
+
+            s = s.TrimStart();
+            if (s.StartsWith("[Epic]", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(6).TrimStart();
+            else if (s.StartsWith("[Side]", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(6).TrimStart();
+            else if (s.StartsWith("[Short]", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(7).TrimStart();
+            return s;
         }
 
         static string Truncate(string s, int max)
         {
             if (string.IsNullOrEmpty(s)) return string.Empty;
             s = s.Replace('\n', ' ').Replace('\r', ' ');
-            return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+            return s.Length <= max ? s : s.Substring(0, max - 2) + "..";
         }
     }
 }

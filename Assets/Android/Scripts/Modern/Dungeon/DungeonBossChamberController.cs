@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using System.Collections.Generic;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Questing;
@@ -455,7 +456,31 @@ namespace DaggerfallWorkshop.Game
             lines.Add(heading);
             lines.Add(new string('-', heading.Length));
             lines.Add(string.Empty);
-            WrapAscii(body, 42, lines);
+
+            // Split trailing " - Signature" onto its own line (WrapAscii collapses newlines).
+            string mainBody = body;
+            string signature = null;
+            if (!string.IsNullOrEmpty(body))
+            {
+                int sep = body.LastIndexOf(" - ", StringComparison.Ordinal);
+                if (sep >= 0 && sep + 3 < body.Length)
+                {
+                    mainBody = body.Substring(0, sep).TrimEnd();
+                    signature = body.Substring(sep + 3).Trim();
+                }
+            }
+
+            WrapAscii(mainBody, 42, lines);
+            if (!string.IsNullOrEmpty(signature))
+            {
+                lines.Add(string.Empty);
+                string sigLine = "- " + signature;
+                if (sigLine.Length <= 42)
+                    lines.Add(sigLine);
+                else
+                    WrapAscii(sigLine, 42, lines);
+            }
+
             return lines.ToArray();
         }
 

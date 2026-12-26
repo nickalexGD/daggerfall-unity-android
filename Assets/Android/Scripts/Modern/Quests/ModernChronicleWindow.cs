@@ -956,7 +956,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearDetail();
             detailTitleLabel.Text = row.Title;
-            detailMetaLabel.Text = string.Format("{0}  -  {1}", row.TierTag, row.StatusBadge);
+            detailMetaLabel.Text = row.StatusBadge ?? string.Empty;
             detailMetaLabel.TextColor = row.Completed ? DoneSage : (row.ObjectiveReady ? ReadyGold : ActiveBlue);
 
             if (row.Completed)
