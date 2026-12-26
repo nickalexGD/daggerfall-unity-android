@@ -41,7 +41,11 @@ namespace DaggerfallWorkshop.Game
                 return;
             if (GameManager.IsGamePaused)
                 return;
-            if (GameManager.Instance.PlayerMouseLook != null && GameManager.Instance.PlayerMouseLook.cursorActive)
+            // Only clear reticle when the virtual cursor is active in genuine touch mode —
+            // sticky cursorActive after UI close must not blank the bar during controller play.
+            if (GameManager.Instance.PlayerMouseLook != null
+                && GameManager.Instance.PlayerMouseLook.cursorActive
+                && AndroidXboxGamepadAdapter.IsTouchMode)
                 return;
             if (DaggerfallUnity.Settings != null && !DaggerfallUnity.Settings.ShowEnemyHealthBars)
                 return;

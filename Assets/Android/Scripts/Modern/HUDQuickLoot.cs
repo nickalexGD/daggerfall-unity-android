@@ -15,8 +15,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
     public class HUDQuickLoot : Panel
     {
         public static HUDQuickLoot Instance { get; private set; }
-        public static bool IsVisible { get { return Instance != null && Instance.Enabled && Instance.activeLoot != null; } }
+        public static bool IsVisible { get { return Instance != null && Instance.contentVisible && Instance.activeLoot != null; } }
         public static DaggerfallLoot ActiveLoot { get { return Instance != null ? Instance.activeLoot : null; } }
+
+        bool contentVisible;
 
         readonly Panel listBg = new Panel();
         readonly TextLabel titleLabel = new TextLabel();
@@ -71,7 +73,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
             hintLabel.Text = "[A] Take  [X] All  [Y] Full";
             Components.Add(hintLabel);
 
-            Enabled = false;
+            // Outer panel stays Enabled so Update() always runs; hide via children.
+            Enabled = true;
+            SetContentVisible(false);
+        }
+
+        void SetContentVisible(bool show)
+        {
+            contentVisible = show;
+            listBg.Enabled = show;
+            titleLabel.Enabled = show;
+            hintLabel.Enabled = show;
+            for (int i = 0; i < rowLabels.Count; i++)
+                rowLabels[i].Enabled = show;
         }
 
         public override void Update()
@@ -121,7 +135,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            Enabled = true;
+            SetContentVisible(true);
             titleLabel.Text = string.IsNullOrEmpty(loot.entityName) ? "Loot" : loot.entityName;
             if (highlight >= cachedItems.Count)
                 highlight = cachedItems.Count - 1;
@@ -248,7 +262,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void Clear()
         {
             activeLoot = null;
-            Enabled = false;
+            SetContentVisible(false);
             highlight = 0;
             scrollOffset = 0;
             cachedItems.Clear();

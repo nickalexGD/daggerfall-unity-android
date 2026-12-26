@@ -43,6 +43,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
         TextLabel[] itemStackLabels;
         TextLabel[] itemMiscLabels;
 
+        Panel itemsListPanel;
+        Panel selectionHighlightPanel;
+
         #endregion
 
         #region UI Rects for normal 4 item mode
@@ -115,7 +118,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         int selectedIndex = -1;
         bool selectionHighlightEnabled = false;
         static readonly Color selectionOutlineColor = new Color(1f, 0.84f, 0.22f, 1f);
-        static readonly Color selectionFillTint = new Color(0.92f, 0.72f, 0.18f, 0.42f);
+        static readonly Color selectionFillTint = new Color(0.98f, 0.78f, 0.18f, 0.35f);
         const int selectionOutlineThickness = 3;
 
         #endregion
@@ -393,43 +396,76 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 OnSelectedIndexChanged(item);
         }
 
+        public override void Update()
+        {
+            base.Update();
+            // Keep the topmost highlight block synced with SelectedIndex / scroll every frame.
+            UpdateSelectionHighlightPanel();
+        }
+
         void ApplySelectionHighlight()
         {
             if (itemButtons == null)
                 return;
 
+            // Clear legacy button outlines — the dedicated highlight panel draws above icons.
             int scrollIndex = GetScrollIndex() * listWidth;
             for (int i = 0; i < itemButtons.Length; i++)
             {
-                bool selected = selectionHighlightEnabled
-                    && selectedIndex >= 0
-                    && items != null
-                    && (scrollIndex + i) == selectedIndex
-                    && selectedIndex < items.Count;
+                itemButtons[i].Outline.Enabled = false;
+                itemButtons[i].Outline.Thickness = 1;
+                int itemIndex = scrollIndex + i;
+                if (items != null && itemIndex >= 0 && itemIndex < items.Count && backgroundColourHandler != null)
+                    itemButtons[i].BackgroundColor = backgroundColourHandler(items[itemIndex]);
+                else if (!selectionHighlightEnabled || (scrollIndex + i) != selectedIndex)
+                    itemButtons[i].BackgroundColor = Color.clear;
+            }
 
-                itemButtons[i].Outline.Enabled = selected;
-                if (selected)
+            UpdateSelectionHighlightPanel();
+        }
+
+        void UpdateSelectionHighlightPanel()
+        {
+            if (selectionHighlightPanel == null)
+                return;
+
+            bool show = selectionHighlightEnabled
+                && selectedIndex >= 0
+                && items != null
+                && items.Count > 0
+                && Enabled;
+
+            if (!show)
+            {
+                selectionHighlightPanel.Enabled = false;
+                return;
+            }
+
+            int scrollIndex = GetScrollIndex() * listWidth;
+            int slot = selectedIndex - scrollIndex;
+            if (slot < 0 || slot >= listDisplayTotal || slot >= itemButtonRects.Length)
+            {
+                selectionHighlightPanel.Enabled = false;
+                return;
+            }
+
+            Rect r = itemButtonRects[slot];
+            selectionHighlightPanel.Position = new Vector2(r.x, r.y);
+            selectionHighlightPanel.Size = new Vector2(r.width, r.height);
+            selectionHighlightPanel.BackgroundColor = selectionFillTint;
+            selectionHighlightPanel.Outline.Enabled = true;
+            selectionHighlightPanel.Outline.Color = selectionOutlineColor;
+            selectionHighlightPanel.Outline.Thickness = selectionOutlineThickness;
+            selectionHighlightPanel.Enabled = true;
+
+            // Ensure highlight stays the last child so it draws above icons / anim panels.
+            if (itemsListPanel != null && itemsListPanel.Components.Count > 0)
+            {
+                int last = itemsListPanel.Components.Count - 1;
+                if (itemsListPanel.Components[last] != selectionHighlightPanel)
                 {
-                    itemButtons[i].Outline.Color = selectionOutlineColor;
-                    itemButtons[i].Outline.Thickness = selectionOutlineThickness;
-                    Color baseFill = itemButtons[i].BackgroundColor;
-                    if (baseFill.a < 0.05f)
-                        baseFill = new Color(0.08f, 0.07f, 0.04f, 0.35f);
-                    itemButtons[i].BackgroundColor = Color.Lerp(baseFill, selectionFillTint, 0.72f);
-                    itemButtons[i].BackgroundColor = new Color(
-                        itemButtons[i].BackgroundColor.r,
-                        itemButtons[i].BackgroundColor.g,
-                        itemButtons[i].BackgroundColor.b,
-                        Mathf.Max(itemButtons[i].BackgroundColor.a, 0.42f));
-                }
-                else
-                {
-                    itemButtons[i].Outline.Thickness = 1;
-                    int itemIndex = scrollIndex + i;
-                    if (items != null && itemIndex >= 0 && itemIndex < items.Count && backgroundColourHandler != null)
-                        itemButtons[i].BackgroundColor = backgroundColourHandler(items[itemIndex]);
-                    else
-                        itemButtons[i].BackgroundColor = Color.clear;
+                    itemsListPanel.Components.Remove(selectionHighlightPanel);
+                    itemsListPanel.Components.Add(selectionHighlightPanel);
                 }
             }
         }
@@ -476,7 +512,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void SetupItemsList(bool enhanced, TextLabel miscLabelTemplate)
         {
             // List panel for scrolling behaviour
-            Panel itemsListPanel = DaggerfallUI.AddPanel(itemListPanelRect, this);
+            itemsListPanel = DaggerfallUI.AddPanel(itemListPanelRect, this);
             itemsListPanel.OnMouseScrollUp += ItemsListPanel_OnMouseScrollUp;
             itemsListPanel.OnMouseScrollDown += ItemsListPanel_OnMouseScrollDown;
             itemsListPanel.OnMouseLeave += ItemsListPanel_OnMouseLeave;
@@ -541,6 +577,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 itemMiscLabels[i].VerticalAlignment = miscLabelTemplate.VerticalAlignment;
                 itemMiscLabels[i].TextScale = miscLabelTemplate.TextScale;
             }
+
+            // Dedicated selection highlight as LAST child so it draws above icons + enchantment shimmer.
+            selectionHighlightPanel = new Panel
+            {
+                Position = Vector2.zero,
+                Size = itemButtonRects[0].size,
+                BackgroundColor = selectionFillTint,
+                Enabled = false
+            };
+            selectionHighlightPanel.Outline.Enabled = true;
+            selectionHighlightPanel.Outline.Color = selectionOutlineColor;
+            selectionHighlightPanel.Outline.Thickness = selectionOutlineThickness;
+            itemsListPanel.Components.Add(selectionHighlightPanel);
         }
 
         void ClearItemsList()
@@ -557,6 +606,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 itemAnimPanels[i].AnimatedBackgroundTextures = null;
                 itemButtons[i].Outline.Enabled = false;
             }
+            if (selectionHighlightPanel != null)
+                selectionHighlightPanel.Enabled = false;
             if (scroller)
             {
                 itemListUpButton.BackgroundTexture = redUpArrow;

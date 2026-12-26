@@ -14,6 +14,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
     /// </summary>
     public class HUDBossHealthBanner : Panel
     {
+        readonly Panel frame = new Panel();
         readonly Panel barBackground = new Panel();
         readonly Panel barFill = new Panel();
         readonly Panel accentLeft = new Panel();
@@ -24,6 +25,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         DaggerfallEntityBehaviour currentBoss;
         bool visible;
+        bool contentVisible;
+
+        /// <summary>True when the boss banner content is actually drawn (outer panel stays Enabled).</summary>
+        public bool IsShowing { get { return contentVisible; } }
 
         static readonly Color BgColor = new Color(0.02f, 0.02f, 0.04f, 0.72f);
         static readonly Color FillColor = new Color(0.72f, 0.12f, 0.1f, 0.96f);
@@ -40,7 +45,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Size = new Vector2(200, 28);
             BackgroundColor = Color.clear;
 
-            Panel frame = new Panel();
             frame.Position = new Vector2(4, 12);
             frame.Size = new Vector2(192, 11);
             frame.BackgroundColor = FrameColor;
@@ -95,20 +99,38 @@ namespace DaggerfallWorkshop.Game.UserInterface
             hpLabel.TextScale = 0.7f;
             Components.Add(hpLabel);
 
-            Enabled = false;
+            // Outer panel stays Enabled so Update() always runs; hide via children.
+            Enabled = true;
+            SetContentVisible(false);
+        }
+
+        void SetContentVisible(bool show)
+        {
+            contentVisible = show;
+            // Toggle only named content — never the built-in Outline (white by default).
+            frame.Enabled = show;
+            barBackground.Enabled = show;
+            barFill.Enabled = show;
+            accentLeft.Enabled = show;
+            accentRight.Enabled = show;
+            tagLabel.Enabled = show;
+            nameLabel.Enabled = show;
+            hpLabel.Enabled = show;
         }
 
         public void ShowBoss(DaggerfallEntityBehaviour boss)
         {
             currentBoss = boss;
             visible = boss != null;
+            if (visible)
+                SetContentVisible(true);
         }
 
         public void Clear()
         {
             currentBoss = null;
             visible = false;
-            Enabled = false;
+            SetContentVisible(false);
         }
 
         public override void Update()
@@ -118,7 +140,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableDungeonImmersion
                 || !DaggerfallUnity.Settings.ShowEnemyHealthBars)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -127,7 +149,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallHUD))
                 {
-                    Enabled = false;
+                    SetContentVisible(false);
                     return;
                 }
             }
@@ -135,7 +157,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (!visible || currentBoss == null || currentBoss.Entity == null
                 || currentBoss.Entity.CurrentHealth <= 0)
             {
-                Enabled = false;
+                SetContentVisible(false);
                 return;
             }
 
@@ -147,7 +169,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             y += 24f;
             Position = new Vector2(0, y);
 
-            Enabled = true;
+            SetContentVisible(true);
 
             EnemyEntity enemy = currentBoss.Entity as EnemyEntity;
             string name = enemy != null

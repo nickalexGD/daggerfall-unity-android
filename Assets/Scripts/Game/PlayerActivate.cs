@@ -1440,8 +1440,10 @@ namespace DaggerfallWorkshop.Game
             if (hud == null || hud.ContextPrompt == null)
                 return;
 
+            bool gamepadReady = AndroidXboxGamepadAdapter.IsGamepadConnected
+                || AndroidXboxGamepadAdapter.IsGamepadMode;
             if (!DaggerfallUnity.Settings.ContextualInteract || GameManager.IsGamePaused
-                || !AndroidXboxGamepadAdapter.IsGamepadMode)
+                || !gamepadReady)
             {
                 hud.ContextPrompt.SetPrompt(string.Empty);
                 return;
@@ -1566,13 +1568,13 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Grab;
             }
 
-            // Action doors (chests-style interior doors) → Open
+            // Action doors (chests-style interior doors) → Open door
             DaggerfallActionDoor actionDoor;
             if (ActionDoorCheck(hit, out actionDoor))
             {
                 if (hit.distance > DoorActivationDistance)
                     return PlayerActivateModes.Grab;
-                prompt = XboxButtonNames.FormatPrompt(btn, "Open");
+                prompt = XboxButtonNames.FormatPrompt(btn, "Open door");
                 return PlayerActivateModes.Grab;
             }
 

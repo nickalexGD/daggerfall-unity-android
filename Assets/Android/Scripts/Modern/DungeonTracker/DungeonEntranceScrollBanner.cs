@@ -279,9 +279,9 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 var hud = DaggerfallUI.Instance != null ? DaggerfallUI.Instance.DaggerfallHUD : null;
-                if (hud != null && hud.TargetHealthBar != null && hud.TargetHealthBar.Enabled)
+                if (hud != null && hud.TargetHealthBar != null && hud.TargetHealthBar.IsShowing)
                     return true;
-                if (hud != null && hud.BossHealthBanner != null && hud.BossHealthBanner.Enabled)
+                if (hud != null && hud.BossHealthBanner != null && hud.BossHealthBanner.IsShowing)
                     return true;
             }
             catch

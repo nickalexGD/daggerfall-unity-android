@@ -372,6 +372,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public ItemListScroller ModernRemoteScroller { get { return remoteItemListScroller; } }
         public Panel ModernNativePanel { get { return NativePanel; } }
         public bool ModernHasRemoteItems { get { return remoteItems != null && remoteItems.Count >= 0 && remoteItemListScroller != null; } }
+        public TabPages ModernSelectedTabPage { get { return selectedTabPage; } }
+        public Button ModernWeaponsAndArmorButton { get { return weaponsAndArmorButton; } }
+        public Button ModernMagicItemsButton { get { return magicItemsButton; } }
+        public Button ModernClothingAndMiscButton { get { return clothingAndMiscButton; } }
+        public Button ModernIngredientsButton { get { return ingredientsButton; } }
 
         public void ModernCycleTab(int delta)
         {
