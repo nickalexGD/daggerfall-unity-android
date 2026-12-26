@@ -104,21 +104,9 @@ namespace DaggerfallWorkshop.Game
 
         public void NotifyNpcTalkOpened()
         {
-            if (talkRumorShownThisVisit)
-                return;
-            CityHappening h;
-            bool quiet;
-            if (!TryGetCurrentHappening(out h, out quiet))
-                return;
+            // Story/rumor HUD toasts on Talk-open are silenced.
+            // Town news remains available in Quest Journal -> Town.
             talkRumorShownThisVisit = true;
-            if (quiet)
-            {
-                if (Random.value < 0.15f)
-                    ModernQuestToast.Show("Locals shrug - a quiet town today.");
-                return;
-            }
-
-            ModernQuestToast.Show("Rumor: " + Truncate(GetRumorLine(), 88));
         }
 
         public bool InvestigateCurrent()

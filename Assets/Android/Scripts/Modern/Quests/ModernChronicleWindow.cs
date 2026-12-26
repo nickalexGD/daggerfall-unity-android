@@ -113,6 +113,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailStatusLine;
         Button primaryActionBtn;
         Button secondaryActionBtn;
+        Button finishedToggleBtn;
         System.Action primaryAction;
         System.Action secondaryAction;
 
@@ -346,6 +347,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             secondaryActionBtn.Enabled = false;
 
+            finishedToggleBtn = ModernMenuStyle.MakeButton(
+                detailPanel,
+                new Rect(rightW - 78f, 2f, 72f, 11f),
+                "Finished",
+                ChipIdle);
+            finishedToggleBtn.Label.TextScale = 0.48f;
+            finishedToggleBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ToggleFinishedQuests();
+            };
+            finishedToggleBtn.Enabled = false;
+
             LayoutDetailLabels(rightW, panelH);
         }
 
@@ -485,12 +499,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     secondaryAction();
             }
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
-                && tab == Tab.Contracts)
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
-                TryOpenLocalBoard();
+                if (tab == Tab.Contracts)
+                    TryOpenLocalBoard();
+                else if (tab == Tab.Quests)
+                    ToggleFinishedQuests();
             }
+        }
+
+        void ToggleFinishedQuests()
+        {
+            showFinishedQuests = !showFinishedQuests;
+            inlineStatus = showFinishedQuests ? "Showing finished quests." : "Finished quests hidden.";
+            RebuildTab();
+        }
+
+        void RefreshFinishedToggleButton()
+        {
+            if (finishedToggleBtn == null)
+                return;
+            bool onQuests = tab == Tab.Quests;
+            finishedToggleBtn.Enabled = onQuests;
+            if (!onQuests)
+                return;
+            finishedToggleBtn.Label.Text = showFinishedQuests ? "Hide Done" : "Show Done";
+            finishedToggleBtn.BackgroundColor = showFinishedQuests ? ChipActive : ChipIdle;
+            finishedToggleBtn.Outline.Color = showFinishedQuests ? Gold : new Color(0.45f, 0.5f, 0.55f, 0.7f);
         }
 
         void ScrollList(int delta)
@@ -551,6 +587,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             finishedVanillaQuests.Clear();
             selectedUnifiedIndex = -1;
             ClearDetail();
+            RefreshFinishedToggleButton();
 
             switch (tab)
             {
@@ -597,14 +634,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 StatusBadge = "Open",
                 LabelColor = GoldSoft,
                 OnSelect = () => ShowNotebookUtilityDetail()
-            });
-
-            listEntries.Add(new ListEntry
-            {
-                Id = "toggle_finished",
-                Label = showFinishedQuests ? "Hide finished quests" : "Show finished quests",
-                StatusBadge = "Toggle",
-                OnSelect = () => ShowToggleFinishedDetail()
             });
 
             for (int i = 0; i < unifiedRows.Count; i++)
@@ -817,32 +846,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     journal.DisplayMode = DaggerfallQuestJournalWindow.JournalDisplay.Messages;
                     uiManager.PushWindow(journal);
                 }
-            });
-        }
-
-        void ShowToggleFinishedDetail()
-        {
-            ClearDetail();
-            detailTitleLabel.Text = showFinishedQuests ? "Hide finished quests" : "Show finished quests";
-            detailMetaLabel.Text = "Toggle";
-            detailMetaLabel.TextColor = GoldSoft;
-            detailStageLabel.Text = string.Empty;
-            if (showFinishedQuests)
-            {
-                detailBodyLabel.Text = "Finished quests are currently shown in the list.";
-                detailObjectiveLabel.Text = "Press A or tap the action to hide completed quests.";
-            }
-            else
-            {
-                detailBodyLabel.Text = "Finished quests are currently hidden from the list.";
-                detailObjectiveLabel.Text = "Press A or tap the action to show completed quests.";
-            }
-            detailStatusLine.Text = inlineStatus ?? string.Empty;
-            string actionLabel = showFinishedQuests ? "Hide Finished  [A]" : "Show Finished  [A]";
-            SetPrimaryAction(actionLabel, () =>
-            {
-                showFinishedQuests = !showFinishedQuests;
-                RebuildTab();
             });
         }
 
@@ -1127,7 +1130,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     if (DynamicQuestDirector.Instance != null)
                         DynamicQuestDirector.Instance.BeginArc(arcId, false);
-                    inlineStatus = "Accepted into quest log.";
+                    inlineStatus = string.Empty;
                     RebuildTab();
                 });
                 SetSecondaryAction("Leave it  [X]", () =>
@@ -1244,7 +1247,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         townName,
                         "Idle",
                         "Nothing unusual is stirring here.",
-                        "Ask locals later via Talk - Local Leads (X).",
+                        "Ask locals later via Talk.",
                         null, null, null, null)
                 });
                 return;
@@ -1269,7 +1272,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         hasQuest ? "Lead" : "News",
                         h.Bulletin,
                         hasQuest
-                            ? "A story lead is tied to this happening. Explore town, then accept it from Quests or Local Leads."
+                            ? "A story lead is tied to this happening. Explore town and talk to locals."
                             : "Explore town and talk to locals.",
                         "Note lead  [A]",
                         () => MarkTownHappeningLead(capturedId, capturedArc),
@@ -1298,10 +1301,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ModernQuestStateStore.Instance.Save();
             inlineStatus = "Lead noted - explore town, or accept it under Quests.";
             detailStatusLine.Text = inlineStatus;
-            if (ModernQuestToast.Instance != null)
-                ModernQuestToast.Show("Noted - wander town, then check Quests or Local Leads.");
-            else
-                DaggerfallUI.AddHUDText(inlineStatus);
+            DaggerfallUI.AddHUDText(inlineStatus);
         }
 
         #endregion
@@ -1673,19 +1673,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
                 b.OnMouseClick += (s, p) =>
                 {
-                    bool alreadyFocused = focusIndex == capturedIndex;
                     focusIndex = capturedIndex;
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     RefreshListFocus();
                     SelectFocusedEntry();
-                    // Tapping an already-focused toggle row fires the primary action
-                    // so touch can flip the filter without a separate button target.
-                    if (alreadyFocused
-                        && entry.Id == "toggle_finished"
-                        && primaryAction != null)
-                    {
-                        primaryAction.Invoke();
-                    }
                 };
                 rowButtons.Add(b);
                 y += 18f;
@@ -1771,7 +1762,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.Text = string.Empty;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = tab == Tab.Quests
-                ? "Explore, talk, and delver. Toggle finished quests or open Notebook for notes."
+                ? "Explore, talk, and delve. Use Y or Show Done to reveal finished quests, or open Notebook for notes."
                 : "Select an entry on the left.";
             detailObjectiveLabel.Text = string.Empty;
             detailStatusLine.Text = inlineStatus ?? string.Empty;
@@ -1989,9 +1980,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 && focusIndex < listEntries.Count
                 && listEntries[focusIndex].Id == "notebook")
             {
+                string yNotebook = showFinishedQuests ? "Y Hide Finished" : "Y Show Finished";
                 return ModernMenuStyle.GamepadPrompt(
-                    "D-Pad Select  |  LB/RB Tabs  |  A Notebook  |  X Messages  |  B Close",
-                    "Tap Notebook / Messages   Close");
+                    "D-Pad Select  |  LB/RB Tabs  |  A Notebook  |  X Messages  |  " + yNotebook + "  |  B Close",
+                    "Tap Notebook / Messages   Finished   Close");
+            }
+            if (tab == Tab.Quests)
+            {
+                string yQuests = showFinishedQuests ? "Y Hide Finished" : "Y Show Finished";
+                return ModernMenuStyle.GamepadPrompt(
+                    "D-Pad Select | LB/RB Tabs | A Action | X Track | " + yQuests + " | B Close",
+                    "Tap row / tabs   Finished   Close");
             }
             if (tab == Tab.Contracts)
             {

@@ -180,12 +180,12 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (top is DaggerfallTalkWindow)
                 return false;
-            if (top is ModernLocalLeadsWindow)
-                return false;
             // Custom quest / dialogue windows own their own A/B / D-Pad handlers
             if (top is ModernChronicleWindow)
                 return false;
             if (top is ModernBranchingChoiceWindow)
+                return false;
+            if (top is ModernDiscoveryOfferWindow)
                 return false;
             if (top is DragonParleyChoiceWindow)
                 return false;

@@ -74,12 +74,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             lastOmenRealtime = Time.unscaledTime;
-            if (ModernQuestStateStore.Instance != null)
-            {
-                ModernQuestStateStore.Instance.MarkHook("lead_" + DragonLineageQuestCatalog.ArcId);
-                ModernQuestStateStore.Instance.Save();
-            }
-            ModernQuestToast.Show("A scale-marked courier watches you from an alley - check Local Leads or your Quest Journal.");
+            // Organic Talk / discovery only — no town-entry toast or auto journal lead.
         }
 
         void PlayerEnterExit_OnTransitionDungeonInterior(PlayerEnterExit.TransitionEventArgs args)
@@ -137,12 +132,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (ModernQuestStateStore.Instance != null)
+            // Sanctum omen is diegetic — offer a discovery note, no HUD toast / auto journal lead.
+            if (DynamicQuestDirector.Instance != null)
             {
-                ModernQuestStateStore.Instance.MarkHook("lead_" + DragonLineageQuestCatalog.ArcId);
-                ModernQuestStateStore.Instance.Save();
+                DynamicQuestDirector.Instance.OfferArcDiscovery(
+                    DragonLineageQuestCatalog.ArcId,
+                    "A sanctum of shed scales hums your name from the dark.");
             }
-            ModernQuestToast.Show("A sanctum of shed scales hums your name - check Local Leads or your Quest Journal.");
         }
 
         public void NotifyFirstParley()

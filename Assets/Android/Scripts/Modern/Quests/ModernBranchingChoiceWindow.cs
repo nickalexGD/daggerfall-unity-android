@@ -168,7 +168,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 for (int i = 0; i < stage.Choices.Length; i++)
                 {
                     ModernQuestChoice c = stage.Choices[i];
-                    string label = string.Format("[{0}]  {1}", c.Tone, c.Label);
+                    string label = c.Label ?? string.Empty;
                     Button b = DaggerfallUI.AddButton(new Vector2(10, y), new Vector2(panelWidth - 20, 18), panel);
                     b.Label.Text = Truncate(label, 52);
                     b.Label.TextScale = 0.68f;
