@@ -131,6 +131,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int selectedUnifiedIndex = -1;
         string inlineStatus = string.Empty;
         bool showFinishedQuests;
+        bool isSelectingEntry;
 
         public ModernChronicleWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -528,7 +529,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        void RebuildTab()
+        void RebuildTab(bool selectFocused = true)
         {
             for (int i = 0; i < TabCount; i++)
             {
@@ -574,7 +575,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             RebuildListRows();
             if (listEntries.Count > 0)
-                SelectFocusedEntry();
+            {
+                if (selectFocused)
+                    SelectFocusedEntry();
+            }
             else
                 ShowEmptyDetail();
             RefreshFooter();
@@ -600,11 +604,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Id = "toggle_finished",
                 Label = showFinishedQuests ? "Hide finished quests" : "Show finished quests",
                 StatusBadge = "Toggle",
-                OnSelect = () =>
-                {
-                    showFinishedQuests = !showFinishedQuests;
-                    RebuildTab();
-                }
+                OnSelect = () => ShowToggleFinishedDetail()
             });
 
             for (int i = 0; i < unifiedRows.Count; i++)
@@ -817,6 +817,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     journal.DisplayMode = DaggerfallQuestJournalWindow.JournalDisplay.Messages;
                     uiManager.PushWindow(journal);
                 }
+            });
+        }
+
+        void ShowToggleFinishedDetail()
+        {
+            ClearDetail();
+            detailTitleLabel.Text = showFinishedQuests ? "Hide finished quests" : "Show finished quests";
+            detailMetaLabel.Text = "Toggle";
+            detailMetaLabel.TextColor = GoldSoft;
+            detailStageLabel.Text = string.Empty;
+            if (showFinishedQuests)
+            {
+                detailBodyLabel.Text = "Finished quests are currently shown in the list.";
+                detailObjectiveLabel.Text = "Press A or tap the action to hide completed quests.";
+            }
+            else
+            {
+                detailBodyLabel.Text = "Finished quests are currently hidden from the list.";
+                detailObjectiveLabel.Text = "Press A or tap the action to show completed quests.";
+            }
+            detailStatusLine.Text = inlineStatus ?? string.Empty;
+            string actionLabel = showFinishedQuests ? "Hide Finished  [A]" : "Show Finished  [A]";
+            SetPrimaryAction(actionLabel, () =>
+            {
+                showFinishedQuests = !showFinishedQuests;
+                RebuildTab();
             });
         }
 
@@ -1647,10 +1673,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
                 b.OnMouseClick += (s, p) =>
                 {
+                    bool alreadyFocused = focusIndex == capturedIndex;
                     focusIndex = capturedIndex;
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     RefreshListFocus();
                     SelectFocusedEntry();
+                    // Tapping an already-focused toggle row fires the primary action
+                    // so touch can flip the filter without a separate button target.
+                    if (alreadyFocused
+                        && entry.Id == "toggle_finished"
+                        && primaryAction != null)
+                    {
+                        primaryAction.Invoke();
+                    }
                 };
                 rowButtons.Add(b);
                 y += 18f;
@@ -1694,11 +1729,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void SelectFocusedEntry()
         {
+            if (isSelectingEntry)
+                return;
             if (focusIndex < 0 || focusIndex >= listEntries.Count)
                 return;
-            ListEntry entry = listEntries[focusIndex];
-            if (entry.OnSelect != null)
-                entry.OnSelect();
+            isSelectingEntry = true;
+            try
+            {
+                ListEntry entry = listEntries[focusIndex];
+                if (entry.OnSelect != null)
+                    entry.OnSelect();
+            }
+            finally
+            {
+                isSelectingEntry = false;
+            }
         }
 
         void ClearDetail()
