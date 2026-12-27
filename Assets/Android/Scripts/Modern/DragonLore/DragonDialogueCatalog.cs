@@ -14,7 +14,7 @@ namespace DaggerfallWorkshop.Game
     }
 
     /// <summary>
-    /// Multi-turn Dragonling parley trees. Short, punchy beats (2–4 sentences).
+    /// Multi-turn Dragonling parley trees. Short, punchy beats (2 to 4 sentences).
     /// Stage Ids are local to a personality session; EndingId values are action tags
     /// consumed by DragonParleyController (not Chronicle arc endings).
     /// </summary>
@@ -107,38 +107,38 @@ namespace DaggerfallWorkshop.Game
             return new[]
             {
                 S("open", "Ancient Dragonling",
-                    "Smoke-gold eyes regard you without blink. \"Hatchling of Vincent blood,\" it rumbles in the old tongue. \"The Circle still smells your ancestor's oath on your bones.\"",
+                    "Smoke-gold eyes fix on you without blinking. \"Child of Vincent blood,\" it rumbles in the old cadence. \"The Circle still catches the scent of your ancestor's vow on your bones.\"",
                     new[]
                     {
-                        C("lore", "Ask what sleeps deeper here", "Press for Truth", "lore"),
+                        C("lore", "Ask what sleeps deeper in these halls", "Press for Truth", "lore"),
                         C("oath", "Invoke the bloodline oath", "Oath", "oath"),
                         C("bargain", "Offer a bargain", "Pragmatic", "bargain"),
-                        C("break", "Break the truce — draw steel", "Defiance", "done", ending: "break_truce"),
+                        C("break", "Break the truce and draw steel", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("lore", "Ancient Dragonling",
-                    "\"Below, a hunter-mage cages brood-memory in iron. Kill them, or they will bottle our names.\" Heat rolls off its scales. \"The stone remembers either way.\"",
+                    "\"Deeper down, a hunter-mage cages brood-memories in cold iron. End them before they bottle our names.\" Dry heat rolls off its scales. \"The stone will remember what you do.\"",
                     new[]
                     {
-                        C("thanks", "Thank it — leave in peace", "Mercy", "done", ending: "peace_lore"),
+                        C("thanks", "Thank it and leave in peace", "Mercy", "done", ending: "peace_lore"),
                         C("oath2", "Swear the oath anyway", "Oath", "oath"),
-                        C("break2", "Decide it lies — attack", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Call it a lie and strike", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("oath", "Ancient Dragonling",
-                    "You speak the Vincent cadence. The dragonling's crest lowers. \"So the tongue is not dead. Carry this warmth — and remember: oaths cut both ways.\"",
+                    "You answer in the low Vincent cadence. The dragonling's crest lowers a fraction. \"Then the old tongue still breathes. Carry this warmth, and remember that every oath has two edges.\"",
                     new[]
                     {
                         C("accept", "Accept the blessing", "Mercy", "done", ending: "oath_bless"),
                         C("ask_line", "Ask how the pact truly broke", "Press for Truth", "done", ending: "oath_lead"),
-                        C("betray", "Mock the oath — strike", "Defiance", "done", ending: "break_truce"),
+                        C("betray", "Mock the oath and strike", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("bargain", "Ancient Dragonling",
-                    "\"Spare the nest above the black water,\" it says. \"In trade: coin-hoard scrap… or a word that wakes sleeping blood. Choose.\"",
+                    "\"Leave the roost above the black water untouched,\" it murmurs. \"In return, take scavenged coin from the hoard, or a waking word that stirs sleeping blood. Choose.\"",
                     new[]
                     {
-                        C("gold", "Take the hoard scrap", "Pragmatic", "done", ending: "bargain_gold"),
+                        C("gold", "Take the scavenged coin", "Pragmatic", "done", ending: "bargain_gold"),
                         C("lead", "Take the waking word", "Oath", "done", ending: "bargain_lead"),
-                        C("refuse", "Refuse — leave wary", "Mercy", "done", ending: "peace_cool"),
-                        C("lie", "Promise, then plan betrayal", "Defiance", "done", ending: "bargain_lie"),
+                        C("refuse", "Refuse and withdraw warily", "Mercy", "done", ending: "peace_cool"),
+                        C("lie", "Agree now and plan betrayal", "Defiance", "done", ending: "bargain_lie"),
                     }),
             };
         }
@@ -148,7 +148,7 @@ namespace DaggerfallWorkshop.Game
             return new[]
             {
                 S("open", "Proud Dragonling",
-                    "It flares its wings like a banner. \"Kneel your tongue, soft-skin — or prove you are Vincent, not another thief with a pretty accent.\"",
+                    "It snaps its wings wide like a war banner. \"Mind your tongue, soft-skin, or prove you are true Vincent and not another grave-robber with a borrowed accent.\"",
                     new[]
                     {
                         C("lore", "Demand the dungeon's secret", "Defiance", "lore"),
@@ -157,29 +157,29 @@ namespace DaggerfallWorkshop.Game
                         C("break", "Answer pride with steel", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("lore", "Proud Dragonling",
-                    "\"A knight-captain below wears dragon-scale like stolen glory. Cut him down and the corridors will open their throats to you.\" It snorts ash. \"Or die trying.\"",
+                    "\"A knight-captain below wears shed dragon-scale as if he earned it. Cut him down and the lower halls will open to you.\" It snorts a curl of soot. \"Or die on his spear.\"",
                     new[]
                     {
-                        C("ok", "Accept the challenge tip", "Pragmatic", "done", ending: "peace_lore"),
-                        C("oath2", "Still invoke the oath", "Oath", "oath"),
-                        C("break2", "Call it a coward — attack", "Defiance", "done", ending: "break_truce"),
+                        C("ok", "Take the warning and move on", "Pragmatic", "done", ending: "peace_lore"),
+                        C("oath2", "Invoke the oath anyway", "Oath", "oath"),
+                        C("break2", "Call it a coward and attack", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("oath", "Proud Dragonling",
-                    "The old cadence hits like a gauntlet. Its rage cools into respect. \"Vincent steel, then. Take my fire for a breath — earn the rest.\"",
+                    "The old cadence lands like an iron gauntlet. Its bristle eases into grudging respect. \"Vincent steel, then. Take a spark of my heat for the fight ahead, and earn the rest.\"",
                     new[]
                     {
                         C("fire", "Accept the fire-gift", "Mercy", "done", ending: "oath_bless"),
                         C("line", "Ask who still honors the Circle", "Press for Truth", "done", ending: "oath_lead"),
-                        C("break2", "Spit on pride — attack", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Spit on its pride and attack", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("bargain", "Proud Dragonling",
-                    "\"Leave my clutch-mates unmarked,\" it bargains. \"I give you gold… or a path-token to the Speaker's trail. No third offers.\"",
+                    "\"Keep your steel off my clutch-mates,\" it says. \"I offer loose gold from the floor, or a token marking the Speaker's trail. No third offer.\"",
                     new[]
                     {
-                        C("gold", "Take gold", "Pragmatic", "done", ending: "bargain_gold"),
+                        C("gold", "Take the gold", "Pragmatic", "done", ending: "bargain_gold"),
                         C("lead", "Take the Speaker's token", "Oath", "done", ending: "bargain_lead"),
-                        C("refuse", "Walk away", "Mercy", "done", ending: "peace_cool"),
-                        C("lie", "Agree, intending slaughter", "Defiance", "done", ending: "bargain_lie"),
+                        C("refuse", "Walk away empty-handed", "Mercy", "done", ending: "peace_cool"),
+                        C("lie", "Agree while planning slaughter", "Defiance", "done", ending: "bargain_lie"),
                     }),
             };
         }
@@ -189,36 +189,36 @@ namespace DaggerfallWorkshop.Game
             return new[]
             {
                 S("open", "Wary Dragonling",
-                    "It coils tight, voice a dry hiss. \"Words first, blades later — if you must. Speak Dragonish, or I assume you came for scales.\"",
+                    "It coils tight against the damp stone, voice a dry hiss. \"Words first, steel after, if we must. Speak the old tongue clearly, or I will assume you came to skin me.\"",
                     new[]
                     {
-                        C("lore", "Ask what it fears here", "Press for Truth", "lore"),
+                        C("lore", "Ask what it fears down here", "Press for Truth", "lore"),
                         C("oath", "Gently invoke the oath", "Oath", "oath"),
                         C("bargain", "Offer mutual survival", "Pragmatic", "bargain"),
                         C("break", "Lunge while it hesitates", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("lore", "Wary Dragonling",
-                    "\"Alchemists nest in the lower dark. They boil tongue-root for potions that make dragon-kin forget their names.\" Its pupils pin. \"End them, or leave soft.\"",
+                    "\"Alchemists work the lower vaults. They boil tongue-root into draughts that strip dragon-kin of their own names.\" Its slits narrow. \"Put them down, or walk past like the rest.\"",
                     new[]
                     {
-                        C("soft", "Promise to avoid the nest", "Mercy", "done", ending: "peace_lore"),
+                        C("soft", "Promise to leave its nest alone", "Mercy", "done", ending: "peace_lore"),
                         C("oath2", "Swear protection in the old tongue", "Oath", "oath"),
-                        C("break2", "Decide fear is weakness — attack", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Judge its fear as weakness and strike", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("oath", "Wary Dragonling",
-                    "Hearing Vincent's cadence, it uncoils a fraction. \"…Blood-friend, then. A spark for your veins. Do not make me regret trust.\"",
+                    "At the Vincent cadence, its tail uncurls by an inch. \"Blood-friend, then. Take a quiet spark for your veins, and do not make me regret trusting a mortal.\"",
                     new[]
                     {
                         C("accept", "Accept the spark", "Mercy", "done", ending: "oath_bless"),
                         C("lead", "Ask where the Circle hides", "Press for Truth", "done", ending: "oath_lead"),
-                        C("break2", "Betray the trust", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Betray the truce and strike", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("bargain", "Wary Dragonling",
-                    "\"Pass without hunting my kin. I leave coin — or a rumor of a scale-marked messenger in the Bay. Choose carefully.\"",
+                    "\"Pass through without hunting my kin. I can spare stray coin, or whisper where a scale-marked courier drinks in the Bay. Choose carefully.\"",
                     new[]
                     {
                         C("gold", "Take the coin", "Pragmatic", "done", ending: "bargain_gold"),
-                        C("lead", "Take the rumor", "Oath", "done", ending: "bargain_lead"),
+                        C("lead", "Take the courier rumor", "Oath", "done", ending: "bargain_lead"),
                         C("refuse", "Decline and depart", "Mercy", "done", ending: "peace_cool"),
                         C("lie", "Swear falsely", "Defiance", "done", ending: "bargain_lie"),
                     }),
@@ -230,38 +230,38 @@ namespace DaggerfallWorkshop.Game
             return new[]
             {
                 S("open", "Curious Dragonling",
-                    "It tilts its head, tasting your name on the air. \"Jacari-sounding. Vincent-flavored. Do mortals still keep the Speaker's bargain… or only the stories?\"",
+                    "It cocks its horned head, testing the air around your cloak. \"Vincent-scented, and sharp around the edges. Do your kind still keep the Speaker's bargain, or only tell tavern tales about it?\"",
                     new[]
                     {
                         C("lore", "Ask what it has overheard", "Press for Truth", "lore"),
                         C("oath", "Answer with the bloodline oath", "Oath", "oath"),
                         C("bargain", "Trade questions for favors", "Pragmatic", "bargain"),
-                        C("break", "End curiosity with steel", "Defiance", "done", ending: "break_truce"),
+                        C("break", "End the chatter with steel", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("lore", "Curious Dragonling",
-                    "\"A sealed sanctum below sings like an egg about to crack. Something inside remembers the Circle's fracture.\" It chirps. \"I want to know. So should you.\"",
+                    "\"A sealed sanctum below hums like an egg about to split. Whatever sits behind that stone remembers the night the Circle broke.\" It chirps softly. \"I want to see it opened, and so should you.\"",
                     new[]
                     {
-                        C("go", "Mark the sanctum in mind", "Pragmatic", "done", ending: "peace_lore"),
+                        C("go", "Keep the sanctum in mind", "Pragmatic", "done", ending: "peace_lore"),
                         C("oath2", "Bind yourself with the oath", "Oath", "oath"),
-                        C("break2", "Silence the chatter", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Cut the chatter short and attack", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("oath", "Curious Dragonling",
-                    "The oath delights it. \"Words that taste like old fire! Take a gift — and a nudge toward the Speaker's unfinished business.\"",
+                    "The old syllables delight it. \"Words that still taste like hearth-fire! Take a blessing, and a quiet nudge toward the Speaker's unfinished debt.\"",
                     new[]
                     {
-                        C("gift", "Accept gift and nudge", "Mercy", "done", ending: "oath_lead"),
+                        C("gift", "Accept both gift and lead", "Mercy", "done", ending: "oath_lead"),
                         C("bless", "Accept only the blessing", "Oath", "done", ending: "oath_bless"),
-                        C("break2", "Crush its hope", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Turn on it while it lowers its guard", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("bargain", "Curious Dragonling",
-                    "\"Don't skewer my nestmates. I'll pay in glittering scraps… or tell you where a scale-omen waits in town. Fair?\"",
+                    "\"Keep your blade away from my nestmates. I will pay in bright scraps from the floor, or tell you where a scale-omen is turning heads in town. Fair trade?\"",
                     new[]
                     {
-                        C("gold", "Take scraps", "Pragmatic", "done", ending: "bargain_gold"),
-                        C("lead", "Take the omen tip", "Oath", "done", ending: "bargain_lead"),
-                        C("refuse", "Smile and leave", "Mercy", "done", ending: "peace_cool"),
-                        C("lie", "Lie sweetly", "Defiance", "done", ending: "bargain_lie"),
+                        C("gold", "Take the bright scraps", "Pragmatic", "done", ending: "bargain_gold"),
+                        C("lead", "Take the town omen", "Oath", "done", ending: "bargain_lead"),
+                        C("refuse", "Decline and move on", "Mercy", "done", ending: "peace_cool"),
+                        C("lie", "Agree with no intent to keep it", "Defiance", "done", ending: "bargain_lie"),
                     }),
             };
         }
@@ -271,38 +271,38 @@ namespace DaggerfallWorkshop.Game
             return new[]
             {
                 S("open", "Bitter Dragonling",
-                    "Scarred lips peel back. \"Vincent. The name that sold eggs for court favor. Speak, oath-thief — before I decide your tongue is better cooked.\"",
+                    "Scarred jaws pull back over blackened teeth. \"Vincent. The family that traded eggs for court favors. Speak fast, oath-thief, before I decide your tongue tastes better roasted.\"",
                     new[]
                     {
                         C("lore", "Ask what wound it carries", "Press for Truth", "lore"),
                         C("oath", "Invoke the oath anyway", "Oath", "oath"),
                         C("bargain", "Offer blood-price amends", "Pragmatic", "bargain"),
-                        C("break", "Meet hate with hate", "Defiance", "done", ending: "break_truce"),
+                        C("break", "Answer hatred with steel", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("lore", "Bitter Dragonling",
-                    "\"Nobles below bottle our blood for longevity draughts. Your kind. Always your kind.\" Ash drips from its teeth. \"Burn their lab, or join them.\"",
+                    "\"Nobles in the deep rooms bottle our blood for vanity elixirs. Your kind, always your kind.\" Cinders hiss between its fangs. \"Burn their glassware, or crawl back to them.\"",
                     new[]
                     {
-                        C("vow", "Vow to burn the lab", "Mercy", "done", ending: "peace_lore"),
-                        C("oath2", "Still claim the Speaker's duty", "Oath", "oath"),
-                        C("break2", "Refuse the guilt — attack", "Defiance", "done", ending: "break_truce"),
+                        C("vow", "Vow to wreck their lab", "Mercy", "done", ending: "peace_lore"),
+                        C("oath2", "Claim the Speaker's duty anyway", "Oath", "oath"),
+                        C("break2", "Refuse its guilt and attack", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("oath", "Bitter Dragonling",
-                    "The cadence lands like a slap. Silence. Then: \"…Prove it later. For now, a bitter gift — strength enough to hurt those who hurt us.\"",
+                    "The old cadence lands like a slap. For a long heartbeat neither of you breathes. \"Prove it later,\" it mutters. \"Take a bitter edge for now, enough to bleed those who bled us.\"",
                     new[]
                     {
-                        C("gift", "Accept the bitter gift", "Pragmatic", "done", ending: "oath_bless"),
+                        C("gift", "Accept the bitter edge", "Pragmatic", "done", ending: "oath_bless"),
                         C("lead", "Ask who leads the Ashborn", "Press for Truth", "done", ending: "oath_lead"),
-                        C("break2", "Reject and strike", "Defiance", "done", ending: "break_truce"),
+                        C("break2", "Reject it and strike", "Defiance", "done", ending: "break_truce"),
                     }),
                 S("bargain", "Bitter Dragonling",
-                    "\"Leave my kin. I throw you coin stolen from hunters… or a name: Skor-Morn of the Ashborn. He remembers Vincent debts.\"",
+                    "\"Leave my kin breathing. Take silver stripped from dead hunters, or take a name: Skor-Morn of the Ashborn. He keeps a long ledger of Vincent debts.\"",
                     new[]
                     {
-                        C("gold", "Take stolen coin", "Pragmatic", "done", ending: "bargain_gold"),
+                        C("gold", "Take the hunters' silver", "Pragmatic", "done", ending: "bargain_gold"),
                         C("lead", "Take Skor-Morn's name", "Oath", "done", ending: "bargain_lead"),
                         C("refuse", "Refuse tainted gifts", "Mercy", "done", ending: "peace_cool"),
-                        C("lie", "Promise peace, plan massacre", "Defiance", "done", ending: "bargain_lie"),
+                        C("lie", "Promise peace while planning slaughter", "Defiance", "done", ending: "bargain_lie"),
                     }),
             };
         }
@@ -314,12 +314,12 @@ namespace DaggerfallWorkshop.Game
         {
             string[] lines =
             {
-                "A hunter-mage cages brood-memory in iron deeper in.",
-                "A knight-captain below wears stolen dragon-scale as glory.",
-                "Alchemists in the lower dark boil tongue-root for forgetting draughts.",
-                "A sealed sanctum sings like an egg about to crack.",
-                "Nobles bottle dragon blood for longevity in a hidden lab.",
-                "Something old and patient coils near the dungeon heart.",
+                "Somewhere deeper in, a hunter-mage cages brood-memories in cold iron.",
+                "A knight-captain below wears shed dragon-scale like stolen war spoils.",
+                "Alchemists in the lower vaults boil tongue-root into forgetting draughts.",
+                "A sealed sanctum below hums like an egg about to split.",
+                "Noble patrons bottle dragon blood for longevity in a hidden cellar lab.",
+                "Something old and patient lies coiled near the dungeon heart.",
             };
             int i = System.Math.Abs(seed) % lines.Length;
             return lines[i];
