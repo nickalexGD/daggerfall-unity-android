@@ -67,12 +67,11 @@ namespace DaggerfallWorkshop.Game
             public bool excludeSkybox;
         }
 
-        // Gentle Exp² daytime clear: mid trees keep light haze; far horizons (~1200–1800m)
-        // retain shaded silhouette instead of a solid white wall. Linear start=0/end~2400
-        // washed distant mountains into fog color. WorldAtmosphereController LateUpdate owns
-        // live outdoor fog when EnableWorldAtmosphere is on — keep these presets aligned.
-        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00028f, startDistance = 0, endDistance = 0, excludeSkybox = true };
-        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00035f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        // Gentle Exp² daytime clear: mid trees keep light haze; far horizons (~1200–2500m)
+        // retain shaded silhouette instead of a solid white/tan wall. Aligned with
+        // WorldAtmosphereController Sunny ~0.00016–0.00020 / Overcast ~0.00024–0.00028.
+        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00018f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00026f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         // Gentle Exp²: mid trees keep light haze; distant mountains (~1200–1800m) stay shaded
         // (WorldAtmosphereController LateUpdate owns live outdoor fog when enabled).
         public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0009f, startDistance = 0, endDistance = 0, excludeSkybox = true };

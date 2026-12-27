@@ -151,8 +151,9 @@ namespace DaggerfallWorkshop.Game
             float tod = EvaluateTimeOfDayFactor(now.Hour, now.Minute);
             EvaluateFogTarget(tod, climate, weather, out FogMode mode, out float density, out float start, out float end, out Color color);
 
-            // Respect VisualPresetApplier mood
-            float presetMul = EvaluatePresetFogMultiplier();
+            // Respect VisualPresetApplier mood — but never inflate clear/overcast
+            // fog enough to turn distant mountains into solid color slabs (Moody was 1.35×).
+            float presetMul = EvaluatePresetFogMultiplier(weather);
             density *= presetMul;
             if (mode == FogMode.Linear)
             {
@@ -216,51 +217,56 @@ namespace DaggerfallWorkshop.Game
             out float end,
             out Color color)
         {
-            // Base TOD palette — muted cool slate/sky tints (never bright white) so far
-            // horizons keep natural atmospheric depth with visible terrain color/silhouette.
+            // Base TOD palette — aligned with DaggerfallDateTime.DawnHour (6) / DuskHour (18).
+            // At 18:00 the skybox is already dark starry night (IsNight); fog must never stay
+            // on warm bright tan against that dome (v1.0.94 playtest washout).
             Color dawn = new Color(0.48f, 0.54f, 0.68f);      // cool blue-violet
             Color midday = new Color(0.50f, 0.58f, 0.68f);    // muted atmospheric slate
-            Color sunset = new Color(0.82f, 0.60f, 0.42f);    // warm golden-amber
+            Color mutedDusk = new Color(0.58f, 0.50f, 0.48f); // muted warm dusk (never bright tan)
             Color night = new Color(0.26f, 0.32f, 0.46f);     // deep slate-blue
 
             Color todColor;
             float todDensityBoost;
             float todEnd;
-            // Prefer gentle Exp² for clear day AND night. Linear fog from start=0 with
-            // end~2400 painted distant mountains into a solid pale wall. Exp² math:
-            // fogFactor = exp(-(density * dist)^2). Density ~0.00028 → ~200–350m mid trees
-            // keep light haze while 1200–1800m mountains land at ~soft atmospheric depth
-            // (not a near-100% fog slab).
-            if (hour >= 5f && hour < 8f)
+            // Gentle Exp²: fogFactor = exp(-(density * dist)^2).
+            // Sunny ~0.00018 → mid trees keep light haze; 1200–2500m mountains keep silhouette.
+            // Aligned with DaggerfallDateTime: night starts at DuskHour (18), not 20:00.
+            if (hour < 5f || hour >= 18f)
             {
-                float t = (hour - 5f) / 3f;
-                todColor = Color.Lerp(night, dawn, t);
-                todDensityBoost = Mathf.Lerp(0.00032f, 0.00030f, t);
-                todEnd = Mathf.Lerp(5200f, 5000f, t);
+                // Night — matches starry skybox from 18:00 onward
+                todColor = night;
+                todDensityBoost = 0.00022f;
+                todEnd = 4800f;
             }
-            else if (hour >= 8f && hour < 16f)
+            else if (hour < 7f)
             {
-                float t = (hour - 8f) / 8f;
-                todColor = Color.Lerp(dawn, midday, Mathf.Clamp01(t * 2f));
-                if (t > 0.5f)
-                    todColor = midday;
-                todDensityBoost = 0.00028f;
+                // Dawn 05:00–07:00: night → dawn → midday
+                float t = (hour - 5f) / 2f;
+                if (t < 0.5f)
+                    todColor = Color.Lerp(night, dawn, t * 2f);
+                else
+                    todColor = Color.Lerp(dawn, midday, (t - 0.5f) * 2f);
+                todDensityBoost = Mathf.Lerp(0.00022f, 0.00018f, t);
+                todEnd = Mathf.Lerp(4800f, 5200f, t);
+            }
+            else if (hour < 15.5f)
+            {
+                // Day 07:00–15:30: cool muted midday atmospheric slate
+                todColor = midday;
+                todDensityBoost = 0.00018f;
                 todEnd = 5200f;
-            }
-            else if (hour >= 16f && hour < 20f)
-            {
-                float t = (hour - 16f) / 4f;
-                todColor = Color.Lerp(midday, sunset, Mathf.Clamp01(t * 1.4f));
-                if (t > 0.55f)
-                    todColor = Color.Lerp(sunset, night, (t - 0.55f) / 0.45f);
-                todDensityBoost = Mathf.Lerp(0.00028f, 0.00034f, t);
-                todEnd = Mathf.Lerp(5200f, 4800f, t);
             }
             else
             {
-                todColor = night;
-                todDensityBoost = 0.00034f;
-                todEnd = 4800f;
+                // Sunset/dusk 15:30–18:00: midday → muted warm dusk → night.
+                // At 18:00 todColor is already full night (never bright tan vs starry sky).
+                float t = (hour - 15.5f) / 2.5f;
+                if (t < 0.5f)
+                    todColor = Color.Lerp(midday, mutedDusk, t * 2f);
+                else
+                    todColor = Color.Lerp(mutedDusk, night, (t - 0.5f) * 2f);
+                todDensityBoost = Mathf.Lerp(0.00018f, 0.00022f, t);
+                todEnd = Mathf.Lerp(5200f, 4800f, t);
             }
 
             // Climate modulation
@@ -290,21 +296,20 @@ namespace DaggerfallWorkshop.Game
             start = 0f;
             end = todEnd;
             color = todColor;
+            bool clearOrOvercast = false;
 
             switch (weather)
             {
                 case WeatherType.Overcast:
                 case WeatherType.Cloudy:
-                    // Soft overcast haze with cool slate tint — denser than sunny but still
-                    // well below the washout floor (~0.00065+ used to flatten far ridges).
-                    density = Mathf.Max(density, 0.00035f);
-                    density = Mathf.Min(density, 0.00038f);
+                    // Soft overcast haze — denser than sunny but still silhouette-friendly.
+                    density = Mathf.Clamp(density, 0.00024f, 0.00028f);
                     end = Mathf.Max(end, 4800f);
                     color = Color.Lerp(color, new Color(0.46f, 0.50f, 0.56f), 0.28f);
+                    clearOrOvercast = true;
                     break;
                 case WeatherType.Rain:
                     // Exp²: clearer near/mid trees, thicker only at far range.
-                    // 0.0024 → 98%+ haze by 1200m; 0.0009 keeps mountain form visible.
                     density = Mathf.Max(0.0009f, density * 1.35f);
                     color = Color.Lerp(color, new Color(0.40f, 0.44f, 0.50f), 0.35f);
                     break;
@@ -314,7 +319,6 @@ namespace DaggerfallWorkshop.Game
                     break;
                 case WeatherType.Fog:
                     // Dense weather fog is intentional, but still avoid near-white tint.
-                    // ExponentialSquared eases into the sky dome without a hard horizon slab.
                     density = Mathf.Max(0.0045f, density * 3.5f);
                     {
                         float dayFogGrey = 1f - GetSmoothNightAmount();
@@ -323,19 +327,25 @@ namespace DaggerfallWorkshop.Game
                     }
                     break;
                 case WeatherType.Snow:
-                    // Playtest v1.0.86: Exp² @ 0.0017 still gave exp(-(0.0017*1500)^2)≈0.0015
-                    // → 99.85% solid fog = flat white mountain silhouettes. Mid pines at
-                    // ~200–350m looked fine (~11–30% haze). Drop to ~0.00065 so 1200–1800m
-                    // mountains land at ~45–75% haze with cool slate tint (not near-white).
+                    // Keep cool slate tint; mid pines haze, mountains retain form.
                     density = Mathf.Max(0.00065f, density * 1.15f);
                     color = Color.Lerp(color, new Color(0.58f, 0.64f, 0.72f), 0.28f);
                     break;
                 default:
-                    // Sunny / clear: gentle Exp² atmospheric depth (see TOD density above).
-                    density = Mathf.Clamp(density, 0.00025f, 0.00032f);
+                    // Sunny / clear: day ~0.00016–0.00020, night ~0.00020–0.00024.
+                    if (hour < 5f || hour >= 18f)
+                        density = Mathf.Clamp(density, 0.00020f, 0.00024f);
+                    else
+                        density = Mathf.Clamp(density, 0.00016f, 0.00020f);
                     end = Mathf.Max(end, 4800f);
+                    clearOrOvercast = true;
                     break;
             }
+
+            // Softly harmonize clear/overcast fog with the live skybox horizon so fog
+            // never fights the actual dome at any hour/season (never bright white).
+            if (clearOrOvercast)
+                color = SoftBlendTowardSkyHorizon(color);
 
             // After all climate/weather tints: pull night fog toward the live sky clear color
             // so distant terrain never forms a bright pale band under the dark sky dome.
@@ -348,7 +358,48 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// 1 at night (20:00–05:00), 0 during day (07:00–17:00), SmoothStep ramps at dusk/dawn.
+        /// Soft 40% blend toward live sky HorizonFogColor, clamped away from bright white.
+        /// </summary>
+        static Color SoftBlendTowardSkyHorizon(Color fogColor)
+        {
+            DaggerfallSky sky = ResolveLiveSky();
+            if (sky == null)
+                return fogColor;
+
+            Color horizon = sky.HorizonFogColor;
+            if (horizon.a <= 0f || (horizon.r + horizon.g + horizon.b) < 0.001f)
+                horizon = sky.CameraClearColor;
+            horizon.a = 1f;
+
+            // Never pull fog toward near-white / over-bright sky samples.
+            float maxChannel = Mathf.Max(horizon.r, Mathf.Max(horizon.g, horizon.b));
+            if (maxChannel > 0.72f)
+            {
+                float scale = 0.72f / maxChannel;
+                horizon.r *= scale;
+                horizon.g *= scale;
+                horizon.b *= scale;
+            }
+
+            return Color.Lerp(fogColor, horizon, 0.40f);
+        }
+
+        static DaggerfallSky ResolveLiveSky()
+        {
+            DaggerfallSky sky = null;
+            WeatherManager weatherManager = GameManager.Instance != null
+                ? GameManager.Instance.WeatherManager
+                : null;
+            if (weatherManager != null)
+                sky = weatherManager.DaggerfallSky;
+            if (sky == null && GameManager.Instance != null)
+                sky = GameManager.Instance.SkyRig;
+            return sky;
+        }
+
+        /// <summary>
+        /// 1 at night (18:00–05:00, matching DuskHour), 0 during day (07:00–15:30),
+        /// SmoothStep ramps at dusk/dawn.
         /// </summary>
         static float GetSmoothNightAmount()
         {
@@ -360,12 +411,13 @@ namespace DaggerfallWorkshop.Game
                 return 0f;
 
             float hourFloat = now.Hour + now.Minute / 60f;
-            if (hourFloat >= 20f || hourFloat < 5f)
+            // Match DaggerfallDateTime.DuskHour (18) / dawn window starting at 05:00.
+            if (hourFloat >= 18f || hourFloat < 5f)
                 return 1f;
-            if (hourFloat >= 7f && hourFloat < 17f)
+            if (hourFloat >= 7f && hourFloat < 15.5f)
                 return 0f;
-            if (hourFloat >= 17f)
-                return Mathf.SmoothStep(0f, 1f, (hourFloat - 17f) / 3f);
+            if (hourFloat >= 15.5f)
+                return Mathf.SmoothStep(0f, 1f, (hourFloat - 15.5f) / 2.5f);
             // 05:00–07:00
             return Mathf.SmoothStep(1f, 0f, (hourFloat - 5f) / 2f);
         }
@@ -376,14 +428,7 @@ namespace DaggerfallWorkshop.Game
             // than the panorama rim). Capping below the sky created the harsh brown→fog seam.
             Color fallback = new Color(0.04f, 0.05f, 0.09f, 1f);
 
-            DaggerfallSky sky = null;
-            WeatherManager weatherManager = GameManager.Instance != null
-                ? GameManager.Instance.WeatherManager
-                : null;
-            if (weatherManager != null)
-                sky = weatherManager.DaggerfallSky;
-            if (sky == null && GameManager.Instance != null)
-                sky = GameManager.Instance.SkyRig;
+            DaggerfallSky sky = ResolveLiveSky();
 
             Color nightTarget = fallback;
             if (sky != null)
@@ -414,7 +459,7 @@ namespace DaggerfallWorkshop.Game
             return nightTarget;
         }
 
-        static float EvaluatePresetFogMultiplier()
+        static float EvaluatePresetFogMultiplier(WeatherType weather)
         {
             var s = DaggerfallUnity.Settings;
             if (s == null)
@@ -422,11 +467,21 @@ namespace DaggerfallWorkshop.Game
             // Classic DOS — lighter fog
             if (s.RetroRenderingMode > 0)
                 return 0.55f;
+
+            float mul = 0.9f; // Crisp default
             // Moody — richer haze (vignette + strong bloom)
             if (s.VignetteEnable && s.BloomEnable && s.BloomIntensity >= 1.2f)
-                return 1.35f;
-            // Crisp — subtle
-            return 0.9f;
+                mul = 1.35f;
+
+            // Cap clear/Sunny/Overcast so Moody cannot recreate white/tan mountain slabs.
+            bool nonPrecipitation =
+                weather == WeatherType.Sunny ||
+                weather == WeatherType.Cloudy ||
+                weather == WeatherType.Overcast;
+            if (nonPrecipitation)
+                mul = Mathf.Min(mul, 1.05f);
+
+            return mul;
         }
 
         #endregion

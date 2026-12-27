@@ -56,15 +56,18 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Any melee/spell combat contact (hit, BLOCKED, MISS, IMMUNE) or when an enemy
         /// hits the player — keeps the target health bar engaged.
+        /// Bestiary logging only when <paramref name="playerAttacked"/> is true
+        /// (player personally swung/spelled at this foe — not enemy→player or infighting).
         /// </summary>
-        public static void MarkEnemyEngaged(DaggerfallEntityBehaviour enemy)
+        public static void MarkEnemyEngaged(DaggerfallEntityBehaviour enemy, bool playerAttacked = true)
         {
             if (enemy == null)
                 return;
             DamagedEnemyTimes[enemy.GetInstanceID()] = Time.unscaledTime;
 
-            // Bestiary encounter logging (Witcher-style discovery)
-            BestiaryCombatHooks.OnEnemyDamaged(enemy);
+            // Bestiary encounter / immunity / scholar toast — player attack only.
+            if (playerAttacked)
+                BestiaryCombatHooks.OnEnemyDamaged(enemy);
 
             // Keep fixed HUD target bar in sync with recent combat contact
             if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DaggerfallHUD != null
@@ -74,10 +77,10 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        /// <summary>Alias for damage hits — same engagement window as MarkEnemyEngaged.</summary>
+        /// <summary>Alias for player-dealt damage hits — logs Bestiary encounter.</summary>
         public static void MarkEnemyDamaged(DaggerfallEntityBehaviour enemy)
         {
-            MarkEnemyEngaged(enemy);
+            MarkEnemyEngaged(enemy, playerAttacked: true);
         }
 
         public static bool WasRecentlyDamaged(DaggerfallEntityBehaviour enemy)

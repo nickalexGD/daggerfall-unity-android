@@ -676,8 +676,9 @@ namespace DaggerfallWorkshop.Game
                     if (floatPos == Vector3.zero)
                         floatPos = CombatFeedback.GetEntityAnchor(entityBehaviour);
 
-                    // Any combat contact (hit / block / miss / immune) engages the target bar.
-                    CombatFeedback.MarkEnemyEngaged(entityBehaviour);
+                    // Player melee contact (hit / block / miss / immune) engages target bar
+                    // and marks this enemy instance as player-attacked for Bestiary logging.
+                    CombatFeedback.MarkEnemyEngaged(entityBehaviour, playerAttacked: true);
 
                     if (CombatFeedback.LastHitWasIneffective)
                     {
