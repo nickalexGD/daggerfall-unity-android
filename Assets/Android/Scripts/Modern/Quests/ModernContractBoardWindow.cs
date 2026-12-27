@@ -45,6 +45,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel controllerLegendAccent;
         TextLabel controllerLegendLabel;
         bool controllerLegendAdded;
+        string lastLegendPromptText;
+        float lastLegendParentW = -1f;
+        float lastLegendBarH = -1f;
+        float lastLegendTextScale = -1f;
 
         const int ActionAccept = 0;
         const int ActionTrack = 1;
@@ -89,17 +93,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(panel);
 
             string header = string.IsNullOrEmpty(town) ? "Contract Board" : ("Contract Board - " + town);
-            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 7), header, panel);
+            // Extra top padding so the title isn't clipped against the panel edge on Fold 8.
+            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 11), header, panel);
             title.TextColor = new Color(0.98f, 0.9f, 0.55f);
             title.ShadowColor = Color.clear;
             title.TextScale = 0.78f;
             title.VerticalAlignment = VerticalAlignment.None;
-            title.MaxWidth = (int)(width - 16);
+            title.MaxWidth = (int)(width - 20);
 
             float listW = width * 0.42f;
             float detailW = width - listW - 18f;
-            float bodyTop = 24f;
-            float bodyH = height - 56f;
+            float bodyTop = 28f;
+            float bodyH = height - 60f;
 
             listPanel = new Panel
             {
@@ -598,7 +603,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void EnsureControllerLegend()
         {
-            bool show = AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            bool show = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
             if (!show)
             {
                 if (controllerLegendBar != null)
@@ -627,7 +633,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     TextColor = ControllerLegendText,
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Middle
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Position = Vector2.zero
                 };
                 controllerLegendBar.Components.Add(controllerLegendLabel);
                 ParentPanel.Components.Add(controllerLegendBar);
@@ -640,7 +647,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
                 return;
 
-            bool gamepad = AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+            bool gamepad = GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
             if (!gamepad)
             {
                 controllerLegendBar.Enabled = false;
@@ -657,10 +665,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
             }
 
-            if (letterboxBelow < 18f)
+            const float minBottomLetterbox = 18f;
+            if (letterboxBelow < minBottomLetterbox)
             {
                 controllerLegendBar.Enabled = false;
                 return;
+            }
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
             }
 
             float parentW = ParentPanel.Size.x;
@@ -669,49 +695,63 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float barY = nativeR.yMax - parentR.yMin;
             float barH = letterboxBelow;
+            float sx = Mathf.Max(1f, nativeScale.x);
             float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
 
+            // One clean opaque full-width bar — matches Quest Journal / Inventory legend style.
             controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = ControllerLegendBg;
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
             controllerLegendBar.Position = new Vector2(0f, barY);
             controllerLegendBar.Size = new Vector2(parentW, barH);
+
             if (controllerLegendAccent != null)
             {
-                controllerLegendAccent.Position = Vector2.zero;
+                controllerLegendAccent.Position = new Vector2(0f, 0f);
                 controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
             }
 
-            ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
-            var parts = new List<string>(4);
-            if (c != null && !c.Accepted)
-                parts.Add("[A] Accept");
-            if (c != null)
-                parts.Add("[X] Track");
-            if (c != null && DynamicQuestDirector.CanTurnInContract(c))
-                parts.Add("[Y] Turn In");
-            else if (c != null && c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
-                && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
-            {
-                string town = string.IsNullOrEmpty(c.OriginTown) ? "origin town" : c.OriginTown;
-                parts.Add("Return to " + town);
-            }
-            parts.Add("[B] Close");
-            controllerLegendLabel.Text = string.Join(" | ", parts.ToArray());
-
-            // Match UniversalMenuGamepadNav readable scale (no micro 0.42–0.48 text).
-            float sx = 1f;
-            try
-            {
-                if (NativePanel != null && NativePanel.Size.x > 1f && parentW > 1f)
-                    sx = Mathf.Clamp(parentW / NativePanel.Size.x, 0.85f, 4f);
-            }
-            catch { /* layout not ready */ }
+            string promptText = GetContractBoardControllerPrompt();
             float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
             float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
-            controllerLegendLabel.TextScale = textScale;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float estW = promptText != null ? promptText.Length * 5.5f * textScale : 0f;
+            if (estW > maxW && estW > 0.01f)
+                textScale *= maxW / estW;
+
+            bool layoutUnchanged =
+                string.Equals(promptText, lastLegendPromptText, System.StringComparison.Ordinal)
+                && Mathf.Abs(parentW - lastLegendParentW) < 0.05f
+                && Mathf.Abs(barH - lastLegendBarH) < 0.05f
+                && Mathf.Abs(textScale - lastLegendTextScale) < 0.001f;
+
+            if (!layoutUnchanged)
+            {
+                lastLegendPromptText = promptText;
+                lastLegendParentW = parentW;
+                lastLegendBarH = barH;
+                lastLegendTextScale = textScale;
+
+                controllerLegendLabel.TextColor = ControllerLegendText;
+                controllerLegendLabel.TextScale = textScale;
+                controllerLegendLabel.Text = promptText;
+            }
+
+            // Do not force Size — leave TextLabel auto size so Center/Middle alignment works
+            // (forcing full-bar Size previously caused overlapping / misformatted prompts).
             controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
             controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
             controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
-            controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
+        }
+
+        string GetContractBoardControllerPrompt()
+        {
+            return ModernMenuStyle.GamepadPrompt(
+                "D-Pad Select | A Accept | X Track | Y Turn In | B Close",
+                "Tap row / Accept / Track / Turn In   Close");
         }
     }
 }
