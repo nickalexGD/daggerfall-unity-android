@@ -56,10 +56,15 @@ namespace DaggerfallWorkshop
         const int skyNativeWidth = 512;         // Native image width of sky image
         const int skyNativeHalfWidth = 256;     // Half native image width
         const int skyNativeHeight = 220;        // Native image height
-        const float skyScale = 1.3f;            // Scale of sky image relative to display area
+        // Coverage scale: must stay >= 1 so a centered hemisphere still fills the viewport.
+        // Was 1.3 — that made yaw scroll ~(screenW*1.3)/180 px/deg, which reads as a close
+        // whipping backdrop on wide Fold-class views. 1.05 is the slowest gap-free rate that
+        // still keeps east/west spacing == width (180° yaw == one hemisphere, seamless 360°).
+        const float skyScale = 1.05f;
+        // Extra pixels so the last framebuffer column is always written (odd Android widths).
+        const float skyRectOverscan = 2f;
 
         DaggerfallUnity dfUnity;
-        WeatherManager weatherManager;
         public ImgFile imgFile;
         Camera mainCamera;
         Camera myCamera;
@@ -73,6 +78,8 @@ namespace DaggerfallWorkshop
         Rect westRect, eastRect;
         System.Random random = new System.Random(0);
         bool showNightSky = true;
+        int skyPixelWidth;
+        int skyPixelHeight;
 
         public SkyColors skyColors = new SkyColors();
         float starChance = 0.004f;
@@ -101,7 +108,6 @@ namespace DaggerfallWorkshop
         void Start()
         {
             dfUnity = DaggerfallUnity.Instance;
-            weatherManager = FindObjectOfType<WeatherManager>();
 
             // Try to find local player GPS if not set
             if (LocalPlayerGPS == null)
@@ -184,6 +190,14 @@ namespace DaggerfallWorkshop
             }
         }
 
+        void OnPreCull()
+        {
+            // Sync viewport BEFORE the sky camera clears. Doing this only in OnPostRender left
+            // the previous frame's (or default) rect for clear — on odd Android widths that
+            // can leave an uncleared right-edge column the main Depth-clear camera preserves.
+            SyncSkyCameraViewport();
+        }
+
         void OnPostRender()
         {
             UpdateSkyRects();
@@ -192,14 +206,37 @@ namespace DaggerfallWorkshop
 
         #region Private Methods
 
+        private void SyncSkyCameraViewport()
+        {
+            if (!mainCamera || !myCamera)
+                return;
+
+            // Sky must clear/fill the full backbuffer; never inherit a scissored main rect.
+            myCamera.rect = new Rect(0f, 0f, 1f, 1f);
+
+            // Prefer the sky camera's real pixel size so layout matches the clear target.
+            // Fall back to AScreen when the camera has not allocated a pixel rect yet.
+            int pw = myCamera.pixelWidth > 0 ? myCamera.pixelWidth : AScreen.width;
+            int ph = myCamera.pixelHeight > 0 ? myCamera.pixelHeight : AScreen.height;
+            skyPixelWidth = Mathf.Max(1, pw);
+            skyPixelHeight = Mathf.Max(1, ph);
+        }
+
         private void UpdateSkyRects()
         {
-            Vector3 angles = mainCamera.transform.eulerAngles;
-            float width = (int)(AScreen.width * skyScale);
-            float height = AScreen.height * skyScale;
-            float halfScreenWidth = AScreen.width * 0.5f;
+            if (skyPixelWidth <= 0 || skyPixelHeight <= 0)
+                SyncSkyCameraViewport();
 
-            // Scroll left-right
+            Vector3 angles = mainCamera.transform.eulerAngles;
+            float screenW = skyPixelWidth;
+            float screenH = skyPixelHeight;
+            // Ceil so coverage never underflows an odd-width backbuffer after cast.
+            float width = Mathf.Ceil(screenW * skyScale);
+            float height = Mathf.Ceil(screenH * skyScale);
+            float halfScreenWidth = screenW * 0.5f;
+
+            // Scroll left-right — 180° of yaw still equals exactly one hemisphere width so
+            // east/west stay seamless at 0°/360° (content-continuous, no snap).
             float westOffset;
             float eastOffset;
             float scrollX;
@@ -210,8 +247,8 @@ namespace DaggerfallWorkshop
                 float percent = 1.0f - yAngle / 180f;
                 scrollX = width * (percent - 1.0f);
 
-                // westRect center
-                westOffset = (int)(halfScreenWidth + scrollX);
+                // westRect left edge
+                westOffset = Mathf.Round(halfScreenWidth + scrollX);
                 if (yAngle < 90f)
                     // eastRect to the left of westRect
                     eastOffset = westOffset - width;
@@ -224,8 +261,8 @@ namespace DaggerfallWorkshop
                 float percent = -yAngle / 180f;
                 scrollX = width * (percent - 1.0f);
 
-                // eastRect center
-                eastOffset = (int)(halfScreenWidth + scrollX);
+                // eastRect left edge
+                eastOffset = Mathf.Round(halfScreenWidth + scrollX);
                 if (yAngle < -90f)
                     // westRect to the left of eastRect
                     westOffset = eastOffset - width;
@@ -236,7 +273,7 @@ namespace DaggerfallWorkshop
 
             // Scroll up-down
             // "baseScrollY" puts the bottom of the fake sky at the center of the screen.
-            float baseScrollY = -(height - AScreen.height) - (AScreen.height / 2);
+            float baseScrollY = -(height - screenH) - (screenH / 2);
 
             // Zoom of the camera (1.0 at fov=90).
             float zoom = 1f / Mathf.Tan((mainCamera.fieldOfView * 0.50f) * Mathf.Deg2Rad);
@@ -244,10 +281,10 @@ namespace DaggerfallWorkshop
 
             // Y-shearing is the percent of the screen height to translate Y coordinates by.
             float yShear = (Mathf.Tan(angleXRadians) * zoom) * 0.50f;
-            float scrollY = Mathf.Clamp(baseScrollY - (yShear * AScreen.height), -height, 0f);
+            float scrollY = Mathf.Clamp(baseScrollY - (yShear * screenH), -height, 0f);
 
-            westRect = new Rect(westOffset, scrollY, width, height);
-            eastRect = new Rect(eastOffset, scrollY, width, height);
+            westRect = new Rect(westOffset - skyRectOverscan, scrollY - skyRectOverscan, width + skyRectOverscan * 2f, height + skyRectOverscan * 2f);
+            eastRect = new Rect(eastOffset - skyRectOverscan, scrollY - skyRectOverscan, width + skyRectOverscan * 2f, height + skyRectOverscan * 2f);
         }
 
         private void DrawSky()
@@ -255,11 +292,10 @@ namespace DaggerfallWorkshop
             if (!westTexture || !eastTexture)
                 return;
 
-            // Always follow main camera viewport
-            myCamera.rect = mainCamera.rect;
+            SyncSkyCameraViewport();
 
             GL.PushMatrix();
-            GL.LoadPixelMatrix(0, AScreen.width, AScreen.height, 0);
+            GL.LoadPixelMatrix(0, skyPixelWidth, skyPixelHeight, 0);
 
             // Draw sky hemispheres
             Graphics.DrawTexture(westRect, westTexture, fullTextureRect, 0, 0, 0, 0, SkyTintColor * SkyColorScale, null);
@@ -290,9 +326,16 @@ namespace DaggerfallWorkshop
                 eastTexture.SetPixels32(colors.west);
             }
 
-            // Set wrap mode
+            // Set wrap mode — Clamp avoids UV-1 edge bleed wrapping to the opposite texel.
             eastTexture.wrapMode = TextureWrapMode.Clamp;
             westTexture.wrapMode = TextureWrapMode.Clamp;
+
+            // Inset UVs by half a texel so Graphics.DrawTexture never samples the raw
+            // rightmost column (night skies historically have a bad edge; day skies also
+            // benefit on odd-width Fold viewports where UV==1 lands on the last texel).
+            float uInset = 0.5f / Mathf.Max(1, colors.imageSize.x);
+            float vInset = 0.5f / Mathf.Max(1, colors.imageSize.y);
+            fullTextureRect = new Rect(uInset, vInset, 1f - uInset * 2f, 1f - vInset * 2f);
 
             // Set filter mode
             westTexture.filterMode = dfUnity.MaterialReader.SkyFilterMode;
@@ -318,52 +361,10 @@ namespace DaggerfallWorkshop
             cameraClearColor = colors.clearColor;
             myCamera.backgroundColor = ((cameraClearColor * SkyTintColor) * 2f) * SkyColorScale;
 
-            // Set gray fog color for anything denser than heavy rain, otherwise use sky color for atmospheric fogging
-            // Only operates when weatherManager can be found (i.e. in game scene) while DaggerfallSky is running
-            if (weatherManager)
-            {
-                WeatherManager.FogSettings currentFogSettings = GameManager.Instance.WeatherManager.currentOutdoorFogSettings;
-                WeatherManager.FogSettings rainyFogSettings = GameManager.Instance.WeatherManager.RainyFogSettings;
-                if (currentFogSettings.fogMode == FogMode.Exponential && currentFogSettings.density > rainyFogSettings.density)
-                {
-                    // Dense snow/fog used flat Color.gray, which creates a bright band under the night sky.
-                    // Blend toward the live sky clear color at night so horizon fog matches the dome.
-                    Color denseFogColor = Color.gray;
-                    float nightFactor = GetSmoothNightFactor();
-                    if (nightFactor > 0f)
-                        denseFogColor = Color.Lerp(Color.gray, cameraClearColor, nightFactor);
-                    RenderSettings.fogColor = denseFogColor;
-                }
-                else
-                    RenderSettings.fogColor = cameraClearColor;
-            }
-            else
-            {
-                RenderSettings.fogColor = cameraClearColor;
-            }
-        }
-
-        /// <summary>
-        /// 1 at night (20:00–05:00), 0 during day (07:00–17:00), SmoothStep ramps at dusk/dawn.
-        /// </summary>
-        static float GetSmoothNightFactor()
-        {
-            if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
-                return 0f;
-
-            DaggerfallDateTime now = DaggerfallUnity.Instance.WorldTime.Now;
-            if (now == null)
-                return 0f;
-
-            float hourFloat = now.Hour + now.Minute / 60f;
-            if (hourFloat >= 20f || hourFloat < 5f)
-                return 1f;
-            if (hourFloat >= 7f && hourFloat < 17f)
-                return 0f;
-            if (hourFloat >= 17f)
-                return Mathf.SmoothStep(0f, 1f, (hourFloat - 17f) / 3f);
-            // 05:00–07:00
-            return Mathf.SmoothStep(1f, 0f, (hourFloat - 5f) / 2f);
+            // Always drive outdoor fog from the live sky clear color. Flat Color.gray under
+            // dense exponential weather created a bright horizon band / card against night skies.
+            // WorldAtmosphereController LateUpdate owns density/mode; we only keep color matched.
+            RenderSettings.fogColor = cameraClearColor;
         }
 
         private void ApplyTimeAndSpace()
@@ -639,11 +640,13 @@ namespace DaggerfallWorkshop
             // Get sky colour array
             Color32[] colors = imgFile.GetColor32(dfBitmap);
 
-            // Fix seam on right side of night skies
+            // Fix left and right edge seams on night skies so UV edge samples never show a
+            // bright/static column when a hemisphere edge lands on the screen's right side.
             for (int y = 0; y < height; y++)
             {
-                int pos = y * width + width - 2;
-                colors[pos + 1] = colors[pos];
+                int row = y * width;
+                colors[row + width - 1] = colors[row + width - 2];
+                colors[row] = colors[row + 1];
             }
 
             SkyColors skyColors = new SkyColors();
@@ -665,6 +668,7 @@ namespace DaggerfallWorkshop
             myCamera.renderingPath = mainCamera.renderingPath;
             myCamera.cullingMask = 0;
             myCamera.clearFlags = CameraClearFlags.SolidColor;
+            myCamera.rect = new Rect(0f, 0f, 1f, 1f);
 
             if (AutoCameraSetup)
             {

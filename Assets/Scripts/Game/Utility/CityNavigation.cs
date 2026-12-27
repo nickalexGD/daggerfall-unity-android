@@ -34,6 +34,9 @@ namespace DaggerfallWorkshop.Game.Utility
 
         const int blockDimension = 64;
         const int blockSize = blockDimension * blockDimension;
+        // Ground texture records 0-55 are city tiles; >= 56 is wall blend / outside-walls space
+        // (see TerrainHelper / MeshReader).
+        const byte cityTileRecordMax = 55;
         const string noLocationError = "CityNavigation is not peered to a DaggerfallLocation GameObject or no location is set.";
 
         string regionName;
@@ -41,6 +44,13 @@ namespace DaggerfallWorkshop.Game.Utility
         int cityWidth = 0;
         int cityHeight = 0;
         byte[,] navGrid = null;
+        byte[,] tileRecords = null;
+        bool[,] wallBlockTiles = null;
+        bool[,] interiorMask = null;
+        bool hasWallBlocks;
+        bool hasBlendSpace;
+        bool interiorMaskReady;
+        int interiorTileCount;
 
         DaggerfallLocation dfLocation;
 
@@ -94,6 +104,15 @@ namespace DaggerfallWorkshop.Game.Utility
         public int NavGridHeight
         {
             get { return cityHeight * blockDimension; }
+        }
+
+        /// <summary>
+        /// True when an interior-vs-outside spawn mask was built (walled cities / blend space).
+        /// Unwalled villages leave this false and treat all walkable tiles as valid.
+        /// </summary>
+        public bool HasInteriorSpawnMask
+        {
+            get { return interiorMaskReady && interiorTileCount > 0; }
         }
 
         #endregion
@@ -192,7 +211,17 @@ namespace DaggerfallWorkshop.Game.Utility
             int width = Mathf.Clamp(cityWidth, 1, 8);
             int height = Mathf.Clamp(cityHeight, 1, 8);
             navGrid = new byte[width * blockDimension, height * blockDimension];
+            tileRecords = new byte[width * blockDimension, height * blockDimension];
+            wallBlockTiles = new bool[width * blockDimension, height * blockDimension];
+            interiorMask = new bool[width * blockDimension, height * blockDimension];
             Array.Clear(navGrid, 0, navGrid.Length);
+            Array.Clear(tileRecords, 0, tileRecords.Length);
+            Array.Clear(wallBlockTiles, 0, wallBlockTiles.Length);
+            Array.Clear(interiorMask, 0, interiorMask.Length);
+            hasWallBlocks = false;
+            hasBlendSpace = false;
+            interiorMaskReady = false;
+            interiorTileCount = 0;
 
             // Store city data
             this.regionName = regionName;
@@ -217,6 +246,11 @@ namespace DaggerfallWorkshop.Game.Utility
                 throw new Exception("CityNavigation.SetRMBData() coordinates out of range.");
             }
 
+            bool isWallBlock = !string.IsNullOrEmpty(blockData.Name) &&
+                blockData.Name.StartsWith("WALL", StringComparison.OrdinalIgnoreCase);
+            if (isWallBlock)
+                hasWallBlocks = true;
+
             // Assign data to navgrid
             for (int y = 0; y < blockDimension; y++)
             {
@@ -226,21 +260,132 @@ namespace DaggerfallWorkshop.Game.Utility
                     byte autoMapData = blockData.RmbBlock.FldHeader.AutoMapData[y * blockDimension + x];
                     byte tileRecord = (byte)blockData.RmbBlock.FldHeader.GroundData.GroundTiles[x / 4, y / 4].TextureRecord;
 
-                    // Using inverse of automap - ignore grid position covered by anything (e.g. building, model, flat)
-                    if (autoMapData != 0)
-                        continue;
+                    if (tileRecord > cityTileRecordMax)
+                        hasBlendSpace = true;
 
                     // Get target position - need to invert Y as blocks laid out from bottom-up
                     int xpos = xBlock * blockDimension + x;
                     int ypos = (cityHeight * blockDimension - blockDimension) - yBlock * blockDimension + y;
 
+                    // Track WALL-block membership for every cell (even unwalkable) so spawn
+                    // classification can exclude the whole perimeter ring.
+                    if (isWallBlock)
+                        wallBlockTiles[xpos, ypos] = true;
+
+                    // Using inverse of automap - ignore grid position covered by anything (e.g. building, model, flat)
+                    if (autoMapData != 0)
+                        continue;
+
                     // Get weight value from tile
                     byte weight = GetTileWeight(tileRecord);
 
-                    // Store final value
+                    // Store final value + raw tile record for interior/exterior classification
                     navGrid[xpos, ypos] = (byte)(weight << 4);
+                    tileRecords[xpos, ypos] = tileRecord;
                 }
             }
+        }
+
+        /// <summary>
+        /// Build tile-level interior spawn mask after all RMB blocks are laid out.
+        /// Walled cities: prefer walkable tiles that are NOT in WALL* RMB blocks and not
+        /// blend-space (TextureRecord &gt; 55). That keeps citizens in street/plaza blocks
+        /// inside the walls instead of clustering on exterior grass past the gates.
+        /// Unwalled villages: every walkable tile stays valid. Always bounded.
+        /// </summary>
+        public void BuildInteriorSpawnMask()
+        {
+            interiorMaskReady = false;
+            interiorTileCount = 0;
+            if (navGrid == null || tileRecords == null || wallBlockTiles == null || interiorMask == null)
+                return;
+
+            int width = NavGridWidth;
+            int height = NavGridHeight;
+            Array.Clear(interiorMask, 0, interiorMask.Length);
+
+            // Villages / hamlets with no WALL blocks and no blend fringe: spawn everywhere walkable.
+            if (!hasWallBlocks && !hasBlendSpace)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        if ((navGrid[x, y] >> 4) > 0)
+                        {
+                            interiorMask[x, y] = true;
+                            interiorTileCount++;
+                        }
+                    }
+                }
+                interiorMaskReady = interiorTileCount > 0;
+                return;
+            }
+
+            // Primary: non-WALL city tiles (streets/plazas inside the wall ring).
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    if ((navGrid[x, y] >> 4) <= 0)
+                        continue;
+                    if (wallBlockTiles[x, y])
+                        continue;
+                    if (tileRecords[x, y] > cityTileRecordMax)
+                        continue;
+
+                    interiorMask[x, y] = true;
+                    interiorTileCount++;
+                }
+            }
+
+            // Fallback 1: any walkable city tile (TextureRecord <= 55), including WALL-block
+            // inner streets — used when a custom layout has only WALL-named blocks.
+            if (interiorTileCount == 0)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        if ((navGrid[x, y] >> 4) > 0 && tileRecords[x, y] <= cityTileRecordMax)
+                        {
+                            interiorMask[x, y] = true;
+                            interiorTileCount++;
+                        }
+                    }
+                }
+            }
+
+            // Fallback 2: never starve spawns — all walkable tiles.
+            if (interiorTileCount == 0)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        if ((navGrid[x, y] >> 4) > 0)
+                        {
+                            interiorMask[x, y] = true;
+                            interiorTileCount++;
+                        }
+                    }
+                }
+            }
+
+            interiorMaskReady = interiorTileCount > 0;
+        }
+
+        /// <summary>
+        /// Returns true when the navgrid tile is classified as inside city walls / city tiles.
+        /// Safe when no mask exists (treats everything as interior).
+        /// </summary>
+        public bool IsInteriorSpawnTile(int x, int y)
+        {
+            if (!HasInteriorSpawnMask)
+                return true;
+            if (x < 0 || y < 0 || x >= NavGridWidth || y >= NavGridHeight)
+                return false;
+            return interiorMask[x, y];
         }
 
         /// <summary>
@@ -503,32 +648,69 @@ namespace DaggerfallWorkshop.Game.Utility
 
         /// <summary>
         /// Gets a random navgrid spawn point up to radius tiles around origin.
+        /// When an interior spawn mask exists, strongly prefers tiles inside city walls
+        /// (~88%) with a sparse outside chance (~12%) for travelers near gates.
         /// </summary>
         /// <param name="origin">Origin point for spawn. Will be clamped inside navgrid area.</param>
         /// <param name="radius">Radius of spawn range around origin.</param>
         /// <param name="maxAttempts">Maximum attempts to find a valid random spawn point.</param>
         /// <param name="positionOut">Found position. Will be -1,-1 if no position found.</param>
+        /// <param name="preferInterior">Bias spawns inside walls when a mask is available.</param>
         /// <returns>True if position found.</returns>
-        public bool GetRandomSpawnPosition(DFPosition origin, out DFPosition positionOut, int radius=64, int maxAttempts = 10)
+        public bool GetRandomSpawnPosition(DFPosition origin, out DFPosition positionOut, int radius = 64, int maxAttempts = 10, bool preferInterior = true)
         {
             positionOut = new DFPosition(-1, -1);
 
-            bool found = false;
-            int totalAttempts = 0;
+            bool useInteriorBias = preferInterior && HasInteriorSpawnMask;
+            // ~88% inside walls, ~12% outside traveler fringe when bias is active.
+            bool requireInterior = useInteriorBias && UnityEngine.Random.value < 0.88f;
+            int attempts = Mathf.Max(maxAttempts, useInteriorBias ? 32 : maxAttempts);
+
             DFPosition testPosition = new DFPosition();
-            while (!found)
+            DFPosition fallbackAny = new DFPosition(-1, -1);
+            DFPosition fallbackInterior = new DFPosition(-1, -1);
+
+            for (int totalAttempts = 0; totalAttempts < attempts; totalAttempts++)
             {
                 testPosition.X = origin.X + UnityEngine.Random.Range(-radius, radius + 1);
                 testPosition.Y = origin.Y + UnityEngine.Random.Range(-radius, radius + 1);
 
-                if (GetNavGridWeightLocal(testPosition) > 0)
+                if (GetNavGridWeightLocal(testPosition) <= 0)
+                    continue;
+
+                // Remember first walkable tile as last-resort fallback (bounded).
+                if (fallbackAny.X < 0)
+                    fallbackAny = testPosition;
+
+                bool isInterior = IsInteriorSpawnTile(testPosition.X, testPosition.Y);
+                if (isInterior && fallbackInterior.X < 0)
+                    fallbackInterior = testPosition;
+
+                if (requireInterior)
+                {
+                    if (isInterior)
+                    {
+                        positionOut = testPosition;
+                        return true;
+                    }
+                }
+                else
                 {
                     positionOut = testPosition;
                     return true;
                 }
+            }
 
-                if (++totalAttempts > maxAttempts)
-                    break;
+            // Preferred class missed — degrade gracefully, never hang.
+            if (fallbackInterior.X >= 0)
+            {
+                positionOut = fallbackInterior;
+                return true;
+            }
+            if (fallbackAny.X >= 0)
+            {
+                positionOut = fallbackAny;
+                return true;
             }
 
             return false;
