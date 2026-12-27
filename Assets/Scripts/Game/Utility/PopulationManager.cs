@@ -98,6 +98,22 @@ namespace DaggerfallWorkshop.Game.Utility
             int totalBlocks = dfLocation.Summary.BlockWidth * dfLocation.Summary.BlockHeight;
             int populationBlocks = Mathf.Clamp(totalBlocks / 16, 1, 4);
             maxPopulation = populationBlocks * populationIndexPer16Blocks;
+
+            // Pre-grow inactive NPC pool so crossing a town gate does not Instantiate
+            // under frame pressure when spawn ticks resume inside the city rect.
+            PregrowInactivePool();
+        }
+
+        void PregrowInactivePool()
+        {
+            if (!DaggerfallUnity.Instance.Option_MobileNPCPrefab)
+                return;
+
+            while (populationPool.Count < maxPopulation)
+            {
+                if (CreateNewPoolItem() < 0)
+                    break;
+            }
         }
 
         private void Update()

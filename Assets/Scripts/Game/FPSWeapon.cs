@@ -326,12 +326,36 @@ namespace DaggerfallWorkshop.Game
 
         public void TryCacheReadiedWeaponAtlas(MetalTypes metalType, WeaponTypes weaponType, bool isRightHand)
         {
+            // ReadyCheck ensures cifFile/palette exist before GetWeaponTextureAtlas.
+            // May be called from WeaponManager.Start before FPSWeapon.Start — resolve dfUnity.
+            if (dfUnity == null)
+                dfUnity = DaggerfallUnity.Instance;
+            if (!ReadyCheck())
+                return;
+
             var fileName = WeaponBasics.GetWeaponFilename(weaponType);
             if (GetCachedWeaponAtlas(fileName, metalType) == null)
             {
                 CacheWeaponAtlas(GetWeaponTextureAtlas(fileName, metalType, 2, 2, out var animation, true), isRightHand);
                 CacheCustomWeaponAnimation(animation, isRightHand);
             }
+        }
+
+        /// <summary>
+        /// Decode common swing/hit clips into SoundReader cache before the first attack.
+        /// </summary>
+        public void PrewarmSwingAudio()
+        {
+            if (dfUnity == null)
+                dfUnity = DaggerfallUnity.Instance;
+            if (dfUnity == null || dfUnity.SoundReader == null || !dfUnity.IsReady)
+                return;
+
+            dfUnity.SoundReader.GetAudioClip(SoundClips.SwingHighPitch);
+            dfUnity.SoundReader.GetAudioClip(SoundClips.SwingMediumPitch);
+            dfUnity.SoundReader.GetAudioClip(SoundClips.SwingLowPitch);
+            dfUnity.SoundReader.GetAudioClip(SoundClips.Hit2);
+            dfUnity.SoundReader.GetAudioClip(SoundClips.Parry6);
         }
 
         #region Private Methods
@@ -471,8 +495,11 @@ namespace DaggerfallWorkshop.Game
 
         private bool ReadyCheck()
         {
+            if (dfUnity == null)
+                dfUnity = DaggerfallUnity.Instance;
+
             // Do nothing if DaggerfallUnity not ready
-            if (!dfUnity.IsReady)
+            if (dfUnity == null || !dfUnity.IsReady)
             {
                 DaggerfallUnity.LogMessage("FPSWeapon: DaggerfallUnity component is not ready. Have you set your Arena2 path?");
                 return false;
@@ -571,6 +598,10 @@ namespace DaggerfallWorkshop.Game
             else
                 customTextures = new Dictionary<int, Texture2D>();
             weaponAtlas.AtlasTexture.filterMode = dfUnity.MaterialReader.MainFilterMode;
+
+            // Write-through so OnGUI first load and TryCache share one PackTextures build.
+            if (GetCachedWeaponAtlas(filename, MetalType) == null)
+                CacheWeaponAtlas(weaponAtlas, true);
 
             // Get weapon anims
             weaponAnims = (WeaponAnimation[])WeaponBasics.GetWeaponAnims(WeaponType).Clone();

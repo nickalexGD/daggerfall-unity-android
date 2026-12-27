@@ -216,42 +216,36 @@ namespace DaggerfallWorkshop.Game
             out float end,
             out Color color)
         {
-            // Base TOD palette — keep daytime fog a cooler atmospheric slate (not pale white)
-            // so distant mountain silhouettes retain shaded rock/snow instead of washing out.
-            Color dawn = new Color(0.52f, 0.56f, 0.74f);      // cool blue-violet
-            Color midday = new Color(0.56f, 0.62f, 0.72f);    // crisp atmospheric slate
-            Color sunset = new Color(0.88f, 0.64f, 0.40f);    // warm golden-amber
+            // Base TOD palette — muted cool slate/sky tints (never bright white) so far
+            // horizons keep natural atmospheric depth with visible terrain color/silhouette.
+            Color dawn = new Color(0.48f, 0.54f, 0.68f);      // cool blue-violet
+            Color midday = new Color(0.50f, 0.58f, 0.68f);    // muted atmospheric slate
+            Color sunset = new Color(0.82f, 0.60f, 0.42f);    // warm golden-amber
             Color night = new Color(0.26f, 0.32f, 0.46f);     // deep slate-blue
 
             Color todColor;
             float todDensityBoost;
             float todEnd;
-            // Clear-night exteriors previously used Linear fog ending at 850m. With deferred
-            // excludeSkybox that fully fogged terrain into a flat fog-colored slab under an
-            // unfogged 2D sky — the "blocky fog planes" look. Prefer ExponentialSquared-style
-            // smooth distance fog at night; keep Linear with long ends for daytime depth.
-            //
-            // Exp² math: fogFactor = exp(-(density * dist)^2). At density 0.0017 and
-            // mountain range ~1500m → exp(-6.5) ≈ 0.0015 → 99.85% solid fog color (flat
-            // white silhouette). Target ~0.0005–0.0008 so mid trees (~200–350m) keep light
-            // haze while mountains (~1200–1800m) only reach ~50–75% haze.
-            bool preferNightExponential = false;
+            // Prefer gentle Exp² for clear day AND night. Linear fog from start=0 with
+            // end~2400 painted distant mountains into a solid pale wall. Exp² math:
+            // fogFactor = exp(-(density * dist)^2). Density ~0.00028 → ~200–350m mid trees
+            // keep light haze while 1200–1800m mountains land at ~soft atmospheric depth
+            // (not a near-100% fog slab).
             if (hour >= 5f && hour < 8f)
             {
                 float t = (hour - 5f) / 3f;
                 todColor = Color.Lerp(night, dawn, t);
-                todDensityBoost = Mathf.Lerp(0.00055f, 0.0007f, t);
-                todEnd = Mathf.Lerp(2200f, 1800f, t);
-                preferNightExponential = t < 0.45f;
+                todDensityBoost = Mathf.Lerp(0.00032f, 0.00030f, t);
+                todEnd = Mathf.Lerp(5200f, 5000f, t);
             }
             else if (hour >= 8f && hour < 16f)
             {
                 float t = (hour - 8f) / 8f;
                 todColor = Color.Lerp(dawn, midday, Mathf.Clamp01(t * 2f));
                 if (t > 0.5f)
-                    todColor = Color.Lerp(midday, midday, 1f);
-                todDensityBoost = 0.0005f;
-                todEnd = 2400f;
+                    todColor = midday;
+                todDensityBoost = 0.00028f;
+                todEnd = 5200f;
             }
             else if (hour >= 16f && hour < 20f)
             {
@@ -259,16 +253,14 @@ namespace DaggerfallWorkshop.Game
                 todColor = Color.Lerp(midday, sunset, Mathf.Clamp01(t * 1.4f));
                 if (t > 0.55f)
                     todColor = Color.Lerp(sunset, night, (t - 0.55f) / 0.45f);
-                todDensityBoost = Mathf.Lerp(0.00055f, 0.0006f, t);
-                todEnd = Mathf.Lerp(2200f, 2300f, t);
-                preferNightExponential = t > 0.55f;
+                todDensityBoost = Mathf.Lerp(0.00028f, 0.00034f, t);
+                todEnd = Mathf.Lerp(5200f, 4800f, t);
             }
             else
             {
                 todColor = night;
-                todDensityBoost = 0.00055f;
-                todEnd = 2400f;
-                preferNightExponential = true;
+                todDensityBoost = 0.00034f;
+                todEnd = 4800f;
             }
 
             // Climate modulation
@@ -292,8 +284,8 @@ namespace DaggerfallWorkshop.Game
                     break;
             }
 
-            // Weather
-            mode = preferNightExponential ? FogMode.ExponentialSquared : FogMode.Linear;
+            // Weather — always gentle Exp² outdoors so far terrain never becomes a solid wall.
+            mode = FogMode.ExponentialSquared;
             density = todDensityBoost;
             start = 0f;
             end = todEnd;
@@ -303,31 +295,26 @@ namespace DaggerfallWorkshop.Game
             {
                 case WeatherType.Overcast:
                 case WeatherType.Cloudy:
-                    // Soft mid-range haze. Day stays Linear with a long end so mountains
-                    // keep shaded silhouettes. Night Exp² uses a gentle density floor —
-                    // 0.0016 still hit ~98% haze at 1200m (flat slab).
-                    density = Mathf.Max(density, 0.00065f);
-                    end = Mathf.Max(end * 0.98f, 2100f);
-                    color = Color.Lerp(color, new Color(0.48f, 0.52f, 0.58f), 0.30f);
-                    if (preferNightExponential)
-                        mode = FogMode.ExponentialSquared;
+                    // Soft overcast haze with cool slate tint — denser than sunny but still
+                    // well below the washout floor (~0.00065+ used to flatten far ridges).
+                    density = Mathf.Max(density, 0.00035f);
+                    density = Mathf.Min(density, 0.00038f);
+                    end = Mathf.Max(end, 4800f);
+                    color = Color.Lerp(color, new Color(0.46f, 0.50f, 0.56f), 0.28f);
                     break;
                 case WeatherType.Rain:
                     // Exp²: clearer near/mid trees, thicker only at far range.
                     // 0.0024 → 98%+ haze by 1200m; 0.0009 keeps mountain form visible.
-                    mode = FogMode.ExponentialSquared;
                     density = Mathf.Max(0.0009f, density * 1.35f);
                     color = Color.Lerp(color, new Color(0.40f, 0.44f, 0.50f), 0.35f);
                     break;
                 case WeatherType.Thunder:
-                    mode = FogMode.ExponentialSquared;
                     density = Mathf.Max(0.0011f, density * 1.55f);
                     color = Color.Lerp(color, new Color(0.30f, 0.33f, 0.40f), 0.45f);
                     break;
                 case WeatherType.Fog:
                     // Dense weather fog is intentional, but still avoid near-white tint.
                     // ExponentialSquared eases into the sky dome without a hard horizon slab.
-                    mode = FogMode.ExponentialSquared;
                     density = Mathf.Max(0.0045f, density * 3.5f);
                     {
                         float dayFogGrey = 1f - GetSmoothNightAmount();
@@ -340,13 +327,13 @@ namespace DaggerfallWorkshop.Game
                     // → 99.85% solid fog = flat white mountain silhouettes. Mid pines at
                     // ~200–350m looked fine (~11–30% haze). Drop to ~0.00065 so 1200–1800m
                     // mountains land at ~45–75% haze with cool slate tint (not near-white).
-                    mode = FogMode.ExponentialSquared;
                     density = Mathf.Max(0.00065f, density * 1.15f);
                     color = Color.Lerp(color, new Color(0.58f, 0.64f, 0.72f), 0.28f);
                     break;
                 default:
-                    // Sunny day: linear atmospheric depth. Clear night: smooth exp² haze.
-                    mode = preferNightExponential ? FogMode.ExponentialSquared : FogMode.Linear;
+                    // Sunny / clear: gentle Exp² atmospheric depth (see TOD density above).
+                    density = Mathf.Clamp(density, 0.00025f, 0.00032f);
+                    end = Mathf.Max(end, 4800f);
                     break;
             }
 

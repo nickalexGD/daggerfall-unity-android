@@ -373,10 +373,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (GameManager.Instance != null && GameManager.Instance.WeatherManager != null
                 && GameManager.Instance.WeatherManager.PlayerWeather != null)
             {
-                weather = GameManager.Instance.WeatherManager.PlayerWeather.WeatherType.ToString();
+                // WeatherType.Sunny aliases None — Enum.ToString() can return "None".
+                weather = WeatherDisplayName(GameManager.Instance.WeatherManager.PlayerWeather.WeatherType);
             }
 
             statusLabel.Text = string.Format("Location: {0}   Time: {1}   Weather: {2}", loc, time, weather);
+        }
+
+        /// <summary>
+        /// Friendly weather label. WeatherType.Sunny == None (legacy alias), so raw
+        /// Enum.ToString() often prints "None" for clear skies.
+        /// </summary>
+        static string WeatherDisplayName(WeatherType type)
+        {
+            switch (type)
+            {
+                case WeatherType.Sunny: return "Sunny";
+                case WeatherType.Cloudy: return "Cloudy";
+                case WeatherType.Overcast: return "Overcast";
+                case WeatherType.Fog: return "Fog";
+                case WeatherType.Rain: return "Rain";
+                case WeatherType.Thunder: return "Thunder";
+                case WeatherType.Snow: return "Snow";
+                default: return type.ToString();
+            }
         }
 
         void SetTimeOfDay(int hour, int minute)
@@ -415,10 +435,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (GameManager.Instance == null || GameManager.Instance.WeatherManager == null)
                 return;
-            GameManager.Instance.WeatherManager.SetWeather(type);
-            DaggerfallUI.AddHUDText("Weather: " + type);
+
+            WeatherManager weatherManager = GameManager.Instance.WeatherManager;
+            weatherManager.SetWeather(type);
+
+            // Sunny shares the enum value with legacy None — re-assert clear overcast so
+            // sky lighting / fog never remain stuck on a prior grey overcast look.
+            if (type == WeatherType.Sunny)
+                weatherManager.ClearOvercast();
+
+            // Force skybox textures + atmosphere fog/sun to refresh immediately.
+            DaggerfallSky sky = weatherManager.DaggerfallSky;
+            if (sky == null)
+                sky = GameManager.Instance.SkyRig;
+            if (sky != null)
+                sky.ForceRefresh();
+
             if (WorldAtmosphereController.Instance != null)
                 WorldAtmosphereController.Instance.ForceRefresh();
+
+            DaggerfallUI.AddHUDText("Weather: " + WeatherDisplayName(type));
+            RefreshStatus();
         }
 
         void TeleportToLocation(string regionName, string locationName, bool enterDungeonIfPresent)

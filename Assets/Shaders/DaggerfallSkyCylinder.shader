@@ -144,12 +144,12 @@ Shader "Daggerfall/SkyCylinder"
                     }
 
                     // Zenith de-pinch for EVERY sky texture (day/night/weather):
-                    // Start fading azimuth-dependent streaks near the top of the
-                    // panorama band (~29°), fully smooth by ~61°, then hold a
-                    // solid dual-hemisphere zenith cap from ~62° to 90° so looking
-                    // straight up never shows UV-converging cloud spokes.
+                    // Overcast mottled cloud bands amplify polar UV pinch into a dark
+                    // grey swirl. Kill azimuth earlier (~18°), fully smooth by ~50°,
+                    // and hold a solid dual-hemisphere zenith cap from ~55° to 90° so
+                    // looking straight up never shows UV-converging cloud spokes.
                     float elev01 = saturate(pitch / UNITY_HALF_PI);
-                    float pinch = smoothstep(0.32, 0.68, elev01); // ~29° → ~61°
+                    float pinch = smoothstep(0.20, 0.55, elev01); // ~18° → ~50°
                     if (pinch > 1e-4)
                     {
                         float vRing = (pitch > band) ? vTop : v;
@@ -157,8 +157,8 @@ Shader "Daggerfall/SkyCylinder"
                         fixed4 topAvg = SampleSmoothRing(tex, texelSize, vTop, lod + 0.75, inset);
 
                         // Morph ring → top average → solid zenith well before the pole.
-                        float toTop = smoothstep(0.40, 0.62, elev01);
-                        float toSolid = smoothstep(0.55, 0.78, elev01); // full cap by ~70°
+                        float toTop = smoothstep(0.28, 0.50, elev01);
+                        float toSolid = smoothstep(0.40, 0.62, elev01); // full cap by ~56°
                         fixed4 depinched = lerp(ringAvg, topAvg, toTop);
                         depinched = lerp(depinched, _ZenithColor, toSolid);
                         col = lerp(col, depinched, pinch);
@@ -217,9 +217,10 @@ Shader "Daggerfall/SkyCylinder"
                 float elev01 = saturate(abs(pitch) / UNITY_HALF_PI);
                 seam = saturate(seam + elev01 * 0.35);
 
-                // Above ~61° both hemispheres are already solid/_averaged — just
-                // average them so the east/west zenith colors meet seamlessly.
-                float polarMerge = smoothstep(0.55, 0.72, elev01);
+                // Above ~45° both hemispheres are already solid/_averaged — just
+                // average them so the east/west zenith colors meet seamlessly
+                // (prevents dual-hemi mottled swirl on overcast zenith caps).
+                float polarMerge = smoothstep(0.40, 0.58, elev01);
                 seam = saturate(seam + polarMerge);
 
                 fixed4 hemi = (yaw >= 0.0) ? westCol : eastCol;

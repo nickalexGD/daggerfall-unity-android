@@ -198,6 +198,18 @@ namespace DaggerfallWorkshop.Game
             _gesture = new Gesture();
             _longestDim = Math.Max(AScreen.width, AScreen.height);
             SetMelee(ScreenWeapon);
+            // Bare-hand equip never trips UpdateHands item-identity change (null==null),
+            // so first fist draw/swing would otherwise PackTextures(2048) mid-frame.
+            PrewarmMeleePresentation();
+        }
+
+        void PrewarmMeleePresentation()
+        {
+            if (ScreenWeapon == null)
+                return;
+            ScreenWeapon.TryCacheReadiedWeaponAtlas(MetalTypes.None, WeaponTypes.Melee, true);
+            ScreenWeapon.TryCacheReadiedWeaponAtlas(MetalTypes.None, WeaponTypes.Melee, false);
+            ScreenWeapon.PrewarmSwingAudio();
         }
 
         void Update()
@@ -831,6 +843,13 @@ namespace DaggerfallWorkshop.Game
             target.DrawWeaponSound = SoundClips.None;
             target.SwingWeaponSound = SoundClips.SwingHighPitch;
             target.SpecificWeapon = null;
+            // Keep fist atlas/audio warm whenever hands fall back to melee.
+            if (target != null)
+            {
+                target.TryCacheReadiedWeaponAtlas(MetalTypes.None, WeaponTypes.Melee, true);
+                target.TryCacheReadiedWeaponAtlas(MetalTypes.None, WeaponTypes.Melee, false);
+                target.PrewarmSwingAudio();
+            }
         }
 
         void SetWeapon(FPSWeapon target, DaggerfallUnityItem weapon)

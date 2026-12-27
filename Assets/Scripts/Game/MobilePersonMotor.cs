@@ -278,8 +278,12 @@ namespace DaggerfallWorkshop.Game
             seekCount = 0;
             moveCount = 0;
             SetFacing(MobileDirection.Random);
-            currentNavPosition = new DFPosition(-1, -1);
-            targetNavPosition = new DFPosition(-1, -1);
+            // Reset coords in place — DFPosition is a class; avoid per-enable allocations
+            // that hitch when town-gate entry activates many pooled NPCs at once.
+            currentNavPosition.X = -1;
+            currentNavPosition.Y = -1;
+            targetNavPosition.X = -1;
+            targetNavPosition.Y = -1;
             targetScenePosition = transform.position;
             currentMobileState = MobileStates.SeekingTile;
         }
@@ -452,8 +456,9 @@ namespace DaggerfallWorkshop.Game
             targetNavPosition.Y = next.Y;
             targetWorldPosition = cityNavigation.NavGridToWorldPosition(targetNavPosition);
 
-            // Get the target position in scene
-            targetScenePosition = cityNavigation.WorldToScenePosition(targetWorldPosition);
+            // Get the target position in scene. Skip per-tile SampleHeight — billboard
+            // ground align already ran on enable, and refineY was a gate-approach hitch.
+            targetScenePosition = cityNavigation.WorldToScenePosition(targetWorldPosition, refineY: false);
             distanceToTarget = 0;
 
             // Target point will be at ground level (roughly waist-level for mobile), so adjust up by half mobile height
