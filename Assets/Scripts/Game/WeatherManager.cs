@@ -67,8 +67,12 @@ namespace DaggerfallWorkshop.Game
             public bool excludeSkybox;
         }
 
-        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.Linear, density = 0.0f, startDistance = 0, endDistance = 2400, excludeSkybox = true };
-        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.Linear, density = 0.0f, startDistance = 0, endDistance = 2600, excludeSkybox = true };
+        // Gentle Exp² daytime clear: mid trees keep light haze; far horizons (~1200–1800m)
+        // retain shaded silhouette instead of a solid white wall. Linear start=0/end~2400
+        // washed distant mountains into fog color. WorldAtmosphereController LateUpdate owns
+        // live outdoor fog when EnableWorldAtmosphere is on — keep these presets aligned.
+        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00028f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00035f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         // Gentle Exp²: mid trees keep light haze; distant mountains (~1200–1800m) stay shaded
         // (WorldAtmosphereController LateUpdate owns live outdoor fog when enabled).
         public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0009f, startDistance = 0, endDistance = 0, excludeSkybox = true };
@@ -451,6 +455,13 @@ namespace DaggerfallWorkshop.Game
             ClearAllWeather();
             switch (next)
             {
+                case WeatherType.Sunny:
+                    // Explicit clear path — ClearAllWeather already cleared rain/snow/overcast,
+                    // but re-assert sunny fog + Normal sky so Visual Showcase / HUD never leave
+                    // lighting or atmosphere stuck on a prior overcast state.
+                    ClearOvercast();
+                    break;
+
                 case WeatherType.Cloudy:
                     // TODO make skybox cloudy
                     SetFog(SunnyFogSettings);
@@ -479,6 +490,8 @@ namespace DaggerfallWorkshop.Game
             }
             RaiseOnWeatherChangeEvent(next);
             PlayerWeather.WeatherType = next;
+            // Apply sunlight/shadow scales immediately so Sunny↔Overcast is not delayed a frame.
+            SetSunlightScale();
         }
 
         void AddWindZone()

@@ -132,6 +132,16 @@ namespace DaggerfallWorkshop
             get { return horizonFogColor; }
         }
 
+        /// <summary>
+        /// Invalidate cached sky index/frame so the next Update reloads textures and
+        /// re-syncs zenith/horizon material params. Used by Visual Showcase weather toggles.
+        /// </summary>
+        public void ForceRefresh()
+        {
+            lastSkyIndex = -1;
+            lastSkyFrame = -1;
+        }
+
         void Start()
         {
             dfUnity = DaggerfallUnity.Instance;
@@ -510,10 +520,16 @@ namespace DaggerfallWorkshop
         static void SampleSkyBandColorsSingle(Color32[] pixels, int width, int height, out Color horizon, out Color zenith)
         {
             horizon = AverageRows(pixels, width, height, 0, Mathf.Min(3, height));
-            // Top ~8 rows: enough to bake sparse night stars into a soft zenith glow
-            // without pulling mid-band cloud color into the pole cap.
-            int zenithRows = Mathf.Clamp(height / 28, 4, 8);
+            // Wider top average softens mottled overcast cloud bands that otherwise
+            // bake a dark grey swirl into the solid zenith cap. Still stays near the
+            // true pole so mid-band weather art does not flood the look-up color.
+            int zenithRows = Mathf.Clamp(height / 16, 8, 14);
             zenith = AverageRows(pixels, width, height, Mathf.Max(0, height - zenithRows), height);
+            // Mild lift toward mean luminance kills residual dark vortex feel without
+            // washing the pole into a flat white disk.
+            float mean = (zenith.r + zenith.g + zenith.b) * (1f / 3f);
+            zenith = Color.Lerp(zenith, new Color(mean, mean, mean, 1f), 0.22f);
+            zenith.a = 1f;
         }
 
         static Color AverageRows(Color32[] pixels, int width, int height, int y0, int y1)

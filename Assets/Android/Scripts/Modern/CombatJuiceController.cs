@@ -34,6 +34,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         readonly List<DamageArc> arcs = new List<DamageArc>(8);
+        readonly List<DamageArcSnapshot> arcSnapshotScratch = new List<DamageArcSnapshot>(8);
         public const float ArcLifetime = 0.8f;
 
         void Awake()
@@ -184,19 +185,20 @@ namespace DaggerfallWorkshop.Game
 
         public IReadOnlyList<DamageArcSnapshot> GetArcSnapshots()
         {
-            var list = new List<DamageArcSnapshot>(arcs.Count);
+            // Reuse scratch list — HUD polls this every frame; avoid per-poll GC.
+            arcSnapshotScratch.Clear();
             float now = Time.unscaledTime;
             for (int i = 0; i < arcs.Count; i++)
             {
                 float age = now - arcs[i].born;
                 float alpha = 1f - Mathf.Clamp01(age / ArcLifetime);
-                list.Add(new DamageArcSnapshot
+                arcSnapshotScratch.Add(new DamageArcSnapshot
                 {
                     AngleDeg = arcs[i].angleDeg,
                     Alpha = alpha * Mathf.Lerp(0.55f, 1f, arcs[i].strength),
                 });
             }
-            return list;
+            return arcSnapshotScratch;
         }
 
         public struct DamageArcSnapshot

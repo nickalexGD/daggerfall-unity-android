@@ -37,9 +37,16 @@ namespace DaggerfallWorkshop.Game
         Coroutine motorStopRoutine;
         float lastPulseRealtime;
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        AndroidJavaObject cachedVibrator;
+        int cachedSdk = -1;
+        bool vibratorResolved;
+#endif
+
         void Awake()
         {
             Instance = this;
+            ResolveAndroidVibrator();
         }
 
         void OnEnable()
@@ -58,6 +65,13 @@ namespace DaggerfallWorkshop.Game
         {
             if (Instance == this)
                 Instance = null;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (cachedVibrator != null)
+            {
+                cachedVibrator.Dispose();
+                cachedVibrator = null;
+            }
+#endif
         }
 
         void Update()
@@ -161,9 +175,12 @@ namespace DaggerfallWorkshop.Game
             TryControllerRumble(padLow, padHigh, durationMs / 1000f);
         }
 
-        static void TryAndroidVibrate(long durationMs, int amplitude)
+        void ResolveAndroidVibrator()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (vibratorResolved)
+                return;
+            vibratorResolved = true;
             try
             {
                 using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
@@ -171,38 +188,56 @@ namespace DaggerfallWorkshop.Game
                 {
                     if (activity == null)
                         return;
-                    using (var vibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
+                    cachedVibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator");
+                    if (cachedVibrator == null)
+                        return;
+
+                    bool hasVibrator = true;
+                    try { hasVibrator = cachedVibrator.Call<bool>("hasVibrator"); } catch { /* older API */ }
+                    if (!hasVibrator)
                     {
-                        if (vibrator == null)
-                            return;
-
-                        bool hasVibrator = true;
-                        try { hasVibrator = vibrator.Call<bool>("hasVibrator"); } catch { /* older API */ }
-                        if (!hasVibrator)
-                            return;
-
-                        int sdk = 0;
-                        try
-                        {
-                            using (var version = new AndroidJavaClass("android.os.Build$VERSION"))
-                                sdk = version.GetStatic<int>("SDK_INT");
-                        }
-                        catch { sdk = 0; }
-
-                        if (sdk >= 26)
-                        {
-                            using (var vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect"))
-                            using (var effect = vibrationEffectClass.CallStatic<AndroidJavaObject>(
-                                "createOneShot", durationMs, Mathf.Clamp(amplitude, 1, 255)))
-                            {
-                                vibrator.Call("vibrate", effect);
-                            }
-                        }
-                        else
-                        {
-                            vibrator.Call("vibrate", durationMs);
-                        }
+                        cachedVibrator.Dispose();
+                        cachedVibrator = null;
+                        return;
                     }
+
+                    try
+                    {
+                        using (var version = new AndroidJavaClass("android.os.Build$VERSION"))
+                            cachedSdk = version.GetStatic<int>("SDK_INT");
+                    }
+                    catch { cachedSdk = 0; }
+                }
+            }
+            catch (System.Exception)
+            {
+                cachedVibrator = null;
+                cachedSdk = -1;
+            }
+#endif
+        }
+
+        void TryAndroidVibrate(long durationMs, int amplitude)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                ResolveAndroidVibrator();
+                if (cachedVibrator == null)
+                    return;
+
+                if (cachedSdk >= 26)
+                {
+                    using (var vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect"))
+                    using (var effect = vibrationEffectClass.CallStatic<AndroidJavaObject>(
+                        "createOneShot", durationMs, Mathf.Clamp(amplitude, 1, 255)))
+                    {
+                        cachedVibrator.Call("vibrate", effect);
+                    }
+                }
+                else
+                {
+                    cachedVibrator.Call("vibrate", durationMs);
                 }
             }
             catch (System.Exception)
