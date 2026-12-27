@@ -96,13 +96,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         Panel leftColumn;
         Panel listHost;
-        Button utilityActionBtn;
+        readonly List<Panel> rowShells = new List<Panel>();
         readonly List<Button> rowButtons = new List<Button>();
         readonly List<ListEntry> listEntries = new List<ListEntry>();
         readonly List<StoryRow> storyRows = new List<StoryRow>();
         readonly List<UnifiedRow> unifiedRows = new List<UnifiedRow>();
         readonly List<TextFile.Token[]> finishedVanillaQuests = new List<TextFile.Token[]>();
-        System.Action utilityAction;
+        readonly List<TextLabel> statusStatLabels = new List<TextLabel>();
         int contentListCount;
 
         Panel detailPanel;
@@ -209,8 +209,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 leftColumn,
                 new Rect(leftW - 30, 1, 13, 10),
                 "^",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollUpBtn.Label.TextScale = 0.55f;
+                new Color(0.16f, 0.17f, 0.22f, 0.98f));
+            scrollUpBtn.Label.TextScale = 0.62f;
             scrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -221,31 +221,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 leftColumn,
                 new Rect(leftW - 15, 1, 13, 10),
                 "v",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollDownBtn.Label.TextScale = 0.55f;
+                new Color(0.16f, 0.17f, 0.22f, 0.98f));
+            scrollDownBtn.Label.TextScale = 0.62f;
             scrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 ScrollList(1);
             };
 
-            // Distinct utility/header control (Notebook / Local Board) — never mixed into item lists.
-            utilityActionBtn = ModernMenuStyle.MakeButton(
-                leftColumn,
-                new Rect(LeftPad, 12, leftW - LeftPad * 2f, 14),
-                string.Empty,
-                ActionGold);
-            utilityActionBtn.Label.TextScale = 0.55f;
-            utilityActionBtn.Label.HorizontalAlignment = HorizontalAlignment.Left;
-            utilityActionBtn.LeftMargin = 6;
-            utilityActionBtn.OnMouseClick += (s, p) =>
-            {
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                if (utilityAction != null)
-                    utilityAction();
-            };
-            utilityActionBtn.Enabled = false;
-
+            // List starts directly under the page header — Y Notebook / Local Board live only in the
+            // bottom controller bar (no redundant top utility rows).
             listHost = new Panel
             {
                 Position = new Vector2(0, 12),
@@ -290,7 +275,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(x, 23, tabW, 11),
                     labels[i],
                     ChipIdle);
-                chip.Label.TextScale = 0.52f;
+                chip.Label.TextScale = 0.70f;
                 chip.OnMouseClick += (s, p) =>
                 {
                     tab = (Tab)captured;
@@ -298,6 +283,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     focusIndex = 0;
                     selectedUnifiedIndex = -1;
                     inlineStatus = string.Empty;
+                    lastLegendPromptText = null;
                     RebuildTab();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 };
@@ -321,34 +307,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
 
-            detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 4), string.Empty, GoldSoft, 0.7f);
-            detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 12);
+            detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 4), string.Empty, GoldSoft, 0.88f);
+            detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 14);
             detailTitleLabel.MaxWidth = wrapW;
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
 
-            detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 16), string.Empty, ReadyGold, 0.5f);
-            detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 9);
+            detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 18), string.Empty, ReadyGold, 0.64f);
+            detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10);
             detailMetaLabel.MaxWidth = wrapW;
 
-            detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 28), string.Empty, ModernMenuStyle.BodyText, 0.52f);
-            detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10);
+            detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 30), string.Empty, ModernMenuStyle.BodyText, 0.66f);
+            detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
             detailStageLabel.MaxWidth = wrapW;
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
             // Larger body text for Fold 8 right-pane readability across all tabs.
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 40), string.Empty, ModernMenuStyle.BodyText, 0.82f);
+            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 44), string.Empty, ModernMenuStyle.BodyText, 0.92f);
             detailBodyLabel.MaxWidth = wrapW;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
 
-            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 78), string.Empty, ActiveBlue, 0.72f);
+            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 78), string.Empty, ActiveBlue, 0.82f);
             detailObjectiveLabel.MaxWidth = wrapW;
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
 
-            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.48f);
+            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.56f);
             detailStatusLine.MaxWidth = wrapW;
 
             float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
@@ -358,7 +344,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new Rect(DetailPadX, panelH - 18f, btnW, 16),
                 string.Empty,
                 ActionGold);
-            primaryActionBtn.Label.TextScale = 0.50f;
+            primaryActionBtn.Label.TextScale = 0.60f;
             primaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             primaryActionBtn.OnMouseClick += (s, p) =>
             {
@@ -373,7 +359,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new Rect(DetailPadX + 4f + btnW, panelH - 18f, btnW, 16),
                 string.Empty,
                 ChipIdle);
-            secondaryActionBtn.Label.TextScale = 0.48f;
+            secondaryActionBtn.Label.TextScale = 0.62f;
             secondaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             secondaryActionBtn.OnMouseClick += (s, p) =>
             {
@@ -402,13 +388,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void LayoutDetailLabels(float rightW, float panelH)
         {
             float btnY = panelH - 18f;
-            float statusH = 9f;
+            float statusH = 10f;
             float statusY = btnY - statusH - 2f;
             float objH = 20f;
             float objY = statusY - objH - 2f;
-            float stageH = 10f;
-            float stageY = 28f;
-            float bodyY = 40f;
+            float stageH = 11f;
+            float stageY = 30f;
+            float bodyY = 44f;
             float bodyH = Mathf.Max(12f, objY - bodyY - 2f);
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
             float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
@@ -445,9 +431,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailStageLabel.MaxWidth = wrapW;
             }
             if (detailTitleLabel != null)
+            {
+                detailTitleLabel.Position = new Vector2(DetailPadX, 4f);
+                detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 14f);
                 detailTitleLabel.MaxWidth = wrapW;
+            }
             if (detailMetaLabel != null)
+            {
+                detailMetaLabel.Position = new Vector2(DetailPadX, 18f);
+                detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10f);
                 detailMetaLabel.MaxWidth = wrapW;
+            }
         }
 
         /// <summary>
@@ -501,6 +495,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = 0;
                 selectedUnifiedIndex = -1;
                 inlineStatus = string.Empty;
+                lastLegendPromptText = null; // force legend refresh for tab-specific actions
                 RebuildTab();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
@@ -510,6 +505,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = 0;
                 selectedUnifiedIndex = -1;
                 inlineStatus = string.Empty;
+                lastLegendPromptText = null;
                 RebuildTab();
             }
 
@@ -677,7 +673,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             finishedVanillaQuests.Clear();
             selectedUnifiedIndex = -1;
             ClearDetail();
-            ClearUtilityAction();
             RefreshFinishedToggleButton();
 
             switch (tab)
@@ -718,9 +713,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             CollectUnifiedQuestRows();
 
-            // Notebook is a distinct utility control — never counted as a quest list entry.
-            SetUtilityAction("Y - Notebook and Messages", OpenNotebookFromUtility);
-
+            // Notebook opens via Y / bottom controller bar — no redundant top utility row.
             for (int i = 0; i < unifiedRows.Count; i++)
             {
                 UnifiedRow row = unifiedRows[i];
@@ -1388,8 +1381,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildTownEntries()
         {
-            ClearUtilityAction();
-
             // Never treat a dungeon / wilderness as a town — only real settlements.
             string townName;
             string region;
@@ -1400,18 +1391,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!inTown)
             {
-                listEntries.Add(new ListEntry
-                {
-                    Id = "not_in_town",
-                    Label = "No town nearby",
-                    StatusBadge = string.Empty,
-                    OnSelect = () => ShowGenericDetail(
-                        "Town News",
-                        string.Empty,
-                        "Local town news and happenings appear when you visit a town or city. Travel to a settlement to hear rumors, notices, and leads.",
-                        "Dungeons and wilderness do not have town boards.",
-                        null, null, null, null)
-                });
+                // Empty list — no placeholder row / selection box. Detail pane explains why.
                 return;
             }
 
@@ -1435,18 +1415,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (!heard)
             {
-                listEntries.Add(new ListEntry
-                {
-                    Id = "quiet",
-                    Label = townName,
-                    StatusBadge = string.Empty,
-                    OnSelect = () => ShowGenericDetail(
-                        townName,
-                        "Town",
-                        "No town rumors heard yet. Talk to locals to pick up news around town.",
-                        string.Empty,
-                        null, null, null, null)
-                });
+                // Empty list when no rumors yet — avoid a lonely yellow selection box.
                 return;
             }
 
@@ -1492,8 +1461,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildStatusEntries()
         {
-            ClearUtilityAction();
-
             string region = "Unknown";
             int legalRep = 0;
             if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
@@ -1616,46 +1583,78 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void ShowStatusDetail(string focusLabel = null, string focusValue = null)
         {
             ClearDetail();
-            // Left list already shows one-stat-per-line. Right pane mirrors the full set
-            // using short lines that wrap individually (TextLabel flattens '\n').
-            var sb = new StringBuilder();
+
+            // Header: focused Region / value (or World Status) at a readable size — never tiny vs body.
+            string headerLabel = string.IsNullOrEmpty(focusLabel) ? "Region" : focusLabel;
+            string headerValue = focusValue ?? string.Empty;
+            if (detailTitleLabel != null)
+            {
+                detailTitleLabel.TextScale = 0.92f;
+                detailTitleLabel.Text = string.IsNullOrEmpty(headerValue)
+                    ? headerLabel
+                    : (headerLabel + ": " + headerValue);
+            }
+            if (detailMetaLabel != null)
+            {
+                detailMetaLabel.Text = "World Status";
+                detailMetaLabel.TextColor = GoldSoft;
+            }
+            if (detailStageLabel != null)
+                detailStageLabel.Text = string.Empty;
+            if (detailBodyLabel != null)
+            {
+                detailBodyLabel.Text = string.Empty;
+                detailBodyLabel.Enabled = false;
+            }
+            if (detailObjectiveLabel != null)
+                detailObjectiveLabel.Text = string.Empty;
+            if (detailStatusLine != null)
+                detailStatusLine.Text = inlineStatus ?? string.Empty;
+
+            // TextLabel ignores '\n' — render each stat as its own left-aligned label row.
+            RebuildStatusStatLabels();
+        }
+
+        void RebuildStatusStatLabels()
+        {
+            ClearStatusStatLabels();
+            if (detailPanel == null)
+                return;
+
+            float y = 34f;
+            float lineH = 11f;
+            int wrapW = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f));
+            float maxY = detailPanelH - DetailButtonReserve - 14f;
+
             for (int i = 0; i < listEntries.Count; i++)
             {
                 if (listEntries[i].Id == null || !listEntries[i].Id.StartsWith("status_"))
                     continue;
-                if (sb.Length > 0)
-                    sb.Append(" | ");
-                sb.Append(listEntries[i].Label);
-            }
+                if (y + lineH > maxY)
+                    break;
 
-            // Force one-stat-per-visual-line by narrowing wrap width for this view.
-            if (detailBodyLabel != null && detailPanelW > 0)
-            {
-                int narrow = Mathf.Max(48, (int)(detailPanelW * 0.42f));
-                detailBodyLabel.MaxWidth = narrow;
-                // Replace " | " separators with enough padding to exceed narrow width.
-                string raw = sb.ToString();
-                string[] parts = raw.Split(new[] { " | " }, System.StringSplitOptions.None);
-                var wrapped = new StringBuilder();
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    if (i > 0)
-                        wrapped.Append(new string(' ', 48));
-                    wrapped.Append(parts[i]);
-                }
-                detailBodyLabel.Text = wrapped.ToString();
+                TextLabel line = ModernMenuStyle.Label(
+                    detailPanel,
+                    new Vector2(DetailPadX, y),
+                    listEntries[i].Label ?? string.Empty,
+                    ModernMenuStyle.BodyText,
+                    0.78f);
+                line.Size = new Vector2(detailPanelW - DetailPadX * 2f, lineH);
+                line.MaxWidth = wrapW;
+                line.HorizontalAlignment = HorizontalAlignment.None;
+                statusStatLabels.Add(line);
+                y += lineH;
             }
-            else
-            {
-                detailBodyLabel.Text = sb.ToString();
-            }
+        }
 
-            detailTitleLabel.Text = "World Status and Reputation";
-            detailMetaLabel.Text = string.IsNullOrEmpty(focusLabel) ? "Status" : focusLabel;
-            detailMetaLabel.TextColor = GoldSoft;
-            detailStageLabel.Text = string.IsNullOrEmpty(focusValue) ? string.Empty : focusValue;
-            detailObjectiveLabel.Text = "Use Notebook and Messages for notes and letters.";
-            detailStatusLine.Text = inlineStatus ?? string.Empty;
+        void ClearStatusStatLabels()
+        {
+            for (int i = 0; i < statusStatLabels.Count; i++)
+            {
+                if (statusStatLabels[i] != null && detailPanel != null)
+                    detailPanel.Components.Remove(statusStatLabels[i]);
+            }
+            statusStatLabels.Clear();
         }
 
         #endregion
@@ -1664,47 +1663,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildContractEntries()
         {
-            string town;
-            string region;
-            int mapId;
-            bool inTown = DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId);
-
-            // Local Board is a distinct utility control — never counted as a contract entry.
-            if (inTown)
-            {
-                string boardLabel = "Y - Local Board (" + town + ")";
-                SetUtilityAction(boardLabel, () => OpenLocalBoard(town, region, mapId));
-            }
-            else
-            {
-                SetUtilityAction("Y - Local Board (enter a town)", () =>
-                {
-                    ShowGenericDetail(
-                        "Local Board",
-                        "Locked",
-                        "Local Board: Enter a town to view local contracts.",
-                        "Accepted contracts below can still be tracked anywhere. Turn-in requires the origin town.",
-                        null, null, null, null);
-                });
-            }
-
+            // Local Board opens via Y / bottom controller bar — no redundant top utility row.
             List<ModernContractState> accepted = CollectAcceptedContracts();
             if (accepted.Count == 0)
             {
-                listEntries.Add(new ListEntry
-                {
-                    Id = "empty_contracts",
-                    Label = "No active contracts",
-                    StatusBadge = "Empty",
-                    OnSelect = () => ShowGenericDetail(
-                        "No active contracts",
-                        "Empty",
-                        "No active contracts. Enter a town and open Local Board.",
-                        inTown
-                            ? "Open Local Board (" + town + ") to accept work."
-                            : "Travel to a town to unlock the Local Board.",
-                        null, null, null, null)
-                });
+                // Empty list — no placeholder / selection box. Empty detail explains Local Board.
                 return;
             }
 
@@ -1852,62 +1815,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         #region List + detail helpers
 
-        void SetUtilityAction(string label, System.Action action)
-        {
-            utilityAction = action;
-            if (utilityActionBtn == null)
-                return;
-            utilityActionBtn.Enabled = true;
-            utilityActionBtn.Label.Text = label ?? string.Empty;
-            LayoutListHostForUtility(true);
-        }
-
-        void ClearUtilityAction()
-        {
-            utilityAction = null;
-            if (utilityActionBtn != null)
-            {
-                utilityActionBtn.Enabled = false;
-                utilityActionBtn.Label.Text = string.Empty;
-            }
-            LayoutListHostForUtility(false);
-        }
-
-        void LayoutListHostForUtility(bool utilityVisible)
-        {
-            if (listHost == null || leftColumn == null)
-                return;
-            float top = utilityVisible ? 28f : 12f;
-            listHost.Position = new Vector2(0, top);
-            listHost.Size = new Vector2(leftColumn.Size.x, Mathf.Max(20f, leftColumn.Size.y - top));
-        }
-
         int CountContentEntries()
         {
-            // Quests/Contracts counts exclude placeholders; Town/Status never show numeric counts.
+            // Town/Status never show numeric counts.
             if (tab == Tab.Town || tab == Tab.Status)
                 return -1;
-            if (tab == Tab.Contracts)
-            {
-                int n = 0;
-                for (int i = 0; i < listEntries.Count; i++)
-                {
-                    string id = listEntries[i].Id;
-                    if (id == "empty_contracts" || id == "local_board" || id == "local_board_locked")
-                        continue;
-                    n++;
-                }
-                return n;
-            }
-            // Quests: every remaining list entry is a real quest (notebook is a utility button).
             return listEntries.Count;
         }
 
         void RebuildListRows()
         {
             for (int i = 0; i < rowButtons.Count; i++)
-                listHost.Components.Remove(rowButtons[i]);
+            {
+                if (rowButtons[i] != null && rowButtons[i].Parent != null)
+                    rowButtons[i].Parent.Components.Remove(rowButtons[i]);
+            }
+            for (int i = 0; i < rowShells.Count; i++)
+            {
+                if (rowShells[i] != null && listHost != null)
+                    listHost.Components.Remove(rowShells[i]);
+            }
             rowButtons.Clear();
+            rowShells.Clear();
 
             contentListCount = CountContentEntries();
             if (pageLabel != null)
@@ -1929,25 +1858,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             RefreshScrollButtons();
 
-            const float RowLeftPad = 8f;
+            // Symmetric 1px shell border (DFU Outline draws left/top inside and right/bottom outside,
+            // which caused the left-edge strip + clipped right highlight).
+            const float RowLeftPad = 6f;
+            const float RowRightPad = 6f;
+            const float Border = 1f;
             float y = 2f;
-            float rowW = listHost.Size.x - RowLeftPad - 4f;
+            float rowW = Mathf.Max(20f, listHost.Size.x - RowLeftPad - RowRightPad);
             int shown = 0;
             for (int i = listOffset; i < listEntries.Count && shown < MaxVisibleRows; i++, shown++)
             {
                 ListEntry entry = listEntries[i];
                 int capturedIndex = i;
-                Button b = DaggerfallUI.AddButton(new Vector2(RowLeftPad, y), new Vector2(rowW, 16), listHost);
+
+                Panel shell = new Panel
+                {
+                    Position = new Vector2(RowLeftPad, y),
+                    Size = new Vector2(rowW, 16f),
+                    BackgroundColor = new Color(0.45f, 0.5f, 0.55f, 0.7f),
+                };
+                listHost.Components.Add(shell);
+                rowShells.Add(shell);
+
+                Button b = DaggerfallUI.AddButton(
+                    new Vector2(Border, Border),
+                    new Vector2(rowW - Border * 2f, 16f - Border * 2f),
+                    shell);
                 string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
                 b.Label.Text = entry.Label + badge;
-                b.Label.TextScale = 0.62f;
+                b.Label.TextScale = 0.66f;
                 b.Label.TextColor = entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText;
                 b.Label.ShadowColor = Color.clear;
                 b.Label.HorizontalAlignment = HorizontalAlignment.Left;
-                b.LeftMargin = 6;
+                b.LeftMargin = 5;
                 b.BackgroundColor = RowBg;
-                b.Outline.Enabled = true;
-                b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                b.Outline.Enabled = false;
                 b.OnMouseClick += (s, p) =>
                 {
                     focusIndex = capturedIndex;
@@ -1966,8 +1911,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool canScroll = listEntries.Count > MaxVisibleRows;
             bool canUp = canScroll && listOffset > 0;
             bool canDown = canScroll && listOffset + MaxVisibleRows < listEntries.Count;
-            SetScrollButtonState(scrollUpBtn, canUp, canScroll);
-            SetScrollButtonState(scrollDownBtn, canDown, canScroll);
+            // Keep both arrows visible whenever the list can scroll so ^ is never "missing".
+            // When not scrollable, still show both with readable idle contrast (Fold 8 dark UI).
+            bool show = listEntries.Count > 0;
+            SetScrollButtonState(scrollUpBtn, canUp, show);
+            SetScrollButtonState(scrollDownBtn, canDown, show);
         }
 
         static void SetScrollButtonState(Button button, bool active, bool visible)
@@ -1977,21 +1925,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             button.Enabled = visible;
             if (!visible)
                 return;
+            // Idle (^ at top) must stay readable — never near-invisible dark-on-dark.
             button.BackgroundColor = active
-                ? new Color(0.12f, 0.14f, 0.18f, 0.95f)
-                : new Color(0.08f, 0.09f, 0.12f, 0.55f);
-            button.Label.TextColor = active ? GoldSoft : ModernMenuStyle.MutedText;
-            button.Outline.Color = active ? Gold : new Color(0.35f, 0.38f, 0.42f, 0.45f);
+                ? new Color(0.18f, 0.19f, 0.24f, 0.98f)
+                : new Color(0.14f, 0.15f, 0.2f, 0.95f);
+            button.Label.TextColor = active
+                ? GoldSoft
+                : new Color(0.78f, 0.72f, 0.52f, 0.92f);
+            button.Outline.Enabled = true;
+            button.Outline.Color = active
+                ? Gold
+                : new Color(0.7f, 0.58f, 0.32f, 0.85f);
         }
 
         void RefreshListFocus()
         {
+            // No rows → no selection chrome (avoids empty/squished yellow boxes).
+            if (rowButtons.Count == 0 || listEntries.Count == 0)
+            {
+                for (int i = 0; i < rowShells.Count; i++)
+                {
+                    if (rowShells[i] != null)
+                        rowShells[i].Enabled = false;
+                }
+                return;
+            }
+
             for (int i = 0; i < rowButtons.Count; i++)
             {
                 int absolute = listOffset + i;
                 bool on = absolute == focusIndex;
-                rowButtons[i].BackgroundColor = on ? RowFocus : RowBg;
-                rowButtons[i].Outline.Color = on ? Gold : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                if (rowButtons[i] != null)
+                    rowButtons[i].BackgroundColor = on ? RowFocus : RowBg;
+                if (i < rowShells.Count && rowShells[i] != null)
+                {
+                    rowShells[i].Enabled = true;
+                    rowShells[i].BackgroundColor = on
+                        ? Gold
+                        : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                }
             }
         }
 
@@ -2018,6 +1990,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             primaryAction = null;
             secondaryAction = null;
+            ClearStatusStatLabels();
             if (primaryActionBtn != null)
             {
                 primaryActionBtn.Enabled = false;
@@ -2030,21 +2003,63 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailStatusLine != null)
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
-            // Restore body wrap width after Status tab temporarily narrows it.
-            if (detailBodyLabel != null && detailPanelW > 0)
-                detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f));
+            if (detailTitleLabel != null)
+                detailTitleLabel.TextScale = 0.88f;
+            if (detailBodyLabel != null)
+            {
+                detailBodyLabel.Enabled = true;
+                if (detailPanelW > 0)
+                    detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f));
+            }
         }
 
         void ShowEmptyDetail()
         {
             ClearDetail();
-            detailTitleLabel.Text = tab == Tab.Quests ? "No active quests" : "Nothing here";
-            detailMetaLabel.Text = string.Empty;
-            detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = NormalizeDetailBody(tab == Tab.Quests
-                ? "Explore, talk, and delve. Use Y or Show Done to reveal finished quests, or open Notebook for notes."
-                : "Select an entry on the left.");
-            detailObjectiveLabel.Text = string.Empty;
+            switch (tab)
+            {
+                case Tab.Quests:
+                    detailTitleLabel.Text = "No active quests";
+                    detailMetaLabel.Text = string.Empty;
+                    detailStageLabel.Text = string.Empty;
+                    detailBodyLabel.Text = NormalizeDetailBody(
+                        "Explore, talk, and delve. Use Y for Notebook, or Show Done to reveal finished quests.");
+                    detailObjectiveLabel.Text = string.Empty;
+                    SetPrimaryAction("Notebook  [Y]", OpenNotebookFromUtility);
+                    break;
+                case Tab.Town:
+                    detailTitleLabel.Text = "Town News";
+                    detailMetaLabel.Text = string.Empty;
+                    detailStageLabel.Text = string.Empty;
+                    detailBodyLabel.Text = NormalizeDetailBody(
+                        "Local town news and happenings appear when you visit a town and talk to locals. Dungeons and wilderness have no town board.");
+                    detailObjectiveLabel.Text = string.Empty;
+                    break;
+                case Tab.Contracts:
+                    detailTitleLabel.Text = "No active contracts";
+                    detailMetaLabel.Text = string.Empty;
+                    detailStageLabel.Text = string.Empty;
+                    detailBodyLabel.Text = NormalizeDetailBody(
+                        "No active contracts. Enter a town and press Y to open the Local Board.");
+                    detailObjectiveLabel.Text = "Accepted contracts appear here and stay trackable anywhere.";
+                    {
+                        string town;
+                        string region;
+                        int mapId;
+                        if (DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+                        {
+                            SetPrimaryAction("Local Board  [Y]", () => OpenLocalBoard(town, region, mapId));
+                        }
+                    }
+                    break;
+                default:
+                    detailTitleLabel.Text = "Nothing here";
+                    detailMetaLabel.Text = string.Empty;
+                    detailStageLabel.Text = string.Empty;
+                    detailBodyLabel.Text = NormalizeDetailBody("Select an entry on the left.");
+                    detailObjectiveLabel.Text = string.Empty;
+                    break;
+            }
             detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
 
@@ -2255,21 +2270,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         string GetJournalControllerPrompt()
         {
-            if (tab == Tab.Quests)
+            switch (tab)
             {
-                return ModernMenuStyle.GamepadPrompt(
-                    "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Notebook | B Close",
-                    "Tap row / Notebook   Finished   Close");
+                case Tab.Quests:
+                    return ModernMenuStyle.GamepadPrompt(
+                        "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Notebook | B Close",
+                        "Tap row   Finished   Close");
+                case Tab.Town:
+                    return ModernMenuStyle.GamepadPrompt(
+                        "D-Pad Select | LB/RB Tabs | B Close",
+                        "Tap row / tabs   Close");
+                case Tab.Contracts:
+                    return ModernMenuStyle.GamepadPrompt(
+                        "D-Pad Select | LB/RB Tabs | Y Local Board | B Close",
+                        "Tap row   Local Board   Close");
+                case Tab.Status:
+                    return ModernMenuStyle.GamepadPrompt(
+                        "D-Pad Select | LB/RB Tabs | B Close",
+                        "Tap row / tabs   Close");
+                default:
+                    return ModernMenuStyle.GamepadPrompt(
+                        "D-Pad Select | LB/RB Tabs | B Close",
+                        "Tap row / tabs   Close");
             }
-            if (tab == Tab.Contracts)
-            {
-                return ModernMenuStyle.GamepadPrompt(
-                    "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Local Board | B Close",
-                    "Tap row / Local Board   Close");
-            }
-            return ModernMenuStyle.GamepadPrompt(
-                "D-Pad Select | LB/RB Tabs | A Action | X Track | B Close",
-                "Tap row / tabs   Close");
         }
 
         #endregion
