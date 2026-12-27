@@ -60,11 +60,14 @@ namespace DaggerfallWorkshop
         const int skyNativeHeight = 220;        // Native image height
 
         // World-locked cylinder: radius only needs to sit inside the sky camera frustum.
+        // Keep well inside near/far so ±90° pitch never clips the dome against clip planes.
         const float skyCylinderRadius = 64f;
         // Classic 512×220 art covers roughly horizon → ~55° elevation when pitch=0 puts
         // the horizon on the view axis (matches legacy baseScrollY layout).
         const float skyBandPitchDegrees = 55f;
-        const int skyCylinderSegments = 64;
+        // Dense enough that polar rings stay round under Fold FOV; shader de-pinches UVs.
+        const int skyCylinderSegments = 96;
+        const int skyCylinderRings = 24;
         const string skyLayerName = "SkyLayer";
         const string skyShaderName = "Daggerfall/SkyCylinder";
 
@@ -282,9 +285,9 @@ namespace DaggerfallWorkshop
 
             myCamera.fieldOfView = mainCamera.fieldOfView;
             myCamera.aspect = mainCamera.aspect;
-            myCamera.nearClipPlane = Mathf.Min(mainCamera.nearClipPlane, 0.3f);
-            // Cylinder radius must stay inside the sky camera far plane.
-            myCamera.farClipPlane = Mathf.Max(mainCamera.farClipPlane, skyCylinderRadius * 2f);
+            // Dome sits at radius 64; keep generous near/far margins at every pitch.
+            myCamera.nearClipPlane = Mathf.Min(mainCamera.nearClipPlane, 0.15f);
+            myCamera.farClipPlane = Mathf.Max(mainCamera.farClipPlane, skyCylinderRadius * 3f);
             myCamera.transform.rotation = mainCamera.transform.rotation;
             myCamera.transform.position = mainCamera.transform.position;
         }
@@ -322,7 +325,7 @@ namespace DaggerfallWorkshop
                 skyDomeRoot.layer = skyLayer;
 
                 skyMeshFilter = skyDomeRoot.AddComponent<MeshFilter>();
-                skyMeshFilter.sharedMesh = BuildSkyCylinderMesh(skyCylinderRadius, skyCylinderSegments);
+                skyMeshFilter.sharedMesh = BuildSkyCylinderMesh(skyCylinderRadius, skyCylinderSegments, skyCylinderRings);
 
                 skyMeshRenderer = skyDomeRoot.AddComponent<MeshRenderer>();
                 skyMeshRenderer.sharedMaterial = skyMaterial;
@@ -337,24 +340,24 @@ namespace DaggerfallWorkshop
             SyncSkyMaterialParams();
         }
 
-        private static Mesh BuildSkyCylinderMesh(float radius, int segments)
+        private static Mesh BuildSkyCylinderMesh(float radius, int segments, int rings)
         {
-            // Closed capsule-ish shell: cylinder wall + shallow dome caps so looking
-            // straight up/down never shows a hole. Caps are solid (shader blends color).
+            // Full closed sphere-ish shell so ±90° pitch never shows a hole.
+            // Shader owns UVs from world direction; denser rings keep the zenith round.
             segments = Mathf.Max(16, segments);
-            int rings = 12; // vertical divisions including caps
+            rings = Mathf.Max(12, rings);
 
             var verts = new List<Vector3>((rings + 1) * (segments + 1));
             var tris = new List<int>(rings * segments * 6);
 
             for (int y = 0; y <= rings; y++)
             {
-                // Map rings from -90° to +90° elevation so the shell is a full sphere-ish dome.
+                // Map rings from -90° to +90° elevation so the shell is a full dome.
                 float elev = Mathf.Lerp(-Mathf.PI * 0.5f, Mathf.PI * 0.5f, y / (float)rings);
                 float yPos = Mathf.Sin(elev) * radius;
                 float ringR = Mathf.Cos(elev) * radius;
                 // Keep a tiny ring radius at poles to avoid degenerate tris.
-                ringR = Mathf.Max(ringR, radius * 0.001f);
+                ringR = Mathf.Max(ringR, radius * 0.0005f);
 
                 for (int x = 0; x <= segments; x++)
                 {
@@ -464,8 +467,12 @@ namespace DaggerfallWorkshop
             westTexture.filterMode = dfUnity.MaterialReader.SkyFilterMode;
             eastTexture.filterMode = dfUnity.MaterialReader.SkyFilterMode;
 
-            // Sample horizon / zenith from the pixels that will be uploaded (Unity bottom-left origin).
-            SampleSkyBandColors(westPixels, colors.imageSize.x, colors.imageSize.y, out horizonFogColor, out zenithColor);
+            // Sample horizon / zenith from both hemispheres so the shader zenith cap
+            // matches the full 360° upper sky (sun-side east vs cooler west, night, weather).
+            SampleSkyBandColors(westPixels, eastPixels, colors.imageSize.x, colors.imageSize.y,
+                out horizonFogColor, out zenithColor);
+            colors.horizonColor = horizonFogColor;
+            colors.zenithColor = zenithColor;
 
             // Compress sky textures
             if (dfUnity.MaterialReader.CompressSkyTextures)
@@ -485,8 +492,18 @@ namespace DaggerfallWorkshop
         /// <summary>
         /// Unity Color32 arrays are bottom-left origin. Bottom rows ≈ classic sky horizon;
         /// top rows ≈ zenith / clear sky. Averaging a few rows avoids single-texel noise.
+        /// Dual-hemisphere average keeps the zenith cap seamless across east/west art.
         /// </summary>
-        static void SampleSkyBandColors(Color32[] pixels, int width, int height, out Color horizon, out Color zenith)
+        static void SampleSkyBandColors(Color32[] west, Color32[] east, int width, int height, out Color horizon, out Color zenith)
+        {
+            Color hWest, zWest, hEast, zEast;
+            SampleSkyBandColorsSingle(west, width, height, out hWest, out zWest);
+            SampleSkyBandColorsSingle(east, width, height, out hEast, out zEast);
+            horizon = Color.Lerp(hWest, hEast, 0.5f);
+            zenith = Color.Lerp(zWest, zEast, 0.5f);
+        }
+
+        static void SampleSkyBandColorsSingle(Color32[] pixels, int width, int height, out Color horizon, out Color zenith)
         {
             horizon = AverageRows(pixels, width, height, 0, Mathf.Min(3, height));
             zenith = AverageRows(pixels, width, height, Mathf.Max(0, height - 3), height);
@@ -653,7 +670,8 @@ namespace DaggerfallWorkshop
 
         static void FillSkyBandColors(ref SkyColors colors)
         {
-            SampleSkyBandColors(colors.west, colors.imageSize.x, colors.imageSize.y, out Color horizon, out Color zenith);
+            SampleSkyBandColors(colors.west, colors.east, colors.imageSize.x, colors.imageSize.y,
+                out Color horizon, out Color zenith);
             colors.horizonColor = horizon;
             colors.zenithColor = zenith;
             // Preserve historic clearColor = west[0] semantics (horizon texel) for callers.
