@@ -91,18 +91,34 @@ Shader "Daggerfall/SkyCylinder"
                 return tex2Dlod(tex, float4(u, v, 0, lod));
             }
 
-            // 4-tap azimuth average of a constant-V ring (kills polar pinch).
+            // 8-tap azimuth average of a constant-V ring (kills polar pinch).
             fixed4 SampleAzimuthAverage(sampler2D tex, float4 texelSize, float v, float lod, float inset)
             {
-                float u0 = lerp(inset, 1.0 - inset, 0.125);
-                float u1 = lerp(inset, 1.0 - inset, 0.375);
-                float u2 = lerp(inset, 1.0 - inset, 0.625);
-                float u3 = lerp(inset, 1.0 - inset, 0.875);
-                fixed4 avg = SampleHemisphereLod(tex, texelSize, u0, v, lod);
-                avg += SampleHemisphereLod(tex, texelSize, u1, v, lod);
-                avg += SampleHemisphereLod(tex, texelSize, u2, v, lod);
-                avg += SampleHemisphereLod(tex, texelSize, u3, v, lod);
-                return avg * 0.25;
+                fixed4 avg = 0;
+                // Equal spacing across the hemisphere U range (inset..1-inset).
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.0625), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.1875), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.3125), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.4375), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.5625), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.6875), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.8125), v, lod);
+                avg += SampleHemisphereLod(tex, texelSize, lerp(inset, 1.0 - inset, 0.9375), v, lod);
+                return avg * 0.125;
+            }
+
+            // Multi-row azimuth average: blur vertically a few texels so a hard
+            // cloud-band edge never forms a bright polar ring under de-pinch.
+            fixed4 SampleSmoothRing(sampler2D tex, float4 texelSize, float v, float lod, float inset)
+            {
+                float dv = max(texelSize.y, 1e-4) * 2.0;
+                float v0 = saturate(v);
+                float v1 = saturate(v - dv);
+                float v2 = saturate(v - dv * 2.0);
+                fixed4 avg = SampleAzimuthAverage(tex, texelSize, v0, lod, inset);
+                avg += SampleAzimuthAverage(tex, texelSize, v1, lod + 0.25, inset);
+                avg += SampleAzimuthAverage(tex, texelSize, v2, lod + 0.5, inset);
+                return avg * (1.0 / 3.0);
             }
 
             fixed4 SampleHemisphere(sampler2D tex, float4 texelSize, float u, float pitch, float band, float inset)
@@ -120,30 +136,29 @@ Shader "Daggerfall/SkyCylinder"
                     // Inside the classic panorama band: sample normally.
                     col = SampleHemisphereLod(tex, texelSize, u, v, lod);
 
-                    // Above the band: hold the top row, then blend to zenith.
+                    // Above the band: hold the top row (azimuth still varies —
+                    // de-pinch below replaces this before spokes show).
                     if (pitch > band)
                     {
-                        fixed4 topU = SampleHemisphereLod(tex, texelSize, u, vTop, lod);
-                        col = topU;
+                        col = SampleHemisphereLod(tex, texelSize, u, vTop, lod);
                     }
 
-                    // Zenith de-pinch: as elevation rises, fade azimuth variation
-                    // toward a multi-tap polar average, then the CPU zenith color.
-                    // Starts ~40° elev so looking up never shows radial spokes;
-                    // full cap near ±90°. Works for day/night/weather textures.
+                    // Zenith de-pinch for EVERY sky texture (day/night/weather):
+                    // Start fading azimuth-dependent streaks near the top of the
+                    // panorama band (~29°), fully smooth by ~61°, then hold a
+                    // solid dual-hemisphere zenith cap from ~62° to 90° so looking
+                    // straight up never shows UV-converging cloud spokes.
                     float elev01 = saturate(pitch / UNITY_HALF_PI);
-                    float pinch = smoothstep(0.42, 0.88, elev01); // ~38° → ~79°
+                    float pinch = smoothstep(0.32, 0.68, elev01); // ~29° → ~61°
                     if (pinch > 1e-4)
                     {
-                        // Average the ring at the current V (or top when above band).
                         float vRing = (pitch > band) ? vTop : v;
-                        fixed4 ringAvg = SampleAzimuthAverage(tex, texelSize, vRing, lod + 0.5, inset);
-                        fixed4 topAvg = SampleAzimuthAverage(tex, texelSize, vTop, lod + 0.5, inset);
+                        fixed4 ringAvg = SampleSmoothRing(tex, texelSize, vRing, lod + 0.5, inset);
+                        fixed4 topAvg = SampleSmoothRing(tex, texelSize, vTop, lod + 0.75, inset);
 
-                        // Prefer ring average while still in-band; morph to top average
-                        // then solid zenith so the pole is a seamless color cap.
-                        float toTop = smoothstep(0.55, 0.92, elev01);
-                        float toSolid = smoothstep(0.82, 0.995, elev01);
+                        // Morph ring → top average → solid zenith well before the pole.
+                        float toTop = smoothstep(0.40, 0.62, elev01);
+                        float toSolid = smoothstep(0.55, 0.78, elev01); // full cap by ~70°
                         fixed4 depinched = lerp(ringAvg, topAvg, toTop);
                         depinched = lerp(depinched, _ZenithColor, toSolid);
                         col = lerp(col, depinched, pinch);
@@ -157,7 +172,7 @@ Shader "Daggerfall/SkyCylinder"
                     t = t * t * (3.0 - 2.0 * t);
                     // Also kill azimuth variation looking straight down.
                     float nadir = smoothstep(0.35, 0.95, saturate((-pitch) / UNITY_HALF_PI));
-                    fixed4 botAvg = SampleAzimuthAverage(tex, texelSize, vBot, lod + 0.5, inset);
+                    fixed4 botAvg = SampleSmoothRing(tex, texelSize, vBot, lod + 0.5, inset);
                     bot = lerp(bot, botAvg, nadir);
                     col = lerp(bot, _HorizonColor, max(t, nadir * 0.85));
                 }
@@ -200,7 +215,12 @@ Shader "Daggerfall/SkyCylinder"
                 float seam = max(seam0, seamPi);
                 // Widen the blend slightly at high elevation where U compresses.
                 float elev01 = saturate(abs(pitch) / UNITY_HALF_PI);
-                seam = saturate(seam + elev01 * 0.25);
+                seam = saturate(seam + elev01 * 0.35);
+
+                // Above ~61° both hemispheres are already solid/_averaged — just
+                // average them so the east/west zenith colors meet seamlessly.
+                float polarMerge = smoothstep(0.55, 0.72, elev01);
+                seam = saturate(seam + polarMerge);
 
                 fixed4 hemi = (yaw >= 0.0) ? westCol : eastCol;
                 fixed4 texCol = lerp(hemi, 0.5 * (westCol + eastCol), seam);
