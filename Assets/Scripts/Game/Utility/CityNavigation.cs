@@ -53,6 +53,9 @@ namespace DaggerfallWorkshop.Game.Utility
         int interiorTileCount;
 
         DaggerfallLocation dfLocation;
+        Terrain cachedLocationTerrain;
+        int cachedTerrainMapPixelX = int.MinValue;
+        int cachedTerrainMapPixelY = int.MinValue;
 
         #endregion
 
@@ -451,17 +454,37 @@ namespace DaggerfallWorkshop.Game.Utility
             // Attempt to refine Y by sampling terrain at this map pixel position
             if (refineY)
             {
-                GameObject terrainObject = GameManager.Instance.StreamingWorld.GetTerrainFromPixel(dfLocation.Summary.MapPixelX, dfLocation.Summary.MapPixelY);
-                if (terrainObject)
+                Terrain terrain = GetCachedLocationTerrain();
+                if (terrain)
                 {
-                    // Sample actual terrain height at this scene position for Y and adjust for world compensation
-                    Terrain terrain = terrainObject.GetComponent<Terrain>();
                     float height = terrain.SampleHeight(result);
                     result.y = height + GameManager.Instance.StreamingWorld.WorldCompensation.y;
                 }
             }
 
             return result;
+        }
+
+        Terrain GetCachedLocationTerrain()
+        {
+            int mapX = dfLocation.Summary.MapPixelX;
+            int mapY = dfLocation.Summary.MapPixelY;
+            if (cachedLocationTerrain != null
+                && cachedTerrainMapPixelX == mapX
+                && cachedTerrainMapPixelY == mapY)
+            {
+                return cachedLocationTerrain;
+            }
+
+            cachedLocationTerrain = null;
+            cachedTerrainMapPixelX = mapX;
+            cachedTerrainMapPixelY = mapY;
+
+            GameObject terrainObject = GameManager.Instance.StreamingWorld.GetTerrainFromPixel(mapX, mapY);
+            if (terrainObject)
+                cachedLocationTerrain = terrainObject.GetComponent<Terrain>();
+
+            return cachedLocationTerrain;
         }
 
         /// <summary>

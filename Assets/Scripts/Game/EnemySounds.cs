@@ -108,7 +108,7 @@ namespace DaggerfallWorkshop.Game
                     return;
 
                 // Play attack sound only about half the time
-                if (Random.value > 0.5f)
+                if (Random.value > 0.5f && attackClip != null)
                     dfAudioSource.AudioSource.PlayOneShot(attackClip, volumeScale * DaggerfallUnity.Settings.SoundVolume);
             }
         }
@@ -211,9 +211,14 @@ namespace DaggerfallWorkshop.Game
 
             // Random chance favors bark sound
             if (Random.value > 0.8f)
-                dfAudioSource.AudioSource.PlayOneShot(moveClip, volumeScale * DaggerfallUnity.Settings.SoundVolume);
-            else
+            {
+                if (moveClip != null)
+                    dfAudioSource.AudioSource.PlayOneShot(moveClip, volumeScale * DaggerfallUnity.Settings.SoundVolume);
+            }
+            else if (barkClip != null)
+            {
                 dfAudioSource.AudioSource.PlayOneShot(barkClip, volumeScale * DaggerfallUnity.Settings.SoundVolume);
+            }
         }
 
         private bool IgnoreHumanSounds()

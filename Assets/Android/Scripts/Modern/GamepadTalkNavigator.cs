@@ -20,11 +20,14 @@ namespace DaggerfallWorkshop.Game
         const float StickDeadzone = 0.55f;
         const float StickRepeatDelay = 0.28f;
         const float StickRepeatRate = 0.11f;
-        const string FooterHints = "D-Pad Navigate  |  A Ask  |  LB/RB Category  |  Y Tone  |  B Leave";
+        const string FooterHints = "D-Pad Navigate  |  A Ask  |  X Logbook  |  LB/RB Topics  |  Y Tone  |  B Goodbye";
+        const string FooterHintsFollowUp = "D-Pad Reply  |  A Ask  |  Left Topics  |  X Logbook  |  B Goodbye";
         const string TouchFooterHints = "Tap topic  |  Ask  |  Category  |  Tone  |  Leave";
 
         float nextNavTime;
         int heldDy;
+        int heldDx;
+        float nextHorizNavTime;
         int categoryMode;
         bool bound;
 
@@ -95,9 +98,10 @@ namespace DaggerfallWorkshop.Game
             GamepadMapInput.SuppressVirtualCursor();
 
             talk.GamepadApplyGoldHighlight();
-            talk.GamepadSetHints(FooterHints);
+            talk.GamepadSetHints(talk.GamepadFocusOnConversationFollowUps ? FooterHintsFollowUp : FooterHints);
 
             HandleTopicNavigate(talk);
+            HandleColumnNavigate(talk);
             HandleActions(talk);
         }
 
@@ -140,6 +144,51 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        void HandleColumnNavigate(DaggerfallTalkWindow talk)
+        {
+            int dx = 0;
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft)) dx = -1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight)) dx = 1;
+
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            int sdx = 0;
+            if (stick.x <= -StickDeadzone) sdx = -1;
+            else if (stick.x >= StickDeadzone) sdx = 1;
+
+            float now = Time.unscaledTime;
+            if (sdx != 0)
+            {
+                if (sdx != heldDx)
+                {
+                    heldDx = sdx;
+                    nextHorizNavTime = now + StickRepeatDelay;
+                    if (dx == 0) dx = sdx;
+                }
+                else if (now >= nextHorizNavTime)
+                {
+                    nextHorizNavTime = now + StickRepeatRate;
+                    if (dx == 0) dx = sdx;
+                }
+            }
+            else
+            {
+                heldDx = 0;
+            }
+
+            if (dx < 0)
+            {
+                // Left → browse general topics on the left-hand panel.
+                if (talk.GamepadFocusOnConversationFollowUps)
+                    talk.GamepadSetFocusColumn(false);
+            }
+            else if (dx > 0)
+            {
+                // Right → jump to contextual follow-ups under the NPC reply when available.
+                if (talk.GamepadHasConversationFollowUps && !talk.GamepadFocusOnConversationFollowUps)
+                    talk.GamepadSetFocusColumn(true);
+            }
+        }
+
         void HandleActions(DaggerfallTalkWindow talk)
         {
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
@@ -161,6 +210,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+            {
+                talk.GamepadCopySelectedToLogbook();
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                return;
+            }
+
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
                 talk.GamepadCycleTone();
@@ -170,7 +226,8 @@ namespace DaggerfallWorkshop.Game
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
-                talk.GamepadLeaveOrBack();
+                // Spec: B = Goodbye / Close — always close cleanly (no child-list trap).
+                talk.GamepadGoodbye();
                 if (InputManager.Instance != null)
                     InputManager.Instance.ConsumeBackButton();
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
@@ -189,7 +246,7 @@ namespace DaggerfallWorkshop.Game
             if (touch)
                 talk.GamepadSetHints(TouchFooterHints);
             else if (AndroidXboxGamepadAdapter.IsGamepadConnected || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
-                talk.GamepadSetHints(FooterHints);
+                talk.GamepadSetHints(talk.GamepadFocusOnConversationFollowUps ? FooterHintsFollowUp : FooterHints);
         }
     }
 }

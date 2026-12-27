@@ -972,8 +972,9 @@ namespace DaggerfallWorkshop.Game
 
         public void PlayOneShot(AudioClip clip)
         {
-            if (audioSource)
-                audioSource.PlayOneShot(clip, DaggerfallUnity.Settings.SoundVolume);
+            if (clip == null || !audioSource)
+                return;
+            audioSource.PlayOneShot(clip, DaggerfallUnity.Settings.SoundVolume);
         }
 
         public void PlayOneShot(SoundClips clip)

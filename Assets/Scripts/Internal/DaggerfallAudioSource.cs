@@ -122,6 +122,8 @@ namespace DaggerfallWorkshop
                 PreviewID = (int)dfUnity.SoundReader.GetSoundID(PreviewIndex);
                 PreviewClip = (SoundClips)PreviewIndex;
                 AudioClip clip = dfUnity.SoundReader.GetAudioClip(PreviewIndex);
+                if (clip == null)
+                    return;
                 audioSource.PlayOneShotWhenReady(clip, 1.0f);
             }
         }

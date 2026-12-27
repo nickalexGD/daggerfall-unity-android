@@ -14,9 +14,14 @@ namespace UnityEngine
 
         public static void PlayWhenReady(this AudioSource audioSource, AudioClip audioClip, float volumeScale)
         {
+            if (audioClip == null || audioSource == null)
+                return;
+
             DaggerfallUnity.Instance.StartCoroutine(WhenClipReadyCoroutine(audioClip, audioLoopMaxDelay,
                 clip =>
                 {
+                    if (clip == null || audioSource == null)
+                        return;
                     audioSource.clip = clip;
                     audioSource.volume = volumeScale * DaggerfallUnity.Settings.SoundVolume;
                     audioSource.Play();
@@ -25,9 +30,14 @@ namespace UnityEngine
 
         public static void PlayOneShotWhenReady(this AudioSource audioSource, AudioClip audioClip, float volumeScale)
         {
+            if (audioClip == null || audioSource == null)
+                return;
+
             DaggerfallUnity.Instance.StartCoroutine(WhenClipReadyCoroutine(audioClip, audioClipMaxDelay,
                 clip =>
                 {
+                    if (clip == null || audioSource == null)
+                        return;
                     audioSource.volume = volumeScale * DaggerfallUnity.Settings.SoundVolume;
                     audioSource.PlayOneShot(clip);
                 }));
@@ -35,12 +45,23 @@ namespace UnityEngine
 
         public static void PlayClipAtPointWhenReady(AudioClip audioClip, Vector3 position, float volumeScale)
         {
+            if (audioClip == null)
+                return;
+
             DaggerfallUnity.Instance.StartCoroutine(WhenClipReadyCoroutine(audioClip, audioClipMaxDelay,
-                clip => AudioSource.PlayClipAtPoint(clip, position, volumeScale * DaggerfallUnity.Settings.SoundVolume)));
+                clip =>
+                {
+                    if (clip == null)
+                        return;
+                    AudioSource.PlayClipAtPoint(clip, position, volumeScale * DaggerfallUnity.Settings.SoundVolume);
+                }));
         }
 
         private static IEnumerator WhenClipReadyCoroutine(AudioClip audioClip, float maxDelay, Action<AudioClip> clipHandler)
         {
+            if (audioClip == null || clipHandler == null)
+                yield break;
+
             float loadWaitTimer = 0f;
             while (audioClip.loadState == AudioDataLoadState.Unloaded ||
                    audioClip.loadState == AudioDataLoadState.Loading)

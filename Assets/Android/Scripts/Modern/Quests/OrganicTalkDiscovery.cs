@@ -51,12 +51,105 @@ namespace DaggerfallWorkshop.Game
             get { return !string.IsNullOrEmpty(pendingFollowUpArcId); }
         }
 
+        /// <summary>True when accept/decline choice topics are active after a lead.</summary>
+        public static bool HasActiveChoices
+        {
+            get { return choiceTopicsActive && !string.IsNullOrEmpty(pendingFollowUpArcId); }
+        }
+
         public static void OnTalkClosed()
         {
             conversationKey = string.Empty;
             pendingFollowUpArcId = string.Empty;
             choiceTopicsActive = false;
             leadWovenThisConversation = false;
+        }
+
+        /// <summary>
+        /// Exact Grok Bot player spoken lines for "Have we met?" / "How do you know me?" and "Any news?".
+        /// Also returns the topic caption for modern lead/accept/decline follow-ups.
+        /// Returns null when the topic should use vanilla question text.
+        /// </summary>
+        public static string TryGetModernQuestionText(TalkManager.ListItem listItem, DaggerfallTalkWindow.TalkTone talkTone)
+        {
+            if (listItem == null)
+                return null;
+
+            if (!string.IsNullOrEmpty(listItem.key))
+            {
+                if (listItem.key == HowKnowMeKey)
+                    return GetHowKnowMeQuestion(talkTone, listItem.caption);
+
+                if (listItem.key.StartsWith(LeadKeyPrefix)
+                    || listItem.key.StartsWith(AcceptKeyPrefix)
+                    || listItem.key.StartsWith(DeclineKeyPrefix))
+                {
+                    return string.IsNullOrEmpty(listItem.caption) ? null : listItem.caption;
+                }
+            }
+
+            if (listItem.questionType == TalkManager.QuestionType.News)
+                return GetAnyNewsQuestion(talkTone);
+
+            return null;
+        }
+
+        /// <summary>Active modern follow-up / choice topics for the right-hand conversation panel.</summary>
+        public static List<TalkManager.ListItem> GetActiveFollowUpTopics()
+        {
+            List<TalkManager.ListItem> result = new List<TalkManager.ListItem>(4);
+            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
+                return result;
+
+            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
+            for (int i = 0; i < list.Count; i++)
+            {
+                TalkManager.ListItem item = list[i];
+                if (item == null || string.IsNullOrEmpty(item.key))
+                    continue;
+                if (item.key.StartsWith(LeadKeyPrefix)
+                    || item.key.StartsWith(AcceptKeyPrefix)
+                    || item.key.StartsWith(DeclineKeyPrefix))
+                {
+                    result.Add(item);
+                }
+            }
+            return result;
+        }
+
+        static string GetHowKnowMeQuestion(DaggerfallTalkWindow.TalkTone talkTone, string caption)
+        {
+            bool howKnowMe = !string.IsNullOrEmpty(caption)
+                && caption.IndexOf("know me", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+            bool useAlt = ((uint)seed & 1u) == 1u;
+
+            switch (talkTone)
+            {
+                case DaggerfallTalkWindow.TalkTone.Polite:
+                    if (howKnowMe || useAlt)
+                        return "Do you know who I am?";
+                    return "Forgive me, friend - have we met before?";
+                case DaggerfallTalkWindow.TalkTone.Blunt:
+                    return useAlt ? "Have we crossed paths before?" : "Do I know you?";
+                default:
+                    if (howKnowMe || useAlt)
+                        return "You seem to know my face. Have we met?";
+                    return "Have we met somewhere before?";
+            }
+        }
+
+        static string GetAnyNewsQuestion(DaggerfallTalkWindow.TalkTone talkTone)
+        {
+            switch (talkTone)
+            {
+                case DaggerfallTalkWindow.TalkTone.Polite:
+                    return "Might I ask what news is going around town?";
+                case DaggerfallTalkWindow.TalkTone.Blunt:
+                    return "Any news worth hearing?";
+                default:
+                    return "What's the word around town lately?";
+            }
         }
 
         public static void EnsureConversationBound()
