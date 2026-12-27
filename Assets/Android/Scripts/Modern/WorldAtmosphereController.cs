@@ -313,9 +313,15 @@ namespace DaggerfallWorkshop.Game
                     color = Color.Lerp(color, new Color(0.35f, 0.38f, 0.45f), 0.5f);
                     break;
                 case WeatherType.Fog:
-                    mode = FogMode.Exponential;
-                    density = Mathf.Max(0.035f, density * 8f);
-                    color = Color.Lerp(color, new Color(0.6f, 0.62f, 0.65f), 0.5f);
+                    // ExponentialSquared eases into the sky dome without a hard horizon slab.
+                    // Bright grey tint is daytime-only — at night it fought the dark sky band.
+                    mode = FogMode.ExponentialSquared;
+                    density = Mathf.Max(0.012f, density * 5.5f);
+                    {
+                        float dayFogGrey = 1f - GetSmoothNightAmount();
+                        if (dayFogGrey > 0.05f)
+                            color = Color.Lerp(color, new Color(0.55f, 0.58f, 0.62f), 0.45f * dayFogGrey);
+                    }
                     break;
                 case WeatherType.Snow:
                     mode = FogMode.Exponential;
@@ -363,9 +369,9 @@ namespace DaggerfallWorkshop.Game
 
         static Color ResolveNightFogTarget(WeatherType weather)
         {
-            const float maxSafeChannel = 0.20f;
-            Color fallback = new Color(0.02f, 0.03f, 0.08f, 1f);
-            Color nightCap = new Color(0.07f, 0.08f, 0.14f, 1f);
+            // Match the live sky HORIZON band (not a capped night-blue that sits darker/lighter
+            // than the panorama rim). Capping below the sky created the harsh brown→fog seam.
+            Color fallback = new Color(0.04f, 0.05f, 0.09f, 1f);
 
             DaggerfallSky sky = null;
             WeatherManager weatherManager = GameManager.Instance != null
@@ -379,27 +385,27 @@ namespace DaggerfallWorkshop.Game
             Color nightTarget = fallback;
             if (sky != null)
             {
-                Color clear = sky.CameraClearColor;
-                clear.a = 1f;
-                float maxChannel = Mathf.Max(clear.r, Mathf.Max(clear.g, clear.b));
-                if (maxChannel <= maxSafeChannel)
-                    nightTarget = clear;
+                // Prefer averaged horizon rows from the 3D sky textures.
+                Color horizon = sky.HorizonFogColor;
+                if (horizon.a <= 0f || (horizon.r + horizon.g + horizon.b) < 0.001f)
+                    horizon = sky.CameraClearColor;
+                horizon.a = 1f;
+
+                float maxChannel = Mathf.Max(horizon.r, Mathf.Max(horizon.g, horizon.b));
+                // Accept any plausible night/dusk horizon (sky art, not daytime mid-greys).
+                if (maxChannel > 0.001f && maxChannel <= 0.55f)
+                    nightTarget = horizon;
             }
 
-            // Never allow night fog brighter than a dim night-blue cap
-            nightTarget.r = Mathf.Min(nightTarget.r, nightCap.r);
-            nightTarget.g = Mathf.Min(nightTarget.g, nightCap.g);
-            nightTarget.b = Mathf.Min(nightTarget.b, nightCap.b);
             nightTarget.a = 1f;
 
-            // Tiny atmospheric haze for snow/fog at night — still well below mountain silhouette (~0.082)
+            // Fog/snow: tiny lift so particles/terrain don't silhouette harsher than the dome,
+            // but stay locked to the sky hue — do not clamp below the horizon sample.
             if (weather == WeatherType.Snow || weather == WeatherType.Fog)
             {
-                const float silhouetteSafe = 0.07f;
-                nightTarget += new Color(0.015f, 0.018f, 0.025f, 0f);
-                nightTarget.r = Mathf.Min(nightTarget.r, silhouetteSafe);
-                nightTarget.g = Mathf.Min(nightTarget.g, silhouetteSafe);
-                nightTarget.b = Mathf.Min(nightTarget.b, silhouetteSafe);
+                nightTarget.r = Mathf.Clamp01(nightTarget.r + 0.01f);
+                nightTarget.g = Mathf.Clamp01(nightTarget.g + 0.012f);
+                nightTarget.b = Mathf.Clamp01(nightTarget.b + 0.015f);
             }
 
             return nightTarget;

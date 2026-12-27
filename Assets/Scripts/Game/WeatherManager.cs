@@ -71,7 +71,9 @@ namespace DaggerfallWorkshop.Game
         public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.Linear, density = 0.0f, startDistance = 0, endDistance = 2400, excludeSkybox = true };
         public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.003f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         public FogSettings SnowyFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.005f, startDistance = 0, endDistance = 0, excludeSkybox = true };
-        public FogSettings HeavyFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.05f, startDistance = 0, endDistance = 0, excludeSkybox = false };
+        // ExponentialSquared + excludeSkybox keeps dense fog from painting a hard band over the
+        // 3D sky dome while still thickening mid-distance terrain into the horizon color.
+        public FogSettings HeavyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.02f, startDistance = 0, endDistance = 0, excludeSkybox = true };
 
         public FogSettings InteriorFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.001f, startDistance = 0, endDistance = 0, excludeSkybox = false };
         public FogSettings DungeonFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.005f, startDistance = 0, endDistance = 0, excludeSkybox = false };
