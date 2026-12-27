@@ -148,7 +148,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 36), string.Empty, detailPanel);
             detailBodyLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
             detailBodyLabel.ShadowColor = Color.clear;
-            detailBodyLabel.TextScale = 0.68f;
+            // Larger body text; LayoutDetailLabels scales wrapped height from TextHeight.
+            detailBodyLabel.TextScale = 0.84f;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             detailBodyLabel.MaxWidth = detailWrapWidth;
@@ -564,12 +565,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < listButtons.Count; i++)
             {
                 bool on = i == focusIndex;
+                // High-contrast selected row: dark-amber fill + bright gold border + warm off-white text.
                 listButtons[i].Outline.Color = on
-                    ? new Color(1f, 0.82f, 0.28f, 0.95f)
+                    ? new Color(0.88f, 0.72f, 0.34f, 1.0f)
                     : new Color(0.45f, 0.5f, 0.55f, 0.7f);
                 listButtons[i].BackgroundColor = on
-                    ? new Color(0.85f, 0.65f, 0.15f, 0.28f)
+                    ? new Color(0.24f, 0.19f, 0.08f, 0.96f)
                     : new Color(0.1f, 0.12f, 0.18f, 0.92f);
+                listButtons[i].Label.TextColor = on
+                    ? new Color(0.99f, 0.96f, 0.88f, 1.0f)
+                    : new Color(0.95f, 0.93f, 0.85f);
             }
             for (int i = 0; i < actionButtons.Count; i++)
             {

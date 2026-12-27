@@ -68,7 +68,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.97f);
         static readonly Color ColumnBg = new Color(0.07f, 0.08f, 0.11f, 0.96f);
         static readonly Color RowBg = new Color(0.1f, 0.11f, 0.15f, 0.95f);
-        static readonly Color RowFocus = new Color(0.85f, 0.65f, 0.15f, 0.28f);
+        // Selected row: rich dark-amber fill + crisp gold border (never pale yellow wash).
+        static readonly Color RowFocus = new Color(0.24f, 0.19f, 0.08f, 0.96f);
+        static readonly Color RowFocusBorder = new Color(0.88f, 0.72f, 0.34f, 1.0f);
+        static readonly Color RowFocusText = new Color(0.99f, 0.96f, 0.88f, 1.0f);
+        static readonly Color RowIdleBorder = new Color(0.45f, 0.5f, 0.55f, 0.7f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
         static readonly Color GoldSoft = new Color(0.98f, 0.9f, 0.55f, 1f);
         static readonly Color ReadyGold = new Color(1f, 0.84f, 0.28f, 1f);
@@ -119,6 +123,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Button finishedToggleBtn;
         System.Action primaryAction;
         System.Action secondaryAction;
+        bool secondaryIsTrackAction;
+        bool primaryIsLocalBoardAction;
 
         Panel controllerLegendBar;
         Panel controllerLegendAccent;
@@ -387,61 +393,142 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void LayoutDetailLabels(float rightW, float panelH)
         {
-            float btnY = panelH - 18f;
-            float statusH = 10f;
-            float statusY = btnY - statusH - 2f;
-            float objH = 20f;
-            float objY = statusY - objH - 2f;
-            float stageH = 11f;
-            float stageY = 30f;
-            float bodyY = 44f;
-            float bodyH = Mathf.Max(12f, objY - bodyY - 2f);
+            RelayoutDetailContent(rightW, panelH);
+        }
+
+        /// <summary>
+        /// Stack detail sections from measured wrapped text heights so Objective / Status / Body
+        /// never overlap — generous breathing room on Fold 8 right pane.
+        /// </summary>
+        void RelayoutDetailContent(float rightW = -1f, float panelH = -1f)
+        {
+            if (detailPanel == null)
+                return;
+            if (rightW <= 0f)
+                rightW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
+            if (panelH <= 0f)
+                panelH = detailPanelH > 0f ? detailPanelH : detailPanel.Size.y;
+
+            const float sectionGap = 6f;
+            const float minBodyH = 12f;
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
-            float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
+            float contentW = rightW - DetailPadX * 2f;
+            float btnW = (contentW - 4f) * 0.5f;
+            float btnY = panelH - 18f;
 
             if (primaryActionBtn != null)
                 primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
             if (secondaryActionBtn != null)
                 secondaryActionBtn.Position = new Vector2(DetailPadX + 4f + btnW, btnY);
 
-            if (detailStatusLine != null)
-            {
-                detailStatusLine.Position = new Vector2(DetailPadX, statusY);
-                detailStatusLine.Size = new Vector2(rightW - DetailPadX * 2f, statusH);
-                detailStatusLine.MaxWidth = wrapW;
-            }
-            if (detailObjectiveLabel != null)
-            {
-                detailObjectiveLabel.Position = new Vector2(DetailPadX, objY);
-                detailObjectiveLabel.Size = new Vector2(rightW - DetailPadX * 2f, objH);
-                detailObjectiveLabel.MaxWidth = wrapW;
-            }
-            if (detailBodyLabel != null)
-            {
-                detailBodyLabel.Position = new Vector2(DetailPadX, bodyY);
-                detailBodyLabel.Size = new Vector2(rightW - DetailPadX * 2f, bodyH);
-                detailBodyLabel.MaxWidth = wrapW;
-                detailBodyLabel.WrapText = true;
-                detailBodyLabel.WrapWords = true;
-            }
-            if (detailStageLabel != null)
-            {
-                detailStageLabel.Position = new Vector2(DetailPadX, stageY);
-                detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, stageH);
-                detailStageLabel.MaxWidth = wrapW;
-            }
+            // Top stack: title → meta → stage
+            float y = 4f;
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.Position = new Vector2(DetailPadX, 4f);
-                detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 14f);
+                detailTitleLabel.Position = new Vector2(DetailPadX, y);
                 detailTitleLabel.MaxWidth = wrapW;
+                detailTitleLabel.WrapText = true;
+                detailTitleLabel.WrapWords = true;
+                detailTitleLabel.RefreshLayout();
+                float h = Mathf.Max(12f, detailTitleLabel.TextHeight);
+                detailTitleLabel.Size = new Vector2(contentW, h);
+                y += h + 3f;
             }
             if (detailMetaLabel != null)
             {
-                detailMetaLabel.Position = new Vector2(DetailPadX, 18f);
-                detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10f);
+                detailMetaLabel.Position = new Vector2(DetailPadX, y);
                 detailMetaLabel.MaxWidth = wrapW;
+                detailMetaLabel.RefreshLayout();
+                float h = Mathf.Max(9f, detailMetaLabel.TextHeight);
+                detailMetaLabel.Size = new Vector2(contentW, h);
+                y += h + 3f;
             }
+            if (detailStageLabel != null)
+            {
+                bool hasStage = !string.IsNullOrEmpty(detailStageLabel.Text);
+                detailStageLabel.Enabled = hasStage;
+                if (hasStage)
+                {
+                    detailStageLabel.Position = new Vector2(DetailPadX, y);
+                    detailStageLabel.MaxWidth = wrapW;
+                    detailStageLabel.WrapText = true;
+                    detailStageLabel.WrapWords = true;
+                    detailStageLabel.RefreshLayout();
+                    float h = Mathf.Max(10f, detailStageLabel.TextHeight);
+                    detailStageLabel.Size = new Vector2(contentW, h);
+                    y += h + sectionGap;
+                }
+            }
+
+            float topAfterHeader = y;
+
+            // Bottom stack (upward): status then objective, with generous gaps.
+            float bottomY = btnY - 3f;
+            if (detailStatusLine != null)
+            {
+                bool hasStatus = !string.IsNullOrEmpty(detailStatusLine.Text);
+                detailStatusLine.Enabled = hasStatus;
+                if (hasStatus)
+                {
+                    detailStatusLine.MaxWidth = wrapW;
+                    detailStatusLine.WrapText = true;
+                    detailStatusLine.WrapWords = true;
+                    detailStatusLine.RefreshLayout();
+                    float statusH = Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
+                    bottomY -= statusH;
+                    detailStatusLine.Position = new Vector2(DetailPadX, bottomY);
+                    detailStatusLine.Size = new Vector2(contentW, statusH);
+                    bottomY -= sectionGap;
+                }
+            }
+            if (detailObjectiveLabel != null)
+            {
+                bool hasObj = !string.IsNullOrEmpty(detailObjectiveLabel.Text);
+                detailObjectiveLabel.Enabled = hasObj;
+                if (hasObj)
+                {
+                    // Scrub accidental newlines — TextLabel ignores them; keep one wrapped block.
+                    detailObjectiveLabel.Text = NormalizeDetailBody(detailObjectiveLabel.Text);
+                    detailObjectiveLabel.MaxWidth = wrapW;
+                    detailObjectiveLabel.WrapText = true;
+                    detailObjectiveLabel.WrapWords = true;
+                    detailObjectiveLabel.RefreshLayout();
+                    float objH = Mathf.Max(14f, detailObjectiveLabel.TextHeight + 4f);
+                    bottomY -= objH;
+                    detailObjectiveLabel.Position = new Vector2(DetailPadX, bottomY);
+                    detailObjectiveLabel.Size = new Vector2(contentW, objH);
+                    bottomY -= sectionGap;
+                }
+            }
+
+            // Body fills the remaining middle band.
+            if (detailBodyLabel != null && detailBodyLabel.Enabled)
+            {
+                float bodyY = topAfterHeader;
+                float bodyH = Mathf.Max(minBodyH, bottomY - bodyY);
+                detailBodyLabel.Position = new Vector2(DetailPadX, bodyY);
+                detailBodyLabel.Size = new Vector2(contentW, bodyH);
+                detailBodyLabel.MaxWidth = wrapW;
+                detailBodyLabel.WrapText = true;
+                detailBodyLabel.WrapWords = true;
+                detailBodyLabel.RefreshLayout();
+            }
+        }
+
+        static bool IsControllerUiActive()
+        {
+            return GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+        }
+
+        void ApplyInlineActionVisibility()
+        {
+            bool controller = IsControllerUiActive();
+            // Track / Local Board prompts already live on the bottom controller bar.
+            if (secondaryActionBtn != null && secondaryIsTrackAction && secondaryAction != null)
+                secondaryActionBtn.Enabled = !controller;
+            if (primaryActionBtn != null && primaryIsLocalBoardAction && primaryAction != null)
+                primaryActionBtn.Enabled = !controller;
         }
 
         /// <summary>
@@ -486,6 +573,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Update();
             EnsureControllerLegend();
             ApplyControllerLegendLayout();
+            ApplyInlineActionVisibility();
             RefreshFooter();
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
@@ -925,6 +1013,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     uiManager.PushWindow(journal);
                 }
             });
+            RelayoutDetailContent();
         }
 
         void ShowUnifiedDetail(UnifiedRow row)
@@ -953,6 +1042,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBodyLabel.Text = NormalizeDetailBody(TokensToPlainText(finishedVanillaQuests[row.FinishedNotebookIndex]));
                 detailObjectiveLabel.Text = string.Empty;
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
+                RelayoutDetailContent();
                 return;
             }
 
@@ -963,6 +1053,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailTitleLabel.Text = row.Title;
                 detailBodyLabel.Text = NormalizeDetailBody("Quest data unavailable.");
+                RelayoutDetailContent();
                 return;
             }
 
@@ -996,6 +1087,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ulong uid = quest.UID;
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsPinnedQuest(uid);
             SetSecondaryAction(pinned ? "Tracking  [X]" : "Track  [X]", () => ToggleVanillaPin(quest, pinMessage));
+            RelayoutDetailContent();
         }
 
         void ToggleVanillaPin(Quest quest, Message pinMessage)
@@ -1297,6 +1389,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     inlineStatus = "Left for now.";
                     RebuildTab();
                 });
+                RelayoutDetailContent();
                 return;
             }
 
@@ -1306,6 +1399,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBodyLabel.Text = NormalizeDetailBody("This quest page is finished.");
                 detailObjectiveLabel.Text = string.Empty;
                 detailStatusLine.Text = string.IsNullOrEmpty(inlineStatus) ? "Completed." : inlineStatus;
+                RelayoutDetailContent();
                 return;
             }
 
@@ -1364,15 +1458,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailStatusLine.Text = inlineStatus;
                 RefreshSecondaryTrackLabel(row.ArcId);
             });
+            RelayoutDetailContent();
         }
 
         void RefreshSecondaryTrackLabel(string arcId)
         {
-            if (secondaryActionBtn == null || !secondaryActionBtn.Enabled)
+            if (secondaryActionBtn == null || secondaryAction == null)
                 return;
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId);
+            secondaryIsTrackAction = true;
             secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track  [X]";
             secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+            ApplyInlineActionVisibility();
         }
 
         #endregion
@@ -1611,7 +1708,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailStatusLine != null)
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
 
-            // TextLabel ignores '\n' — render each stat as its own left-aligned label row.
+            RelayoutDetailContent();
+            // TextLabel ignores '\n' — render each stat as its own aligned label/value row.
             RebuildStatusStatLabels();
         }
 
@@ -1621,10 +1719,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailPanel == null)
                 return;
 
-            float y = 34f;
-            float lineH = 11f;
-            int wrapW = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f));
-            float maxY = detailPanelH - DetailButtonReserve - 14f;
+            // Start below the header stack with even vertical rhythm for Fold 8 readability.
+            float y = 36f;
+            if (detailMetaLabel != null && detailMetaLabel.Enabled)
+                y = Mathf.Max(y, detailMetaLabel.Position.y + detailMetaLabel.Size.y + 8f);
+
+            const float lineH = 14f;
+            const float labelColW = 92f;
+            float panelW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
+            float valueColW = Mathf.Max(40f, panelW - DetailPadX * 2f - labelColW - 6f);
+            float maxY = detailPanelH - DetailButtonReserve - 12f;
 
             for (int i = 0; i < listEntries.Count; i++)
             {
@@ -1633,17 +1737,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (y + lineH > maxY)
                     break;
 
-                TextLabel line = ModernMenuStyle.Label(
+                string raw = listEntries[i].Label ?? string.Empty;
+                string label = raw;
+                string value = string.Empty;
+                int colon = raw.IndexOf(':');
+                if (colon >= 0)
+                {
+                    label = raw.Substring(0, colon).Trim();
+                    value = raw.Substring(colon + 1).Trim();
+                }
+
+                TextLabel nameLabel = ModernMenuStyle.Label(
                     detailPanel,
                     new Vector2(DetailPadX, y),
-                    listEntries[i].Label ?? string.Empty,
+                    label,
+                    GoldSoft,
+                    0.72f);
+                nameLabel.Size = new Vector2(labelColW, lineH);
+                nameLabel.MaxWidth = (int)labelColW;
+                nameLabel.HorizontalAlignment = HorizontalAlignment.None;
+                statusStatLabels.Add(nameLabel);
+
+                TextLabel valueLabel = ModernMenuStyle.Label(
+                    detailPanel,
+                    new Vector2(DetailPadX + labelColW + 4f, y),
+                    value,
                     ModernMenuStyle.BodyText,
                     0.78f);
-                line.Size = new Vector2(detailPanelW - DetailPadX * 2f, lineH);
-                line.MaxWidth = wrapW;
-                line.HorizontalAlignment = HorizontalAlignment.None;
-                statusStatLabels.Add(line);
-                y += lineH;
+                valueLabel.Size = new Vector2(valueColW, lineH);
+                valueLabel.MaxWidth = (int)valueColW;
+                valueLabel.HorizontalAlignment = HorizontalAlignment.None;
+                statusStatLabels.Add(valueLabel);
+
+                y += lineH + 2f;
             }
         }
 
@@ -1790,6 +1916,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (ModernQuestToast.Instance != null)
                     ModernQuestToast.Show(inlineStatus, 2.8f);
             });
+            RelayoutDetailContent();
         }
 
         static string FormatContractDue(ModernContractState c)
@@ -1956,13 +2083,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int absolute = listOffset + i;
                 bool on = absolute == focusIndex;
                 if (rowButtons[i] != null)
+                {
                     rowButtons[i].BackgroundColor = on ? RowFocus : RowBg;
+                    Color idleText = ModernMenuStyle.BodyText;
+                    if (absolute >= 0 && absolute < listEntries.Count && listEntries[absolute].LabelColor.HasValue)
+                        idleText = listEntries[absolute].LabelColor.Value;
+                    rowButtons[i].Label.TextColor = on ? RowFocusText : idleText;
+                }
                 if (i < rowShells.Count && rowShells[i] != null)
                 {
                     rowShells[i].Enabled = true;
-                    rowShells[i].BackgroundColor = on
-                        ? Gold
-                        : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                    rowShells[i].BackgroundColor = on ? RowFocusBorder : RowIdleBorder;
                 }
             }
         }
@@ -1990,6 +2121,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             primaryAction = null;
             secondaryAction = null;
+            secondaryIsTrackAction = false;
+            primaryIsLocalBoardAction = false;
             ClearStatusStatLabels();
             if (primaryActionBtn != null)
             {
@@ -2005,6 +2138,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
             if (detailTitleLabel != null)
                 detailTitleLabel.TextScale = 0.88f;
+            if (detailObjectiveLabel != null)
+                detailObjectiveLabel.Enabled = true;
+            if (detailStatusLine != null)
+                detailStatusLine.Enabled = true;
+            if (detailStageLabel != null)
+                detailStageLabel.Enabled = true;
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Enabled = true;
@@ -2061,6 +2200,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     break;
             }
             detailStatusLine.Text = inlineStatus ?? string.Empty;
+            RelayoutDetailContent();
         }
 
         void ShowGenericDetail(
@@ -2085,22 +2225,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 SetPrimaryAction(primaryLabel, primary);
             if (!string.IsNullOrEmpty(secondaryLabel) && secondary != null)
                 SetSecondaryAction(secondaryLabel, secondary);
+            RelayoutDetailContent();
         }
 
         void SetPrimaryAction(string label, System.Action action)
         {
             primaryAction = action;
+            primaryIsLocalBoardAction = !string.IsNullOrEmpty(label)
+                && label.IndexOf("Local Board", System.StringComparison.OrdinalIgnoreCase) >= 0;
             primaryActionBtn.Enabled = true;
             primaryActionBtn.Label.Text = label;
             primaryActionBtn.BackgroundColor = ActionGold;
             primaryActionBtn.Outline.Color = Gold;
+            ApplyInlineActionVisibility();
         }
 
         void SetSecondaryAction(string label, System.Action action)
         {
             secondaryAction = action;
+            secondaryIsTrackAction = !string.IsNullOrEmpty(label)
+                && (label.IndexOf("Track", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || label.IndexOf("Tracking", System.StringComparison.OrdinalIgnoreCase) >= 0);
             secondaryActionBtn.Enabled = true;
             secondaryActionBtn.Label.Text = label;
+            ApplyInlineActionVisibility();
         }
 
         #endregion

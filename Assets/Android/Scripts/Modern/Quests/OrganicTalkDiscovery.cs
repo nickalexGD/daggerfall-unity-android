@@ -35,10 +35,12 @@ namespace DaggerfallWorkshop.Game
         public const string DeclineKeyPrefix = "modern_decline:";
         public const string HowKnowMeKey = "modern_how_know_me";
 
-        const float TownVisitCooldownSeconds = 180f;
-        const float DomainWeaveChance = 0.35f;
-        const float StreetWeaveChance = 0.20f;
-        const float StreetUnsuspectingChance = 0.15f;
+        const float TownVisitCooldownSeconds = 480f; // 8 minutes — entering a town shouldn't fire an arc on the first chat
+        const float DomainWeaveChance = 0.22f;
+        const float StreetWeaveChance = 0.07f;
+        const float StreetUnsuspectingChance = 0.04f;
+        /// <summary>Distinct NPC conversations in this town before street can offer Medium+ without an unsuspecting roll.</summary>
+        const int MinTownEngagementForMajorStreet = 3;
 
         static string conversationKey = string.Empty;
         static string pendingFollowUpArcId = string.Empty;
@@ -46,6 +48,9 @@ namespace DaggerfallWorkshop.Game
         static bool leadWovenThisConversation;
         static float lastWeaveRealtime = -999f;
         static int lastWeaveMapId = int.MinValue;
+        static int engagementMapId = int.MinValue;
+        static int townEngagementCount;
+        static string lastEngagementConversationKey = string.Empty;
 
         public static bool HasPendingFollowUp
         {
@@ -162,7 +167,38 @@ namespace DaggerfallWorkshop.Game
                 pendingFollowUpArcId = string.Empty;
                 choiceTopicsActive = false;
                 leadWovenThisConversation = false;
+                NoteTownEngagement(key);
             }
+        }
+
+        /// <summary>
+        /// Count distinct NPC conversations in the current town so street Major/Epic leads
+        /// feel earned (or rare) rather than firing on the first townsfolk chat.
+        /// </summary>
+        static void NoteTownEngagement(string key)
+        {
+            if (string.IsNullOrEmpty(key) || key == "none" || key.StartsWith("talk:"))
+                return;
+
+            int mapId = CurrentMapId();
+            if (mapId != engagementMapId)
+            {
+                engagementMapId = mapId;
+                townEngagementCount = 0;
+                lastEngagementConversationKey = string.Empty;
+            }
+
+            if (key == lastEngagementConversationKey)
+                return;
+
+            lastEngagementConversationKey = key;
+            townEngagementCount++;
+        }
+
+        static bool StreetCanOfferMajorArc(bool streetUnsuspecting)
+        {
+            // Rare unsuspecting roll, or the player has already talked to several townsfolk.
+            return streetUnsuspecting || townEngagementCount >= MinTownEngagementForMajorStreet;
         }
 
         static string BuildConversationKey()
@@ -728,6 +764,8 @@ namespace DaggerfallWorkshop.Game
 
         static bool ArcMatchesBucket(ModernQuestArc arc, OrganicTalkBucket bucket, bool streetUnsuspecting)
         {
+            bool streetAllowsMajor = StreetCanOfferMajorArc(streetUnsuspecting);
+
             if (arc.TalkBuckets != null && arc.TalkBuckets.Length > 0)
             {
                 bool listed = false;
@@ -741,10 +779,15 @@ namespace DaggerfallWorkshop.Game
                 }
                 if (!listed)
                     return false;
-                if (bucket == OrganicTalkBucket.StreetLocal && !streetUnsuspecting)
+
+                // Street townsfolk: grounded Small/local color by default.
+                // Medium/Epic (e.g. Pale Sovereign) only via rare unsuspecting roll or earned engagement.
+                // Never treat "listed in many TalkBuckets" as a free Major pass on the street.
+                if (bucket == OrganicTalkBucket.StreetLocal)
                 {
-                    // Street locals mostly share small/local leads; pilot StreetLocal is rare.
-                    return arc.Tier == ModernQuestTier.Small || arc.TalkBuckets.Length > 2;
+                    if (arc.Tier == ModernQuestTier.Small)
+                        return true;
+                    return streetAllowsMajor;
                 }
                 return true;
             }
@@ -757,23 +800,31 @@ namespace DaggerfallWorkshop.Game
                     || (bucket == OrganicTalkBucket.GuildOrScholar && arc.Hook == ModernQuestHookKind.BuildingVisit);
             }
 
+            // Medium / Epic: keep primarily on fitting domain NPCs.
             switch (arc.Hook)
             {
                 case ModernQuestHookKind.TavernRumor:
                 case ModernQuestHookKind.CityHappening:
-                    return bucket == OrganicTalkBucket.Tavern
-                        || bucket == OrganicTalkBucket.StreetLocal
-                        || (streetUnsuspecting && bucket == OrganicTalkBucket.StreetLocal);
+                    if (bucket == OrganicTalkBucket.Tavern)
+                        return true;
+                    if (bucket == OrganicTalkBucket.StreetLocal)
+                    {
+                        // Engagement can unlock Medium street color; Epic only on rare unsuspecting.
+                        if (arc.Tier == ModernQuestTier.Epic)
+                            return streetUnsuspecting;
+                        return streetAllowsMajor;
+                    }
+                    return false;
                 case ModernQuestHookKind.RareDiscovery:
                 case ModernQuestHookKind.ItemDiscovery:
                 case ModernQuestHookKind.RelicDrop:
-                    return bucket == OrganicTalkBucket.GuildOrScholar
-                        || bucket == OrganicTalkBucket.Temple
-                        || (streetUnsuspecting && bucket == OrganicTalkBucket.StreetLocal);
+                    if (bucket == OrganicTalkBucket.GuildOrScholar || bucket == OrganicTalkBucket.Temple)
+                        return true;
+                    return bucket == OrganicTalkBucket.StreetLocal && streetUnsuspecting;
                 case ModernQuestHookKind.ReputationMilestone:
-                    return bucket == OrganicTalkBucket.CourtOrWealth
-                        || bucket == OrganicTalkBucket.Tavern
-                        || (streetUnsuspecting && bucket == OrganicTalkBucket.StreetLocal);
+                    if (bucket == OrganicTalkBucket.CourtOrWealth || bucket == OrganicTalkBucket.Tavern)
+                        return true;
+                    return bucket == OrganicTalkBucket.StreetLocal && streetUnsuspecting;
                 case ModernQuestHookKind.CombatMilestone:
                     return bucket == OrganicTalkBucket.GuildOrScholar
                         || bucket == OrganicTalkBucket.Tavern
@@ -785,10 +836,16 @@ namespace DaggerfallWorkshop.Game
                         || bucket == OrganicTalkBucket.Tavern;
                 case ModernQuestHookKind.NightWalk:
                 case ModernQuestHookKind.RestDiscovery:
-                    return bucket == OrganicTalkBucket.Tavern
-                        || bucket == OrganicTalkBucket.StreetLocal;
+                    if (bucket == OrganicTalkBucket.Tavern)
+                        return true;
+                    // Street: Small already handled above; Medium only with engagement / unsuspecting.
+                    return bucket == OrganicTalkBucket.StreetLocal && streetAllowsMajor
+                        && arc.Tier != ModernQuestTier.Epic;
                 default:
-                    return bucket == OrganicTalkBucket.Tavern || bucket == OrganicTalkBucket.StreetLocal;
+                    if (bucket == OrganicTalkBucket.Tavern)
+                        return true;
+                    return bucket == OrganicTalkBucket.StreetLocal && arc.Tier == ModernQuestTier.Medium
+                        && streetAllowsMajor;
             }
         }
 
