@@ -105,7 +105,7 @@ namespace DaggerfallWorkshop.Game
             nextPoll = Time.unscaledTime + PollSeconds;
 
             EvaluateStageObjectives();
-            TryNightWalkDiscovery();
+            // Night-walk auto-offers disabled — quests only via Talk / intentional note interaction.
             MaybeRefreshContractBoard();
         }
 
@@ -1630,8 +1630,9 @@ namespace DaggerfallWorkshop.Game
 
             if (buildingType != DFLocation.BuildingTypes.None)
             {
+                // Advance already-accepted quest stages only — never auto-offer a new quest
+                // just because the player walked into a tavern, house, shop, or town building.
                 ApplyBuildingToActiveStages(buildingType);
-                TryBuildingDiscovery(buildingType);
             }
 
             EvaluateStageObjectives();

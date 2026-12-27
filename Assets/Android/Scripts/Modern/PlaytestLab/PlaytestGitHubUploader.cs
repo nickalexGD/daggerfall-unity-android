@@ -238,6 +238,8 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogWarning("[PlaytestUpload] " + LastAutoUploadStatus);
             else if (!string.IsNullOrEmpty(LastAutoUploadStatus))
                 Debug.Log("[PlaytestUpload] " + LastAutoUploadStatus);
+            if (!string.IsNullOrEmpty(LastAutoUploadStatus))
+                PlaytestStatusToast.Show(LastAutoUploadStatus);
         }
 
         static IEnumerator UploadLatestRoutine(Action<string> onStatus)
@@ -680,6 +682,16 @@ namespace DaggerfallWorkshop.Game
         {
             if (onStatus != null)
                 onStatus(msg);
+            // Pin upload progress/result in the fixed bottom-left toast stack (no HUD drift).
+            if (!string.IsNullOrEmpty(msg)
+                && (msg.IndexOf("[OK]", System.StringComparison.Ordinal) >= 0
+                    || msg.StartsWith("Uploaded", System.StringComparison.Ordinal)
+                    || msg.StartsWith("Auto-uploaded", System.StringComparison.Ordinal)
+                    || msg.StartsWith("Upload failed", System.StringComparison.Ordinal)
+                    || msg.StartsWith("Uploading", System.StringComparison.Ordinal)))
+            {
+                PlaytestStatusToast.Show(msg);
+            }
         }
     }
 }

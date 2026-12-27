@@ -433,35 +433,35 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
 
             int reaction = TalkManager.Instance.ReactionToPlayer;
-            string label;
+            string tier;
             Color tint;
             if (reaction >= 30)
             {
-                label = "Warm";
+                tier = "Warm";
                 tint = new Color(0.72f, 0.82f, 0.42f, 1f); // soft gold/green
             }
             else if (reaction >= 10)
             {
-                label = "Friendly";
+                tier = "Friendly";
                 tint = new Color(0.45f, 0.78f, 0.48f, 1f); // soft green
             }
             else if (reaction >= -9)
             {
-                label = "Neutral";
+                tier = "Neutral";
                 tint = new Color(0.62f, 0.58f, 0.52f, 1f); // muted warm gray
             }
             else if (reaction >= -29)
             {
-                label = "Wary";
+                tier = "Wary";
                 tint = new Color(0.88f, 0.68f, 0.32f, 1f); // soft amber
             }
             else
             {
-                label = "Cold";
+                tier = "Cold";
                 tint = new Color(0.78f, 0.38f, 0.36f, 1f); // muted red
             }
 
-            labelAttitudeNPC.Text = label;
+            labelAttitudeNPC.Text = "Attitude: " + tier;
             labelAttitudeNPC.TextColor = tint;
         }
 
@@ -500,7 +500,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             labelNameNPC.Size = new Vector2(197, 8);
             labelNameNPC.Name = "label_npcName";
             labelNameNPC.MaxCharacters = -1;
-            labelNameNPC.HorizontalAlignment = HorizontalAlignment.Center;
+            // Left-align with attitude so the pair reads as a name + disposition, not a floating word.
+            labelNameNPC.HorizontalAlignment = HorizontalAlignment.Left;
             labelNameNPC.VerticalAlignment = VerticalAlignment.None;
             panelNameNPC.Components.Add(labelNameNPC);
 
@@ -510,7 +511,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             labelAttitudeNPC.Name = "label_npcAttitude";
             labelAttitudeNPC.MaxCharacters = -1;
             labelAttitudeNPC.TextScale = 0.7f;
-            labelAttitudeNPC.HorizontalAlignment = HorizontalAlignment.Center;
+            labelAttitudeNPC.HorizontalAlignment = HorizontalAlignment.Left;
             labelAttitudeNPC.VerticalAlignment = VerticalAlignment.None;
             labelAttitudeNPC.ShadowColor = Color.clear;
             panelNameNPC.Components.Add(labelAttitudeNPC);

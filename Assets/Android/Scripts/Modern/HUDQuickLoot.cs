@@ -279,6 +279,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             if (activeLoot == null)
                 return;
+            if (GameManager.Instance != null
+                && ((GameManager.Instance.PlayerEntity != null && GameManager.Instance.PlayerEntity.CurrentHealth <= 0)
+                    || (GameManager.Instance.PlayerDeath != null && GameManager.Instance.PlayerDeath.DeathInProgress)))
+                return;
             DaggerfallUI.Instance.InventoryWindow.LootTarget = activeLoot;
             DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenInventoryWindow);
             Clear();

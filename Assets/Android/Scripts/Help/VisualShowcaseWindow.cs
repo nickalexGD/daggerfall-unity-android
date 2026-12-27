@@ -33,6 +33,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel hintLabel;
         readonly System.Collections.Generic.List<Button> focusButtons = new System.Collections.Generic.List<Button>();
         readonly System.Collections.Generic.List<BaseScreenComponent> focusables = new System.Collections.Generic.List<BaseScreenComponent>();
+        /// <summary>Row index per focus button — sequential Up/Down within a column, Left/Right to nearest in adjacent column.</summary>
+        readonly System.Collections.Generic.List<int> focusRows = new System.Collections.Generic.List<int>();
+        readonly System.Collections.Generic.List<int> focusCols = new System.Collections.Generic.List<int>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         int focusIndex;
         bool gamepadFocusActive;
@@ -68,28 +71,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Section A — Instant Location Teleports
             AddSectionHeader(8, 18, "A — Instant Location Teleports");
-            AddActionButton(10, 30, 90, 14, "Large City — Daggerfall", () => TeleportToLocation("Daggerfall", "Daggerfall", false));
-            AddActionButton(104, 30, 90, 14, "Town — Gothway", () => TeleportToLocation("Daggerfall", "Gothway Garden", false));
-            AddActionButton(10, 46, 78, 14, "Dungeon Entrance", () => TeleportToDungeonEntrance());
-            AddActionButton(90, 46, 72, 14, "Cycle Entrance", () => CycleDungeonEntranceStyle());
-            AddActionButton(164, 46, 58, 14, "Enter Dungeon", () => TeleportToLocation("Daggerfall", "Privateer's Hold", true));
-            AddActionButton(224, 46, 63, 14, "City Tavern", () => TeleportToTavernInterior());
+            AddActionButton(10, 30, 90, 14, "Large City — Daggerfall", () => TeleportToLocation("Daggerfall", "Daggerfall", false), 0, 0);
+            AddActionButton(104, 30, 90, 14, "Town — Gothway", () => TeleportToLocation("Daggerfall", "Gothway Garden", false), 0, 1);
+            AddActionButton(10, 46, 78, 14, "Dungeon Entrance", () => TeleportToDungeonEntrance(), 1, 0);
+            AddActionButton(90, 46, 72, 14, "Cycle Entrance", () => CycleDungeonEntranceStyle(), 1, 1);
+            AddActionButton(164, 46, 58, 14, "Enter Dungeon", () => TeleportToLocation("Daggerfall", "Privateer's Hold", true), 1, 2);
+            AddActionButton(224, 46, 63, 14, "City Tavern", () => TeleportToTavernInterior(), 1, 3);
 
             // Section B — Time of Day
             AddSectionHeader(8, 66, "B — Live Time of Day");
-            AddActionButton(10, 78, 66, 14, "Dawn 06:00", () => SetTimeOfDay(6, 0));
-            AddActionButton(80, 78, 66, 14, "Noon 12:00", () => SetTimeOfDay(12, 0));
-            AddActionButton(150, 78, 66, 14, "Sunset 18:30", () => SetTimeOfDay(18, 30));
-            AddActionButton(220, 78, 66, 14, "Night 23:00", () => SetTimeOfDay(23, 0));
+            AddActionButton(10, 78, 66, 14, "Dawn 06:00", () => SetTimeOfDay(6, 0), 2, 0);
+            AddActionButton(80, 78, 66, 14, "Noon 12:00", () => SetTimeOfDay(12, 0), 2, 1);
+            AddActionButton(150, 78, 66, 14, "Sunset 18:30", () => SetTimeOfDay(18, 30), 2, 2);
+            AddActionButton(220, 78, 66, 14, "Night 23:00", () => SetTimeOfDay(23, 0), 2, 3);
 
             // Section C — Weather
             AddSectionHeader(8, 98, "C — Live Weather");
-            AddActionButton(10, 110, 44, 14, "Sunny", () => SetWeather(WeatherType.Sunny));
-            AddActionButton(56, 110, 52, 14, "Overcast", () => SetWeather(WeatherType.Overcast));
-            AddActionButton(110, 110, 40, 14, "Fog", () => SetWeather(WeatherType.Fog));
-            AddActionButton(152, 110, 40, 14, "Rain", () => SetWeather(WeatherType.Rain));
-            AddActionButton(194, 110, 48, 14, "Thunder", () => SetWeather(WeatherType.Thunder));
-            AddActionButton(244, 110, 40, 14, "Snow", () => SetWeather(WeatherType.Snow));
+            AddActionButton(10, 110, 44, 14, "Sunny", () => SetWeather(WeatherType.Sunny), 3, 0);
+            AddActionButton(56, 110, 52, 14, "Overcast", () => SetWeather(WeatherType.Overcast), 3, 1);
+            AddActionButton(110, 110, 40, 14, "Fog", () => SetWeather(WeatherType.Fog), 3, 2);
+            AddActionButton(152, 110, 40, 14, "Rain", () => SetWeather(WeatherType.Rain), 3, 3);
+            AddActionButton(194, 110, 48, 14, "Thunder", () => SetWeather(WeatherType.Thunder), 3, 4);
+            AddActionButton(244, 110, 40, 14, "Snow", () => SetWeather(WeatherType.Snow), 3, 5);
 
             // Phase 3 — Armory & Story Preview (compact, optional)
             AddSectionHeader(8, 128, "D — Phase 3 Armory & Story Preview");
@@ -99,17 +102,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     UniqueLootManager.Instance.EquipPreviewNextBlade();
                 else
                     DaggerfallUI.AddHUDText("Unique loot not ready.");
-            });
+            }, 4, 0);
             AddActionButton(114, 140, 72, 12, "Chronicle", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
-            });
+            }, 4, 1);
             AddActionButton(188, 140, 58, 12, "Playtest Lab", () =>
             {
                 PlaytestLabLauncher.OpenLabFromPauseOrHud();
-            });
+            }, 4, 2);
             // Explicit close — always focusable so D-pad can reach it
-            AddActionButton(248, 140, 39, 12, "Close", () => CloseWindow());
+            AddActionButton(248, 140, 39, 12, "Close", () => CloseWindow(), 4, 3);
 
             statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 154), string.Empty, panel);
             statusLabel.TextColor = new Color(0.75f, 0.88f, 1f);
@@ -144,7 +147,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             h.TextScale = 0.75f;
         }
 
-        void AddActionButton(float x, float y, float w, float h, string label, System.Action action)
+        void AddActionButton(float x, float y, float w, float h, string label, System.Action action, int row, int col)
         {
             Button b = DaggerfallUI.AddButton(new Vector2(x, y), new Vector2(w, h), panel);
             b.Label.Text = label;
@@ -171,6 +174,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RefreshStatus();
             };
             focusButtons.Add(b);
+            focusRows.Add(row);
+            focusCols.Add(col);
         }
 
         public override void Update()
@@ -213,7 +218,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy))
             {
-                int next = GamepadMenuNavigator.FindNextIndex(focusables, focusIndex, dx, dy, wrap: true);
+                int next = FindColumnAwareIndex(focusIndex, dx, dy);
                 if (next != focusIndex)
                 {
                     focusIndex = next;
@@ -229,6 +234,88 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     focusButtons[focusIndex].TriggerMouseClick();
                 }
             }
+        }
+
+        /// <summary>
+        /// Up/Down: move sequentially within the active row's column neighbors by row order.
+        /// Left/Right: jump to the closest column in the adjacent row (same or nearest col index).
+        /// </summary>
+        int FindColumnAwareIndex(int current, int dx, int dy)
+        {
+            if (focusButtons.Count == 0 || current < 0 || current >= focusButtons.Count)
+                return current;
+
+            int curRow = focusRows[current];
+            int curCol = focusCols[current];
+
+            if (dx != 0 && dy == 0)
+            {
+                // Horizontal: next/prev column in the same row
+                int best = -1;
+                int bestColDist = int.MaxValue;
+                for (int i = 0; i < focusButtons.Count; i++)
+                {
+                    if (focusRows[i] != curRow)
+                        continue;
+                    int colDelta = focusCols[i] - curCol;
+                    if (dx > 0 && colDelta <= 0)
+                        continue;
+                    if (dx < 0 && colDelta >= 0)
+                        continue;
+                    int dist = Mathf.Abs(colDelta);
+                    if (dist < bestColDist)
+                    {
+                        bestColDist = dist;
+                        best = i;
+                    }
+                }
+                if (best >= 0)
+                    return best;
+                return current;
+            }
+
+            if (dy != 0)
+            {
+                // Vertical: move to adjacent row, pick closest column
+                int targetRow = curRow + dy;
+                int best = -1;
+                int bestScore = int.MaxValue;
+                for (int i = 0; i < focusButtons.Count; i++)
+                {
+                    if (focusRows[i] != targetRow)
+                        continue;
+                    int score = Mathf.Abs(focusCols[i] - curCol) * 100 + focusCols[i];
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = i;
+                    }
+                }
+                if (best >= 0)
+                    return best;
+
+                // No exact adjacent row — find next row in that direction
+                best = -1;
+                bestScore = int.MaxValue;
+                for (int i = 0; i < focusButtons.Count; i++)
+                {
+                    int rowDelta = focusRows[i] - curRow;
+                    if (dy > 0 && rowDelta <= 0)
+                        continue;
+                    if (dy < 0 && rowDelta >= 0)
+                        continue;
+                    int score = Mathf.Abs(rowDelta) * 1000 + Mathf.Abs(focusCols[i] - curCol);
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = i;
+                    }
+                }
+                if (best >= 0)
+                    return best;
+            }
+
+            return current;
         }
 
         void ApplyFocusHighlight()
@@ -301,10 +388,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             now.Hour = hour;
             now.Minute = minute;
             now.Second = 0;
+
+            // Keep PlayerEntity time-delta tracking in sync when rewinding (Dawn after Night, etc.).
+            // Otherwise lastGameMinutes stays ahead of classic time and Update() throws every frame.
+            SyncPlayerLastGameMinutes();
+
             DaggerfallUI.AddHUDText(string.Format("Time set to {0:00}:{1:00}", hour, minute));
             // Phase 2: immediately refresh fog / night lights / particles
             if (WorldAtmosphereController.Instance != null)
                 WorldAtmosphereController.Instance.ForceRefresh();
+        }
+
+        static void SyncPlayerLastGameMinutes()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
+                return;
+            if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null
+                || DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime == null)
+                return;
+
+            GameManager.Instance.PlayerEntity.LastGameMinutes =
+                DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
         }
 
         void SetWeather(WeatherType type)

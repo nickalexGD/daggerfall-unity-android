@@ -427,6 +427,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             statusMessage = msg ?? string.Empty;
             RefreshTelemetryLabels();
+            // Mirror upload/status lines into the fixed bottom-left toast stack (no upward drift).
+            if (!string.IsNullOrEmpty(msg)
+                && (msg.IndexOf("[OK]", System.StringComparison.Ordinal) >= 0
+                    || msg.StartsWith("Uploaded", System.StringComparison.Ordinal)
+                    || msg.StartsWith("Auto-uploaded", System.StringComparison.Ordinal)
+                    || msg.StartsWith("Upload", System.StringComparison.Ordinal)))
+            {
+                PlaytestStatusToast.Show(msg);
+            }
         }
 
         void EnsureControllerLegend()

@@ -27,14 +27,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel panel;
         Panel listPanel;
         Panel detailPanel;
-        TextLabel detailLabel;
+        TextLabel detailTitleLabel;
+        TextLabel detailMetaLabel;
+        TextLabel detailBodyLabel;
         readonly List<Button> listButtons = new List<Button>();
         readonly List<Button> actionButtons = new List<Button>();
         readonly List<ModernContractState> contracts = new List<ModernContractState>();
-        readonly List<string> detailLines = new List<string>(24);
         int focusIndex;
         int selected = -1;
-        int detailScroll;
+        int detailWrapWidth;
 
         Button acceptBtn;
         Button trackBtn;
@@ -118,12 +119,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Outline.Color = new Color(0.35f, 0.4f, 0.48f, 0.55f);
             panel.Components.Add(detailPanel);
 
-            detailLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 2), string.Empty, detailPanel);
-            detailLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
-            detailLabel.ShadowColor = Color.clear;
-            detailLabel.TextScale = 0.72f;
-            detailLabel.WrapText = false;
-            detailLabel.MaxWidth = (int)(detailW - 8);
+            // Separate title / meta / body labels — TextLabel ignores '\n' so a single label concatenates.
+            detailWrapWidth = Mathf.Max(40, (int)(detailW - 16));
+            detailTitleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 4), string.Empty, detailPanel);
+            detailTitleLabel.TextColor = new Color(0.98f, 0.9f, 0.55f);
+            detailTitleLabel.ShadowColor = Color.clear;
+            detailTitleLabel.TextScale = 0.78f;
+            detailTitleLabel.WrapText = true;
+            detailTitleLabel.WrapWords = true;
+            detailTitleLabel.MaxWidth = detailWrapWidth;
+
+            detailMetaLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 18), string.Empty, detailPanel);
+            detailMetaLabel.TextColor = new Color(0.75f, 0.82f, 0.9f);
+            detailMetaLabel.ShadowColor = Color.clear;
+            detailMetaLabel.TextScale = 0.62f;
+            detailMetaLabel.WrapText = true;
+            detailMetaLabel.WrapWords = true;
+            detailMetaLabel.MaxWidth = detailWrapWidth;
+
+            detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 36), string.Empty, detailPanel);
+            detailBodyLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
+            detailBodyLabel.ShadowColor = Color.clear;
+            detailBodyLabel.TextScale = 0.68f;
+            detailBodyLabel.WrapText = true;
+            detailBodyLabel.WrapWords = true;
+            detailBodyLabel.MaxWidth = detailWrapWidth;
 
             float actionY = bodyTop + bodyH - 16f;
             float actionW = (detailW - 6f) / 3f;
@@ -213,11 +233,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (contracts.Count == 0)
             {
                 selected = -1;
-                detailLines.Clear();
-                detailLines.Add("No notices pinned for this town.");
-                detailLines.Add("Check back after sundown.");
-                detailScroll = 0;
-                RenderDetailText();
+                RenderEmptyDetail();
                 RefreshActionButtons();
             }
             else
@@ -234,53 +250,103 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             selected = idx;
             focusIndex = idx;
-            ModernContractState c = contracts[idx];
-            BuildDetailLines(c);
-            detailScroll = 0;
-            RenderDetailText();
+            RenderContractDetail(contracts[idx]);
             RefreshActionButtons();
         }
 
-        void BuildDetailLines(ModernContractState c)
+        void RenderEmptyDetail()
         {
-            detailLines.Clear();
-            if (c == null)
-                return;
+            if (detailTitleLabel != null)
+                detailTitleLabel.Text = "No notices pinned for this town.";
+            if (detailMetaLabel != null)
+                detailMetaLabel.Text = string.Empty;
+            if (detailBodyLabel != null)
+                detailBodyLabel.Text = "Check back after sundown.";
+            LayoutDetailLabels();
+        }
 
-            int wrapCols = ResolveWrapColumns();
-            detailLines.Add(SanitizeContractText(c.Title));
-            detailLines.Add(string.Empty);
-            if (!string.IsNullOrEmpty(c.Body))
-                AppendWrapped(SanitizeContractText(c.Body), wrapCols);
-            detailLines.Add(string.Empty);
-            if (!string.IsNullOrEmpty(c.ObjectiveHint))
+        void RenderContractDetail(ModernContractState c)
+        {
+            if (c == null)
             {
-                detailLines.Add("Objective:");
-                AppendWrapped(SanitizeContractText(c.ObjectiveHint), wrapCols);
+                RenderEmptyDetail();
+                return;
             }
+
             string from = string.IsNullOrEmpty(c.OriginTown) ? "Unknown" : c.OriginTown;
             string reg = string.IsNullOrEmpty(c.OriginRegion) ? "" : (", " + c.OriginRegion);
-            detailLines.Add(string.Empty);
-            detailLines.Add("From: " + from + reg);
-            detailLines.Add("Due: " + FormatDue(c));
-            detailLines.Add(string.Format("Reward: {0} gold", c.GoldReward));
+
+            if (detailTitleLabel != null)
+                detailTitleLabel.Text = SanitizeContractText(c.Title) ?? string.Empty;
+
+            var meta = new StringBuilder();
+            meta.AppendFormat("Reward: {0} gold  |  Due: {1}", c.GoldReward, FormatDue(c));
+            meta.Append("  |  From: ").Append(from).Append(reg);
             if (!string.IsNullOrEmpty(c.ArmorRewardId))
-                detailLines.Add("Bonus: unique armor on turn-in");
+                meta.Append("  |  Bonus: unique armor on turn-in");
+            if (detailMetaLabel != null)
+                detailMetaLabel.Text = meta.ToString();
+
+            var body = new StringBuilder();
+            if (!string.IsNullOrEmpty(c.Body))
+                body.Append(SanitizeContractText(c.Body).Replace('\n', ' ').Replace('\r', ' ').Trim());
+            if (!string.IsNullOrEmpty(c.ObjectiveHint))
+            {
+                if (body.Length > 0)
+                    body.Append("  ");
+                body.Append("Objective: ");
+                body.Append(SanitizeContractText(c.ObjectiveHint).Replace('\n', ' ').Replace('\r', ' ').Trim());
+            }
             if (c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
                 && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
             {
-                detailLines.Add(string.Empty);
-                detailLines.Add("Return to " + from + " to turn in");
+                if (body.Length > 0)
+                    body.Append("  ");
+                body.Append("Return to ").Append(from).Append(" to turn in");
             }
+            if (detailBodyLabel != null)
+                detailBodyLabel.Text = body.ToString();
+
+            LayoutDetailLabels();
         }
 
-        int ResolveWrapColumns()
+        void LayoutDetailLabels()
         {
-            // Approximate glyph width for DefaultFont at TextScale 0.72 inside the detail panel.
             float panelW = detailPanel != null ? detailPanel.Size.x : 140f;
-            float usable = Mathf.Max(40f, panelW - 10f);
-            int cols = Mathf.FloorToInt(usable / 4.4f);
-            return Mathf.Clamp(cols, 18, 42);
+            float panelH = detailPanel != null ? detailPanel.Size.y : 100f;
+            int wrapW = Mathf.Max(40, (int)(panelW - 16));
+            detailWrapWidth = wrapW;
+
+            float y = 4f;
+            if (detailTitleLabel != null)
+            {
+                detailTitleLabel.Position = new Vector2(6, y);
+                detailTitleLabel.MaxWidth = wrapW;
+                detailTitleLabel.WrapText = true;
+                detailTitleLabel.WrapWords = true;
+                // Force layout so TextHeight is current.
+                detailTitleLabel.RefreshLayout();
+                y += Mathf.Max(10f, detailTitleLabel.TextHeight) + 4f;
+            }
+            if (detailMetaLabel != null)
+            {
+                detailMetaLabel.Position = new Vector2(6, y);
+                detailMetaLabel.MaxWidth = wrapW;
+                detailMetaLabel.WrapText = true;
+                detailMetaLabel.WrapWords = true;
+                detailMetaLabel.RefreshLayout();
+                y += Mathf.Max(8f, detailMetaLabel.TextHeight) + 6f;
+            }
+            if (detailBodyLabel != null)
+            {
+                detailBodyLabel.Position = new Vector2(6, y);
+                detailBodyLabel.MaxWidth = wrapW;
+                detailBodyLabel.WrapText = true;
+                detailBodyLabel.WrapWords = true;
+                float bodyH = Mathf.Max(12f, panelH - y - 4f);
+                detailBodyLabel.Size = new Vector2(wrapW, bodyH);
+                detailBodyLabel.RefreshLayout();
+            }
         }
 
         /// <summary>Strip any leftover #alias# / {token} placeholders so they never reach the UI.</summary>
@@ -315,49 +381,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return sb.ToString().Trim();
         }
 
-        void AppendWrapped(string text, int width)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
-            if (width < 8)
-                width = 8;
-            string[] words = text.Replace('\n', ' ').Split(' ');
-            var line = new StringBuilder(width + 8);
-            for (int i = 0; i < words.Length; i++)
-            {
-                string word = words[i];
-                if (word.Length == 0)
-                    continue;
-                // Hard-break overlong tokens so they cannot clip the panel edge.
-                while (word.Length > width)
-                {
-                    if (line.Length > 0)
-                    {
-                        detailLines.Add(line.ToString());
-                        line.Length = 0;
-                    }
-                    detailLines.Add(word.Substring(0, width));
-                    word = word.Substring(width);
-                }
-                if (line.Length == 0)
-                {
-                    line.Append(word);
-                    continue;
-                }
-                if (line.Length + 1 + word.Length <= width)
-                {
-                    line.Append(' ');
-                    line.Append(word);
-                    continue;
-                }
-                detailLines.Add(line.ToString());
-                line.Length = 0;
-                line.Append(word);
-            }
-            if (line.Length > 0)
-                detailLines.Add(line.ToString());
-        }
-
         static string FormatDue(ModernContractState c)
         {
             if (c == null)
@@ -383,22 +406,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return "7 days";
         }
 
-        void RenderDetailText()
-        {
-            if (detailLabel == null)
-                return;
-            int visible = Mathf.Max(4, (int)(detailPanel.Size.y / 9f));
-            int start = Mathf.Clamp(detailScroll, 0, Mathf.Max(0, detailLines.Count - visible));
-            var sb = new StringBuilder();
-            for (int i = start; i < detailLines.Count && i < start + visible; i++)
-            {
-                if (i > start)
-                    sb.Append('\n');
-                sb.Append(detailLines[i]);
-            }
-            detailLabel.Text = sb.ToString();
-        }
-
         void DoAccept()
         {
             if (selected < 0 || selected >= contracts.Count || ModernQuestStateStore.Instance == null)
@@ -417,8 +424,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listButtons[selected].Label.Text = string.Format("{0}  ({1}g)  [Accepted]",
                     c.Title, c.GoldReward);
             }
-            BuildDetailLines(c);
-            RenderDetailText();
+            RenderContractDetail(c);
             RefreshActionButtons();
             ShowStatus("Accepted: " + c.Title);
         }
