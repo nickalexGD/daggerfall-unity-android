@@ -315,7 +315,7 @@ namespace DaggerfallWorkshop.Game
             headerLabel = ModernMenuStyle.Label(sidebar, new Vector2(3, 2), "Destinations", ModernMenuStyle.GoldSoft, 0.72f);
 
             // Four equal-width tab chips
-            string[] tabNames = { "Qsts", "Rec", "Favs", "Dngs" };
+            string[] tabNames = { "Quests", "Recent", "Favs", "Dungeons" };
             float tabPad = 2f;
             float tabGap = 1.5f;
             float tabW = (SideW - tabPad * 2f - tabGap * (TabCount - 1)) / TabCount;
@@ -331,7 +331,7 @@ namespace DaggerfallWorkshop.Game
                 tb.Label.Text = tabNames[i];
                 tb.Label.TextColor = ModernMenuStyle.MutedText;
                 tb.Label.ShadowColor = Color.clear;
-                tb.Label.TextScale = 0.58f;
+                tb.Label.TextScale = 0.50f;
                 tb.Label.HorizontalAlignment = HorizontalAlignment.Center;
                 int capturedTab = i;
                 tb.OnMouseClick += (s, p) =>

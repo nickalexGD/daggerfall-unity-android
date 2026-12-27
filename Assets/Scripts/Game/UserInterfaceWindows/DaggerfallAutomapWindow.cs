@@ -517,16 +517,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             modernResetHintLabel.ShadowColor = Color.clear;
 
             // Controller mode covers the classic yellow bottom chrome so map icons stay clear.
+            // Fully opaque charcoal + readable prompt scale (matches unified letterbox bars).
             controllerChromeCover = DaggerfallUI.AddPanel(new Rect(0, 170, 320, 30), NativePanel);
-            controllerChromeCover.BackgroundColor = new Color(0.04f, 0.04f, 0.05f, 0.94f);
+            controllerChromeCover.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
             controllerChromeCover.Enabled = false;
             controllerLegendLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 10),
                 GamepadMapInput.AutomapControllerHint, controllerChromeCover);
-            controllerLegendLabel.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.95f);
+            controllerLegendLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
             controllerLegendLabel.TextScale = 0.72f;
             controllerLegendLabel.ShadowColor = Color.clear;
             controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
             controllerLegendLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
             controllerLegendLabel.MaxWidth = 312;
 
             // dummyPanelCompass is used to get correct size for compass
@@ -825,10 +827,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
 
                 float zoomDelta = GamepadMapInput.GetZoomDelta();
+                // ~50% of prior *10f multiplier — LT/RT zoom no longer snaps wildly in 3D.
                 if (zoomDelta > 0.0001f)
-                    ActionZoomIn(Mathf.Abs(zoomDelta) * 10f);
+                    ActionZoomIn(Mathf.Abs(zoomDelta) * 5f);
                 else if (zoomDelta < -0.0001f)
-                    ActionZoomOut(Mathf.Abs(zoomDelta) * 10f);
+                    ActionZoomOut(Mathf.Abs(zoomDelta) * 5f);
 
                 // R3 = Focus on Me. RB steps floor slice up. LB also resets for muscle-memory.
                 if (GamepadMapInput.RecenterPressed

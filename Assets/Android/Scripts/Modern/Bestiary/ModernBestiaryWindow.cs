@@ -129,7 +129,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             progressLabel.Size = new Vector2(width - 152, 11);
             subtitleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 12),
-                "Field Guide - immunities, resistances, and weaknesses.",
+                "Field Guide - earn vitals, lethality, defenses, and mastery in combat.",
                 ModernMenuStyle.MutedText, 0.52f);
             subtitleLabel.Size = new Vector2(width - 70, 9);
             subtitleLabel.WrapText = true;
@@ -752,7 +752,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailResistsLabel.Enabled = false;
                 detailNotesLabel.Enabled = false;
                 detailBodyLabel.Text =
-                    "Foes with immunities, resistances, or weaknesses appear here. Immunity foes alert on first sight. Research them at a town scholar.";
+                    "Creatures you encounter in the field appear here. Earn vitals, lethality, defenses, and mastery through combat — or research immune foes at a town scholar.";
                 ClearTolerancePills();
                 SetCombatIntel(string.Empty, string.Empty, string.Empty, false);
                 SetPortrait(null);
@@ -763,6 +763,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             BestiaryStore.CreatureState state = BestiaryStore.GetState(type);
             BestiaryStore.CombatIntelTier intelTier = BestiaryStore.GetCombatIntelTier(type);
             bool mastered = BestiaryStore.IsMastered(type);
+            bool studied = state == BestiaryStore.CreatureState.Studied
+                || intelTier >= BestiaryStore.CombatIntelTier.Tier3;
 
             float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
             // Fixed-width title left of portrait — truncate so names never touch the frame.
@@ -771,28 +773,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (mastered)
                 title = BestiaryData.Truncate(title, maxChars - 10) + "  MASTERED";
             detailNameLabel.Text = title;
-            detailNameLabel.TextColor = mastered ? ModernMenuStyle.GoldSoft : ModernMenuStyle.GoldSoft;
+            detailNameLabel.TextColor = ModernMenuStyle.GoldSoft;
 
             if (immunityPillLabel != null)
             {
-                if (BestiaryEnemyData.HasTrueImmunity(type))
+                // Immunity pill only once Studied (Tier 3+) so early field notes stay mysterious.
+                if (studied && BestiaryEnemyData.HasTrueImmunity(type))
                 {
                     immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), maxChars);
                     immunityPillLabel.TextColor = ImmunePillColor;
                 }
                 else
                 {
-                    // No true immunities — leave blank; UNSTUDIED / Unknown lines already convey status.
                     immunityPillLabel.Text = string.Empty;
                 }
             }
 
             if (mastered)
             {
-                detailBadgeLabel.Text = "MASTERED - STUDIED";
+                detailBadgeLabel.Text = "MASTERED";
                 detailBadgeLabel.TextColor = ModernMenuStyle.GoldSoft;
             }
-            else if (state == BestiaryStore.CreatureState.Studied)
+            else if (studied)
             {
                 detailBadgeLabel.Text = "STUDIED";
                 detailBadgeLabel.TextColor = SageText;
@@ -803,12 +805,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBadgeLabel.TextColor = AmberText;
             }
 
-            if (mastered)
-                detailTallyLabel.Text = "Known";
-            else if (state == BestiaryStore.CreatureState.Studied)
-                detailTallyLabel.Text = "Catalogued";
-            else
-                detailTallyLabel.Text = "Unknown";
+            // Qualitative progress only — never numeric kill counters.
+            detailTallyLabel.Text = BestiaryStore.GetFieldNotesLabel(type);
 
             // Portrait stays visible for Unstudied — you've seen them in the field.
             SetPortrait(BestiaryEnemyData.GetPortrait(type));
@@ -818,7 +816,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             BestiaryData.BuildCombatIntelLines(type, intelTier, out c1, out c2, out c3);
             SetCombatIntel(c1, c2, c3, true);
 
-            if (state != BestiaryStore.CreatureState.Studied)
+            if (!studied)
             {
                 detailBodyLabel.Enabled = true;
                 detailTierLabel.Enabled = false;
@@ -827,8 +825,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ClearTolerancePills();
                 detailTierLabel.Text = string.Empty;
                 detailNotesLabel.Text = string.Empty;
-                detailBodyLabel.Text =
-                    "Unknown - observe more in combat. A Mages Guild, Temple, or Bookshop scholar may know its nature.";
+                detailBodyLabel.Text = string.Format(
+                    "{0}. Defenses locked — keep fighting, or ask a Mages Guild, Temple, or Bookshop scholar.",
+                    BestiaryData.GetFamilyLabel(type));
                 return;
             }
 
@@ -841,9 +840,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailTierLabel.Text = BestiaryData.Truncate("Weapon: " + BestiaryData.GetWeaponTierLabel(type), maxChars);
             ApplyTolerancePills(type);
 
-            // Keep tactical notes short so Combat Intel below stays inside the card.
+            // Studied = defenses; Mastered adds habitat / loot / veteran tactics.
             int noteCap = detailNotesLabel != null ? Mathf.Max(28, Mathf.FloorToInt(detailNotesLabel.Size.x / 3.2f) * 2) : 56;
-            detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), noteCap);
+            if (mastered)
+            {
+                string habitat = BestiaryData.GetHabitatSummary(type);
+                string loot = BestiaryData.GetLootSoulSummary(type);
+                string tactics = BestiaryData.BuildTacticalNotes(type);
+                string masteredNotes = habitat;
+                if (!string.IsNullOrEmpty(loot))
+                    masteredNotes = habitat + " · " + loot;
+                if (!string.IsNullOrEmpty(tactics))
+                    masteredNotes = masteredNotes + " " + tactics;
+                detailNotesLabel.Text = BestiaryData.Truncate(masteredNotes, noteCap);
+            }
+            else
+            {
+                detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.BuildTacticalNotes(type), noteCap);
+            }
         }
 
         void ClearTolerancePills()

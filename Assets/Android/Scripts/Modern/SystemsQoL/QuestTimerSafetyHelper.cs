@@ -129,19 +129,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return string.IsNullOrEmpty(quest.QuestName) ? "Quest" : quest.QuestName;
         }
 
+        /// <summary>
+        /// True when a running clock has a meaningful positive remaining time.
+        /// Unset / zero / broken clocks should not surface as "Time: … left".
+        /// </summary>
+        public static bool HasMeaningfulRemaining(int remainingSeconds)
+        {
+            return remainingSeconds > 0 && remainingSeconds < int.MaxValue / 4;
+        }
+
         public static string FormatCompactRemaining(int remainingSeconds)
         {
+            if (!HasMeaningfulRemaining(remainingSeconds))
+                return "No time limit";
             if (remainingSeconds < DaggerfallDateTime.SecondsPerDay)
             {
                 int hours = Mathf.Max(1, Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerHour));
                 return string.Format("{0}h left", hours);
             }
-            int days = Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerDay);
+            int days = Mathf.Max(1, Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerDay));
             return string.Format("{0}d left", days);
         }
 
         public static string FormatFriendlyRemaining(int remainingSeconds)
         {
+            if (!HasMeaningfulRemaining(remainingSeconds))
+                return "No time limit";
             if (remainingSeconds < DaggerfallDateTime.SecondsPerHour)
             {
                 int mins = Mathf.Max(1, Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerMinute));
@@ -149,10 +162,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (remainingSeconds < DaggerfallDateTime.SecondsPerDay)
             {
-                int hours = Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerHour);
+                int hours = Mathf.Max(1, Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerHour));
                 return string.Format("{0}h left", hours);
             }
-            int days = Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerDay);
+            int days = Mathf.Max(1, Mathf.CeilToInt(remainingSeconds / (float)DaggerfallDateTime.SecondsPerDay));
             return string.Format("{0}d left", days);
         }
 

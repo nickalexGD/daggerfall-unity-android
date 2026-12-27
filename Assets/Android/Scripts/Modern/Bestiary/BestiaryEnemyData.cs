@@ -34,7 +34,8 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Listing eligibility: MinMetalToHit &gt; Iron, OR any Immune/Resistant/LowTolerance/CriticalWeakness.
+        /// Listing eligibility: any real MobileEnemy definition except None / invalid horse.
+        /// Special immunities/resistances still drive toast / immunity-pill emphasis via HasTrueImmunity.
         /// </summary>
         public static bool IsBestiaryEligible(MobileTypes type)
         {
@@ -42,24 +43,7 @@ namespace DaggerfallWorkshop.Game
                 return false;
 
             MobileEnemy enemy;
-            if (!EnemyBasics.GetEnemy(type, out enemy))
-                return false;
-
-            // Steel+ and above (Iron=0 is mundane; None=-1 means any weapon).
-            if (enemy.MinMetalToHit > WeaponMaterialTypes.Iron)
-                return true;
-
-            DFCareer career = BestiaryData.TryGetCareer(type);
-            if (career == null)
-                return false;
-
-            return IsListedTolerance(career.Fire)
-                || IsListedTolerance(career.Frost)
-                || IsListedTolerance(career.Shock)
-                || IsListedTolerance(career.Poison)
-                || IsListedTolerance(career.Magic)
-                || IsListedTolerance(career.Paralysis)
-                || IsListedTolerance(career.Disease);
+            return EnemyBasics.GetEnemy(type, out enemy);
         }
 
         /// <summary>

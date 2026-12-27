@@ -12,7 +12,7 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Witcher-style bestiary discovery store: Unseen → Encountered → Studied,
-    /// with progressive EncounterCount / KillCount combat intel.
+    /// with progressive EncounterCount / KillCount combat intel across four earned tiers.
     /// </summary>
     public static class BestiaryStore
     {
@@ -26,15 +26,24 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Progressive combat knowledge unlocked by fighting the creature.</summary>
         public enum CombatIntelTier
         {
-            Tier0 = 0, // Seen once — mystery placeholders
-            Tier1 = 1, // Level + HP
-            Tier2 = 2, // Damage + notes + auto-Studied
-            Tier3 = 3, // Mastered (kills >= 6)
+            Tier0 = 0, // Encountered — name / family / field impression only
+            Tier1 = 1, // Vital Signs — Level + HP (+ HUD cur/max)
+            Tier2 = 2, // Combat Lethality — damage ranges + special hazards
+            Tier3 = 3, // Studied — defenses, MinMetalToHit, immunities/resists/weaknesses
+            Tier4 = 4, // Mastered — habitat / loot / soul / veteran tactics
         }
 
-        public const int KillsToAutoStudy = 3;
-        public const int EncountersToAutoStudy = 4;
-        public const int KillsToMaster = 6;
+        public const int KillsToTier1 = 3;
+        public const int EncountersToTier1 = 6;
+        public const int KillsToTier2 = 7;
+        public const int EncountersToTier2 = 12;
+        public const int KillsToStudy = 12;
+        public const int EncountersToStudy = 20;
+        public const int KillsToMaster = 20;
+
+        // Legacy aliases kept so older call sites / overlays still compile.
+        public const int KillsToAutoStudy = KillsToStudy;
+        public const int EncountersToAutoStudy = EncountersToStudy;
         public const int ScholarFeeGold = 50;
 
         /// <summary>Same enemy instance won't bump EncounterCount again within this window.</summary>
@@ -223,13 +232,37 @@ namespace DaggerfallWorkshop.Game
         {
             int enc = GetEncounters(type);
             int kills = GetKills(type);
+            bool studied = GetState(type) == CreatureState.Studied;
+
             if (kills >= KillsToMaster)
+                return CombatIntelTier.Tier4;
+            if (studied || kills >= KillsToStudy || enc >= EncountersToStudy)
                 return CombatIntelTier.Tier3;
-            if (enc >= EncountersToAutoStudy || kills >= KillsToAutoStudy)
+            if (kills >= KillsToTier2 || enc >= EncountersToTier2)
                 return CombatIntelTier.Tier2;
-            if (enc >= 2 || kills >= 1)
+            if (kills >= KillsToTier1 || enc >= EncountersToTier1)
                 return CombatIntelTier.Tier1;
             return CombatIntelTier.Tier0;
+        }
+
+        /// <summary>
+        /// Qualitative Field Notes label — never exposes numeric kill/encounter counts.
+        /// </summary>
+        public static string GetFieldNotesLabel(MobileTypes type)
+        {
+            switch (GetCombatIntelTier(type))
+            {
+                case CombatIntelTier.Tier4:
+                    return "Field Notes: Mastered";
+                case CombatIntelTier.Tier3:
+                    return "Field Notes: Studied";
+                case CombatIntelTier.Tier2:
+                    return "Field Notes: Lethality";
+                case CombatIntelTier.Tier1:
+                    return "Field Notes: Vitals";
+                default:
+                    return "Field Notes: Early";
+            }
         }
 
         public static string StudiedPrefsKey(MobileTypes type)
@@ -382,20 +415,23 @@ namespace DaggerfallWorkshop.Game
             Save();
         }
 
-        /// <summary>Tier 2 progress auto-unlocks Studied (material/elemental weaknesses).</summary>
+        /// <summary>
+        /// Tier 3 progress auto-unlocks Studied (defenses / material / elemental profile).
+        /// Mastery (Tier 4) still requires KillsToMaster kills — never announced with kill counts.
+        /// </summary>
         static bool TryAutoStudyFromProgress(CreatureRecord r, MobileTypes type)
         {
             if (r == null || r.state >= (int)CreatureState.Studied)
                 return false;
 
-            if (r.encounters < EncountersToAutoStudy && r.kills < KillsToAutoStudy)
+            if (r.encounters < EncountersToStudy && r.kills < KillsToStudy)
                 return false;
 
             r.state = (int)CreatureState.Studied;
             SyncStudiedPrefs(type, true);
             string name = BestiaryData.GetDisplayName(type);
-            string tier = BestiaryData.GetWeaponTierLabel(type);
-            ShowToast(string.Format("Studied: {0} — Requires {1}", name, tier));
+            string weapon = BestiaryData.GetWeaponTierLabel(type);
+            ShowToast(string.Format("Studied: {0} — Requires {1}", name, weapon));
             return true;
         }
 
