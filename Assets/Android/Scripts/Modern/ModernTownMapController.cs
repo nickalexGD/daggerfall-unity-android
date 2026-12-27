@@ -14,7 +14,7 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Companion overlay for DaggerfallExteriorAutomapWindow:
-    /// category filter tabs (LB/RB), side town directory, pin/clear waypoint (A/X),
+    /// category filter tabs (LB/RB), compact side town directory, pin/clear waypoint (A/X),
     /// directory nav (D-Pad / left stick), map pan/zoom (right stick + LT/RT).
     /// </summary>
     public static class ModernTownMapController
@@ -47,26 +47,58 @@ namespace DaggerfallWorkshop.Game
             new Color(1f, 0.7f, 0.55f),
         };
 
+        // Compact left panel — max ~26% of the 320-wide NativePanel so the map stays visible on Fold 8.
+        const float PanelW = 82f;
+        const float PanelX = 2f;
+        const float PanelY = 16f;
+        const float PanelH = 154f;
+        const float HeaderH = 12f;
+        const float ListTop = 14f;
+        const float ListBottomReserve = 52f; // hint + legend + status
+        const float TextScale = 0.62f;
+        const float RowPad = 2.5f;
+        const float CubeSize = 5f;
+        const int MaxVisibleRows = 8;
+
         struct DirEntry
         {
             public BuildingSummary Summary;
             public string Name;
             public string TypeLabel;
             public Vector3 WorldPos;
+            public Color SwatchColor;
+        }
+
+        struct RowWidgets
+        {
+            public Panel Row;
+            public Panel Cube;
+            public TextLabel Label;
+        }
+
+        struct LegendRow
+        {
+            public Panel Cube;
+            public TextLabel Label;
         }
 
         static DaggerfallExteriorAutomapWindow boundWindow;
         static Panel overlayRoot;
         static Panel directoryPanel;
-        static ListBox directoryList;
+        static Panel listViewport;
         static TextLabel tabLabel;
         static TextLabel hintLabel;
         static TextLabel statusLabel;
+        static Panel highlightMarker;
+        static Panel legendPanel;
+        static readonly List<RowWidgets> rowWidgets = new List<RowWidgets>(16);
+        static readonly List<LegendRow> legendRows = new List<LegendRow>(4);
         static TownCategory category = TownCategory.All;
         static readonly List<DirEntry> entries = new List<DirEntry>(64);
         static int selectedIndex;
-        static Panel highlightMarker;
-        static Panel legendPanel;
+        static int scrollOffset;
+        static float cachedRowH = 12f;
+        static int cachedVisibleRows = 6;
 
         public static void Tick(DaggerfallExteriorAutomapWindow window)
         {
@@ -83,7 +115,6 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Sticky Touch/Gamepad: only show the directory overlay while actively in controller mode.
-            // Touch mode keeps the full map clear of the left-side panel.
             bool controllerUi = AndroidXboxGamepadAdapter.IsGamepadMode
                 && (GamepadMapInput.IsActive || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
                 && !AndroidXboxGamepadAdapter.IsTouchMode
@@ -100,7 +131,8 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Left stick / D-Pad → directory; right stick → pan (window); LT/RT → zoom; R3 → Focus on Me
+            EnsureRowMetrics();
+
             if (GamepadMapInput.RecenterPressed)
             {
                 window.FocusOnPlayer();
@@ -112,6 +144,8 @@ namespace DaggerfallWorkshop.Game
             HandleWaypointActions(window);
             HandleMapPanOverride(window);
             RefreshStatus();
+            RefreshVisibleRows();
+            UpdateHighlightMarker();
         }
 
         public static void OnWindowClose()
@@ -123,7 +157,8 @@ namespace DaggerfallWorkshop.Game
         {
             boundWindow = window;
             category = TownCategory.All;
-            selectedIndex = 0;
+            selectedIndex = -1;
+            scrollOffset = 0;
 
             overlayRoot = new Panel
             {
@@ -133,92 +168,175 @@ namespace DaggerfallWorkshop.Game
             };
             window.NativePanel.Components.Add(overlayRoot);
 
-            // Side directory — room for list + hint + 2-row legend + filter status.
             directoryPanel = new Panel
             {
-                Position = new Vector2(2, 18),
-                Size = new Vector2(118, 150),
-                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.88f)
+                Position = new Vector2(PanelX, PanelY),
+                Size = new Vector2(PanelW, PanelH),
+                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
             };
             directoryPanel.Outline.Enabled = true;
-            directoryPanel.Outline.Color = new Color(0.85f, 0.7f, 0.3f, 0.7f);
+            directoryPanel.Outline.Color = new Color(0.85f, 0.7f, 0.3f, 0.75f);
             overlayRoot.Components.Add(directoryPanel);
 
-            tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 3), "All", directoryPanel);
+            tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 2), "All", directoryPanel);
             tabLabel.TextColor = CategoryColors[0];
             tabLabel.ShadowColor = Color.clear;
-            tabLabel.TextScale = 0.8f;
+            tabLabel.TextScale = 0.72f;
 
-            // Fewer visible rows + larger spacing so glyphs never stack on top of each other.
-            directoryList = new ListBox
+            float listH = Mathf.Max(24f, PanelH - ListTop - ListBottomReserve);
+            listViewport = new Panel
             {
-                Position = new Vector2(3, 15),
-                Size = new Vector2(112, 88),
-                RowsDisplayed = 6,
-                RowSpacing = 4,
-                TextScale = 0.68f,
-                SelectedTextColor = new Color(1f, 0.9f, 0.45f),
-                ShadowColor = Color.clear
-                // Navigation is owned by ModernTownMapController (not ListBox D-Pad)
+                Position = new Vector2(2f, ListTop),
+                Size = new Vector2(PanelW - 4f, listH),
+                BackgroundColor = Color.clear
             };
-            directoryPanel.Components.Add(directoryList);
+            directoryPanel.Components.Add(listViewport);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 105),
-                "D-Pad List · A Pin · X Clear", directoryPanel);
-            hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
-            hintLabel.ShadowColor = Color.clear;
-            hintLabel.TextScale = 0.62f;
+            EnsureRowMetrics();
 
-            // Compact building color legend matching DFU exterior automap paints.
-            // Two rows so "Tavern" / "Guild" spell out fully and align with color cubes.
-            legendPanel = new Panel
-            {
-                Position = new Vector2(3, 116),
-                Size = new Vector2(110, 22),
-                BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
-            };
-            directoryPanel.Components.Add(legendPanel);
-            AddLegendSwatch(legendPanel, 2, 2, DaggerfallUnity.Settings.AutomapTavernColor, "Tavern");
-            AddLegendSwatch(legendPanel, 56, 2, DaggerfallUnity.Settings.AutomapShopColor, "Shop");
-            AddLegendSwatch(legendPanel, 2, 12, DaggerfallUnity.Settings.AutomapTempleColor, "Guild");
-            AddLegendSwatch(legendPanel, 56, 12, DaggerfallUnity.Settings.AutomapHouseColor, "House");
-
-            // Status lives inside the directory panel (not the chrome caption row) so it
-            // never stacks under the unified opaque bottom controller bar / compass.
-            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 140),
-                string.Empty, directoryPanel);
-            statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
-            statusLabel.ShadowColor = Color.clear;
-            statusLabel.TextScale = 0.55f;
-
+            // Selection highlight first so row cubes/labels draw above it.
             highlightMarker = new Panel
             {
-                Size = new Vector2(10, 10),
-                BackgroundColor = new Color(1f, 0.82f, 0.28f, 0.35f),
+                Size = new Vector2(listViewport.Size.x, cachedRowH),
+                BackgroundColor = new Color(1f, 0.82f, 0.28f, 0.28f),
                 Enabled = false
             };
             highlightMarker.Outline.Enabled = true;
             highlightMarker.Outline.Color = new Color(1f, 0.82f, 0.28f, 0.95f);
-            overlayRoot.Components.Add(highlightMarker);
+            listViewport.Components.Add(highlightMarker);
+
+            BuildRowPool();
+
+            float afterList = ListTop + listH + 2f;
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, afterList),
+                "D-Pad List · A Pin · X Clear", directoryPanel);
+            hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
+            hintLabel.ShadowColor = Color.clear;
+            hintLabel.TextScale = 0.52f;
+
+            // Compact 2-column legend with explicit row metrics (cube centered on label).
+            legendPanel = new Panel
+            {
+                Position = new Vector2(2f, afterList + 10f),
+                Size = new Vector2(PanelW - 4f, 22f),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
+            };
+            directoryPanel.Components.Add(legendPanel);
+            BuildLegend();
+
+            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, PanelH - 12f),
+                string.Empty, directoryPanel);
+            statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
+            statusLabel.ShadowColor = Color.clear;
+            statusLabel.TextScale = 0.5f;
 
             RebuildDirectory();
         }
 
-        static void AddLegendSwatch(Panel parent, float x, float y, Color color, string label)
+        static void EnsureRowMetrics()
         {
-            // Vertically align the 5px cube with the label on the Fold 8.
-            Panel swatch = new Panel
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            float glyphH = font != null ? font.GlyphHeight : 8f;
+            float textH = Mathf.Max(6f, glyphH * TextScale);
+            cachedRowH = textH + RowPad * 2f;
+
+            float listH = listViewport != null ? listViewport.Size.y : (PanelH - ListTop - ListBottomReserve);
+            cachedVisibleRows = Mathf.Clamp(Mathf.FloorToInt(listH / cachedRowH), 1, MaxVisibleRows);
+        }
+
+        static void BuildRowPool()
+        {
+            foreach (RowWidgets rw in rowWidgets)
             {
-                Position = new Vector2(x, y + 2),
-                Size = new Vector2(5, 5),
-                BackgroundColor = color
+                if (rw.Row != null && listViewport != null)
+                    listViewport.Components.Remove(rw.Row);
+            }
+            rowWidgets.Clear();
+
+            for (int i = 0; i < MaxVisibleRows; i++)
+            {
+                float rowY = i * cachedRowH;
+                Panel row = new Panel
+                {
+                    Position = new Vector2(0f, rowY),
+                    Size = new Vector2(listViewport.Size.x, cachedRowH),
+                    BackgroundColor = Color.clear,
+                    Enabled = false
+                };
+                listViewport.Components.Add(row);
+
+                Panel cube = new Panel
+                {
+                    Position = new Vector2(2f, (cachedRowH - CubeSize) * 0.5f),
+                    Size = new Vector2(CubeSize, CubeSize),
+                    BackgroundColor = Color.white
+                };
+                row.Components.Add(cube);
+
+                TextLabel label = DaggerfallUI.AddTextLabel(
+                    DaggerfallUI.DefaultFont,
+                    new Vector2(CubeSize + 5f, (cachedRowH - (DaggerfallUI.DefaultFont.GlyphHeight * TextScale)) * 0.5f),
+                    string.Empty,
+                    row);
+                label.TextColor = new Color(0.92f, 0.9f, 0.82f);
+                label.ShadowColor = Color.clear;
+                label.TextScale = TextScale;
+                label.VerticalAlignment = VerticalAlignment.None;
+
+                rowWidgets.Add(new RowWidgets { Row = row, Cube = cube, Label = label });
+            }
+        }
+
+        static void BuildLegend()
+        {
+            legendRows.Clear();
+            legendPanel.Components.Clear();
+
+            // Two columns × two rows, metrics driven so cubes never drift from labels.
+            string[] labels = { "Tavern", "Shop", "Guild", "House" };
+            Color[] colors =
+            {
+                DaggerfallUnity.Settings.AutomapTavernColor,
+                DaggerfallUnity.Settings.AutomapShopColor,
+                DaggerfallUnity.Settings.AutomapTempleColor,
+                DaggerfallUnity.Settings.AutomapHouseColor
             };
-            parent.Components.Add(swatch);
-            TextLabel lbl = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(x + 7, y), label, parent);
-            lbl.TextColor = new Color(0.85f, 0.85f, 0.8f);
-            lbl.ShadowColor = Color.clear;
-            lbl.TextScale = 0.55f;
-            lbl.VerticalAlignment = VerticalAlignment.None;
+
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            float glyphH = font != null ? font.GlyphHeight : 8f;
+            float legendScale = 0.5f;
+            float textH = glyphH * legendScale;
+            float rowH = textH + 3f;
+            float colW = legendPanel.Size.x * 0.5f;
+
+            for (int i = 0; i < 4; i++)
+            {
+                int col = i % 2;
+                int row = i / 2;
+                float rowY = 1f + row * rowH;
+                float colX = 2f + col * colW;
+                float cubeY = rowY + (rowH - CubeSize) * 0.5f;
+
+                Panel cube = new Panel
+                {
+                    Position = new Vector2(colX, cubeY),
+                    Size = new Vector2(CubeSize, CubeSize),
+                    BackgroundColor = colors[i]
+                };
+                legendPanel.Components.Add(cube);
+
+                TextLabel label = DaggerfallUI.AddTextLabel(
+                    DaggerfallUI.DefaultFont,
+                    new Vector2(colX + CubeSize + 2f, rowY + (rowH - textH) * 0.5f),
+                    labels[i],
+                    legendPanel);
+                label.TextColor = new Color(0.85f, 0.85f, 0.8f);
+                label.ShadowColor = Color.clear;
+                label.TextScale = legendScale;
+                label.VerticalAlignment = VerticalAlignment.None;
+
+                legendRows.Add(new LegendRow { Cube = cube, Label = label });
+            }
         }
 
         static void Teardown()
@@ -231,14 +349,18 @@ namespace DaggerfallWorkshop.Game
             }
             overlayRoot = null;
             directoryPanel = null;
-            directoryList = null;
+            listViewport = null;
             tabLabel = null;
             hintLabel = null;
             statusLabel = null;
             legendPanel = null;
             highlightMarker = null;
             boundWindow = null;
+            rowWidgets.Clear();
+            legendRows.Clear();
             entries.Clear();
+            selectedIndex = -1;
+            scrollOffset = 0;
         }
 
         static void HandleCategoryTabs()
@@ -259,18 +381,32 @@ namespace DaggerfallWorkshop.Game
 
         static void HandleDirectoryNav()
         {
-            if (directoryList == null || entries.Count == 0)
+            if (entries.Count == 0)
                 return;
 
             int dy = GamepadMapInput.GetCycleDeltaVertical();
-            if (dy != 0)
-            {
+            if (dy == 0)
+                return;
+
+            if (selectedIndex < 0)
+                selectedIndex = 0;
+            else
                 selectedIndex = Mathf.Clamp(selectedIndex + dy, 0, entries.Count - 1);
-                directoryList.SelectIndex(selectedIndex);
-                directoryList.ScrollToSelected();
-                CenterOnSelected();
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            }
+
+            EnsureSelectionVisible();
+            CenterOnSelected();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        static void EnsureSelectionVisible()
+        {
+            if (selectedIndex < 0)
+                return;
+            if (selectedIndex < scrollOffset)
+                scrollOffset = selectedIndex;
+            else if (selectedIndex >= scrollOffset + cachedVisibleRows)
+                scrollOffset = selectedIndex - cachedVisibleRows + 1;
+            scrollOffset = Mathf.Clamp(scrollOffset, 0, Mathf.Max(0, entries.Count - cachedVisibleRows));
         }
 
         static void HandleWaypointActions(DaggerfallExteriorAutomapWindow window)
@@ -292,29 +428,33 @@ namespace DaggerfallWorkshop.Game
 
         static void HandleMapPanOverride(DaggerfallExteriorAutomapWindow window)
         {
-            // Right stick pans (left stick reserved for directory). Window still handles left-stick
-            // pan when no directory focus — suppress duplicate by only adding right-stick delta here.
-            // Actual camera access is through window.ModernPanCamera if exposed.
             window.ModernPanWithRightStick();
         }
 
         static void RebuildDirectory()
         {
             entries.Clear();
-            if (directoryList != null)
-                directoryList.ClearItems();
-
-            // Tab caption updated after entries are built so All (17) reflects building count.
+            selectedIndex = -1;
+            scrollOffset = 0;
 
             if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
+            {
+                RefreshVisibleRows();
+                UpdateHighlightMarker();
                 return;
+            }
 
             DaggerfallLocation loc = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
             BuildingDirectory dir = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
             if (loc == null || dir == null || dir.BuildingCount == 0)
             {
-                if (directoryList != null)
-                    directoryList.AddItem("(no buildings)");
+                if (tabLabel != null)
+                {
+                    tabLabel.Text = string.Format("{0} (0)", CategoryLabels[(int)category]);
+                    tabLabel.TextColor = CategoryColors[(int)category];
+                }
+                RefreshVisibleRows();
+                UpdateHighlightMarker();
                 return;
             }
 
@@ -346,26 +486,13 @@ namespace DaggerfallWorkshop.Game
                         Summary = b,
                         Name = name,
                         TypeLabel = TypeLabel(type),
-                        WorldPos = world
+                        WorldPos = world,
+                        SwatchColor = ColorForBuildingType(type)
                     });
                 }
             }
 
             entries.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-
-            for (int i = 0; i < entries.Count; i++)
-            {
-                // Prefer the building name alone; type is implied by category / legend.
-                string line = entries[i].Name;
-                if (string.IsNullOrEmpty(line))
-                    line = entries[i].TypeLabel;
-                if (line.Length > 22)
-                    line = line.Substring(0, 21) + "..";
-                directoryList.AddItem(line);
-            }
-
-            if (entries.Count == 0)
-                directoryList.AddItem("(none in category)");
 
             if (tabLabel != null)
             {
@@ -374,13 +501,52 @@ namespace DaggerfallWorkshop.Game
                 tabLabel.TextColor = CategoryColors[(int)category];
             }
 
-            // Keep the map centered on the player when first opened / category rebuilt.
-            // Only pan to a directory entry when the user actually navigates (HandleDirectoryNav).
-            selectedIndex = -1;
-            if (directoryList != null)
-                directoryList.SelectNone();
             if (highlightMarker != null)
                 highlightMarker.Enabled = false;
+
+            RefreshVisibleRows();
+            UpdateHighlightMarker();
+        }
+
+        static void RefreshVisibleRows()
+        {
+            EnsureRowMetrics();
+
+            // Clip: only show rows that fit inside the viewport.
+            for (int i = 0; i < rowWidgets.Count; i++)
+            {
+                RowWidgets rw = rowWidgets[i];
+                int entryIndex = scrollOffset + i;
+                bool show = i < cachedVisibleRows && entryIndex >= 0 && entryIndex < entries.Count;
+
+                // Explicit Y from font metrics — never overlap.
+                float rowY = i * cachedRowH;
+                if (rowY + cachedRowH > listViewport.Size.y + 0.01f)
+                    show = false;
+
+                rw.Row.Enabled = show;
+                if (!show)
+                    continue;
+
+                rw.Row.Position = new Vector2(0f, rowY);
+                rw.Row.Size = new Vector2(listViewport.Size.x, cachedRowH);
+
+                DirEntry e = entries[entryIndex];
+                rw.Cube.BackgroundColor = e.SwatchColor;
+                rw.Cube.Position = new Vector2(2f, (cachedRowH - CubeSize) * 0.5f);
+                rw.Cube.Size = new Vector2(CubeSize, CubeSize);
+
+                string line = e.Name;
+                if (string.IsNullOrEmpty(line))
+                    line = e.TypeLabel;
+                if (line.Length > 14)
+                    line = line.Substring(0, 13) + "..";
+
+                rw.Label.Text = line;
+                rw.Label.TextScale = TextScale;
+                float textH = DaggerfallUI.DefaultFont.GlyphHeight * TextScale;
+                rw.Label.Position = new Vector2(CubeSize + 5f, (cachedRowH - textH) * 0.5f);
+            }
         }
 
         static void PinSelected()
@@ -416,37 +582,33 @@ namespace DaggerfallWorkshop.Game
 
         static void UpdateHighlightMarker()
         {
-            if (highlightMarker == null || boundWindow == null)
+            if (highlightMarker == null || listViewport == null)
                 return;
+
             if (selectedIndex < 0 || selectedIndex >= entries.Count)
             {
                 highlightMarker.Enabled = false;
                 return;
             }
 
-            // Position the gold box over the selected directory row (not a stray 10×10 at origin).
-            if (directoryPanel != null && directoryList != null)
-            {
-                float rowH = directoryList.Size.y / Mathf.Max(1, directoryList.RowsDisplayed);
-                int visualIndex = selectedIndex;
-                if (directoryList.ScrollIndex > 0)
-                    visualIndex = selectedIndex - directoryList.ScrollIndex;
-                if (visualIndex < 0 || visualIndex >= directoryList.RowsDisplayed)
-                {
-                    highlightMarker.Enabled = false;
-                    return;
-                }
-
-                highlightMarker.Enabled = true;
-                highlightMarker.Position = new Vector2(
-                    directoryPanel.Position.x + 1f,
-                    directoryPanel.Position.y + 14f + visualIndex * rowH);
-                highlightMarker.Size = new Vector2(directoryPanel.Size.x - 2f, Mathf.Max(8f, rowH));
-            }
-            else
+            int visualIndex = selectedIndex - scrollOffset;
+            if (visualIndex < 0 || visualIndex >= cachedVisibleRows)
             {
                 highlightMarker.Enabled = false;
+                return;
             }
+
+            // Same rowY / rowH as the visible row — zero drift while scrolling.
+            float rowY = visualIndex * cachedRowH;
+            if (rowY + cachedRowH > listViewport.Size.y + 0.01f)
+            {
+                highlightMarker.Enabled = false;
+                return;
+            }
+
+            highlightMarker.Enabled = true;
+            highlightMarker.Position = new Vector2(0f, rowY);
+            highlightMarker.Size = new Vector2(listViewport.Size.x, cachedRowH);
         }
 
         static void RefreshStatus()
@@ -460,7 +622,25 @@ namespace DaggerfallWorkshop.Game
             {
                 wp = string.Format("Pin: {0}  {1:0}m", label, dist);
             }
-            statusLabel.Text = string.Format("[LB/RB] {0}   {1}", CategoryLabels[(int)category], wp);
+            statusLabel.Text = string.Format("[LB/RB] {0}  {1}", CategoryLabels[(int)category], wp);
+        }
+
+        static Color ColorForBuildingType(DFLocation.BuildingTypes type)
+        {
+            switch (type)
+            {
+                case DFLocation.BuildingTypes.Tavern:
+                    return DaggerfallUnity.Settings.AutomapTavernColor;
+                case DFLocation.BuildingTypes.GuildHall:
+                case DFLocation.BuildingTypes.Temple:
+                    return DaggerfallUnity.Settings.AutomapTempleColor;
+                case DFLocation.BuildingTypes.Palace:
+                case DFLocation.BuildingTypes.HouseForSale:
+                    return DaggerfallUnity.Settings.AutomapHouseColor;
+                default:
+                    // Shops / banks / libraries share the shop paint.
+                    return DaggerfallUnity.Settings.AutomapShopColor;
+            }
         }
 
         static IEnumerable<DFLocation.BuildingTypes> TypesForCategory(TownCategory cat)

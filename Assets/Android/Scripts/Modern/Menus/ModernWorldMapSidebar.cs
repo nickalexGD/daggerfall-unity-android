@@ -101,9 +101,9 @@ namespace DaggerfallWorkshop.Game
             }
 
             if (!regionSelected)
-                return "[A] Open Region   [L-Stick/D-Pad] Pan   [Y] List   [R3] Focus   [B] Exit";
+                return "LS Move  |  A Open Region  |  Y List  |  R3 Focus  |  B Exit";
 
-            return "[A] Travel   [LT/RT] Zoom   [L-Stick/D-Pad] Pan   [Y] List   [R3] Focus   [B] Continent";
+            return "LS Move  |  LT/RT Zoom  |  R3 Zoom Toggle  |  A Travel  |  Y List  |  B Back";
         }
 
         static bool IsTravelPopupCovering()
@@ -181,11 +181,16 @@ namespace DaggerfallWorkshop.Game
 
             ApplyChromeVisibility();
 
-            // R3 Focus on Me works even while sidebar owns input
+            // R3 Focus while the drawer owns input. When the drawer is collapsed and a region
+            // is open, the travel map owns R3 as a quick zoom toggle instead.
             if (GamepadMapInput.RecenterPressed && bound != null)
             {
-                bound.FocusOnPlayer();
-                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+                bool regionOpen = bound.IsRegionSelected;
+                if (expanded || !regionOpen)
+                {
+                    bound.FocusOnPlayer();
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+                }
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB)

@@ -62,27 +62,37 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Travel-map pan from Left Stick + D-Pad as a continuous Vector2.
-        /// Lower scale than generic pan so zoomed region maps stay controllable.
+        /// Deadzone 0.14 + cubic-ish response (pow 2.2) for buttery micro-adjustments
+        /// between packed towns/dungeons without overshoot.
         /// </summary>
         public static Vector2 GetTravelMapPanStick()
         {
             Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            bool dpad = false;
             if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft))
-                stick.x = -1f;
+            { stick.x = -1f; dpad = true; }
             else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight))
-                stick.x = 1f;
+            { stick.x = 1f; dpad = true; }
             if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp))
-                stick.y = 1f;
+            { stick.y = 1f; dpad = true; }
             else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
-                stick.y = -1f;
+            { stick.y = -1f; dpad = true; }
 
-            if (stick.sqrMagnitude < 0.0001f)
+            return ApplyPrecisionStickCurve(stick, dpad ? 0f : 0.14f, 2.2f, 0.38f);
+        }
+
+        /// <summary>
+        /// Shared precision stick curve: deadzone → renormalize → sign*pow(mag, curve).
+        /// </summary>
+        public static Vector2 ApplyPrecisionStickCurve(Vector2 stick, float deadzone, float curve, float scale)
+        {
+            float mag = stick.magnitude;
+            if (mag < deadzone || mag < 0.0001f)
                 return Vector2.zero;
 
-            float mag = Mathf.Clamp01(stick.magnitude);
-            float curved = mag * mag; // fine near center
-            const float travelPanScale = 0.42f;
-            return (stick / mag) * curved * travelPanScale;
+            float norm = Mathf.Clamp01((mag - deadzone) / Mathf.Max(0.0001f, 1f - deadzone));
+            float curved = Mathf.Pow(norm, curve);
+            return (stick / mag) * curved * scale;
         }
 
         /// <summary>Clear discrete cycle repeat state (call when map ownership changes).</summary>
@@ -93,18 +103,12 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Local/Town map pan stick (Right Stick): quadratic response (mag²) so small nudges
-        /// are fine and full tilt is smooth (~40% of prior speed). Left Stick stays directory.
+        /// Local/Town map pan stick (Right Stick): deadzone + pow 2.2 curve for smooth control.
+        /// Left Stick stays directory.
         /// </summary>
         public static Vector2 GetLocalMapPanStick()
         {
-            Vector2 stick = AndroidXboxGamepadAdapter.RightStick;
-            if (stick.sqrMagnitude < 0.0001f)
-                return Vector2.zero;
-            float mag = Mathf.Clamp01(stick.magnitude);
-            // Gentle quadratic: fine near center, smooth at full tilt
-            float curved = mag * mag;
-            return (stick / mag) * curved * LocalMapPanSpeedScale;
+            return ApplyPrecisionStickCurve(AndroidXboxGamepadAdapter.RightStick, 0.14f, 2.2f, LocalMapPanSpeedScale);
         }
 
         /// <summary>
