@@ -87,7 +87,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -398,8 +398,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "LB/← Prev  ·  RB/→ Next  ·  ↑↓ Scroll  ·  B Close",
-                "Tap Left Prev  ·  Tap Right Next  ·  Close");
+                "LB/< Prev  -  RB/> Next  -  ^/v Scroll  -  B Close",
+                "Tap Left Prev  -  Tap Right Next  -  Close");
         }
 
         #endregion

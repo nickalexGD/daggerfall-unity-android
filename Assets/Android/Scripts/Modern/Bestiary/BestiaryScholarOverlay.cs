@@ -75,7 +75,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 50, 3, 46, 12),
-                "✕ Close",
+                "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -96,7 +96,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 40, 29, 13, 10),
-                "▲",
+                "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.OnMouseClick += (s, p) =>
@@ -108,7 +108,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scrollDownBtn = ModernMenuStyle.MakeButton(
                 card,
                 new Rect(width - 25, 29, 13, 10),
-                "▼",
+                "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.OnMouseClick += (s, p) =>
@@ -204,8 +204,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             EnsureFocusVisible();
 
             string feeText = freeForMember
-                ? string.Format("{0} — guild courtesy: FREE research", scholarTitle)
-                : string.Format("{0} — {1} gp per creature", scholarTitle, BestiaryStore.ScholarFeeGold);
+                ? string.Format("{0} - guild courtesy: FREE research", scholarTitle)
+                : string.Format("{0} - {1} gp per creature", scholarTitle, BestiaryStore.ScholarFeeGold);
             feeLabel.Text = feeText;
 
             RefreshFooter();
@@ -217,8 +217,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (promptLabel == null)
                 return;
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Research · Y Research All · B Close",
-                "Tap Research · Research All · ▲▼ Scroll · Close");
+                "A Research - Y Research All - B Close",
+                "Tap Research - Research All - ^/v Scroll - Close");
         }
 
         void ScrollList(int delta)
@@ -288,7 +288,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float y = 42f + (i - listOffset) * (RowHeight + RowGap);
                 string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 22);
                 string fee = freeForMember ? "FREE" : (BestiaryStore.ScholarFeeGold + " gp");
-                string label = name + "  ·  " + fee;
+                string label = name + "  -  " + fee;
 
                 Button btn = ModernMenuStyle.MakeButton(
                     card,
@@ -335,7 +335,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     int start = listOffset + 1;
                     int end = Mathf.Min(pending.Count, listOffset + MaxRows);
-                    rangeLabel.Text = string.Format("{0}–{1} of {2}", start, end, pending.Count);
+                    rangeLabel.Text = string.Format("{0}-{1} of {2}", start, end, pending.Count);
                 }
                 else
                     rangeLabel.Text = string.Format("{0} waiting", pending.Count);

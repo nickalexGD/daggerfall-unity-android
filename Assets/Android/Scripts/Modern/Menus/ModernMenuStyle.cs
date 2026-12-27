@@ -120,7 +120,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return string.Empty;
             int start = Mathf.Clamp(offset + 1, 1, total);
             int end = Mathf.Clamp(offset + visible, 1, total);
-            return string.Format("{0}–{1} of {2}", start, end, total);
+            return string.Format("{0}-{1} of {2}", start, end, total);
         }
 
         public static void DrawBar(Panel track, Panel fill, float ratio)

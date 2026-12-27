@@ -77,7 +77,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeBtn = ModernMenuStyle.MakeButton(
                 panel,
                 new Rect(panelWidth - 50, 3, 46, 12),
-                "✕ Close",
+                "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.52f;
             closeBtn.OnMouseClick += (s, p) =>
@@ -228,7 +228,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             hintLabel.Text = ModernMenuStyle.GamepadPrompt(
                 "D-Pad/Stick Navigate   A Confirm   B Back",
-                "Tap choice  ·  Close");
+                "Tap choice  -  Close");
         }
 
         void RefreshFocus()
@@ -291,7 +291,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (string.IsNullOrEmpty(s) || s.Length <= max)
                 return s;
-            return s.Substring(0, max - 1) + "…";
+            return s.Substring(0, max - 1) + "...";
         }
     }
 }
