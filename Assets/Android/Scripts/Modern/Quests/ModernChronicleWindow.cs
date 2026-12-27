@@ -1306,7 +1306,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Only show town notices the player has actually heard (Talk rumor / investigated),
             // never unsolicited auto-populated leads from simply entering a town.
-            CityHappening h;
+            CityHappening h = default;
             bool quiet;
             bool heard = false;
             if (CityHappeningsDirector.Instance != null
