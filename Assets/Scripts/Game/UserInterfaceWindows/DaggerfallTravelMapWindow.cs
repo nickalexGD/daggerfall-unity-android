@@ -175,9 +175,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Touch Focus on Me chrome (hidden while controller mode is active)
         Button focusOnMeButton;
         TextLabel focusHint;
+        // Precision gamepad reticle: thin cross with open center (replaces thick yellow square + red cross)
         Panel gamepadReticle;
+        Panel reticleArmN;
+        Panel reticleArmS;
+        Panel reticleArmW;
+        Panel reticleArmE;
+        TextLabel reticleHoverLabel;
         bool gamepadCursorActive;
         int lastHoveredIdentifyRegion = -1;
+        // Local aim offset inside the zoomed viewport (native panel units)
+        Vector2 zoomedAimOffset = Vector2.zero;
 
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
@@ -209,6 +217,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected bool RegionSelected
         {
             get { return selectedRegion != -1; }
+        }
+
+        /// <summary>Public region-open check for map helpers (sidebar / gamepad chrome).</summary>
+        public bool IsRegionSelected
+        {
+            get { return RegionSelected; }
         }
 
         protected bool MouseOverRegion
@@ -377,17 +391,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             focusHint.TextScale = 0.65f;
             focusHint.ShadowColor = Color.clear;
 
-            // Compact modern reticle for controller map cursor (replaces full-screen crosshair)
-            gamepadReticle = new Panel
-            {
-                Position = new Vector2(156, 96),
-                Size = new Vector2(10, 10),
-                BackgroundColor = Color.clear,
-                Enabled = false
-            };
-            gamepadReticle.Outline.Enabled = true;
-            gamepadReticle.Outline.Color = new Color(0.95f, 0.82f, 0.35f, 0.95f);
-            NativePanel.Components.Add(gamepadReticle);
+            // Crisp precision reticle: 1–2px arms with a small open center sized for one location dot.
+            BuildPrecisionReticle();
+            reticleHoverLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(0, 2), string.Empty, NativePanel);
+            reticleHoverLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            reticleHoverLabel.TextColor = new Color(1f, 0.92f, 0.55f, 0.98f);
+            reticleHoverLabel.ShadowColor = Color.clear;
+            reticleHoverLabel.TextScale = 0.78f;
+            reticleHoverLabel.Enabled = false;
 
             // Load map names for player region
             selectedRegionMapNames = GetRegionMapNames(GetPlayerRegion());
@@ -469,10 +480,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 GamepadMapInput.SuppressVirtualCursor();
 
-                // R3 — Focus on Me (player region / location)
-                if (GamepadMapInput.RecenterPressed)
+                // R3 — Continent: Focus on Me. Region (drawer collapsed): quick zoom toggle.
+                // Expanded drawer keeps R3 as Focus (handled in ModernWorldMapSidebar).
+                if (GamepadMapInput.RecenterPressed && !ModernWorldMapSidebar.IsExpanded)
                 {
-                    FocusOnPlayer();
+                    if (RegionSelected)
+                    {
+                        zoom = !zoom;
+                        if (zoom)
+                        {
+                            smoothZoomFactor = Mathf.Max(smoothZoomFactor, 2.5f);
+                            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                            // Seed crop from current reticle; then lock aim to view center.
+                            zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                            zoomedAimOffset = Vector2.zero;
+                            ZoomMapTextures();
+                        }
+                        else
+                        {
+                            zoomedAimOffset = Vector2.zero;
+                            ZoomMapTextures();
+                        }
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
+                    else
+                    {
+                        FocusOnPlayer();
+                    }
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
                 }
 
@@ -498,6 +532,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                     if (gamepadReticle != null)
                         gamepadReticle.Enabled = false;
+                    if (reticleHoverLabel != null)
+                        reticleHoverLabel.Enabled = false;
                     gamepadCursorActive = false;
                 }
                 else if (HandleGamepadMapNavigation())
@@ -510,6 +546,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 gamepadCursorActive = false;
                 if (gamepadReticle != null)
                     gamepadReticle.Enabled = false;
+                if (reticleHoverLabel != null)
+                    reticleHoverLabel.Enabled = false;
             }
 
             // Input handling
@@ -1189,26 +1227,54 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gamepadCursorActive = true;
             EnsureGamepadCursorInitialized();
 
-            // Smooth pan from Left Stick + D-Pad (never flat location-list cycling).
+            float mapW = regionTextureOverlayPanelRect.width;
+            float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
             Vector2 pan = GamepadMapInput.GetTravelMapPanStick();
-            if (pan.sqrMagnitude > 0.0001f)
-            {
-                float mapW = regionTextureOverlayPanelRect.width;
-                float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
-                // Zoomed-in region pans much slower so the cursor never flies across the screen.
-                float zoomScale = RegionSelected && zoom
-                    ? 1f / Mathf.Max(1.25f, smoothZoomFactor)
-                    : 1f;
-                float speed = (RegionSelected ? 55f : 70f) * zoomScale * Time.unscaledDeltaTime;
-                // Stick Y is up-positive; screen Y grows downward.
-                lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
-                lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
 
-                if (RegionSelected && zoom)
+            // Panel-space center of the region map (where the zoomed reticle lives).
+            Vector2 viewCenter = new Vector2(mapW * 0.5f, regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
+
+            if (RegionSelected && zoom)
+            {
+                // Zoomed region: stick pans the crop so the map scrolls under a centered reticle.
+                // A small aim offset (panel space) lets the player fine-pick between packed dots.
+                const float aimMax = 14f;
+                if (pan.sqrMagnitude > 0.0001f)
                 {
-                    zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                    float z = Mathf.Max(1.25f, smoothZoomFactor);
+                    float mag = pan.magnitude;
+
+                    // Always scroll the underlying map (stronger at full tilt).
+                    float panSpeed = (36f + 28f * mag) / z * Time.unscaledDeltaTime;
+                    zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, 0f, mapW - 1f);
+                    zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, regionPanelOffset, mapH - 1f);
+
+                    // Near-center stick also nudges the reticle inside the viewport for single-dot aim.
+                    if (mag < 0.65f)
+                    {
+                        zoomedAimOffset.x = Mathf.Clamp(zoomedAimOffset.x + pan.x * 26f * Time.unscaledDeltaTime, -aimMax, aimMax);
+                        zoomedAimOffset.y = Mathf.Clamp(zoomedAimOffset.y - pan.y * 26f * Time.unscaledDeltaTime, -aimMax, aimMax);
+                    }
+                    else
+                    {
+                        zoomedAimOffset = Vector2.Lerp(zoomedAimOffset, Vector2.zero, 3.5f * Time.unscaledDeltaTime);
+                    }
+
                     ZoomMapTextures();
                 }
+
+                // Hit-testing uses panel coords: crop maps panel-center → zoomPosition (see GetCoordinates).
+                lastMousePos = viewCenter + zoomedAimOffset;
+                lastMousePos.x = Mathf.Clamp(lastMousePos.x, 0f, mapW - 1f);
+                lastMousePos.y = Mathf.Clamp(lastMousePos.y, regionPanelOffset, mapH - 1f);
+            }
+            else if (pan.sqrMagnitude > 0.0001f)
+            {
+                // Unzoomed: free reticle movement across the map.
+                float speed = (RegionSelected ? 52f : 68f) * Time.unscaledDeltaTime;
+                lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
+                lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
+                zoomedAimOffset = Vector2.zero;
             }
 
             UpdateGamepadReticlePosition();
@@ -1219,34 +1285,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 gamepadRegionFocus = mouseOverRegion;
                 UpdateRegionLabel();
                 HighlightHoveredContinentRegion(mouseOverRegion);
+                UpdateReticleHoverLabel(null);
 
                 if (GamepadMapInput.SelectPressed && mouseOverRegion >= 0)
                 {
                     OpenRegionPanel(mouseOverRegion);
                     EnsureGamepadCursorInitialized(forceCenter: true);
+                    zoomedAimOffset = Vector2.zero;
                     return false;
                 }
                 return false;
             }
 
-            // Inside a region — continuous LT/RT zoom
+            // Inside a region — continuous LT/RT zoom (LB/RB remain filters).
             float zoomDelta = GamepadMapInput.GetZoomDelta();
             if (Mathf.Abs(zoomDelta) > 0.0001f)
             {
-                zoom = true;
-                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.4f, 1.25f, 6f);
+                if (!zoom)
+                {
+                    zoom = true;
+                    zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                    zoomedAimOffset = Vector2.zero;
+                }
+                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.8f, 1.25f, 6f);
                 zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
                 ZoomMapTextures();
             }
 
-            // Hover / snap to nearby location dots via classic mouse-over (slightly larger snap).
+            // Hover / snap — tight radius so only a single location sits under the reticle.
             UpdateMouseOverLocation();
             UpdateRegionLabel();
-            if (locationSelected)
+            UpdateReticleHoverLabel(locationSelected
+                ? GetLocationNameForSummary(locationSummary)
+                : null);
+
+            // Do not paint the classic identify cross while the precision reticle is active.
+            if (locationSelected && !GamepadMapInput.IsActive)
             {
                 DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
                 UpdateIdentifyTextureForPosition(pos, selectedRegion);
+            }
+            else if (GamepadMapInput.IsActive && identifyOverlayPanel != null && !FindingLocation)
+            {
+                identifyOverlayPanel.Enabled = false;
             }
 
             // LB/RB filter cycling only while drawer is collapsed (sidebar owns them when expanded).
@@ -1291,6 +1372,57 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        void BuildPrecisionReticle()
+        {
+            // Thin 1–2px cross with a small open center (~1 location-dot wide).
+            const float arm = 5f;
+            const float gap = 2f;
+            const float thick = 1.25f;
+            float size = (arm + gap) * 2f;
+
+            gamepadReticle = new Panel
+            {
+                Position = new Vector2(156, 96),
+                Size = new Vector2(size, size),
+                BackgroundColor = Color.clear,
+                Enabled = false
+            };
+            gamepadReticle.Outline.Enabled = false;
+            NativePanel.Components.Add(gamepadReticle);
+
+            Color armColor = new Color(1f, 0.92f, 0.45f, 0.95f);
+            float mid = size * 0.5f;
+
+            reticleArmN = new Panel
+            {
+                Position = new Vector2(mid - thick * 0.5f, 0f),
+                Size = new Vector2(thick, arm),
+                BackgroundColor = armColor
+            };
+            reticleArmS = new Panel
+            {
+                Position = new Vector2(mid - thick * 0.5f, mid + gap),
+                Size = new Vector2(thick, arm),
+                BackgroundColor = armColor
+            };
+            reticleArmW = new Panel
+            {
+                Position = new Vector2(0f, mid - thick * 0.5f),
+                Size = new Vector2(arm, thick),
+                BackgroundColor = armColor
+            };
+            reticleArmE = new Panel
+            {
+                Position = new Vector2(mid + gap, mid - thick * 0.5f),
+                Size = new Vector2(arm, thick),
+                BackgroundColor = armColor
+            };
+            gamepadReticle.Components.Add(reticleArmN);
+            gamepadReticle.Components.Add(reticleArmS);
+            gamepadReticle.Components.Add(reticleArmW);
+            gamepadReticle.Components.Add(reticleArmE);
+        }
+
         void UpdateGamepadReticlePosition()
         {
             if (gamepadReticle == null)
@@ -1298,8 +1430,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gamepadReticle.Enabled = gamepadCursorActive && GamepadMapInput.IsActive
                 && !ModernWorldMapSidebar.IsExpanded;
             if (!gamepadReticle.Enabled)
+            {
+                if (reticleHoverLabel != null)
+                    reticleHoverLabel.Enabled = false;
                 return;
-            gamepadReticle.Position = new Vector2(lastMousePos.x - 5f, lastMousePos.y - 5f);
+            }
+
+            float half = gamepadReticle.Size.x * 0.5f;
+            gamepadReticle.Position = new Vector2(lastMousePos.x - half, lastMousePos.y - half);
+        }
+
+        void UpdateReticleHoverLabel(string locationName)
+        {
+            if (reticleHoverLabel == null)
+                return;
+
+            bool show = gamepadCursorActive && GamepadMapInput.IsActive
+                && !ModernWorldMapSidebar.IsExpanded
+                && !string.IsNullOrEmpty(locationName);
+            reticleHoverLabel.Enabled = show;
+            if (!show)
+                return;
+
+            reticleHoverLabel.Text = locationName;
+            reticleHoverLabel.Position = new Vector2(0f, 2f);
+        }
+
+        string GetLocationNameForSummary(ContentReader.MapSummary summary)
+        {
+            string name = GetLocationNameInCurrentRegion(summary.MapIndex, true);
+            return string.IsNullOrEmpty(name) ? "Location" : name;
         }
 
         /// <summary>Soft highlight of the province under the continent reticle (no flash cycle).</summary>
@@ -1585,11 +1745,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int scaledY = (int)((pos.Y - origin.y) * scale) + regionPanelOffset + yAdjust;
             zoomPosition = new Vector2(scaledX, scaledY);
             zoom = true;
+            zoomedAimOffset = Vector2.zero;
             if (zoomfactor < 2)
             {
                 smoothZoomFactor = 3.5f;
                 zoomfactor = 3;
             }
+            // Reticle sits at view center while zoomed; hit-test follows crop center.
+            float mapW = regionTextureOverlayPanelRect.width;
+            lastMousePos = new Vector2(
+                mapW * 0.5f,
+                regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
             ZoomMapTextures();
         }
 
@@ -1708,6 +1874,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             verticalArrowButton.Enabled = false;
             findButton.Enabled = false;
             zoom = false;
+            zoomedAimOffset = Vector2.zero;
+            if (reticleHoverLabel != null)
+                reticleHoverLabel.Enabled = false;
             ZoomMapTextures();
             StartIdentify();
             UpdateIdentifyTextureForPlayerRegion();
@@ -1789,12 +1958,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
-#if UNITY_ANDROID
-            // Slightly larger snap for controller reticle so nearby location dots highlight cleanly.
-            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 2 : 1;
-#else
-            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 2 : 0;
-#endif
+            // Tight snap so the precision reticle highlights a single location dot (not a cluster).
+            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 1 : 0;
             for(int xOffset = -dotSizeOffset; xOffset <= dotSizeOffset; ++xOffset){
                 for (int yOffset = -dotSizeOffset; yOffset <= dotSizeOffset; ++yOffset){
 
