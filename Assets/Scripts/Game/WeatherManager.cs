@@ -69,13 +69,15 @@ namespace DaggerfallWorkshop.Game
 
         public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.Linear, density = 0.0f, startDistance = 0, endDistance = 2400, excludeSkybox = true };
         public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.Linear, density = 0.0f, startDistance = 0, endDistance = 2600, excludeSkybox = true };
-        public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0024f, startDistance = 0, endDistance = 0, excludeSkybox = true };
-        // Lower snow density + Exp²: mid pine haze stays, distant mountains keep silhouette depth
+        // Gentle Exp²: mid trees keep light haze; distant mountains (~1200–1800m) stay shaded
         // (WorldAtmosphereController LateUpdate owns live outdoor fog when enabled).
-        public FogSettings SnowyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0018f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0009f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        // v1.0.86 playtest: 0.0017–0.0018 Exp² still → ~99.9% fog at 1500m (solid white peaks).
+        // ~0.00065 → ~45–75% haze at mountain range while mid pines keep subtle atmosphere.
+        public FogSettings SnowyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00065f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         // ExponentialSquared + excludeSkybox keeps dense fog from painting a hard band over the
         // 3D sky dome while still thickening mid-distance terrain into the horizon color.
-        public FogSettings HeavyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.012f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        public FogSettings HeavyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0045f, startDistance = 0, endDistance = 0, excludeSkybox = true };
 
         public FogSettings InteriorFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.001f, startDistance = 0, endDistance = 0, excludeSkybox = false };
         public FogSettings DungeonFogSettings = new FogSettings { fogMode = FogMode.Exponential, density = 0.005f, startDistance = 0, endDistance = 0, excludeSkybox = false };

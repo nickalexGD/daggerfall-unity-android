@@ -66,8 +66,9 @@ namespace DaggerfallWorkshop
         // the horizon on the view axis (matches legacy baseScrollY layout).
         const float skyBandPitchDegrees = 55f;
         // Dense enough that polar rings stay round under Fold FOV; shader de-pinches UVs.
+        // Extra rings keep the upper dome silhouette smooth once the zenith cap takes over.
         const int skyCylinderSegments = 96;
-        const int skyCylinderRings = 24;
+        const int skyCylinderRings = 32;
         const string skyLayerName = "SkyLayer";
         const string skyShaderName = "Daggerfall/SkyCylinder";
 
@@ -492,7 +493,10 @@ namespace DaggerfallWorkshop
         /// <summary>
         /// Unity Color32 arrays are bottom-left origin. Bottom rows ≈ classic sky horizon;
         /// top rows ≈ zenith / clear sky. Averaging a few rows avoids single-texel noise.
-        /// Dual-hemisphere average keeps the zenith cap seamless across east/west art.
+        /// Dual-hemisphere average keeps the zenith cap seamless across east/west art —
+        /// day, night, dawn/dusk, and every weather sky texture uses this same path.
+        /// Wider zenith average preserves night star-dust luminance in the solid pole cap
+        /// so looking straight up never shows a pinched starburst or an empty black hole.
         /// </summary>
         static void SampleSkyBandColors(Color32[] west, Color32[] east, int width, int height, out Color horizon, out Color zenith)
         {
@@ -506,7 +510,10 @@ namespace DaggerfallWorkshop
         static void SampleSkyBandColorsSingle(Color32[] pixels, int width, int height, out Color horizon, out Color zenith)
         {
             horizon = AverageRows(pixels, width, height, 0, Mathf.Min(3, height));
-            zenith = AverageRows(pixels, width, height, Mathf.Max(0, height - 3), height);
+            // Top ~8 rows: enough to bake sparse night stars into a soft zenith glow
+            // without pulling mid-band cloud color into the pole cap.
+            int zenithRows = Mathf.Clamp(height / 28, 4, 8);
+            zenith = AverageRows(pixels, width, height, Mathf.Max(0, height - zenithRows), height);
         }
 
         static Color AverageRows(Color32[] pixels, int width, int height, int y0, int y1)
