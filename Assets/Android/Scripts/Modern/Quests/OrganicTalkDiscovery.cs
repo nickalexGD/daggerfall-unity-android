@@ -293,6 +293,13 @@ namespace DaggerfallWorkshop.Game
                 if (list[i] != null && list[i].key == HowKnowMeKey)
                 {
                     list[i].caption = caption;
+                    // Keep pinned at the top of the visible Talk topic list.
+                    if (i != 0)
+                    {
+                        TalkManager.ListItem existing = list[i];
+                        list.RemoveAt(i);
+                        list.Insert(0, existing);
+                    }
                     return;
                 }
             }
@@ -302,9 +309,8 @@ namespace DaggerfallWorkshop.Game
             item.questionType = TalkManager.QuestionType.News;
             item.key = HowKnowMeKey;
             item.caption = caption;
-            // After Any News / Where Am I when present.
-            int insertAt = Mathf.Min(2, list.Count);
-            list.Insert(insertAt, item);
+            // Top of the immediately visible Talk topic list — no hunting through submenus.
+            list.Insert(0, item);
         }
 
         static string ResolveHowKnowMeCaption()

@@ -366,9 +366,11 @@ namespace DaggerfallWorkshop.Game.Entity
                 climbingMotor = GameManager.Instance.ClimbingMotor;
 
             uint gameMinutes = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            // Debug tools (Visual Showcase, etc.) may rewind world time. Clamp instead of
+            // throwing every frame — that previously tanked FPS with thousands of exceptions.
             if (gameMinutes < lastGameMinutes)
             {
-                throw new Exception(string.Format("lastGameMinutes {0} greater than gameMinutes: {1}", lastGameMinutes, gameMinutes));
+                lastGameMinutes = gameMinutes;
             }
 
             // Wait until game has started and the game time has been set.

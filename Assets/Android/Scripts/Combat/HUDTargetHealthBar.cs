@@ -9,8 +9,8 @@ using DaggerfallWorkshop.Utility;
 namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
-    /// Compact top-center HUD target health bar for the enemy under reticle / recently engaged.
-    /// Single-row 112x11 bar centered at y=4 — clears F1–F5 (y≥16.1) and right-side Quick Save/Load & Compass.
+    /// Compact 2-row top-center HUD target health pill for the enemy under reticle / recently engaged.
+    /// Row 1: name (left) + HP numbers (right). Row 2: slim red fill bar. Zero text/bar overlap.
     /// Outer panel stays Enabled so Update() always runs; visibility is toggled on contentPanel.
     /// </summary>
     public class HUDTargetHealthBar : Panel
@@ -36,14 +36,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
         static readonly Color TrackColor = new Color(0.14f, 0.06f, 0.06f, 0.90f);
         static readonly Color FillColor = new Color(0.94f, 0.14f, 0.12f, 1f);
 
-        public const float PanelWidth = 112f;
-        public const float BaseHeight = 11f;
-        const float BarX = 40f;
-        const float BarY = 4f;
-        const float BarWidth = 40f;
-        const float BarHeight = 3.5f;
+        public const float PanelWidth = 124f;
+        public const float BaseHeight = 18f;
+        const float BarX = 4f;
+        const float BarY = 11f;
+        const float BarWidth = 116f;
+        const float BarHeight = 4f;
         const float FillInset = 0.5f;
-        const int NameMaxChars = 9;
+        const int NameMaxChars = 14;
 
         public HUDTargetHealthBar()
         {
@@ -61,7 +61,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             contentPanel.BackgroundColor = Color.clear;
             Components.Add(contentPanel);
 
-            // Subtle translucent dark backdrop with thin 1px border (no chunky gold/crimson frames)
             backPanel.Position = new Vector2(0, 0);
             backPanel.Size = new Vector2(PanelWidth, BaseHeight);
             backPanel.BackgroundColor = PanelBg;
@@ -70,18 +69,29 @@ namespace DaggerfallWorkshop.Game.UserInterface
             backPanel.Outline.Thickness = 1;
             contentPanel.Components.Add(backPanel);
 
-            // Compact enemy name on the left
-            nameLabel.Position = new Vector2(2f, 1f);
-            nameLabel.Size = new Vector2(36f, 9f);
+            // Row 1 — enemy name left-aligned
+            nameLabel.Position = new Vector2(4f, 2f);
+            nameLabel.Size = new Vector2(72f, 8f);
             nameLabel.HorizontalAlignment = HorizontalAlignment.None;
             nameLabel.TextColor = new Color(1f, 0.96f, 0.82f, 1f);
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             nameLabel.ShadowPosition = new Vector2(0.5f, 0.5f);
-            nameLabel.TextScale = 0.72f;
+            nameLabel.TextScale = 0.70f;
             nameLabel.MaxCharacters = NameMaxChars;
             contentPanel.Components.Add(nameLabel);
 
-            // Slim red HP bar in the middle
+            // Row 1 — numerical HP right-aligned on the right edge (never overlaps name or bar)
+            hpLabel.Position = new Vector2(76f, 2f);
+            hpLabel.Size = new Vector2(44f, 8f);
+            hpLabel.HorizontalAlignment = HorizontalAlignment.None;
+            hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
+            hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
+            hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
+            hpLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
+            hpLabel.TextScale = 0.70f;
+            contentPanel.Components.Add(hpLabel);
+
+            // Row 2 — full-width slim red HP track + fill (completely below Row 1)
             barTrack.Position = new Vector2(BarX, BarY);
             barTrack.Size = new Vector2(BarWidth, BarHeight);
             barTrack.BackgroundColor = TrackColor;
@@ -93,16 +103,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             barFill.BackgroundColor = FillColor;
             contentPanel.Components.Add(barFill);
 
-            // Compact HP text on the right
-            hpLabel.Position = new Vector2(82f, 1.5f);
-            hpLabel.Size = new Vector2(28f, 8f);
-            hpLabel.HorizontalAlignment = HorizontalAlignment.None;
-            hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
-            hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
-            hpLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
-            hpLabel.TextScale = 0.68f;
-            contentPanel.Components.Add(hpLabel);
-
             contentPanel.Enabled = false;
         }
 
@@ -113,7 +113,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             currentTarget = enemy;
             lingerUntil = Time.unscaledTime + LingerSeconds;
             visible = true;
-            // Make bar visible immediately — do not wait for next Update()
             contentPanel.Enabled = true;
         }
 
@@ -142,7 +141,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 }
             }
 
-            // Boss banner occupies the same top-center slot — hide target bar while it shows
             if (DaggerfallUI.Instance != null
                 && DaggerfallUI.Instance.DaggerfallHUD != null
                 && DaggerfallUI.Instance.DaggerfallHUD.BossHealthBanner != null
@@ -159,8 +157,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            // Virtual cursor / ActivateCursor must not hide the bar during gamepad combat —
-            // Android often leaves cursorActive sticky after UI closes.
             bool hideForCursor = GameManager.Instance.PlayerMouseLook != null
                 && GameManager.Instance.PlayerMouseLook.cursorActive
                 && AndroidXboxGamepadAdapter.IsTouchMode;
@@ -170,7 +166,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            // Prefer live reticle target; otherwise keep lingering last engaged target
             DaggerfallEntityBehaviour reticle = CombatFeedback.ReticleTarget;
             if (reticle != null && reticle.Entity != null && reticle.Entity.CurrentHealth > 0)
             {
@@ -194,7 +189,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            // Fixed top-center slot: y=4 → bottom at 15, clears F1–F5 at y≥16.1
             Position = new Vector2(0, 4f);
             HorizontalAlignment = HorizontalAlignment.Center;
             Size = new Vector2(PanelWidth, BaseHeight);

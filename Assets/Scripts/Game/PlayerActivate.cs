@@ -235,6 +235,13 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            // Block all world activation (including corpse loot) while dead / dying.
+            if ((GameManager.Instance.PlayerEntity != null && GameManager.Instance.PlayerEntity.CurrentHealth <= 0)
+                || (GameManager.Instance.PlayerDeath != null && GameManager.Instance.PlayerDeath.DeathInProgress))
+            {
+                return;
+            }
+
             // Do nothing further if player has spell ready to cast as activate button is now used to fire spell
             // The exception is a readied touch spell where player can activate doors, etc.
             // Touch spells only fire once a target entity is in range
@@ -855,6 +862,14 @@ namespace DaggerfallWorkshop.Game
 
         void ActivateLootContainer(RaycastHit hit, DaggerfallLoot loot)
         {
+            // Never open loot / corpse inventory while the player is dead or dying.
+            if (GameManager.Instance != null
+                && ((GameManager.Instance.PlayerEntity != null && GameManager.Instance.PlayerEntity.CurrentHealth <= 0)
+                    || (GameManager.Instance.PlayerDeath != null && GameManager.Instance.PlayerDeath.DeathInProgress)))
+            {
+                return;
+            }
+
             // Check if close enough to activate for all types, except for corpses
             if (loot.ContainerType != LootContainerTypes.CorpseMarker &&
                 hit.distance > TreasureActivationDistance)

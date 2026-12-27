@@ -25,7 +25,11 @@ namespace DaggerfallWorkshop.Game
 
         void OnGUI()
         {
+            // Never show Playtest Lab debug overlays during a normal New/Load Game session.
             if (!PlaytestTelemetryLogger.ShowOnScreenOverlay)
+                return;
+            if (!AndroidPauseMenuBootstrap.IsPlaytestLabModeActive()
+                && !PlaytestTelemetryLogger.IsRecording)
                 return;
             if (Event.current.type != EventType.Repaint && Event.current.type != EventType.Layout)
                 return;

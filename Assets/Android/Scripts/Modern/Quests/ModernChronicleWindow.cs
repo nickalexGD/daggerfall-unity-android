@@ -295,36 +295,46 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildDetailPanel(float rightW, float panelH)
         {
+            int wrapW = Mathf.Max(40, (int)(rightW - 12));
+
             detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 4), string.Empty, GoldSoft, 0.7f);
             detailTitleLabel.Size = new Vector2(rightW - 12, 12);
+            detailTitleLabel.MaxWidth = wrapW;
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
 
             detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 16), string.Empty, ReadyGold, 0.5f);
             detailMetaLabel.Size = new Vector2(rightW - 12, 9);
+            detailMetaLabel.MaxWidth = wrapW;
 
             detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 28), string.Empty, ModernMenuStyle.BodyText, 0.52f);
             detailStageLabel.Size = new Vector2(rightW - 12, 10);
+            detailStageLabel.MaxWidth = wrapW;
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
             detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.MutedText, 0.62f);
+            detailBodyLabel.MaxWidth = wrapW;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
 
             detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 78), string.Empty, ActiveBlue, 0.6f);
+            detailObjectiveLabel.MaxWidth = wrapW;
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
 
             detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, 100), string.Empty, DoneSage, 0.48f);
+            detailStatusLine.MaxWidth = wrapW;
 
             float btnW = (rightW - 18f) * 0.5f;
+            // Taller action buttons with vertical padding so labels like "Open Notebook [A]" are not clipped.
             primaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(6, panelH - 16f, btnW, 14),
+                new Rect(6, panelH - 18f, btnW, 16),
                 string.Empty,
                 ActionGold);
-            primaryActionBtn.Label.TextScale = 0.52f;
+            primaryActionBtn.Label.TextScale = 0.50f;
+            primaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             primaryActionBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -335,10 +345,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             secondaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(10 + btnW, panelH - 16f, btnW, 14),
+                new Rect(10 + btnW, panelH - 18f, btnW, 16),
                 string.Empty,
                 ChipIdle);
-            secondaryActionBtn.Label.TextScale = 0.5f;
+            secondaryActionBtn.Label.TextScale = 0.48f;
+            secondaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             secondaryActionBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -365,8 +376,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void LayoutDetailLabels(float rightW, float panelH)
         {
-            float btnY = panelH - 16f;
-            float btnH = 14f;
+            float btnY = panelH - 18f;
             float statusH = 9f;
             float statusY = btnY - statusH - 2f;
             float objH = 20f;
@@ -375,6 +385,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float stageY = 28f;
             float bodyY = 40f;
             float bodyH = Mathf.Max(12f, objY - bodyY - 2f);
+            int wrapW = Mathf.Max(40, (int)(rightW - 12));
 
             if (primaryActionBtn != null)
                 primaryActionBtn.Position = new Vector2(6, btnY);
@@ -385,22 +396,63 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailStatusLine.Position = new Vector2(6, statusY);
                 detailStatusLine.Size = new Vector2(rightW - 12, statusH);
+                detailStatusLine.MaxWidth = wrapW;
             }
             if (detailObjectiveLabel != null)
             {
                 detailObjectiveLabel.Position = new Vector2(6, objY);
                 detailObjectiveLabel.Size = new Vector2(rightW - 12, objH);
+                detailObjectiveLabel.MaxWidth = wrapW;
             }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Position = new Vector2(6, bodyY);
                 detailBodyLabel.Size = new Vector2(rightW - 12, bodyH);
+                detailBodyLabel.MaxWidth = wrapW;
+                detailBodyLabel.WrapText = true;
+                detailBodyLabel.WrapWords = true;
             }
             if (detailStageLabel != null)
             {
                 detailStageLabel.Position = new Vector2(6, stageY);
                 detailStageLabel.Size = new Vector2(rightW - 12, stageH);
+                detailStageLabel.MaxWidth = wrapW;
             }
+            if (detailTitleLabel != null)
+                detailTitleLabel.MaxWidth = wrapW;
+            if (detailMetaLabel != null)
+                detailMetaLabel.MaxWidth = wrapW;
+        }
+
+        /// <summary>
+        /// TextLabel ignores '\n' unless MaxWidth+WrapText are set, and even then newline chars
+        /// are not line breaks — normalize to spaces so wrapped body text is always visible.
+        /// </summary>
+        static string NormalizeDetailBody(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            var sb = new StringBuilder(text.Length);
+            bool pendingSpace = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '\r')
+                    continue;
+                if (ch == '\n')
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                if (pendingSpace)
+                {
+                    if (ch != ' ' && sb.Length > 0 && sb[sb.Length - 1] != ' ')
+                        sb.Append(' ');
+                    pendingSpace = false;
+                }
+                sb.Append(ch);
+            }
+            return sb.ToString().Trim();
         }
 
         public override void Update()
@@ -486,7 +538,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
-                if (primaryActionBtn != null && primaryActionBtn.Enabled && primaryAction != null)
+                // Contracts tab + Local Board row must always open the board (never Notebook).
+                if (tab == Tab.Contracts
+                    && focusIndex >= 0 && focusIndex < listEntries.Count
+                    && listEntries[focusIndex].Id == "local_board")
+                {
+                    TryOpenLocalBoard();
+                }
+                else if (primaryActionBtn != null && primaryActionBtn.Enabled && primaryAction != null)
                     primaryAction();
                 else
                     SelectFocusedEntry();
@@ -831,7 +890,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailTitleLabel.Text = "Notebook and Messages";
             detailMetaLabel.Text = "Utility";
             detailMetaLabel.TextColor = GoldSoft;
-            detailBodyLabel.Text = "Classic notebook, finished quest log entries, and delivered letters.";
+            detailBodyLabel.Text = NormalizeDetailBody("Classic notebook, finished quest log entries, and delivered letters.");
             detailObjectiveLabel.Text = "Open the classic journal to read or edit notes.";
             detailStatusLine.Text = inlineStatus ?? string.Empty;
             SetPrimaryAction("Open Notebook  [A]", () =>
@@ -872,7 +931,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.Text = "Done";
                 detailMetaLabel.TextColor = DoneSage;
                 detailStageLabel.Text = string.Empty;
-                detailBodyLabel.Text = TokensToPlainText(finishedVanillaQuests[row.FinishedNotebookIndex]);
+                detailBodyLabel.Text = NormalizeDetailBody(TokensToPlainText(finishedVanillaQuests[row.FinishedNotebookIndex]));
                 detailObjectiveLabel.Text = string.Empty;
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
                 return;
@@ -884,7 +943,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (quest == null)
             {
                 detailTitleLabel.Text = row.Title;
-                detailBodyLabel.Text = "Quest data unavailable.";
+                detailBodyLabel.Text = NormalizeDetailBody("Quest data unavailable.");
                 return;
             }
 
@@ -897,7 +956,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AppendVanillaQuestLog(quest, sb);
 
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = sb.ToString();
+            detailBodyLabel.Text = NormalizeDetailBody(sb.ToString());
 
             QuestTimerSafetyHelper.TimedQuestInfo timed;
             if (QuestTimerSafetyHelper.TryGetTimedQuest(quest.UID, out timed))
@@ -1190,9 +1249,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (row.IsLead)
             {
                 detailStageLabel.Text = "Unaccepted lead";
-                detailBodyLabel.Text = string.IsNullOrEmpty(row.StageBody)
+                detailBodyLabel.Text = NormalizeDetailBody(string.IsNullOrEmpty(row.StageBody)
                     ? "A lead waits for your word."
-                    : row.StageBody;
+                    : row.StageBody);
                 detailObjectiveLabel.Text = string.IsNullOrEmpty(row.PinText)
                     ? "Accept to add this matter to your quest log."
                     : row.PinText;
@@ -1221,7 +1280,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (row.Completed)
             {
                 detailStageLabel.Text = "Completed";
-                detailBodyLabel.Text = "This quest page is finished.";
+                detailBodyLabel.Text = NormalizeDetailBody("This quest page is finished.");
                 detailObjectiveLabel.Text = string.Empty;
                 detailStatusLine.Text = string.IsNullOrEmpty(inlineStatus) ? "Completed." : inlineStatus;
                 return;
@@ -1230,9 +1289,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.Text = string.IsNullOrEmpty(row.StageTitle)
                 ? "Current stage"
                 : ("Stage: " + row.StageTitle);
-            detailBodyLabel.Text = string.IsNullOrEmpty(row.StageBody)
+            detailBodyLabel.Text = NormalizeDetailBody(string.IsNullOrEmpty(row.StageBody)
                 ? "Continue this storyline through exploration and choices."
-                : row.StageBody;
+                : row.StageBody);
 
             if (row.ObjectiveBlocked)
             {
@@ -1327,13 +1386,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listEntries.Add(new ListEntry
                 {
                     Id = "quiet",
-                    Label = "Town notices",
-                    StatusBadge = "Idle",
+                    Label = "Town",
+                    StatusBadge = string.Empty,
                     OnSelect = () => ShowGenericDetail(
                         townName,
-                        "Idle",
-                        "No town notices yet. Ask locals about news and rumors as you explore.",
-                        "Use Talk to learn what people are saying.",
+                        string.Empty,
+                        "No town rumors heard yet. Talk to locals to pick up news around town.",
+                        string.Empty,
                         null, null, null, null)
                 });
                 return;
@@ -1496,7 +1555,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.Text = "Status";
             detailMetaLabel.TextColor = GoldSoft;
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = sb.ToString();
+            detailBodyLabel.Text = NormalizeDetailBody(sb.ToString());
             detailObjectiveLabel.Text = "Use Notebook and Messages for notes and letters.";
             detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
@@ -1644,7 +1703,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 sb.AppendLine(due);
 
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = sb.ToString().Trim();
+            detailBodyLabel.Text = NormalizeDetailBody(sb.ToString().Trim());
 
             bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(c);
             bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
@@ -1842,9 +1901,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailTitleLabel.Text = tab == Tab.Quests ? "No active quests" : "Nothing here";
             detailMetaLabel.Text = string.Empty;
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = tab == Tab.Quests
+            detailBodyLabel.Text = NormalizeDetailBody(tab == Tab.Quests
                 ? "Explore, talk, and delve. Use Y or Show Done to reveal finished quests, or open Notebook for notes."
-                : "Select an entry on the left.";
+                : "Select an entry on the left.");
             detailObjectiveLabel.Text = string.Empty;
             detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
@@ -1864,7 +1923,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.Text = status ?? string.Empty;
             detailMetaLabel.TextColor = ReadyGold;
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = body ?? string.Empty;
+            detailBodyLabel.Text = NormalizeDetailBody(body ?? string.Empty);
             detailObjectiveLabel.Text = objective ?? string.Empty;
             detailStatusLine.Text = inlineStatus ?? string.Empty;
             if (!string.IsNullOrEmpty(primaryLabel) && primary != null)

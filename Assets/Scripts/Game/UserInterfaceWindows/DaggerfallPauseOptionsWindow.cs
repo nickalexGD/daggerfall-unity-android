@@ -176,11 +176,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 uiManager.PushWindow(new AdvancedSettingsWindow(uiManager));
             }));
-            customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Visual Showcase", () =>
+
+            // Visual Showcase only in Playtest Lab / ephemeral preview sessions — never normal New/Load Game.
+            bool labMode = AndroidPauseMenuBootstrap.IsPlaytestLabModeActive();
+            if (labMode)
             {
-                uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
-            }));
-            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Quest Journal", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Visual Showcase", () =>
+                {
+                    uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
+                }));
+            }
+            customToolButtons.Add(AddModernPauseButton(new Vector2(labMode ? 100f : 4f, 20), new Vector2(92, 14), "Quest Journal", () =>
             {
                 uiManager.PushWindow(new ModernChronicleWindow(uiManager));
             }));

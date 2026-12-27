@@ -18,22 +18,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Popup text for notifications, etc.
-    /// Left-side compact stack — clears top HUD, crosshair, and right-side touch buttons.
+    /// Fixed bottom-left stack — max 3 visible, fade/remove after ~4s, no upward scroll drift.
     /// </summary>
     public class PopupText : Panel
     {
         const float textSpacing = 2f;
         const float minLineHeight = 8f;
-
-        const float popDelay = 1.0f;
-        const int maxRows = 7;
-
-        const float rubberbandFactor = 0.8f;
+        const float lifetimeSeconds = 4.0f;
+        const int maxRows = 3;
 
         /// <summary>Left-side x in native 320x200 HUD space.</summary>
         const float LeftX = 6f;
-        /// <summary>Start y in the open band between left touch buttons and virtual joystick.</summary>
-        const float StartY = 92f;
+        /// <summary>Pinned bottom of the toast stack in native 320x200 space.</summary>
+        const float BottomY = 168f;
         /// <summary>Max native width so lines stay left of the center crosshair.</summary>
         const int LineMaxWidth = 115;
         const float LineTextScale = 0.72f;
@@ -41,10 +38,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// <summary>Raised for every new HUD popup line (playtest telemetry hook).</summary>
         public static event System.Action<string> OnTextAdded;
 
-        LinkedList<TextLabel> textRows = new LinkedList<TextLabel>();
-        // Text scrolls away when timer becomes negative
-        float timer;
-        float nextPopDelay = popDelay;
+        struct Row
+        {
+            public TextLabel Label;
+            public float ExpiresAt;
+        }
+
+        readonly List<Row> textRows = new List<Row>(maxRows + 2);
 
         public PopupText()
             : base()
@@ -55,28 +55,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
-            if (textRows.Count > 0)
+            float now = Time.unscaledTime;
+            for (int i = textRows.Count - 1; i >= 0; i--)
             {
-                int rowsLate = textRows.Count - maxRows;
-                if (rowsLate > 0)
-                {
-                    // Accelerate to keep up
-                    float speedup = 1f + rubberbandFactor * rowsLate;
-                    timer -= Time.deltaTime * speedup;
-                }
-                else
-                    timer -= Time.deltaTime;
-
-                while (timer < -popDelay)
-                {
-                    timer += nextPopDelay;
-                    // Remove item from front of list
-                    textRows.RemoveFirst();
-
-                    // Reset pop delay to default
-                    nextPopDelay = popDelay;
-                }
-
+                if (now >= textRows[i].ExpiresAt)
+                    textRows.RemoveAt(i);
             }
         }
 
@@ -84,25 +67,39 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Draw();
 
-            // Left-aligned compact stack — no centering, no broken top-HUD clearance offset
-            int count = 0;
-            float y = StartY;
-            if (textRows.Count > 0 && timer < 0)
-                y += (Mathf.Max(textRows.First.Value.TextHeight, minLineHeight) + textSpacing) * timer / popDelay;
-            int maxCount = (textRows.Count > maxRows) ? maxRows : textRows.Count;
-            IEnumerator enumerator = textRows.GetEnumerator();
-            while (enumerator.MoveNext())
+            if (textRows.Count == 0)
+                return;
+
+            // Fixed bottom-left stack: newest nearest the bottom anchor, older above — no scroll offset.
+            float totalH = 0f;
+            for (int i = 0; i < textRows.Count; i++)
             {
-                TextLabel label = enumerator.Current as TextLabel;
+                TextLabel label = textRows[i].Label;
                 if (label != null)
-                {
-                    label.Position = new Vector2(LeftX, y);
-                    label.Draw();
-                    float lineH = Mathf.Max(label.TextHeight, minLineHeight);
-                    y += lineH + textSpacing;
-                }
-                if (++count >= maxCount)
-                    break;
+                    totalH += Mathf.Max(label.TextHeight, minLineHeight) + textSpacing;
+            }
+
+            float y = BottomY - totalH;
+            if (y < 4f)
+                y = 4f;
+
+            float now = Time.unscaledTime;
+            for (int i = 0; i < textRows.Count; i++)
+            {
+                TextLabel label = textRows[i].Label;
+                if (label == null)
+                    continue;
+
+                float remaining = textRows[i].ExpiresAt - now;
+                float alpha = remaining < 0.6f ? Mathf.Clamp01(remaining / 0.6f) : 1f;
+                Color c = label.TextColor;
+                c.a = alpha;
+                label.TextColor = c;
+
+                label.Position = new Vector2(LeftX, y);
+                label.Draw();
+                float lineH = Mathf.Max(label.TextHeight, minLineHeight);
+                y += lineH + textSpacing;
             }
         }
 
@@ -110,38 +107,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// Adds text with custom delay.
         /// Identical active messages refresh their timer instead of stacking a duplicate on the same line.
         /// </summary>
-        /// <param name="text">Text to display.</param>
-        /// <param name="delayInSeconds">Time in seconds before removing text.</param>
-        public void AddText(string text, float delayInSeconds = popDelay)
+        public void AddText(string text, float delayInSeconds = lifetimeSeconds)
         {
             if (string.IsNullOrEmpty(text))
                 return;
 
-            // Deduplicate: refresh timer on matching active row instead of stacking illegible overlap
-            for (LinkedListNode<TextLabel> node = textRows.First; node != null; node = node.Next)
+            float life = Mathf.Max(1.5f, delayInSeconds);
+
+            for (int i = 0; i < textRows.Count; i++)
             {
-                if (node.Value != null && node.Value.Text == text)
+                if (textRows[i].Label != null && textRows[i].Label.Text == text)
                 {
-                    if (textRows.Count == 1 || node == textRows.First)
-                        timer = Mathf.Max(timer, delayInSeconds);
-                    else
-                        nextPopDelay = Mathf.Max(nextPopDelay, delayInSeconds);
-                    // Move refreshed line to end so newest-looking order stays readable
-                    textRows.Remove(node);
-                    textRows.AddLast(node);
+                    Row refreshed = textRows[i];
+                    refreshed.ExpiresAt = Time.unscaledTime + life;
+                    textRows[i] = refreshed;
                     return;
                 }
             }
 
-            if (textRows.Count == 0)
-                // set no-scroll delay
-                timer = delayInSeconds;
-            else if (timer >= 0)
-                // retrigger no-scroll delay
-                timer = Mathf.Max(timer, delayInSeconds);
-            else
-                // set next no-scroll delay
-                nextPopDelay = Mathf.Max(nextPopDelay, delayInSeconds);
             TextLabel label = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, text);
             label.HorizontalAlignment = HorizontalAlignment.None;
             label.TextScale = LineTextScale;
@@ -149,7 +132,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
             label.WrapText = true;
             label.WrapWords = true;
             label.Parent = Parent;
-            textRows.AddLast(label);
+            textRows.Add(new Row
+            {
+                Label = label,
+                ExpiresAt = Time.unscaledTime + life
+            });
+
+            while (textRows.Count > maxRows)
+                textRows.RemoveAt(0);
+
             GameManager.Instance.PlayerEntity.Notebook.AddMessage(text);
             if (OnTextAdded != null)
                 OnTextAdded(text);
@@ -158,14 +149,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// <summary>
         /// Add text from tokens with a custom delay.
         /// </summary>
-        /// <param name="tokens">Tokens. One line added per text token.</param>
-        /// <param name="delayInSeconds">Delay per line.</param>
         public void AddText(TextFile.Token[] tokens, float delayInSeconds)
         {
             string[] lines = TextFile.GetTokenLines(tokens);
             if (lines != null && lines.Length > 0)
             {
-                foreach(string line in lines)
+                foreach (string line in lines)
                 {
                     AddText(line, delayInSeconds);
                 }

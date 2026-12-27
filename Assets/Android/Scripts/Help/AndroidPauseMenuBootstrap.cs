@@ -64,10 +64,8 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallUI.UIManager.PushWindow(new AdvancedSettingsWindow(DaggerfallUI.UIManager));
                 });
 
-                DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Visual Showcase", () =>
-                {
-                    DaggerfallUI.UIManager.PushWindow(new VisualShowcaseWindow(DaggerfallUI.UIManager));
-                });
+                // Visual Showcase is intentionally omitted from the hamburger — it only appears
+                // on the pause tools panel when Playtest Lab / ephemeral preview mode is active.
 
                 DaggerfallUI.Instance.RegisterPauseOptionToDropdown("Bestiary", () =>
                 {
@@ -77,6 +75,16 @@ namespace DaggerfallWorkshop.Game
                 registered = true;
                 Destroy(gameObject);
             }
+        }
+
+        /// <summary>True during Playtest Lab / Visual Showcase ephemeral sessions (not normal New/Load Game).</summary>
+        public static bool IsPlaytestLabModeActive()
+        {
+            if (ModernQuestStateStore.IsEphemeralPreviewSession)
+                return true;
+            if (PlaytestTelemetryLogger.IsRecording)
+                return true;
+            return false;
         }
     }
 }

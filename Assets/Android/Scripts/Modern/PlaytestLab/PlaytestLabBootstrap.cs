@@ -21,7 +21,10 @@ namespace DaggerfallWorkshop.Game
             var go = new GameObject("PlaytestLabHost");
             UnityEngine.Object.DontDestroyOnLoad(go);
             go.AddComponent<PlaytestTelemetryLogger>();
+            // Input overlay only draws when ShowOnScreenOverlay is on (lab sessions).
             go.AddComponent<PlaytestInputOverlay>();
+            // Fixed bottom-left upload/status toast stack (no upward drift).
+            go.AddComponent<PlaytestStatusToast>();
         }
     }
 }
