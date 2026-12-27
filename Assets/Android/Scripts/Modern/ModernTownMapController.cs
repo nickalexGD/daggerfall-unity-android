@@ -133,11 +133,11 @@ namespace DaggerfallWorkshop.Game
             };
             window.NativePanel.Components.Add(overlayRoot);
 
-            // Side directory — taller row spacing so building names never overlap.
+            // Side directory — room for list + hint + 2-row legend + filter status.
             directoryPanel = new Panel
             {
                 Position = new Vector2(2, 18),
-                Size = new Vector2(118, 148),
+                Size = new Vector2(118, 150),
                 BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.88f)
             };
             directoryPanel.Outline.Enabled = true;
@@ -153,8 +153,8 @@ namespace DaggerfallWorkshop.Game
             directoryList = new ListBox
             {
                 Position = new Vector2(3, 15),
-                Size = new Vector2(112, 98),
-                RowsDisplayed = 7,
+                Size = new Vector2(112, 88),
+                RowsDisplayed = 6,
                 RowSpacing = 4,
                 TextScale = 0.68f,
                 SelectedTextColor = new Color(1f, 0.9f, 0.45f),
@@ -163,30 +163,33 @@ namespace DaggerfallWorkshop.Game
             };
             directoryPanel.Components.Add(directoryList);
 
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 116),
+            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 105),
                 "D-Pad List · A Pin · X Clear", directoryPanel);
             hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
             hintLabel.ShadowColor = Color.clear;
             hintLabel.TextScale = 0.62f;
 
             // Compact building color legend matching DFU exterior automap paints.
+            // Two rows so "Tavern" / "Guild" spell out fully and align with color cubes.
             legendPanel = new Panel
             {
-                Position = new Vector2(4, 128),
-                Size = new Vector2(110, 16),
+                Position = new Vector2(3, 116),
+                Size = new Vector2(110, 22),
                 BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
             };
             directoryPanel.Components.Add(legendPanel);
-            AddLegendSwatch(legendPanel, 1, DaggerfallUnity.Settings.AutomapTavernColor, "Tav");
-            AddLegendSwatch(legendPanel, 28, DaggerfallUnity.Settings.AutomapShopColor, "Shop");
-            AddLegendSwatch(legendPanel, 58, DaggerfallUnity.Settings.AutomapTempleColor, "Guild");
-            AddLegendSwatch(legendPanel, 88, DaggerfallUnity.Settings.AutomapHouseColor, "House");
+            AddLegendSwatch(legendPanel, 2, 2, DaggerfallUnity.Settings.AutomapTavernColor, "Tavern");
+            AddLegendSwatch(legendPanel, 56, 2, DaggerfallUnity.Settings.AutomapShopColor, "Shop");
+            AddLegendSwatch(legendPanel, 2, 12, DaggerfallUnity.Settings.AutomapTempleColor, "Guild");
+            AddLegendSwatch(legendPanel, 56, 12, DaggerfallUnity.Settings.AutomapHouseColor, "House");
 
-            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 186),
-                string.Empty, overlayRoot);
+            // Status lives inside the directory panel (not the chrome caption row) so it
+            // never stacks under the unified opaque bottom controller bar / compass.
+            statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 140),
+                string.Empty, directoryPanel);
             statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
             statusLabel.ShadowColor = Color.clear;
-            statusLabel.TextScale = 0.7f;
+            statusLabel.TextScale = 0.55f;
 
             highlightMarker = new Panel
             {
@@ -201,19 +204,21 @@ namespace DaggerfallWorkshop.Game
             RebuildDirectory();
         }
 
-        static void AddLegendSwatch(Panel parent, float x, Color color, string label)
+        static void AddLegendSwatch(Panel parent, float x, float y, Color color, string label)
         {
+            // Vertically align the 5px cube with the label on the Fold 8.
             Panel swatch = new Panel
             {
-                Position = new Vector2(x, 4),
+                Position = new Vector2(x, y + 2),
                 Size = new Vector2(5, 5),
                 BackgroundColor = color
             };
             parent.Components.Add(swatch);
-            TextLabel lbl = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(x + 6, 3), label, parent);
+            TextLabel lbl = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(x + 7, y), label, parent);
             lbl.TextColor = new Color(0.85f, 0.85f, 0.8f);
             lbl.ShadowColor = Color.clear;
             lbl.TextScale = 0.55f;
+            lbl.VerticalAlignment = VerticalAlignment.None;
         }
 
         static void Teardown()

@@ -15,7 +15,8 @@ namespace DaggerfallWorkshop.Game
         public const float PanSpeed = 1800f;
         /// <summary>Local/Town map pan multiplier — kept low so right-stick nudges feel controllable.</summary>
         public const float LocalMapPanSpeedScale = 0.42f;
-        public const float ZoomSpeed = 2.4f;
+        /// <summary>~45% slower than prior 2.4 so dungeon 3D zoom stays smooth on Fold 8.</summary>
+        public const float ZoomSpeed = 1.3f;
         /// <summary>
         /// Degrees/sec at full right-stick tilt. Callers (ActionRotateCamera etc.) multiply by
         /// unscaledDeltaTime — do not pre-scale here or orbit becomes framerate-squared slow.

@@ -586,10 +586,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void SeedBestiary()
         {
-            // In-memory sample entries for ephemeral / lab testing
-            // Prefer immunity / steel+ foes so BestiaryStore.IsBestiaryEligible accepts them
+            // In-memory sample entries spanning Early → Vitals → Lethality → Studied → Mastered.
             MobileTypes[] samples =
             {
+                MobileTypes.Rat,
+                MobileTypes.Imp,
                 MobileTypes.Ghost,
                 MobileTypes.Wraith,
                 MobileTypes.SkeletalWarrior,
@@ -597,8 +598,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 MobileTypes.FireAtronach,
                 MobileTypes.Vampire,
                 MobileTypes.Lich,
-                MobileTypes.AncientLich,
-                MobileTypes.Gargoyle,
                 MobileTypes.Werewolf,
             };
 
@@ -607,8 +606,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 try
                 {
-                    BestiaryStore.RecordKill(samples[i]);
-                    if (i % 2 == 0)
+                    // Seed graduated progress without exposing kill counters in the UI.
+                    int killTarget = 1;
+                    if (i >= 8) killTarget = BestiaryStore.KillsToMaster;
+                    else if (i >= 6) killTarget = BestiaryStore.KillsToStudy;
+                    else if (i >= 4) killTarget = BestiaryStore.KillsToTier2;
+                    else if (i >= 2) killTarget = BestiaryStore.KillsToTier1;
+
+                    for (int k = 0; k < killTarget; k++)
+                        BestiaryStore.RecordKill(samples[i]);
+                    if (i >= 6)
                         BestiaryStore.MarkStudied(samples[i]);
                     seeded++;
                 }

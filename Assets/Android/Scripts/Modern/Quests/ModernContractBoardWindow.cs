@@ -89,15 +89,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(panel);
 
             string header = string.IsNullOrEmpty(town) ? "Contract Board" : ("Contract Board - " + town);
-            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 4), header, panel);
+            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(8, 7), header, panel);
             title.TextColor = new Color(0.98f, 0.9f, 0.55f);
             title.ShadowColor = Color.clear;
+            title.TextScale = 0.78f;
+            title.VerticalAlignment = VerticalAlignment.None;
             title.MaxWidth = (int)(width - 16);
 
             float listW = width * 0.42f;
             float detailW = width - listW - 18f;
-            float bodyTop = 20f;
-            float bodyH = height - 52f;
+            float bodyTop = 24f;
+            float bodyH = height - 56f;
 
             listPanel = new Panel
             {
@@ -120,8 +122,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             panel.Components.Add(detailPanel);
 
             // Separate title / meta / body labels — TextLabel ignores '\n' so a single label concatenates.
-            detailWrapWidth = Mathf.Max(40, (int)(detailW - 16));
-            detailTitleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 4), string.Empty, detailPanel);
+            const float detailPadX = 12f;
+            detailWrapWidth = Mathf.Max(40, (int)(detailW - detailPadX * 2f));
+            detailTitleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 4), string.Empty, detailPanel);
             detailTitleLabel.TextColor = new Color(0.98f, 0.9f, 0.55f);
             detailTitleLabel.ShadowColor = Color.clear;
             detailTitleLabel.TextScale = 0.78f;
@@ -129,7 +132,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailTitleLabel.WrapWords = true;
             detailTitleLabel.MaxWidth = detailWrapWidth;
 
-            detailMetaLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 18), string.Empty, detailPanel);
+            detailMetaLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 18), string.Empty, detailPanel);
             detailMetaLabel.TextColor = new Color(0.75f, 0.82f, 0.9f);
             detailMetaLabel.ShadowColor = Color.clear;
             detailMetaLabel.TextScale = 0.62f;
@@ -137,7 +140,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.WrapWords = true;
             detailMetaLabel.MaxWidth = detailWrapWidth;
 
-            detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(6, 36), string.Empty, detailPanel);
+            detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 36), string.Empty, detailPanel);
             detailBodyLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
             detailBodyLabel.ShadowColor = Color.clear;
             detailBodyLabel.TextScale = 0.68f;
@@ -314,13 +317,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             float panelW = detailPanel != null ? detailPanel.Size.x : 140f;
             float panelH = detailPanel != null ? detailPanel.Size.y : 100f;
-            int wrapW = Mathf.Max(40, (int)(panelW - 16));
+            const float detailPadX = 12f;
+            int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
             float y = 4f;
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.Position = new Vector2(6, y);
+                detailTitleLabel.Position = new Vector2(detailPadX, y);
                 detailTitleLabel.MaxWidth = wrapW;
                 detailTitleLabel.WrapText = true;
                 detailTitleLabel.WrapWords = true;
@@ -330,7 +334,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailMetaLabel != null)
             {
-                detailMetaLabel.Position = new Vector2(6, y);
+                detailMetaLabel.Position = new Vector2(detailPadX, y);
                 detailMetaLabel.MaxWidth = wrapW;
                 detailMetaLabel.WrapText = true;
                 detailMetaLabel.WrapWords = true;
@@ -339,7 +343,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailBodyLabel != null)
             {
-                detailBodyLabel.Position = new Vector2(6, y);
+                detailBodyLabel.Position = new Vector2(detailPadX, y);
                 detailBodyLabel.MaxWidth = wrapW;
                 detailBodyLabel.WrapText = true;
                 detailBodyLabel.WrapWords = true;
@@ -501,8 +505,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = (focusIndex + dy + totalFocus) % totalFocus;
                 if (focusIndex < listButtons.Count)
                     SelectContract(focusIndex);
-                else
-                    RefreshFocus();
+                // Always refresh list/action chrome so the highlight tracks Up/Down.
+                RefreshFocus();
             }
             else if (dx != 0)
             {
@@ -558,6 +562,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listButtons[i].Outline.Color = on
                     ? new Color(1f, 0.82f, 0.28f, 0.95f)
                     : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                listButtons[i].BackgroundColor = on
+                    ? new Color(0.85f, 0.65f, 0.15f, 0.28f)
+                    : new Color(0.1f, 0.12f, 0.18f, 0.92f);
             }
             for (int i = 0; i < actionButtons.Count; i++)
             {
@@ -690,9 +697,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             parts.Add("[B] Close");
             controllerLegendLabel.Text = string.Join(" | ", parts.ToArray());
 
-            float textScale = Mathf.Clamp(barH / 22f, 0.62f, 1f);
+            // Match UniversalMenuGamepadNav readable scale (no micro 0.42–0.48 text).
+            float sx = 1f;
+            try
+            {
+                if (NativePanel != null && NativePanel.Size.x > 1f && parentW > 1f)
+                    sx = Mathf.Clamp(parentW / NativePanel.Size.x, 0.85f, 4f);
+            }
+            catch { /* layout not ready */ }
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
             controllerLegendLabel.TextScale = textScale;
-            controllerLegendLabel.Position = new Vector2(0f, accentH);
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
             controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
         }
     }

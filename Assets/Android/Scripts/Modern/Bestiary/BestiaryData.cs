@@ -443,8 +443,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Monster HP is Random.Range(MinHealth, MaxHealth+1) in EnemyEntity.SetEnemyCareer.
-        /// Class foes scale with player level — we surface that honestly.
+        /// Exact in-game HP range matching EnemyEntity.SetEnemyCareer:
+        /// monsters → Random.Range(MinHealth, MaxHealth+1); class foes →
+        /// FormulaHelper.RollEnemyClassMaxHealth (base 10 + level * 1..HitPointsPerLevel).
         /// </summary>
         public static bool TryGetHealthRange(MobileTypes type, out int minHp, out int maxHp, out string scaleNote)
         {
@@ -457,10 +458,22 @@ namespace DaggerfallWorkshop.Game
 
             if (IsClassEnemy(type))
             {
+                // Mirror FormulaHelper.RollEnemyClassMaxHealth theoretical bounds at the
+                // current player level (city watch gets +3..+6 — surface the base band).
+                int level = 1;
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                    level = Mathf.Max(1, GameManager.Instance.PlayerEntity.Level);
+
+                DFCareer career = TryGetCareer(type);
+                int hpp = career != null ? Mathf.Max(1, career.HitPointsPerLevel) : 8;
+                const int baseHealth = 10;
+                minHp = baseHealth + level;          // every level rolls at least 1
+                maxHp = baseHealth + level * hpp;    // every level rolls HitPointsPerLevel
                 scaleNote = "scales";
                 return true;
             }
 
+            // Monster path — identical to EnemyEntity.SetEnemyCareer Random.Range inclusive max.
             if (mobile.MinHealth <= 0 && mobile.MaxHealth <= 0)
                 return false;
 
@@ -512,6 +525,31 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
+        /// <summary>Per-slot attack damage strings from live MobileEnemy fields.</summary>
+        public static string FormatAttackDamageSlots(MobileTypes type)
+        {
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return string.Empty;
+
+            var parts = new List<string>(3);
+            AppendAttackSlot(parts, mobile.MinDamage, mobile.MaxDamage);
+            AppendAttackSlot(parts, mobile.MinDamage2, mobile.MaxDamage2);
+            AppendAttackSlot(parts, mobile.MinDamage3, mobile.MaxDamage3);
+            if (parts.Count == 0)
+                return IsClassEnemy(type) ? "DMG (weapon)" : string.Empty;
+            if (parts.Count == 1)
+                return "DMG " + parts[0];
+            return "DMG " + string.Join(" / ", parts.ToArray());
+        }
+
+        static void AppendAttackSlot(List<string> parts, int min, int max)
+        {
+            if (max <= 0 && min <= 0)
+                return;
+            parts.Add(string.Format("{0}-{1}", min, Mathf.Max(min, max)));
+        }
+
         static void AccumulateDamage(int min, int max, ref int minOut, ref int maxOut)
         {
             if (max <= 0 && min <= 0)
@@ -530,11 +568,108 @@ namespace DaggerfallWorkshop.Game
                 return notes;
 
             if (mobile.CastsMagic || mobile.HasSpellAnimation)
-                notes.Add("Casts Spells");
+                notes.Add("Spellcaster");
+            if (mobile.HasRangedAttack1 || mobile.HasRangedAttack2 || mobile.PrefersRanged)
+                notes.Add("Ranged");
+            if (mobile.Behaviour == MobileBehaviour.Flying)
+                notes.Add("Flight");
 
-            // Career CriticalWeakness is defensive vulnerability, not an attack — skip.
-            // No MobileEnemy "causes disease/paralysis" flags exist; only surface verified CastsMagic / spell anims.
+            switch (mobile.Affinity)
+            {
+                case MobileAffinity.Undead:
+                    notes.Add("Undead");
+                    break;
+                case MobileAffinity.Daedra:
+                    notes.Add("Daedra");
+                    break;
+                case MobileAffinity.Animal:
+                    // Affinity alone is family context — skip as a "hazard".
+                    break;
+            }
+
+            switch (type)
+            {
+                case MobileTypes.Werewolf:
+                case MobileTypes.Wereboar:
+                    notes.Add("Lycanthrope");
+                    break;
+            }
+
+            DFCareer career = TryGetCareer(type);
+            if (career != null)
+            {
+                // Offensive-leaning status: only surface when the foe itself is strongly tied
+                // to poison / disease / paralysis via career flags (defensive CriticalWeakness
+                // means THEY are vulnerable — not that they inflict it).
+                if (career.Poison == DFCareer.Tolerance.Immune && career.Disease == DFCareer.Tolerance.Immune)
+                {
+                    // Many undead are immune to both; already tagged via Affinity.
+                }
+            }
+
             return notes;
+        }
+
+        public static string GetFamilyLabel(MobileTypes type)
+        {
+            DFCareer.EnemyGroups group = GetEnemyGroup(type);
+            switch (group)
+            {
+                case DFCareer.EnemyGroups.Animals: return "Animals";
+                case DFCareer.EnemyGroups.Humanoid: return "Humanoids";
+                case DFCareer.EnemyGroups.Undead: return "Undead";
+                case DFCareer.EnemyGroups.Daedra: return "Daedra";
+                default:
+                    if (IsClassEnemy(type))
+                        return "Humanoids";
+                    return "Creatures";
+            }
+        }
+
+        public static string GetHabitatSummary(MobileTypes type)
+        {
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return "Habitat unknown";
+
+            DFCareer.EnemyGroups group = GetEnemyGroup(type);
+            switch (group)
+            {
+                case DFCareer.EnemyGroups.Animals:
+                    return mobile.Behaviour == MobileBehaviour.Flying
+                        ? "Wilderness skies and caves"
+                        : "Wilderness, ruins, and sewers";
+                case DFCareer.EnemyGroups.Undead:
+                    return "Crypts, graveyards, and haunted halls";
+                case DFCareer.EnemyGroups.Daedra:
+                    return "Daedric sites and high-risk dungeons";
+                case DFCareer.EnemyGroups.Humanoid:
+                    return mobile.Behaviour == MobileBehaviour.Flying
+                        ? "Open wilds and lofty lairs"
+                        : "Towns, strongholds, and dungeons";
+                default:
+                    if (IsClassEnemy(type))
+                        return "Settlements, roads, and hired posts";
+                    return "Iliac Bay wilds and dungeons";
+            }
+        }
+
+        public static string GetLootSoulSummary(MobileTypes type)
+        {
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return string.Empty;
+
+            var parts = new List<string>(3);
+            if (!string.IsNullOrEmpty(mobile.LootTableKey))
+                parts.Add("Loot " + mobile.LootTableKey);
+            if (mobile.SoulPts > 0)
+                parts.Add("Soul " + mobile.SoulPts);
+            if (mobile.MapChance > 0)
+                parts.Add("May carry map");
+            if (parts.Count == 0)
+                parts.Add("Meagre corpse spoils");
+            return string.Join(" · ", parts.ToArray());
         }
 
         /// <summary>
@@ -553,13 +688,13 @@ namespace DaggerfallWorkshop.Game
 
             if (tier == BestiaryStore.CombatIntelTier.Tier0)
             {
-                line1 = "Level: ???   HP: ???";
-                line2 = "Damage: ???";
-                line3 = "Unknown - observe more in combat";
+                line1 = GetFamilyLabel(type) + " · Field impression only";
+                line2 = "Level: ???   HP: ???";
+                line3 = "Vital signs locked — fight on";
                 return;
             }
 
-            // Tier 1+: Level + HP
+            // Tier 1+: Level + HP (exact DFU MinHealth–MaxHealth / class roll band)
             string levelPart;
             int level;
             bool levelScales;
@@ -574,7 +709,7 @@ namespace DaggerfallWorkshop.Game
             if (TryGetHealthRange(type, out minHp, out maxHp, out hpScale))
             {
                 if (hpScale != null)
-                    hpPart = "HP scales";
+                    hpPart = string.Format("HP {0}-{1} (scales)", minHp, maxHp);
                 else
                     hpPart = string.Format("HP {0}-{1}", minHp, maxHp);
             }
@@ -583,29 +718,41 @@ namespace DaggerfallWorkshop.Game
                 hpPart = "HP ???";
             }
 
-            line1 = levelPart + " - " + hpPart;
+            line1 = levelPart + " · " + hpPart;
 
             if (tier == BestiaryStore.CombatIntelTier.Tier1)
             {
                 line2 = "Damage: ???";
-                line3 = "Unknown - observe more in combat";
+                line3 = "Lethality still unknown";
                 return;
             }
 
-            // Tier 2+: Damage + special notes
-            int minDmg, maxDmg;
-            if (TryGetDamageRange(type, out minDmg, out maxDmg))
-                line2 = string.Format("DMG {0}-{1}", minDmg, maxDmg);
-            else
-                line2 = IsClassEnemy(type) ? "DMG (weapon)" : "DMG ???";
+            // Tier 2+: Damage slots + special hazards
+            string dmg = FormatAttackDamageSlots(type);
+            line2 = string.IsNullOrEmpty(dmg)
+                ? (IsClassEnemy(type) ? "DMG (weapon)" : "DMG ???")
+                : dmg;
 
             List<string> specials = GetCombatSpecialNotes(type);
             if (specials.Count > 0)
-                line3 = string.Join(" / ", specials.ToArray());
-            else if (tier == BestiaryStore.CombatIntelTier.Tier3)
-                line3 = "Mastered through battle.";
+                line3 = "Hazards: " + string.Join(", ", specials.ToArray());
+            else if (tier >= BestiaryStore.CombatIntelTier.Tier4)
+                line3 = GetHabitatSummary(type);
             else
                 line3 = string.Empty;
+
+            // Tier 4 mastery adds loot / soul / tactics on the third line when hazards fit.
+            if (tier >= BestiaryStore.CombatIntelTier.Tier4)
+            {
+                string loot = GetLootSoulSummary(type);
+                if (!string.IsNullOrEmpty(loot))
+                {
+                    if (string.IsNullOrEmpty(line3))
+                        line3 = loot;
+                    else
+                        line3 = Truncate(line3 + " · " + loot, 56);
+                }
+            }
         }
     }
 }

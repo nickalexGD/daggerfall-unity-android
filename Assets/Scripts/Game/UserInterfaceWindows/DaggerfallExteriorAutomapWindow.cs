@@ -443,13 +443,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button exitButton = DaggerfallUI.AddButton(new Rect(281, 171, 28, 19), NativePanel);
             exitButton.OnMouseClick += ExitButton_OnMouseClick;
 
-            // Cover classic 1996 mouse chrome in gamepad mode (same pattern as dungeon automap).
+            // Cover classic 1996 mouse chrome in gamepad mode. Prompts live on the single
+            // ParentPanel letterbox bar below — this cover is solid charcoal with no text so
+            // we never stack two overlapping controller bars / tiny LB-RB captions.
             controllerChromeCover = DaggerfallUI.AddPanel(new Rect(0, 170, 320, 30), NativePanel);
-            controllerChromeCover.BackgroundColor = new Color(0.04f, 0.04f, 0.05f, 0.96f);
+            controllerChromeCover.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
             controllerChromeCover.Enabled = false;
             controllerChromeLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(4, 8),
-                "[L-Stick] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [R3] Focus  [B] Back", controllerChromeCover);
-            controllerChromeLabel.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.95f);
+                string.Empty, controllerChromeCover);
+            controllerChromeLabel.Enabled = false;
+            controllerChromeLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
             controllerChromeLabel.TextScale = 0.62f;
             controllerChromeLabel.ShadowColor = Color.clear;
             controllerChromeLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -655,8 +658,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
                 && GamepadMapInput.IsActive;
 
+            // Hide classic chrome + compass under the solid cover; prompts live on one letterbox bar.
             if (controllerChromeCover != null)
                 controllerChromeCover.Enabled = gamepad;
+            if (dummyPanelCompass != null)
+                dummyPanelCompass.Enabled = !gamepad;
+            if (compass != null)
+                compass.Enabled = !gamepad;
 
             if (!gamepad)
             {
@@ -687,7 +695,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Middle,
-                    Text = "[D-Pad] List  [L-Stick] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [X] Clear  [Select] World Map  [R3] Focus  [B] Back"
+                    Text = "[D-Pad] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [X] Clear  [LB/RB] Filter  [Select] World  [R3] Focus  [B] Back"
                 };
                 controllerLegendBar.Components.Add(controllerLegendLabel);
                 ParentPanel.Components.Add(controllerLegendBar);
@@ -722,6 +730,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
 
             controllerLegendBar.Enabled = true;
+            controllerLegendBar.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
             controllerLegendBar.Position = new Vector2(0f, barY);
             controllerLegendBar.Size = new Vector2(parentW, barH);
             if (controllerLegendAccent != null)
@@ -729,8 +738,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 controllerLegendAccent.Position = Vector2.zero;
                 controllerLegendAccent.Size = new Vector2(parentW, accentH);
             }
-            controllerLegendLabel.TextScale = Mathf.Clamp(barH / 28f, 0.55f, 0.85f);
-            controllerLegendLabel.Position = new Vector2(0f, accentH);
+            float sx = 1f;
+            if (NativePanel != null && NativePanel.Size.x > 1f && parentW > 1f)
+                sx = Mathf.Clamp(parentW / NativePanel.Size.x, 0.85f, 4f);
+            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
+            controllerLegendLabel.TextScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
+            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
             controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
         }
 

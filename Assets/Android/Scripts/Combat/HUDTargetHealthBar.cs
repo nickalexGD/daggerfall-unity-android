@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using UnityEngine;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Utility;
 
@@ -10,7 +11,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Compact 2-row top-center HUD target health pill for the enemy under reticle / recently engaged.
-    /// Row 1: name (left) + HP numbers (right). Row 2: slim red fill bar. Zero text/bar overlap.
+    /// Row 1: name (left) + HP numbers (right, Tier 1+ only). Row 2: slim red fill bar.
     /// Outer panel stays Enabled so Update() always runs; visibility is toggled on contentPanel.
     /// </summary>
     public class HUDTargetHealthBar : Panel
@@ -38,12 +39,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public const float PanelWidth = 124f;
         public const float BaseHeight = 18f;
+        const float EdgePad = 4f;
         const float BarX = 4f;
         const float BarY = 11f;
         const float BarWidth = 116f;
         const float BarHeight = 4f;
         const float FillInset = 0.5f;
         const int NameMaxChars = 14;
+        const float HpSlotWidth = 44f;
 
         public HUDTargetHealthBar()
         {
@@ -69,9 +72,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             backPanel.Outline.Thickness = 1;
             contentPanel.Components.Add(backPanel);
 
-            // Row 1 — enemy name left-aligned
-            nameLabel.Position = new Vector2(4f, 2f);
-            nameLabel.Size = new Vector2(72f, 8f);
+            // Row 1 — enemy name left-aligned (4f left margin)
+            nameLabel.Position = new Vector2(EdgePad, 2f);
+            nameLabel.Size = new Vector2(PanelWidth - HpSlotWidth - EdgePad * 2f, 8f);
             nameLabel.HorizontalAlignment = HorizontalAlignment.None;
             nameLabel.TextColor = new Color(1f, 0.96f, 0.82f, 1f);
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
@@ -80,9 +83,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             nameLabel.MaxCharacters = NameMaxChars;
             contentPanel.Components.Add(nameLabel);
 
-            // Row 1 — numerical HP right-aligned on the right edge (never overlaps name or bar)
-            hpLabel.Position = new Vector2(76f, 2f);
-            hpLabel.Size = new Vector2(44f, 8f);
+            // Row 1 — numerical HP flush to the far right edge (4f right margin, opposite the name)
+            hpLabel.Position = new Vector2(PanelWidth - EdgePad - HpSlotWidth, 2f);
+            hpLabel.Size = new Vector2(HpSlotWidth, 8f);
             hpLabel.HorizontalAlignment = HorizontalAlignment.None;
             hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
             hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
@@ -206,7 +209,31 @@ namespace DaggerfallWorkshop.Game.UserInterface
             float pct = Mathf.Clamp01(cur / (float)max);
 
             nameLabel.Text = TruncateName(name);
-            hpLabel.Text = string.Format("{0}/{1}", cur, max);
+
+            // Exact cur/max is earned at Bestiary Tier 1+ (vitals). Below that: name + bar only.
+            bool showExactHp = false;
+            if (enemy != null)
+            {
+                MobileTypes mobileType = (MobileTypes)enemy.MobileEnemy.ID;
+                showExactHp = BestiaryStore.GetCombatIntelTier(mobileType)
+                    >= BestiaryStore.CombatIntelTier.Tier1;
+            }
+
+            if (showExactHp)
+            {
+                hpLabel.Enabled = true;
+                hpLabel.Text = string.Format("{0}/{1}", cur, max);
+                // Keep the slot flush to the right edge (4f margin), right-aligned text inside.
+                hpLabel.Position = new Vector2(PanelWidth - EdgePad - HpSlotWidth, 2f);
+                hpLabel.Size = new Vector2(HpSlotWidth, 8f);
+                hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
+            }
+            else
+            {
+                hpLabel.Enabled = false;
+                hpLabel.Text = string.Empty;
+            }
+
             float fillW = Mathf.Max(1f, (BarWidth - FillInset * 2f) * pct);
             barFill.Size = new Vector2(fillW, BarHeight - FillInset * 2f);
         }

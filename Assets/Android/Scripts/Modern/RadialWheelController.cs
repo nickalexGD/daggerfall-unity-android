@@ -32,14 +32,16 @@ namespace DaggerfallWorkshop.Game
     /// <summary>
     /// Hold-Select/Back radial quick-slot wheel with soft time-slow.
     /// LB is Sprint-only (zero conflict). Short-tap Select/Back opens the Journal.
+    /// Runs after InputManager so AndroidXboxGamepadAdapter button state is fresh.
     /// </summary>
+    [DefaultExecutionOrder(50)]
     public class RadialWheelController : MonoBehaviour
     {
         public const int SlotCount = 8;
         public const float SlowScale = 0.25f;
         public const float StickSelectThreshold = 0.45f;
         /// <summary>Hold Select/Back at least this long before the radial opens; shorter releases open Journal.</summary>
-        public const float HoldOpenSeconds = 0.28f;
+        public const float HoldOpenSeconds = 0.35f;
 
         public static RadialWheelController Instance { get; private set; }
         public static bool IsOpen { get; private set; }
@@ -70,16 +72,17 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// True while Select/Back is held for the radial (or wheel is open) so NoteBook is suppressed.
+        /// True while Select/Back is held for the radial/journal tap (or wheel is open) so NoteBook is suppressed.
+        /// Owns Select whether or not the radial wheel setting is enabled — short tap opens Journal.
         /// D-Pad Down stays Rest — Select/Back is the conflict-free radial binding.
         /// </summary>
         public static bool SuppressNoteBookFromBack
         {
             get
             {
-                return DaggerfallUnity.Settings != null
-                    && DaggerfallUnity.Settings.EnableRadialWheel
-                    && (IsOpen || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack));
+                return IsOpen
+                    || AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack)
+                    || (Instance != null && Instance.holdWasDown);
             }
         }
 
@@ -91,23 +94,22 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableRadialWheel)
+            // Always watch Select/Back for short-tap Journal, even if radial wheel is disabled.
+            bool radialEnabled = DaggerfallUnity.Settings != null
+                && DaggerfallUnity.Settings.EnableRadialWheel;
+
+            if (!radialEnabled)
             {
                 CloseWheel(activate: false);
-                holdWasDown = false;
-                openedThisHold = false;
-                holdSeconds = 0f;
-                return;
+                // Fall through — short-tap Journal still works without the wheel.
             }
 
-            if (GameManager.IsGamePaused)
-            {
-                CloseWheel(activate: false);
-                holdWasDown = false;
-                openedThisHold = false;
-                holdSeconds = 0f;
-                return;
-            }
+            // While a menu is open, don't steal Select — but finish a pending short-tap
+            // release if the press began in gameplay.
+            bool uiBlocking = GameManager.IsGamePaused
+                || (DaggerfallUI.UIManager != null
+                    && DaggerfallUI.UIManager.WindowCount > 0
+                    && !(DaggerfallUI.UIManager.TopWindow is DaggerfallHUD));
 
             if (!populated && GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
             {
@@ -116,8 +118,9 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Hold Select/Back — LB is Sprint-only with zero radial conflict
-            bool held = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack);
-            if (held)
+            bool held = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxBack)
+                || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxBack);
+            if (held && !uiBlocking)
             {
                 if (!holdWasDown)
                 {
@@ -127,7 +130,7 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 holdSeconds += Time.unscaledDeltaTime;
-                if (!IsOpen && !openedThisHold && holdSeconds >= HoldOpenSeconds)
+                if (radialEnabled && !IsOpen && !openedThisHold && holdSeconds >= HoldOpenSeconds)
                 {
                     OpenWheel();
                     openedThisHold = true;
@@ -145,7 +148,7 @@ namespace DaggerfallWorkshop.Game
                         // Only activate if the stick actually moved onto a slice this hold
                         CloseWheel(activate: selectionMovedThisOpen);
                     }
-                    else if (!openedThisHold)
+                    else if (!openedThisHold && !uiBlocking)
                     {
                         // Short tap: open Journal (NoteBook was suppressed while Back held)
                         OpenJournalFromTap();
@@ -160,8 +163,11 @@ namespace DaggerfallWorkshop.Game
 
         void OpenJournalFromTap()
         {
-            if (DaggerfallUI.UIManager != null)
-                DaggerfallUI.UIManager.PushWindow(new ModernChronicleWindow(DaggerfallUI.UIManager));
+            if (DaggerfallUI.UIManager == null)
+                return;
+            // Consume so map Flip / classic NoteBook cannot race the same Select edge.
+            AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxBack);
+            DaggerfallUI.UIManager.PushWindow(new ModernChronicleWindow(DaggerfallUI.UIManager));
         }
 
         void OpenWheel()

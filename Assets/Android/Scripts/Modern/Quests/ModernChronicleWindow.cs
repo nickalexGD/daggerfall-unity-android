@@ -293,44 +293,46 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        const float DetailPadX = 12f;
+
         void BuildDetailPanel(float rightW, float panelH)
         {
-            int wrapW = Mathf.Max(40, (int)(rightW - 12));
+            int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
 
-            detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 4), string.Empty, GoldSoft, 0.7f);
-            detailTitleLabel.Size = new Vector2(rightW - 12, 12);
+            detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 4), string.Empty, GoldSoft, 0.7f);
+            detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 12);
             detailTitleLabel.MaxWidth = wrapW;
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
 
-            detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 16), string.Empty, ReadyGold, 0.5f);
-            detailMetaLabel.Size = new Vector2(rightW - 12, 9);
+            detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 16), string.Empty, ReadyGold, 0.5f);
+            detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 9);
             detailMetaLabel.MaxWidth = wrapW;
 
-            detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 28), string.Empty, ModernMenuStyle.BodyText, 0.52f);
-            detailStageLabel.Size = new Vector2(rightW - 12, 10);
+            detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 28), string.Empty, ModernMenuStyle.BodyText, 0.52f);
+            detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10);
             detailStageLabel.MaxWidth = wrapW;
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.MutedText, 0.62f);
+            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 40), string.Empty, ModernMenuStyle.MutedText, 0.62f);
             detailBodyLabel.MaxWidth = wrapW;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
 
-            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 78), string.Empty, ActiveBlue, 0.6f);
+            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 78), string.Empty, ActiveBlue, 0.6f);
             detailObjectiveLabel.MaxWidth = wrapW;
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
 
-            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, 100), string.Empty, DoneSage, 0.48f);
+            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.48f);
             detailStatusLine.MaxWidth = wrapW;
 
-            float btnW = (rightW - 18f) * 0.5f;
+            float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
             // Taller action buttons with vertical padding so labels like "Open Notebook [A]" are not clipped.
             primaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(6, panelH - 18f, btnW, 16),
+                new Rect(DetailPadX, panelH - 18f, btnW, 16),
                 string.Empty,
                 ActionGold);
             primaryActionBtn.Label.TextScale = 0.50f;
@@ -345,7 +347,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             secondaryActionBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(10 + btnW, panelH - 18f, btnW, 16),
+                new Rect(DetailPadX + 4f + btnW, panelH - 18f, btnW, 16),
                 string.Empty,
                 ChipIdle);
             secondaryActionBtn.Label.TextScale = 0.48f;
@@ -385,37 +387,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float stageY = 28f;
             float bodyY = 40f;
             float bodyH = Mathf.Max(12f, objY - bodyY - 2f);
-            int wrapW = Mathf.Max(40, (int)(rightW - 12));
+            int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
+            float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
 
             if (primaryActionBtn != null)
-                primaryActionBtn.Position = new Vector2(6, btnY);
+                primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
             if (secondaryActionBtn != null)
-                secondaryActionBtn.Position = new Vector2(10 + (rightW - 18f) * 0.5f, btnY);
+                secondaryActionBtn.Position = new Vector2(DetailPadX + 4f + btnW, btnY);
 
             if (detailStatusLine != null)
             {
-                detailStatusLine.Position = new Vector2(6, statusY);
-                detailStatusLine.Size = new Vector2(rightW - 12, statusH);
+                detailStatusLine.Position = new Vector2(DetailPadX, statusY);
+                detailStatusLine.Size = new Vector2(rightW - DetailPadX * 2f, statusH);
                 detailStatusLine.MaxWidth = wrapW;
             }
             if (detailObjectiveLabel != null)
             {
-                detailObjectiveLabel.Position = new Vector2(6, objY);
-                detailObjectiveLabel.Size = new Vector2(rightW - 12, objH);
+                detailObjectiveLabel.Position = new Vector2(DetailPadX, objY);
+                detailObjectiveLabel.Size = new Vector2(rightW - DetailPadX * 2f, objH);
                 detailObjectiveLabel.MaxWidth = wrapW;
             }
             if (detailBodyLabel != null)
             {
-                detailBodyLabel.Position = new Vector2(6, bodyY);
-                detailBodyLabel.Size = new Vector2(rightW - 12, bodyH);
+                detailBodyLabel.Position = new Vector2(DetailPadX, bodyY);
+                detailBodyLabel.Size = new Vector2(rightW - DetailPadX * 2f, bodyH);
                 detailBodyLabel.MaxWidth = wrapW;
                 detailBodyLabel.WrapText = true;
                 detailBodyLabel.WrapWords = true;
             }
             if (detailStageLabel != null)
             {
-                detailStageLabel.Position = new Vector2(6, stageY);
-                detailStageLabel.Size = new Vector2(rightW - 12, stageH);
+                detailStageLabel.Position = new Vector2(DetailPadX, stageY);
+                detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, stageH);
                 detailStageLabel.MaxWidth = wrapW;
             }
             if (detailTitleLabel != null)
@@ -452,7 +455,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 sb.Append(ch);
             }
-            return sb.ToString().Trim();
+            // Scrub failed clock/macro expansions that previously rendered as "Null left".
+            string cleaned = sb.ToString().Trim();
+            cleaned = cleaned.Replace("Null left", "No time limit");
+            cleaned = cleaned.Replace("null left", "No time limit");
+            cleaned = cleaned.Replace("Time: Null", "No time limit");
+            cleaned = cleaned.Replace("Time: null", "No time limit");
+            return cleaned;
         }
 
         public override void Update()
@@ -686,12 +695,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             CollectUnifiedQuestRows();
 
+            // Utility entry — styled distinctly so it never reads as an active quest row.
             listEntries.Add(new ListEntry
             {
                 Id = "notebook",
                 Label = "Notebook and Messages",
-                StatusBadge = "Open",
-                LabelColor = GoldSoft,
+                StatusBadge = "Utility",
+                LabelColor = new Color(0.72f, 0.74f, 0.78f, 0.95f),
                 OnSelect = () => ShowNotebookUtilityDetail()
             });
 
@@ -959,13 +969,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailBodyLabel.Text = NormalizeDetailBody(sb.ToString());
 
             QuestTimerSafetyHelper.TimedQuestInfo timed;
-            if (QuestTimerSafetyHelper.TryGetTimedQuest(quest.UID, out timed))
+            if (QuestTimerSafetyHelper.TryGetTimedQuest(quest.UID, out timed)
+                && QuestTimerSafetyHelper.HasMeaningfulRemaining(timed.RemainingSeconds))
             {
                 detailObjectiveLabel.Text = "Time: " + QuestTimerSafetyHelper.FormatFriendlyRemaining(timed.RemainingSeconds);
                 detailObjectiveLabel.TextColor = QuestTimerSafetyHelper.ColorForRemaining(timed.RemainingSeconds);
             }
             else
+            {
+                // No / unset / infinite clock — omit the broken "Time: Null left" line entirely.
                 detailObjectiveLabel.Text = string.Empty;
+            }
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;
 
@@ -1529,11 +1543,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                 }
 
-                sb.AppendFormat("Region: {0}   Legal Rep: {1}\n", region, legalRep);
-                sb.AppendFormat("Chronicle arcs - Active: {0}   Completed: {1}\n", active, completed);
-                sb.AppendFormat("Happenings: {0}   Relics: {1}\n", happenings, relics);
-                sb.AppendFormat("Contracts done: {0}   Foes felled: {1}\n", data.ContractsCompleted, data.EnemiesSlain);
-
+                // Structured key/value sections (TextLabel flattens '\n', so use section breaks).
+                sb.Append("Region & Legal Standing");
+                sb.Append("  ·  Region: ").Append(region);
+                sb.Append("  ·  Legal Rep: ").Append(legalRep);
+                sb.Append("      ");
+                sb.Append("Chronicle");
+                sb.Append("  ·  Active: ").Append(active);
+                sb.Append("  ·  Completed: ").Append(completed);
+                sb.Append("  ·  Happenings: ").Append(happenings);
+                sb.Append("  ·  Relics: ").Append(relics);
+                sb.Append("      ");
+                sb.Append("Standing");
+                sb.Append("  ·  Contracts done: ").Append(data.ContractsCompleted);
+                sb.Append("  ·  Foes felled: ").Append(data.EnemiesSlain);
+                sb.Append("      ");
                 if (data.WorldTitles != null && data.WorldTitles.Count > 0)
                 {
                     sb.Append("Titles: ");
@@ -1548,14 +1572,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
-                sb.AppendFormat("Region: {0}   Legal Rep: {1}\nNo chronicle data yet.", region, legalRep);
+                sb.Append("Region & Legal Standing");
+                sb.Append("  ·  Region: ").Append(region);
+                sb.Append("  ·  Legal Rep: ").Append(legalRep);
+                sb.Append("      No chronicle data yet.");
             }
 
             detailTitleLabel.Text = "World Status and Reputation";
             detailMetaLabel.Text = "Status";
             detailMetaLabel.TextColor = GoldSoft;
             detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = NormalizeDetailBody(sb.ToString());
+            detailBodyLabel.Text = sb.ToString();
             detailObjectiveLabel.Text = "Use Notebook and Messages for notes and letters.";
             detailStatusLine.Text = inlineStatus ?? string.Empty;
         }
@@ -1801,16 +1828,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 ListEntry entry = listEntries[i];
                 int capturedIndex = i;
+                bool isUtility = entry.Id == "notebook";
                 Button b = DaggerfallUI.AddButton(new Vector2(4, y), new Vector2(rowW, 16), listHost);
                 string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
                 b.Label.Text = entry.Label + badge;
-                b.Label.TextScale = 0.62f;
+                b.Label.TextScale = isUtility ? 0.58f : 0.62f;
                 b.Label.TextColor = entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText;
                 b.Label.ShadowColor = Color.clear;
                 b.Label.HorizontalAlignment = HorizontalAlignment.Left;
-                b.BackgroundColor = RowBg;
+                // Utility rows use muted steel/gold chrome so they never look like active quests.
+                b.BackgroundColor = isUtility
+                    ? new Color(0.12f, 0.13f, 0.16f, 0.98f)
+                    : RowBg;
                 b.Outline.Enabled = true;
-                b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                b.Outline.Color = isUtility
+                    ? new Color(0.72f, 0.62f, 0.35f, 0.75f)
+                    : new Color(0.45f, 0.5f, 0.55f, 0.7f);
                 b.OnMouseClick += (s, p) =>
                 {
                     focusIndex = capturedIndex;
