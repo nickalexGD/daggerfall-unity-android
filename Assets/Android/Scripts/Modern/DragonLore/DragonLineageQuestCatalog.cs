@@ -7,7 +7,7 @@ using DaggerfallConnect;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Six-chapter Dragon-Speaker Lineage arc for Jacari Vincent — Witcher-style gray choices,
+    /// Six-chapter Dragon-Speaker Lineage arc for Jacari Vincent: morally gray choices,
     /// persistent flags via ModernQuestArcState.Choices, climax one-hand Long Blade reward.
     /// </summary>
     public static class DragonLineageQuestCatalog
@@ -23,155 +23,155 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Dragon-Speaker's Oath",
                 Tier = ModernQuestTier.Epic,
                 Hook = ModernQuestHookKind.RareDiscovery,
-                HookToast = "A scale-warm word settles behind your eyes — the Vincent blood remembers dragons.",
+                HookToast = "A low, furnace-warm syllable settles behind your eyes. Vincent blood still remembers the old tongue.",
                 IntroStageId = "dsl1",
                 Stages = new ModernQuestStage[]
                 {
-                    // ── Chapter 1 ──────────────────────────────────────────────
+                    // Chapter 1
                     S("dsl1", "Ash on the Tongue",
-                        "A scale-marked stranger finds you — or a dragonling names you first. \"Vincent blood,\" they rasp. \"The Circle is cracking. Keepers want the old oath. Ashborn want it burned. Both will ask for you.\"",
+                        "A hooded stranger with faint scale-scars along their collarbone stops you in the wind, speaking in a cadence that makes the hair on your arms lift. \"Vincent blood,\" they rasp. \"The Circle is splitting down the middle. The Keepers want the old oath renewed; the Ashborn want it burned to cinders. Both will come looking for you.\"",
                         "Weigh the Speaker's call",
                         new[]
                         {
-                            C("accept_call", "Accept the call — find the truth", "Oath", "dsl2"),
-                            C("demand_proof", "Demand proof before any oath", "Press for Truth", "dsl2"),
-                            C("keep_distance", "Keep distance — watch both sides", "Pragmatic", "dsl2"),
+                            C("accept_call", "Answer the call and uncover the truth", "Oath", "dsl2"),
+                            C("demand_proof", "Demand proof before pledging anything", "Press for Truth", "dsl2"),
+                            C("keep_distance", "Keep your distance and watch both factions", "Pragmatic", "dsl2"),
                         }),
 
-                    // ── Chapter 2 ──────────────────────────────────────────────
+                    // Chapter 2
                     S("dsl2", "Ledgers of Scale",
-                        "Town archives and guild whispers agree on one ugly line: your ancestors swore to shield dragon-kin… then traded hatchling safety for court favor. The Circle split the night the first egg went missing.",
-                        "Research the Vincent pact",
+                        "Dusty municipal rolls and guarded guild rumors agree on one ugly entry: your ancestors swore to shelter dragon-kin across the Bay, then traded hatchling safety for royal favor. The Circle fractured the night the first clutch disappeared from its stone roost.",
+                        "Investigate the Vincent pact at a Library",
                         new[]
                         {
-                            C("seek_keepers", "Seek the Keepers — renew the oath", "Mercy", "dsl3"),
-                            C("seek_ashborn", "Seek the Ashborn — burn the lie", "Defiance", "dsl3"),
-                            C("play_both", "Play both sides for leverage", "Pragmatic", "dsl3"),
+                            C("seek_keepers", "Seek the Keepers to mend the oath", "Mercy", "dsl3"),
+                            C("seek_ashborn", "Seek the Ashborn to burn the old lie", "Defiance", "dsl3"),
+                            C("play_both", "Play both factions for leverage", "Pragmatic", "dsl3"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Library,
                         requireTalkNpc: true,
-                        objectiveReadyToast: "The pact's fracture is plain — choose whose truth you carry into the deeps."),
+                        objectiveReadyToast: "The old fracture is clear on the parchment. Decide whose truth you carry into the dark."),
 
-                    // ── Chapter 3 ──────────────────────────────────────────────
+                    // Chapter 3
                     S("dsl3", "The Blood Price",
-                        "In a dragon-stained dungeon you find a Pact-Stone shard and a ledger of names. One entry is a Vincent hand: \"One clutch spared the blade — three promised to the Mage's Guild.\" Neither side was ever clean.",
-                        "Recover the Pact-Stone shard",
+                        "Deep in a soot-blackened vault you unearth a warm shard of Pact-Stone beside a water-stained ledger. One margin note is written in an unmistakable Vincent hand: \"One clutch spared the blade; three promised to the Mages Guild.\" Neither side ever walked away clean.",
+                        "Recover the Pact-Stone shard in a dungeon",
                         new[]
                         {
-                            C("confess_shame", "Confess the shame aloud", "Mercy", "dsl4_confess"),
-                            C("justify_bargain", "Justify the bargain as survival", "Pragmatic", "dsl4_justify"),
-                            C("hide_ledger", "Hide the ledger — keep the shard", "Defiance", "dsl4_hide"),
+                            C("confess_shame", "Confess your family's shame aloud", "Mercy", "dsl4_confess"),
+                            C("justify_bargain", "Defend the bargain as hard survival", "Pragmatic", "dsl4_justify"),
+                            C("hide_ledger", "Conceal the ledger and keep the shard", "Defiance", "dsl4_hide"),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "The shard hums against your palm — the Circle will smell what you choose next."),
+                        objectiveReadyToast: "The shard warms against your palm. The Circle will know what you chose before dawn."),
 
-                    // ── Chapter 4 variants (prior choice reshapes the Twin Voices) ──
-                    S("dsl4_confess", "Twin Voices — After Confession",
-                        "Vaelith softens: \"Shame is a kind of honesty.\" Skor-Morn sneers that guilt without fire is theater. Both know you confessed — trust tilts toward the Keepers, but the Ashborn still offer a harsher absolution.",
-                        "Choose a Circle — or neither",
+                    // Chapter 4 variants (prior choice reshapes the Twin Voices)
+                    S("dsl4_confess", "Twin Voices: After Confession",
+                        "Vaelith lowers his hood, voice quieter than before. \"Shame is the first honest coin a mortal spends.\" Skor-Morn spits into the dust, calling guilt without fire cheap theater. Your confession warms the Keepers toward you, yet the Ashborn still hold out a harsher reckoning.",
+                        "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Side with Vaelith / the Keepers", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Side with Skor-Morn / the Ashborn", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both — walk the third path", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers"),
+                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash"),
+                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third"),
                         },
                         requireTalkNpc: true, requireNight: true,
-                        objectiveReadyToast: "Night air tastes of ash and ozone — the Twin Voices await your answer."),
-                    S("dsl4_justify", "Twin Voices — After Justification",
-                        "Skor-Morn laughs without joy: \"Survival. Always the mortal word.\" Vaelith hears a merchant in a Speaker's coat. Your justification makes the Ashborn warmer — and the Keepers colder.",
-                        "Choose a Circle — or neither",
+                        objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
+                    S("dsl4_justify", "Twin Voices: After Justification",
+                        "Skor-Morn barks a dry laugh. \"Survival. Always the favorite word of thieves and kings.\" Vaelith looks at you as though measuring a merchant in a Speaker's coat. Your defense buys grudging respect from the Ashborn while turning the Keepers cold.",
+                        "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Side with Vaelith / the Keepers", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Side with Skor-Morn / the Ashborn", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both — walk the third path", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers"),
+                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash"),
+                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third"),
                         },
                         requireTalkNpc: true, requireNight: true,
-                        objectiveReadyToast: "Night air tastes of ash and ozone — the Twin Voices await your answer."),
-                    S("dsl4_hide", "Twin Voices — After the Hidden Ledger",
-                        "Neither trusts your silence. Vaelith's courtesy thins. Skor-Morn's smile sharpens. Someone already copied the ledger you hid — the traitor is ahead of you.",
-                        "Choose a Circle — or neither",
+                        objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
+                    S("dsl4_hide", "Twin Voices: After the Hidden Ledger",
+                        "Neither envoy trusts your silence. Vaelith's courtesy turns brittle, and Skor-Morn's smile sharpens like a whetstone. Someone already copied the pages you tucked away, which means the traitor inside the Circle is a step ahead of you.",
+                        "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Side with Vaelith anyway", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Side with Skor-Morn anyway", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both — hunt the copyist", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith anyway", "Mercy", "dsl5_keepers"),
+                            C("side_ashborn", "Stand with Skor-Morn anyway", "Defiance", "dsl5_ash"),
+                            C("third_path", "Refuse both and hunt the copyist", "Pragmatic", "dsl5_third"),
                         },
                         requireTalkNpc: true, requireNight: true,
-                        objectiveReadyToast: "Night air tastes of ash and ozone — the Twin Voices await your answer."),
+                        objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
 
-                    // ── Chapter 5 variants ─────────────────────────────────────
-                    S("dsl5_keepers", "Betrayal in the Keeper Nest",
-                        "Vaelith's lieutenant sells the nest to noble hunters for a title. The Keepers' peace was rotting from within. The traitor kneels in shed scales, still useful, still guilty.",
-                        "Judge the Keeper traitor",
+                    // Chapter 5 variants
+                    S("dsl5_keepers", "Rot in the Nest",
+                        "You catch Vaelith's own lieutenant trading nest coordinates to noble trophy-hunters in exchange for a landed title. The Keepers' fragile peace was rotting from inside. The turncoat kneels among shed scales, bruised, guilty, and still full of names.",
+                        "Clear the nest and judge the Keeper traitor",
                         new[]
                         {
-                            C("spare_traitor", "Spare them — bind them to amends", "Mercy", "dsl6_keepers"),
-                            C("execute_traitor", "Execute them — end the rot", "Defiance", "dsl6_keepers"),
-                            C("use_traitor", "Use them as bait for the hunters", "Pragmatic", "dsl6_keepers"),
+                            C("spare_traitor", "Spare them and bind them to make amends", "Mercy", "dsl6_keepers"),
+                            C("execute_traitor", "Execute them and cut out the rot", "Defiance", "dsl6_keepers"),
+                            C("use_traitor", "Use them as bait to draw out the hunters", "Pragmatic", "dsl6_keepers"),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 4,
-                        objectiveReadyToast: "Blood and broken scales mark the nest — the traitor's fate is yours."),
-                    S("dsl5_ash", "Betrayal in the Ashborn Camp",
-                        "Skor-Morn's torch-bearer sold brood locations to the same nobles the Ashborn swore to burn. Revolution with a price list. The traitor kneels, ash on their lips.",
-                        "Judge the Ashborn traitor",
+                        objectiveReadyToast: "Blood and cracked scales stain the cavern floor. The traitor's fate rests with you."),
+                    S("dsl5_ash", "Ashes for Sale",
+                        "Skor-Morn's own torch-bearer sold brood roosts to the very lords the Ashborn swore to topple. Even revolution keeps a price list. The traitor kneels in gray soot, waiting to see whether your justice runs hotter than theirs.",
+                        "Clear the camp and judge the Ashborn traitor",
                         new[]
                         {
-                            C("spare_traitor", "Spare them — bind them to amends", "Mercy", "dsl6_ash"),
-                            C("execute_traitor", "Execute them — end the rot", "Defiance", "dsl6_ash"),
-                            C("use_traitor", "Use them as bait for the hunters", "Pragmatic", "dsl6_ash"),
+                            C("spare_traitor", "Spare them and bind them to make amends", "Mercy", "dsl6_ash"),
+                            C("execute_traitor", "Execute them and cut out the rot", "Defiance", "dsl6_ash"),
+                            C("use_traitor", "Use them as bait to draw out the hunters", "Pragmatic", "dsl6_ash"),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 4,
-                        objectiveReadyToast: "Blood and broken scales mark the nest — the traitor's fate is yours."),
+                        objectiveReadyToast: "Blood and cracked scales stain the cavern floor. The traitor's fate rests with you."),
                     S("dsl5_third", "The Messenger's Mask",
-                        "The scale-marked messenger who started your trail played Keepers and Ashborn for coin. Both Circles were bait. They kneel now, smiling like someone who still has a buyer.",
-                        "Judge the double agent",
+                        "The scale-marked courier who first hailed you on the road was playing both Keepers and Ashborn for silver from outside buyers. Every ambush was staged. They kneel at blade-point now, smiling like someone who still expects to bargain.",
+                        "Corner and judge the double agent",
                         new[]
                         {
-                            C("spare_traitor", "Spare them — squeeze every name", "Mercy", "dsl6_third"),
-                            C("execute_traitor", "Execute them — cut the string", "Defiance", "dsl6_third"),
-                            C("use_traitor", "Use them as bait for both Circles", "Pragmatic", "dsl6_third"),
+                            C("spare_traitor", "Spare them and wring out every buyer's name", "Mercy", "dsl6_third"),
+                            C("execute_traitor", "Execute them and sever the strings", "Defiance", "dsl6_third"),
+                            C("use_traitor", "Use them as bait to corner both Circles", "Pragmatic", "dsl6_third"),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 4,
-                        objectiveReadyToast: "Blood and broken scales mark the nest — the traitor's fate is yours."),
+                        objectiveReadyToast: "Blood and cracked scales stain the cavern floor. The traitor's fate rests with you."),
 
-                    // ── Chapter 6 climax variants ──────────────────────────────
-                    S("dsl6_keepers", "Oathscale Forge — Keeper Path",
-                        "Vaelith holds the heart-forge open. Hunters crash the sanctum. Renew the oath and Oathscale is born in peace — or seize the fire and become what your ancestors feared.",
-                        "Decide the pact's fate — claim Oathscale",
+                    // Chapter 6 climax variants
+                    S("dsl6_keepers", "Oathscale Forge: Keeper Path",
+                        "Vaelith braces the ancient heart-forge open while hunters hammer at the sanctum doors. Renew the Vincent oath and Oathscale is tempered in steady flame, or seize the hearth for yourself and become everything your line feared.",
+                        "Decide the pact's fate and claim Oathscale",
                         new[]
                         {
-                            C("end_renew", "Renew the oath — forge Oathscale in peace", "Mercy", "done",
+                            C("end_renew", "Renew the oath and forge Oathscale in peace", "Mercy", "done",
                                 ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 12),
-                            C("end_broker", "Split the stone — broker a harder peace", "Pragmatic", "done",
+                            C("end_broker", "Split the stone to broker a harder truce", "Pragmatic", "done",
                                 ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5),
-                            C("end_dark", "Seize the forge — damn Vaelith's trust", "Defiance", "done",
+                            C("end_dark", "Seize the forge and break Vaelith's trust", "Defiance", "done",
                                 ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
                         }),
-                    S("dsl6_ash", "Oathscale Forge — Ashborn Path",
-                        "Skor-Morn feeds the forge with broken Pact-Stone. Burn the lie and wear ash as honesty — or flinch back toward an oath the Ashborn will never forgive.",
-                        "Decide the pact's fate — claim Oathscale",
+                    S("dsl6_ash", "Oathscale Forge: Ashborn Path",
+                        "Skor-Morn feeds shattered Pact-Stone into the coals until the chamber roars white-hot. Burn the old hypocrisy to the roots and carry ash as honesty, or pull back toward a truce the Ashborn will never forgive.",
+                        "Decide the pact's fate and claim Oathscale",
                         new[]
                         {
-                            C("end_ash", "Burn the pact — forge Oathscale in ash", "Defiance", "done",
+                            C("end_ash", "Burn the pact and forge Oathscale in ash", "Defiance", "done",
                                 ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -4),
-                            C("end_broker", "Split the stone — force a ceasefire", "Pragmatic", "done",
+                            C("end_broker", "Split the stone and force a ceasefire", "Pragmatic", "done",
                                 ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5),
-                            C("end_dark", "Seize the forge — betray the Ashborn too", "Defiance", "done",
+                            C("end_dark", "Seize the forge and betray the Ashborn too", "Defiance", "done",
                                 ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
                         }),
-                    S("dsl6_third", "Oathscale Forge — Third Path",
-                        "Both Circles arrive armed. You stand between them with a stolen ledger and a traitor’s map. Split the stone into a Speaker's edge — or take the forge alone and let the Bay burn its own myths.",
-                        "Decide the pact's fate — claim Oathscale",
+                    S("dsl6_third", "Oathscale Forge: Third Path",
+                        "Both Circles pour into the forge chamber with steel bared. You stand between them holding a stolen ledger and a turncoat's map. Split the Pact-Stone into a Speaker's blade, or claim the hearth alone and let the Bay choke on its own myths.",
+                        "Decide the pact's fate and claim Oathscale",
                         new[]
                         {
-                            C("end_broker", "Split the stone — broker both Circles", "Pragmatic", "done",
+                            C("end_broker", "Split the stone and bind both Circles to truce", "Pragmatic", "done",
                                 ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 6),
-                            C("end_renew", "Force a renewed oath anyway", "Mercy", "done",
+                            C("end_renew", "Force a renewed oath on your own terms", "Mercy", "done",
                                 ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 8),
-                            C("end_ash", "Let the Ashborn burn the rest", "Defiance", "done",
+                            C("end_ash", "Let the Ashborn burn what remains", "Defiance", "done",
                                 ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -2),
-                            C("end_dark", "Seize the forge alone", "Defiance", "done",
+                            C("end_dark", "Seize the forge for yourself alone", "Defiance", "done",
                                 ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
                         }),
                 }

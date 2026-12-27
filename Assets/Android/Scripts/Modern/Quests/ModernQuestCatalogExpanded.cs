@@ -8,7 +8,7 @@ using DaggerfallConnect;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Living Iliac Bay expansion — 5 medium regional arcs + 10 small legend-builders.
+    /// Living Iliac Bay expansion: 5 medium regional arcs + 10 small legend-builders.
     /// Partial of ModernQuestCatalog so C/S helpers stay shared.
     /// </summary>
     public static partial class ModernQuestCatalog
@@ -32,7 +32,7 @@ namespace DaggerfallWorkshop.Game
             list.Add(BuildLuckyDice());
         }
 
-        #region Medium 1 — Alchemist Feud
+        #region Medium 1: Alchemist Feud
 
         static ModernQuestArc BuildAlchemistFeud()
         {
@@ -42,40 +42,40 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Emerald Rivalry",
                 Tier = ModernQuestTier.Medium,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "Two shop signs glare across an alley — rival alchemists, one elixir, and a town holding its breath.",
+                HookToast = "Two apothecary signs creak across one narrow lane, and the cobbles between them reek of bitter alchemy.",
                 IntroStageId = "af1",
                 Stages = new ModernQuestStage[]
                 {
                     S("af1", "Bitter Phials",
-                        "Master Corvin swears rival Vessa stole his volatile emerald elixir recipe. Vessa claims Corvin sabotaged her stills. The street between their shops smells of burnt sugar and spite.",
-                        "Visit an Alchemist shop",
+                        "Master Corvin swears his rival Vessa lifted his formula for volatile emerald distillate. Vessa counters that Corvin bribed an apprentice to crack her copper coils. The lane between their doors smells of scorched sugar and sour spite.",
+                        "Visit an alchemist shop",
                         new[]
                         {
-                            C("hear_c", "Hear Corvin's side", "Press for Truth", "af2"),
-                            C("hear_v", "Hear Vessa's side", "Press for Truth", "af2"),
+                            C("hear_c", "Hear Corvin's side of the feud", "Press for Truth", "af2"),
+                            C("hear_v", "Hear Vessa's side of the feud", "Press for Truth", "af2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Alchemist,
-                        objectiveReadyToast: "Glassware rattles — one of the rivals finally talks."),
+                        objectiveReadyToast: "Glassware clinks behind the counter as one of the rivals finally speaks."),
                     S("af2", "Street Whispers",
-                        "Townsfolk saw a courier leave sealed jars at an ordinary house after midnight. Both alchemists deny hiring anyone. The elixir, they admit, can melt locks — or lungs.",
-                        "Ask locals, then check an unsuspecting house",
+                        "Neighbors saw a hooded porter carrying stoppered jars into an ordinary townhouse past midnight. Both apothecaries deny hiring a runner, though both admit the green distillate can eat through iron locks or human lungs.",
+                        "Question locals and check a nearby house",
                         new[]
                         {
-                            C("raid", "Raid the house cellar", "Defiance", "af3"),
-                            C("warn", "Warn the watch first", "Mercy", "af3"),
+                            C("raid", "Break into the cellar yourself", "Defiance", "af3"),
+                            C("warn", "Alert the town watch first", "Mercy", "af3"),
                         },
                         requireTalkNpc: true, requireAnyHouse: true,
-                        objectiveReadyToast: "A cellar door reeks of emerald fog — sabotage has an address."),
+                        objectiveReadyToast: "A cellar hatch leaks thin green vapor. The sabotage has an address."),
                     S("af3", "Choose the Still",
-                        "You find forged labels, twin recipes, and a third hand's notes: a fence playing both shops against each other. Corvin and Vessa beg you to crown a winner — or burn the lot.",
-                        "Decide the feud's end",
+                        "Inside the cellar sit forged wax labels, twin notebooks, and a third set of ledgers belonging to a local fence who has been skimming both shops for months. Corvin and Vessa arrive breathless behind you, each begging to see the other ruined.",
+                        "Settle the apothecaries' feud",
                         new[]
                         {
-                            C("end_corvin", "Back Corvin — expose Vessa's cut corners", "Pragmatic", "done",
+                            C("end_corvin", "Back Corvin and expose Vessa's shortcuts", "Pragmatic", "done",
                                 ending: "af_corvin", title: "Still-Arbiter", rep: 4),
-                            C("end_vessa", "Back Vessa — expose Corvin's sabotage", "Mercy", "done",
+                            C("end_vessa", "Back Vessa and expose Corvin's sabotage", "Mercy", "done",
                                 ending: "af_vessa", title: "Phial-Keeper", rep: 4),
-                            C("end_expose", "Expose the fence — leave both standing", "Defiance", "done",
+                            C("end_expose", "Expose the fence and leave both shops standing", "Defiance", "done",
                                 ending: "af_expose", title: "Alley Witness", rep: 7),
                         }),
                 }
@@ -84,7 +84,7 @@ namespace DaggerfallWorkshop.Game
 
         #endregion
 
-        #region Medium 2 — Midnight Taken
+        #region Medium 2: Midnight Taken
 
         static ModernQuestArc BuildMidnightTaken()
         {
@@ -94,51 +94,51 @@ namespace DaggerfallWorkshop.Game
                 Title = "Taken at the Twelfth Bell",
                 Tier = ModernQuestTier.Medium,
                 Hook = ModernQuestHookKind.NightWalk,
-                HookToast = "Empty boots by a fountain. A midnight cult is thinning this town one sleeper at a time.",
+                HookToast = "Empty boots sit neatly beside the plaza well. Something is thinning this town after midnight.",
                 IntroStageId = "mt1",
                 Stages = new ModernQuestStage[]
                 {
                     S("mt1", "Empty Boots",
-                        "Watchmen find boots, rings, and unanswered doors — never bodies. The disappearances only happen after the twelfth bell. Locals glance at shuttered windows and say nothing.",
-                        "Walk the streets at night",
+                        "Night watchmen keep finding boots, wedding bands, and unlatched doors, never a body. Every disappearance happens after the twelfth bell. When you ask in daylight, shopkeepers glance at their shutters and change the subject.",
+                        "Walk the town streets after nightfall",
                         new[]
                         {
-                            C("patrol", "Patrol until the bell", "Defiance", "mt2"),
-                            C("ask", "Shake rumors from the living", "Press for Truth", "mt2"),
+                            C("patrol", "Patrol the lanes until the twelfth bell", "Defiance", "mt2"),
+                            C("ask", "Press nervous locals for what they saw", "Press for Truth", "mt2"),
                         },
                         requireNight: true,
-                        objectiveReadyToast: "Midnight hush — a candle gutters in a house that should be dark."),
+                        objectiveReadyToast: "Midnight settles over the roofs. A single candle flickers in a house that should be dark."),
                     S("mt2", "Soft Knock",
-                        "A neighbor finally whispers: chanting under an ordinary residence, robes that smell of cellar mold. They beg you not to use their name.",
-                        "Talk to locals, then enter the house",
+                        "A trembling neighbor finally leans through a crack in the shutter: low chanting rises from beneath an ordinary townhouse down the lane, and the hooded men who enter smell of damp lime and cellar mold.",
+                        "Talk to locals and enter a residence",
                         new[]
                         {
-                            C("enter", "Force the cellar door", "Defiance", "mt3"),
-                            C("listen", "Listen first, then enter", "Pragmatic", "mt3"),
+                            C("enter", "Force the cellar latch at once", "Defiance", "mt3"),
+                            C("listen", "Listen at the floorboards before going down", "Pragmatic", "mt3"),
                         },
                         requireTalkNpc: true, requireAnyHouse: true,
-                        objectiveReadyToast: "The house cellar opens on cut stone — not a root cellar."),
+                        objectiveReadyToast: "The cellar door opens onto dressed stone steps, far older than the house above."),
                     S("mt3", "Cult Below",
-                        "Stairs drop into a dungeon shrine. Captives murmur. A masked celebrant offers you a place in the circle — or a grave beside the missing.",
-                        "Clear the cult's den",
+                        "The steps drop into a wet subterranean shrine lit by tallow stubs. Bound townsfolk mutter behind an iron grate while a masked celebrant turns, offering you a robe in the circle or a shallow trench beside the missing.",
+                        "Clear the cult shrine in a dungeon",
                         new[]
                         {
-                            C("end_break", "Shatter the circle — free the taken", "Mercy", "done",
+                            C("end_break", "Shatter the circle and free the captives", "Mercy", "done",
                                 ending: "mt_free", title: "Bell-Breaker", rep: 9),
-                            C("end_hunt", "Hunt the celebrant into the dark", "Defiance", "done",
+                            C("end_hunt", "Run the celebrant down into the dark", "Defiance", "done",
                                 ending: "mt_hunt", weapon: "vespers_edge", title: "Mask-Hunter", rep: 6),
-                            C("end_infil", "Wear a robe — learn the patron's name", "Pragmatic", "done",
+                            C("end_infil", "Take a robe to learn their patron's name", "Pragmatic", "done",
                                 ending: "mt_infil", title: "Twelfth Shadow", rep: -2),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "Cult blades fall quiet — the shrine waits on your judgment."),
+                        objectiveReadyToast: "The chanting dies with the cultists. The shrine waits on your judgment."),
                 }
             };
         }
 
         #endregion
 
-        #region Medium 3 — Forged Heir
+        #region Medium 3: Forged Heir
 
         static ModernQuestArc BuildForgedHeir()
         {
@@ -148,51 +148,51 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Ghost-Signed Deed",
                 Tier = ModernQuestTier.Medium,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A deed signed by a dead hand is circulating — and a living heir is running out of time.",
+                HookToast = "A land deed bearing a dead nobleman's wax seal is making the rounds, and the true heir is running out of time.",
                 IntroStageId = "fh1",
                 Stages = new ModernQuestStage[]
                 {
                     S("fh1", "Ink From a Grave",
-                        "A clerk sweats over a deed that matches a buried lord's flourish too perfectly. The new 'heir' smiles with borrowed gold. Archives and ledgers may still hold the true line.",
-                        "Search a Bookseller or Library",
+                        "A junior clerk sweats over an estate deed whose flourish matches a buried lord's hand down to the last blot. Meanwhile, a smiling newcomer spends borrowed silver as though the manor were already his. Old local records may still hold the genuine line.",
+                        "Search a bookseller's records",
                         new[]
                         {
-                            C("books", "Dig the archives", "Press for Truth", "fh2"),
-                            C("bribe", "Bribe a clerk for the draft", "Pragmatic", "fh2"),
+                            C("books", "Combing through the back-shelf records", "Press for Truth", "fh2"),
+                            C("bribe", "Slip coin to a clerk for the original draft", "Pragmatic", "fh2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Bookseller,
-                        objectiveReadyToast: "A faded draft names a different heir — and a crypt."),
+                        objectiveReadyToast: "A faded draft names a different heir and marks an old family crypt."),
                     S("fh2", "Countersign",
-                        "Palace and bank seals disagree. Someone swapped the witness page. A vault key and a crypt map share the same wax stain.",
-                        "Visit a Palace or Bank",
+                        "The bank's vault copy and the court seal do not match. Someone cut the witness leaf out of the binding and glued a fresh one in its place. A vault key and a crypt survey share the same smear of dark red wax.",
+                        "Inspect the records at a bank",
                         new[]
                         {
-                            C("palace", "Confront the palace steward", "Defiance", "fh3"),
-                            C("bank", "Follow the vault trail", "Pragmatic", "fh3"),
+                            C("palace", "Confront the steward over the swapped leaf", "Defiance", "fh3"),
+                            C("bank", "Follow the vault seal straight to the crypt", "Pragmatic", "fh3"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Bank,
-                        objectiveReadyToast: "Ledgers and seals align — the crypt holds the last witness."),
+                        objectiveReadyToast: "The ledgers and wax seals align. The last witness waits in the family crypt."),
                     S("fh3", "Crypt Witness",
-                        "In the family crypt, a bound spirit still remembers who held the pen. The forged heir's agents arrive with torches and silence in mind.",
-                        "Settle the inheritance",
+                        "Inside the damp family vault, a restless ancestor still remembers whose hand held the quill. Before the spirit finishes speaking, the false heir's hired men push down the stairs with torches and oil.",
+                        "Defend the crypt and settle the inheritance",
                         new[]
                         {
-                            C("end_true", "Restore the true heir", "Mercy", "done",
+                            C("end_true", "Restore the estate to the true heir", "Mercy", "done",
                                 ending: "fh_true", weapon: "heirs_legacy", title: "Deed-Mender", rep: 8),
-                            C("end_sell", "Sell the proof to the highest bidder", "Pragmatic", "done",
+                            C("end_sell", "Sell the proof to whoever bids highest", "Pragmatic", "done",
                                 ending: "fh_sell", title: "Ink Broker", rep: -6),
-                            C("end_ghost", "Let the spirit choose the living", "Press for Truth", "done",
+                            C("end_ghost", "Let the bound spirit name its own successor", "Press for Truth", "done",
                                 ending: "fh_ghost", armor: "amulet_of_hollow_vigil", title: "Crypt Arbiter", rep: 5),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "Torchlight and steel — the crypt's verdict is ready."),
+                        objectiveReadyToast: "The hired blades are down. The crypt's verdict is yours to deliver."),
                 }
             };
         }
 
         #endregion
 
-        #region Medium 4 — Smugglers' Cellar
+        #region Medium 4: Smugglers' Cellar
 
         static ModernQuestArc BuildSmugglersCellar()
         {
@@ -202,51 +202,51 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Quiet House Tunnel",
                 Tier = ModernQuestTier.Medium,
                 Hook = ModernQuestHookKind.CityHappening,
-                HookToast = "Fog that smells of brine and incense — cursed relics are walking into the Bay through an ordinary cellar.",
+                HookToast = "Harbor fog smells of brine and temple myrrh. Cursed freight is moving through an ordinary cellar.",
                 IntroStageId = "sc1",
                 Stages = new ModernQuestStage[]
                 {
                     S("sc1", "Brine and Incense",
-                        "Dockhands mutter about crates that hum. A pawnbroker and a general store both sold 'lucky' charms that later screamed. Someone is piping relics through town.",
-                        "Ask locals, then inspect a PawnShop or GeneralStore",
+                        "Dockhands mutter about unmarked crates that hum after dark. Both a pawnbroker and a dry-goods merchant recently sold 'lucky' charms that later shrieked in their buyers' pockets. Someone is moving cursed relics straight under the town walls.",
+                        "Ask locals and inspect a pawnshop",
                         new[]
                         {
-                            C("pawn", "Shake the pawnbroker", "Press for Truth", "sc2"),
-                            C("store", "Trace the general store ledger", "Pragmatic", "sc2"),
+                            C("pawn", "Press the pawnbroker on his supplier", "Press for Truth", "sc2"),
+                            C("store", "Trace the freight marks in the shop ledger", "Pragmatic", "sc2"),
                         },
                         requireTalkNpc: true, requiredBuilding: DFLocation.BuildingTypes.PawnShop,
-                        objectiveReadyToast: "A ledger line points to a quiet house after dark."),
+                        objectiveReadyToast: "A smudged ledger entry points to an unmarked residence after dark."),
                     S("sc2", "House After Dark",
-                        "The unmarked house looks empty. At night, footprints in flour lead to a cellar hatch and the salt-stink of a tunnel.",
-                        "Enter the house at night",
+                        "By daylight the townhouse looks abandoned. Past sundown, fresh bootprints in spilled flour lead straight to a bolted cellar hatch and the cold salt-stink of a sea tunnel.",
+                        "Enter a house after nightfall",
                         new[]
                         {
-                            C("drop", "Drop into the tunnel", "Defiance", "sc3"),
-                            C("mark", "Mark the hatch for the watch — then go", "Mercy", "sc3"),
+                            C("drop", "Climb straight down into the tunnel", "Defiance", "sc3"),
+                            C("mark", "Chalk the hatch for the watch, then go down", "Mercy", "sc3"),
                         },
                         requireAnyHouse: true, requireNight: true,
-                        objectiveReadyToast: "The hatch yawns — a smugglers' road into the deep."),
+                        objectiveReadyToast: "The cellar hatch groans open onto a smugglers' road into the deep."),
                     S("sc3", "Cursed Freight",
-                        "The tunnel opens on a dungeon staging vault: singing idols, sealed urns, and hired blades. The ringleader offers you a cut of the fog trade.",
-                        "Clear the drop and choose a side",
+                        "The tunnel widens into a subterranean staging room stacked with humming bronze idols, wax-sealed urns, and nervous sellswords. Their captain lowers his blade just enough to offer you a quiet share of the fog trade.",
+                        "Clear the smuggler vault in a dungeon",
                         new[]
                         {
-                            C("end_burn", "Burn the freight — spare the porters", "Mercy", "done",
+                            C("end_burn", "Torch the cursed freight and spare the porters", "Mercy", "done",
                                 ending: "sc_burn", title: "Fog-Cutter", rep: 7),
-                            C("end_seize", "Seize a relic for yourself", "Pragmatic", "done",
+                            C("end_seize", "Claim a relic from the crates for yourself", "Pragmatic", "done",
                                 ending: "sc_seize", weapon: "court_of_venom", title: "Quiet Importer", rep: -4),
-                            C("end_crush", "Crush the ring completely", "Defiance", "done",
+                            C("end_crush", "Break the entire ring without mercy", "Defiance", "done",
                                 ending: "sc_crush", title: "Tunnel-Breaker", rep: 9),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "The vault falls quiet — cursed freight waits on your word."),
+                        objectiveReadyToast: "The staging vault falls quiet. The cursed crates await your word."),
                 }
             };
         }
 
         #endregion
 
-        #region Medium 5 — Singing Anvil
+        #region Medium 5: Singing Anvil
 
         static ModernQuestArc BuildSingingAnvil()
         {
@@ -256,51 +256,51 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Singing Anvil",
                 Tier = ModernQuestTier.Medium,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A forge sings after the smith sleeps — soul-iron was stolen, and something still answers the hammer.",
+                HookToast = "A smithy's anvil rings out after closing. Stolen soul-iron still answers the hammer.",
                 IntroStageId = "sa1",
                 Stages = new ModernQuestStage[]
                 {
                     S("sa1", "After-Hours Song",
-                        "A master smith's anvil hums hymns no living throat taught it. He says thieves took a billet of soul-iron; the forge remembers the debt.",
-                        "Visit a WeaponSmith or Armorer",
+                        "Long after the coals turn gray, a master smith's anvil hums slow, clear notes no living choir taught it. He swears thieves pried his lockbox for a billet of soul-iron, and the iron left behind will not stop mourning it.",
+                        "Speak with a weaponsmith",
                         new[]
                         {
-                            C("believe", "Believe the smith", "Mercy", "sa2"),
-                            C("doubt", "Doubt — demand proof", "Press for Truth", "sa2"),
+                            C("believe", "Take the smith at his word", "Mercy", "sa2"),
+                            C("doubt", "Question him and inspect the lockbox", "Press for Truth", "sa2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.WeaponSmith,
-                        objectiveReadyToast: "The anvil's song points toward a Temple — and a stolen name."),
+                        objectiveReadyToast: "The anvil's quiet hum points toward a temple and an old bound name."),
                     S("sa2", "Temple Counsel",
-                        "Priests recognize the hymn: a bound spirit begging release. Soul-iron was hammered around a willing guardian — then stolen by cult scavengers.",
-                        "Consult a Temple",
+                        "A senior priest recognizes the melody at once: a willing guardian spirit was folded into that iron generations ago to watch over a family forge, and cult scavengers stole the billet to twist it into a weapon.",
+                        "Seek counsel at a temple",
                         new[]
                         {
-                            C("free_path", "Seek to free the spirit", "Mercy", "sa3"),
-                            C("keep_path", "Seek to keep the weapon whole", "Pragmatic", "sa3"),
+                            C("free_path", "Swear to release the bound spirit", "Mercy", "sa3"),
+                            C("keep_path", "Plan to preserve the weapon's edge", "Pragmatic", "sa3"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Temple,
-                        objectiveReadyToast: "Temple chalk marks a dungeon bolt-hole for the thieves."),
+                        objectiveReadyToast: "Temple chalk marks a scavengers' bolt-hole in the nearby deeps."),
                     S("sa3", "Soul-Iron Recovered",
-                        "You reclaim the billet from a dungeon cache. The spirit speaks through cooling metal: free it and lose a legendary edge — or bind it and inherit a singing blade.",
-                        "Choose the spirit's fate",
+                        "You pry the humming billet from the scavengers' cache. As the metal cools in your palms, a faint voice resonates through the steel: release it and walk away with a quieter blessing, or keep the binding intact and carry a singing blade.",
+                        "Recover the soul-iron in a dungeon",
                         new[]
                         {
-                            C("end_free", "Free the spirit — take a quieter blessing", "Mercy", "done",
+                            C("end_free", "Release the spirit and accept a quiet blessing", "Mercy", "done",
                                 ending: "sa_free", armor: "amulet_of_hollow_vigil", title: "Anvil-Merciful", rep: 8),
-                            C("end_bind", "Keep the bound weapon", "Pragmatic", "done",
+                            C("end_bind", "Keep the spirit bound into the blade", "Pragmatic", "done",
                                 ending: "sa_bind", weapon: "oathbreaker", title: "Soul-Smith", rep: 2),
-                            C("end_return", "Return both to the smith unbound", "Defiance", "done",
+                            C("end_return", "Return the unbound iron to the master smith", "Defiance", "done",
                                 ending: "sa_return", title: "Forge Witness", rep: 6),
                         },
                         requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "Soul-iron cools in your hands — the hymn waits on a choice."),
+                        objectiveReadyToast: "The soul-iron cools against your gauntlet. Its hymn waits on your choice."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 6 — Lost Locket
+        #region Small 6: Lost Locket
 
         static ModernQuestArc BuildLostLocket()
         {
@@ -310,30 +310,30 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Widow's Locket",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A grieving widow's heirloom sits in a pawnbroker's case — still warm from a thief's hand.",
+                HookToast = "A painted silver locket sits in a pawnbroker's front case while its owner watches from the street.",
                 IntroStageId = "ll1",
                 Stages = new ModernQuestStage[]
                 {
                     S("ll1", "Case Glass",
-                        "The locket bears a painted face and a scratch from a street scuffle. The fence shrugs: fair coin, fair find. The widow waits outside with empty hands.",
-                        "Confront the fence at a PawnShop",
+                        "The silver locket bears a faded portrait and a fresh dent from a street scuffle. Behind the counter, the pawnbroker shrugs and taps his ledger: honest coin, honest trade. Outside, the widow stands with red eyes and empty hands.",
+                        "Confront the broker at a pawnshop",
                         new[]
                         {
-                            C("press", "Press him on where he got it", "Press for Truth", "ll2"),
-                            C("soft", "Speak softly for the widow", "Mercy", "ll2"),
+                            C("press", "Press him on who pawned the locket", "Press for Truth", "ll2"),
+                            C("soft", "Appeal to him on the widow's behalf", "Mercy", "ll2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.PawnShop,
-                        objectiveReadyToast: "Pawn-glass reflects the widow's hope — keep talking."),
+                        objectiveReadyToast: "The case glass catches the widow's gaze through the doorway."),
                     S("ll2", "Fair Coin?",
-                        "He admits a cutpurse sold it for drink. The widow's eyes find yours through the doorway. Coin, steel, or leverage — choose before the fence locks the case.",
+                        "He admits a local cutpurse traded it for cheap wine an hour past noon. Through the open door, the widow watches your hands. Silver, intimidation, or quiet leverage: decide before he locks the cabinet for the night.",
                         "Decide the locket's fate",
                         new[]
                         {
-                            C("end_buy", "Buy it back for the widow", "Mercy", "done",
+                            C("end_buy", "Pay the broker and return it to the widow", "Mercy", "done",
                                 ending: "ll_buy", title: "Locket-Restorer", rep: 5),
-                            C("end_force", "Force the fence to return it", "Defiance", "done",
+                            C("end_force", "Force the broker to hand it back for nothing", "Defiance", "done",
                                 ending: "ll_force", title: "Case-Breaker", rep: 3),
-                            C("end_keep", "Keep the locket as leverage", "Pragmatic", "done",
+                            C("end_keep", "Pocket the locket as leverage over both", "Pragmatic", "done",
                                 ending: "ll_keep", title: "Cold Broker", rep: -4),
                         }),
                 }
@@ -342,7 +342,7 @@ namespace DaggerfallWorkshop.Game
 
         #endregion
 
-        #region Small 7 — Cursed Ledger
+        #region Small 7: Cursed Ledger
 
         static ModernQuestArc BuildCursedLedger()
         {
@@ -352,29 +352,29 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Whispering Coin",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A vault coin whispers debts that were never yours — the bank wants it gone, or claimed.",
+                HookToast = "A blackened vault coin mutters debts that were never yours, and the tellers want it gone.",
                 IntroStageId = "cl1",
                 Stages = new ModernQuestStage[]
                 {
                     S("cl1", "Interest in the Dark",
-                        "Bankers won't touch the hexed coin. It names strangers' sins when held. A temple acolyte offers a rite; a clerk offers a cut if you keep it quiet and keep it.",
-                        "Visit a Bank or Temple to break or claim it",
+                        "None of the tellers will touch the tarnished gold piece. Held in a bare palm, it rasps out the secret debts of everyone within ten paces. A temple acolyte waits to unmake the hex; a sharp-eyed clerk offers a split if you keep it quiet.",
+                        "Inspect the cursed coin at a bank",
                         new[]
                         {
-                            C("end_break", "Break the hex at a Temple", "Mercy", "done",
+                            C("end_break", "Hand the coin over for a temple cleansing", "Mercy", "done",
                                 ending: "cl_break", title: "Debt-Silencer", rep: 6),
-                            C("end_claim", "Claim the coin's power", "Pragmatic", "done",
+                            C("end_claim", "Keep the whispering coin for yourself", "Pragmatic", "done",
                                 ending: "cl_claim", title: "Whisper-Debtor", rep: -5),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Bank,
-                        objectiveReadyToast: "Vault air goes cold — the whispering coin awaits judgment."),
+                        objectiveReadyToast: "The strongroom air turns chilly. The blackened coin waits on your verdict."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 8 — Stray Familiar
+        #region Small 8: Stray Familiar
 
         static ModernQuestArc BuildStrayFamiliar()
         {
@@ -384,39 +384,39 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Talking Stray",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A cat with too-human eyes begs outside a GuildHall — its mage-master is trapped below.",
+                HookToast = "A ragged cat with unsettlingly steady eyes paws at a guildhall step, begging for help.",
                 IntroStageId = "sf1",
                 Stages = new ModernQuestStage[]
                 {
                     S("sf1", "Paws at the Door",
-                        "The familiar speaks in a dry whisper: a binding trap snapped when apprentices played with a forbidden circle. The master lives — if the dungeon hasn't finished them.",
-                        "Hear the familiar at a GuildHall, then delve",
+                        "In a dry, papery whisper, the familiar explains that a binding ward snapped shut when two careless apprentices meddled with an old chalk circle. Its master is still breathing below, if the cold and the dungeon rats have not finished the job.",
+                        "Speak with the familiar at a guildhall",
                         new[]
                         {
-                            C("rescue", "Promise a rescue", "Mercy", "sf2"),
-                            C("bargain", "Bargain for a share of spell-spoils", "Pragmatic", "sf2"),
+                            C("rescue", "Promise to pull the mage out alive", "Mercy", "sf2"),
+                            C("bargain", "Demand a share of whatever spellwork lies below", "Pragmatic", "sf2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.GuildHall,
-                        objectiveReadyToast: "The cat's fur bristles toward a dungeon mouth."),
+                        objectiveReadyToast: "The cat's hackles rise toward the nearest dungeon road."),
                     S("sf2", "Circle Broken",
-                        "You find the mage half-bound in chalk and iron. Free them cleanly, or harvest the circle's residue before it dies.",
-                        "Choose how the rescue ends",
+                        "You find the mage slumped inside a ring of cracked iron and salt, barely conscious. You can break the ward cleanly now, or siphon the raw charge from the circle before it collapses.",
+                        "Rescue the trapped mage in a dungeon",
                         new[]
                         {
-                            C("end_free", "Free the mage cleanly", "Mercy", "done",
+                            C("end_free", "Break the ward cleanly and free the mage", "Mercy", "done",
                                 ending: "sf_free", title: "Familiar's Friend", rep: 5),
-                            C("end_siphon", "Siphon the circle first", "Pragmatic", "done",
+                            C("end_siphon", "Siphon the circle's power before freeing them", "Pragmatic", "done",
                                 ending: "sf_siphon", title: "Residue Thief", rep: -3),
                         },
                         requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "Chalk dust settles — the familiar waits on your mercy."),
+                        objectiveReadyToast: "Chalk dust settles across the stone. The familiar watches your hands."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 9 — Rigged Brawl
+        #region Small 9: Rigged Brawl
 
         static ModernQuestArc BuildRiggedBrawl()
         {
@@ -426,29 +426,29 @@ namespace DaggerfallWorkshop.Game
                 Title = "Herbs in the Ring",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.TavernRumor,
-                HookToast = "Tavern cheers hide paralytic herbs — someone is fixing fights for quiet coin.",
+                HookToast = "Tavern cheers mask the bitter smell of numbing herbs. Someone is fixing the evening bouts.",
                 IntroStageId = "rb1",
                 Stages = new ModernQuestStage[]
                 {
                     S("rb1", "Fixed Odds",
-                        "A fighter drops mid-swing too cleanly. Regulars mutter about 'lucky dust' in the water bucket. The pit boss smiles with too many teeth.",
-                        "Visit the Tavern, then an Alchemist",
+                        "A favored brawler buckles mid-swing without taking a clean hit. Regulars mutter about pale dust stirred into the corner water bucket while the pit boss grins behind a fresh stack of silver.",
+                        "Investigate the rigged bouts at a tavern",
                         new[]
                         {
-                            C("end_expose", "Expose the rig — protect the fighters", "Defiance", "done",
+                            C("end_expose", "Expose the spiked water and ruin the fix", "Defiance", "done",
                                 ending: "rb_expose", title: "Pit Witness", rep: 6),
-                            C("end_bet", "Bet on the fix — take the coin", "Pragmatic", "done",
+                            C("end_bet", "Wager on the fix and pocket your share", "Pragmatic", "done",
                                 ending: "rb_bet", title: "Dust Gambler", rep: -4),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Tavern, requireTalkNpc: true,
-                        objectiveReadyToast: "Herb-dust and tavern noise — you know how the ring is wired."),
+                        objectiveReadyToast: "Herb-dust on the ladle and a crooked grin. You see how the ring is rigged."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 10 — Sleepwalker Bell
+        #region Small 10: Sleepwalker Bell
 
         static ModernQuestArc BuildSleepwalkerBell()
         {
@@ -458,29 +458,29 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Midnight Bell",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.NightWalk,
-                HookToast = "The temple bell tolls itself at midnight — a restless ringer wants company.",
+                HookToast = "The temple belfry tolls by itself at midnight. Something in the loft will not leave its post.",
                 IntroStageId = "sb1",
                 Stages = new ModernQuestStage[]
                 {
                     S("sb1", "Rope Without Hands",
-                        "No novice pulls the rope. The bell still speaks. Priests fear a dead bell-ringer bound to the bronze, pacing the loft until someone listens.",
-                        "Investigate the Temple at night",
+                        "No novice stands on the belfry stairs, yet the heavy bronze bell swings on the twelfth hour. The priests suspect their old bell-ringer, dead since winter, still paces the timber loft waiting for someone to relieve his watch.",
+                        "Investigate a temple after nightfall",
                         new[]
                         {
-                            C("end_rest", "Lay the ringer to rest", "Mercy", "done",
+                            C("end_rest", "Relieve the watch and lay the ringer to rest", "Mercy", "done",
                                 ending: "sb_rest", title: "Bell-Quieter", rep: 5),
-                            C("end_bind", "Bind the spirit to keep perfect time", "Pragmatic", "done",
+                            C("end_bind", "Bind the spirit to keep the town's hours", "Pragmatic", "done",
                                 ending: "sb_bind", title: "Clock-Binder", rep: -2),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Temple, requireNight: true,
-                        objectiveReadyToast: "Midnight bronze stills — the loft waits on your word."),
+                        objectiveReadyToast: "The bronze falls still in the dark. The loft awaits your word."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 11 — Poisoned Well
+        #region Small 11: Poisoned Well
 
         static ModernQuestArc BuildPoisonedWell()
         {
@@ -490,39 +490,39 @@ namespace DaggerfallWorkshop.Game
                 Title = "Glow in the Cistern",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.CityHappening,
-                HookToast = "The town cistern glows wrong green — something upstream is feeding the water lies.",
+                HookToast = "A sick green film clings to the town cistern, and the water tastes of copper and rot.",
                 IntroStageId = "pw1",
                 Stages = new ModernQuestStage[]
                 {
                     S("pw1", "Wrong Green",
-                        "Children scoop glowing algae and laugh until their tongues numb. An alchemist wants a sample; locals want blame. The source is not in town.",
-                        "Check an Alchemist and talk to locals",
+                        "Children scoop luminous scum off the stone lip until their tongues go numb. The local alchemist wants a clean phial for study while the neighbors want someone hanged. Either way, the rot is flowing in from outside the walls.",
+                        "Consult an alchemist and question locals",
                         new[]
                         {
-                            C("sample", "Take a sealed sample", "Pragmatic", "pw2"),
-                            C("calm", "Calm the crowd first", "Mercy", "pw2"),
+                            C("sample", "Bottle a sealed sample first", "Pragmatic", "pw2"),
+                            C("calm", "Clear the children away and calm the square", "Mercy", "pw2"),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Alchemist, requireTalkNpc: true,
-                        objectiveReadyToast: "Rumors and residue agree — a cave feeds the cistern."),
+                        objectiveReadyToast: "Residue and rumors agree: a cave spring upstream is feeding the cistern."),
                     S("pw2", "Upstream Wound",
-                        "A cave seep bleeds luminous slime from a cracked shrine. Clear it, claim it, or cork it and walk.",
-                        "Track the source into a cave",
+                        "Deep in a damp cave, pale green runoff bleeds from a cracked shrine straight into the town's water vein. You can scrub the stone clean, or bottle the luminous muck for an eager buyer.",
+                        "Track the tainted spring into a dungeon",
                         new[]
                         {
-                            C("end_clean", "Cleanse the shrine", "Mercy", "done",
+                            C("end_clean", "Cleanse the shrine and clear the water", "Mercy", "done",
                                 ending: "pw_clean", title: "Cistern-Saver", rep: 7),
-                            C("end_harvest", "Harvest the glow for sale", "Pragmatic", "done",
+                            C("end_harvest", "Harvest the glowing slime for sale", "Pragmatic", "done",
                                 ending: "pw_harvest", title: "Algae Broker", rep: -5),
                         },
                         requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "The seep runs clear enough to choose."),
+                        objectiveReadyToast: "The spring runs slow over cracked stone. Decide what flows back to town."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 12 — Clockwork Bird
+        #region Small 12: Clockwork Bird
 
         static ModernQuestArc BuildClockworkBird()
         {
@@ -532,29 +532,29 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Brass Songbird",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.RelicDrop,
-                HookToast = "A tiny brass songbird ticks in a fallen foe's fist — it wants a bookshelf, not a battlefield.",
+                HookToast = "A tiny brass songbird ticks inside a fallen foe's fist, tuned for a bookshelf rather than war.",
                 IntroStageId = "cb1",
                 Stages = new ModernQuestStage[]
                 {
                     S("cb1", "Wind-Up Secret",
-                        "Wound once, the bird sings a name and a shelf mark. A bookseller or librarian will know the coded volume it guards — a last letter never delivered.",
-                        "Take the bird to a Bookseller or Library",
+                        "Given half a turn of its key, the brass bird trills a woman's name and an old shelf cipher. A bookseller will recognize the volume it points to, and the undelivered farewell tucked between its leaves.",
+                        "Bring the brass bird to a bookseller",
                         new[]
                         {
-                            C("end_deliver", "Deliver the hidden letter", "Mercy", "done",
+                            C("end_deliver", "Deliver the hidden letter to its intended hand", "Mercy", "done",
                                 ending: "cb_deliver", title: "Songbird Courier", rep: 4),
-                            C("end_publish", "Publish the secret for coin", "Pragmatic", "done",
+                            C("end_publish", "Sell the scandalous pages to a printer", "Pragmatic", "done",
                                 ending: "cb_publish", title: "Shelf Snitch", rep: -3),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Bookseller,
-                        objectiveReadyToast: "Pages open to a trembling farewell — your choice how it ends."),
+                        objectiveReadyToast: "The leather binding parts on a trembling farewell. Decide where it goes."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 13 — Bounty on a Ghost
+        #region Small 13: Bounty on a Ghost
 
         static ModernQuestArc BuildBountyOnAGhost()
         {
@@ -564,30 +564,30 @@ namespace DaggerfallWorkshop.Game
                 Title = "Bounty on a Ghost",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.TavernRumor,
-                HookToast = "A nervous noble posts bandit-coin for a 'killer' who leaves no footprints — only cold spots.",
+                HookToast = "A pale nobleman is paying bandit rates for a killer who leaves no footprints, only frost.",
                 IntroStageId = "bg1",
                 Stages = new ModernQuestStage[]
                 {
                     S("bg1", "Cold Contract",
-                        "Locals say the 'bandit' is a wronged spirit the noble hanged. The purse is real. So is the chill. Someone will pay — the living or the dead.",
-                        "Ask townsfolk about the 'bandit'",
+                        "Locals whisper that the 'highwayman' is a tenant farmer the lord had hanged on a trumped-up theft charge. The silver purse is real enough, and so is the chill in the alley. Someone is going to settle this ledger.",
+                        "Ask townsfolk about the noble's bounty",
                         new[]
                         {
-                            C("believe_folk", "Believe the townsfolk", "Mercy", "bg2"),
-                            C("believe_coin", "Believe the noble's coin", "Pragmatic", "bg2"),
+                            C("believe_folk", "Trust the townsfolk's account", "Mercy", "bg2"),
+                            C("believe_coin", "Trust the weight of the noble's silver", "Pragmatic", "bg2"),
                         },
                         requireTalkNpc: true,
-                        objectiveReadyToast: "Rumors settle like frost — confront the choice."),
+                        objectiveReadyToast: "The rumors settle like evening frost. Time to choose who you answer to."),
                     S("bg2", "Who Collects",
-                        "The spirit waits in a cold alley with no footprints. The noble's runner waits with a heavier purse. Both know you asked questions.",
-                        "Decide who collects",
+                        "The dead man's shade lingers at the mouth of a quiet lane where the puddles have crusted over. Half a street away, the lord's runner waits with a heavier pouch. Both know you have been asking questions.",
+                        "Decide whose debt gets paid",
                         new[]
                         {
-                            C("end_noble", "Take the noble's bounty", "Pragmatic", "done",
+                            C("end_noble", "Banish the shade and collect the noble's silver", "Pragmatic", "done",
                                 ending: "bg_noble", title: "Cold Hunter", rep: -3),
-                            C("end_spirit", "Aid the spirit — shame the noble", "Mercy", "done",
+                            C("end_spirit", "Aid the shade and shame the lord publicly", "Mercy", "done",
                                 ending: "bg_spirit", title: "Ghost's Advocate", rep: 6),
-                            C("end_both", "Bleed both for the truth", "Defiance", "done",
+                            C("end_both", "Bleed both sides for the full truth", "Defiance", "done",
                                 ending: "bg_both", title: "Double Collector", rep: 1),
                         }),
                 }
@@ -596,7 +596,7 @@ namespace DaggerfallWorkshop.Game
 
         #endregion
 
-        #region Small 14 — Stolen Grimoire
+        #region Small 14: Stolen Grimoire
 
         static ModernQuestArc BuildStolenGrimoire()
         {
@@ -606,31 +606,31 @@ namespace DaggerfallWorkshop.Game
                 Title = "The Apprentice's Grimoire",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.BuildingVisit,
-                HookToast = "A GuildHall apprentice lost a forbidden tome in a local house — and the Archmage must not know.",
+                HookToast = "A sweating guild apprentice misplaced a restricted tome in a local house before morning inspection.",
                 IntroStageId = "sg1",
                 Stages = new ModernQuestStage[]
                 {
                     S("sg1", "Pages in a Cellar",
-                        "The apprentice sweats: the grimoire slid behind a stranger's hearth during a dare. Retrieve it before dawn inspections, or invent a better story.",
-                        "Recover the tome from a house",
+                        "The apprentice's knuckles are white: the bound grimoire slipped behind a stranger's hearthstone during a drunken wager. Fetch it before the steward checks the locked shelves, or decide the pages belong in steadier hands.",
+                        "Speak at a guildhall and recover the tome from a house",
                         new[]
                         {
-                            C("end_return", "Return it quietly to the Guild", "Mercy", "done",
+                            C("end_return", "Return the tome quietly to the guild", "Mercy", "done",
                                 ending: "sg_return", title: "Quiet Retriever", rep: 4),
-                            C("end_skim", "Skim a spell before returning it", "Pragmatic", "done",
+                            C("end_skim", "Copy a margin spell before handing it back", "Pragmatic", "done",
                                 ending: "sg_skim", title: "Margin Thief", rep: -2),
-                            C("end_keep", "Keep the grimoire", "Defiance", "done",
+                            C("end_keep", "Keep the restricted grimoire for yourself", "Defiance", "done",
                                 ending: "sg_keep", title: "Tome-Lifter", rep: -6),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.GuildHall, requireAnyHouse: true,
-                        objectiveReadyToast: "Hearth ash hides leather and ink — the grimoire is in reach."),
+                        objectiveReadyToast: "Cold hearth ash hides charred leather and neat ink. The grimoire is within reach."),
                 }
             };
         }
 
         #endregion
 
-        #region Small 15 — Lucky Dice
+        #region Small 15: Lucky Dice
 
         static ModernQuestArc BuildLuckyDice()
         {
@@ -640,24 +640,24 @@ namespace DaggerfallWorkshop.Game
                 Title = "Bones That Roll Sixes",
                 Tier = ModernQuestTier.Small,
                 Hook = ModernQuestHookKind.NightWalk,
-                HookToast = "A gambler's bone dice never miss sixes — a minor Daedra is keeping score at the tavern table.",
+                HookToast = "A gambler's bone dice never miss after dusk, and something unseen is keeping score at his table.",
                 IntroStageId = "ld1",
                 Stages = new ModernQuestStage[]
                 {
                     S("ld1", "Loaded by Moonlight",
-                        "At night the dice warm like skin. The gambler offers you a cut. The Daedra behind the grin offers a bargain: feed it stakes, or break the bones and eat the curse.",
-                        "Confront the bargain at a Tavern at night",
+                        "Past sundown, the carved dice feel fever-warm against the skin. The gambler offers you a quiet share of the pot, while the minor Daedra grinning behind his shoulder offers a sharper bargain: keep feeding it stakes, or shatter the bones and take the backlash.",
+                        "Confront the gambler at a tavern after nightfall",
                         new[]
                         {
-                            C("end_break", "Break the dice — end the bargain", "Defiance", "done",
+                            C("end_break", "Crush the dice under your heel and end the pact", "Defiance", "done",
                                 ending: "ld_break", title: "Bone-Breaker", rep: 5),
-                            C("end_deal", "Take the Daedra's cut", "Pragmatic", "done",
+                            C("end_deal", "Take the Daedra's cut and let the game run", "Pragmatic", "done",
                                 ending: "ld_deal", title: "Sixes Partner", rep: -5),
-                            C("end_free", "Free the gambler from the pact", "Mercy", "done",
+                            C("end_free", "Break the gambler free of the table's debt", "Mercy", "done",
                                 ending: "ld_free", title: "Table Redeemer", rep: 6),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Tavern, requireNight: true,
-                        objectiveReadyToast: "Candlelight catches dancing bones — the Daedra waits on your wager."),
+                        objectiveReadyToast: "Tallow light gleams on warm ivory. The table waits on your wager."),
                 }
             };
         }
