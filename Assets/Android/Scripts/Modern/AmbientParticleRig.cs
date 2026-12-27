@@ -217,7 +217,10 @@ namespace DaggerfallWorkshop.Game
         void BuildMaterial()
         {
             softCircle = CreateSoftCircleTexture(64);
-            Shader shader = Shader.Find("Particles/Standard Unlit");
+            // SoftParticle is AlwaysIncludedShaders (depth-tested). Fall back for editor/desktop.
+            Shader shader = Shader.Find("Daggerfall/SoftParticle");
+            if (shader == null)
+                shader = Shader.Find("Particles/Standard Unlit");
             if (shader == null)
                 shader = Shader.Find("Legacy Shaders/Particles/Additive");
             if (shader == null)
@@ -227,6 +230,7 @@ namespace DaggerfallWorkshop.Game
 
             particleMat = new Material(shader);
             particleMat.mainTexture = softCircle;
+            particleMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             if (particleMat.HasProperty("_Color"))
                 particleMat.SetColor("_Color", Color.white);
             if (particleMat.HasProperty("_TintColor"))

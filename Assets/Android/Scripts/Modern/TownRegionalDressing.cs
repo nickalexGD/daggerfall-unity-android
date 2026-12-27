@@ -1313,10 +1313,19 @@ namespace DaggerfallWorkshop.Game
             EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * emberY, fireStyle);
             EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * emberY, fireStyle);
 
-            Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * mistAlong, doorRefY);
+            // Keep mist fully in the yard in front of the mound. Thick 7×7 AABB previously
+            // straddled the door plane (and poked behind diagonal doors), so fog rendered
+            // behind the barrow from the approach view.
+            float along = mistThick ? Mathf.Max(mistAlong, 4.2f) : Mathf.Max(mistAlong, 3.8f);
+            Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * along, doorRefY);
             mistWorld.y = groundY + (mistThick ? 0.55f : 0.45f);
             if (activeDressingRoot != null)
-                EnsureDungeonMist(activeDressingRoot.transform.InverseTransformPoint(mistWorld), mistThick);
+            {
+                EnsureDungeonMist(
+                    activeDressingRoot.transform.InverseTransformPoint(mistWorld),
+                    activeDressingRoot.transform.InverseTransformDirection(doorNormal),
+                    mistThick);
+            }
         }
 
         static Color FireStyleLightColor(EntranceFireStyle style)
@@ -1863,7 +1872,7 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        void EnsureDungeonMist(Vector3 localPos, bool thick = false)
+        void EnsureDungeonMist(Vector3 localPos, Vector3 localDoorForward, bool thick = false)
         {
             if (activeDressingRoot == null)
                 return;
@@ -1884,6 +1893,8 @@ namespace DaggerfallWorkshop.Game
                     rend.renderMode = ParticleSystemRenderMode.Billboard;
                     rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     rend.receiveShadows = false;
+                    // After opaque mound geometry so depth-tested mist never paints through it.
+                    rend.sortingFudge = 0f;
                 }
                 var main = dungeonMist.main;
                 main.loop = true;
@@ -1892,25 +1903,34 @@ namespace DaggerfallWorkshop.Game
                 main.startSpeed = 0.08f;
                 // Cool slate tint reads against white winter snow and dark summer ground.
                 main.startColor = new Color(0.28f, 0.34f, 0.42f, 0.42f);
-                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                // Local space tracks floating-origin shifts with the dressing root / mound.
+                main.simulationSpace = ParticleSystemSimulationSpace.Local;
                 var shape = dungeonMist.shape;
                 shape.shapeType = ParticleSystemShapeType.Box;
-                shape.scale = new Vector3(7f, 1.4f, 7f);
+                // Wide along the door face, shallow along the outward normal — stays in the yard.
+                shape.scale = new Vector3(5.5f, 1.2f, 2.2f);
             }
 
             {
                 var main = dungeonMist.main;
-                main.maxParticles = thick ? 48 : 28;
-                main.startSize = thick ? 2.4f : 1.8f;
+                main.maxParticles = thick ? 40 : 24;
+                // Smaller billboards so particles centered in the yard don't poke through the mound.
+                main.startSize = thick ? 1.6f : 1.2f;
                 var emission = dungeonMist.emission;
-                emission.rateOverTime = thick ? 9f : 5f;
+                emission.rateOverTime = thick ? 8f : 5f;
                 if (thick)
-                    main.startColor = new Color(0.24f, 0.30f, 0.38f, 0.55f);
+                    main.startColor = new Color(0.24f, 0.30f, 0.38f, 0.5f);
                 else
-                    main.startColor = new Color(0.28f, 0.34f, 0.42f, 0.42f);
+                    main.startColor = new Color(0.28f, 0.34f, 0.42f, 0.4f);
             }
 
             dungeonMist.transform.localPosition = localPos;
+            localDoorForward.y = 0f;
+            if (localDoorForward.sqrMagnitude > 0.0001f)
+                dungeonMist.transform.localRotation = Quaternion.LookRotation(localDoorForward.normalized, Vector3.up);
+            else
+                dungeonMist.transform.localRotation = Quaternion.identity;
+
             if (!dungeonMist.isPlaying)
                 dungeonMist.Play(true);
         }
@@ -1982,9 +2002,11 @@ namespace DaggerfallWorkshop.Game
             if (mistMat != null)
                 return;
 
-            // Prefer shaders always present in Android IL2CPP builds (see GraphicsSettings
-            // m_AlwaysIncludedShaders). Particles/Standard Unlit is stripped otherwise.
-            Shader shader = Shader.Find("Sprites/Default");
+            // Prefer depth-tested soft particle shader (AlwaysIncludedShaders) so mist is
+            // occluded by the mound. Fall back to always-present UI/sprite shaders.
+            Shader shader = Shader.Find("Daggerfall/SoftParticle");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
             if (shader == null)
                 shader = Shader.Find("UI/Default");
             if (shader == null)
@@ -1997,6 +2019,7 @@ namespace DaggerfallWorkshop.Game
 
             mistMat = new Material(shader);
             mistMat.mainTexture = softCircle;
+            mistMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             if (mistMat.HasProperty("_Color"))
                 mistMat.SetColor("_Color", Color.white);
             if (mistMat.HasProperty("_TintColor"))
