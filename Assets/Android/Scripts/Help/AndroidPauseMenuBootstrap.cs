@@ -77,14 +77,10 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        /// <summary>True during Playtest Lab / Visual Showcase ephemeral sessions (not normal New/Load Game).</summary>
+        /// <summary>True only during an ephemeral Playtest Lab / Visual Showcase session — never normal New/Load Game (even if telemetry is recording).</summary>
         public static bool IsPlaytestLabModeActive()
         {
-            if (ModernQuestStateStore.IsEphemeralPreviewSession)
-                return true;
-            if (PlaytestTelemetryLogger.IsRecording)
-                return true;
-            return false;
+            return ModernQuestStateStore.IsEphemeralPreviewSession;
         }
     }
 }
