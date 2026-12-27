@@ -1314,7 +1314,11 @@ namespace DaggerfallWorkshop.Game
             switch (listItem.questionType)
             {
                 case QuestionType.News:
-                    question = ExpandRandomTextRecord(7231 + toneIndex);
+                    // Prefer modern Grok Bot player lines (Have we met? / Any news? / follow-ups).
+                    string modernQuestion = OrganicTalkDiscovery.TryGetModernQuestionText(listItem, talkTone);
+                    question = !string.IsNullOrEmpty(modernQuestion)
+                        ? modernQuestion
+                        : ExpandRandomTextRecord(7231 + toneIndex);
                     break;
                 case QuestionType.WhereAmI:
                     question = TextManager.Instance.GetLocalizedText("WhereAmI");

@@ -60,6 +60,7 @@ namespace DaggerfallWorkshop.Game.Utility
             public bool scheduleRecycle;                    // NPC is active and waiting to be hidden for recycling
             public float distanceToPlayer;                  // Distance to player
             public MobilePersonNPC npc;                     // NPC motor
+            public MeshRenderer billboardRenderer;          // Cached to avoid per-tick GetComponent
         }
 
         #endregion
@@ -111,6 +112,9 @@ namespace DaggerfallWorkshop.Game.Utility
             // Check if player inside max world range for population to exist
             playerInLocationRange = false;
             RectOffset locationRect = dfLocation.LocationRect;
+            bool playerOutsideCityRect =
+                playerGPS.WorldX < locationRect.left || playerGPS.WorldX > locationRect.right ||
+                playerGPS.WorldZ < locationRect.top || playerGPS.WorldZ > locationRect.bottom;
             if (playerGPS.WorldX >= locationRect.left - maxPlayerDistanceOutsideRect &&
                 playerGPS.WorldX <= locationRect.right + maxPlayerDistanceOutsideRect &&
                 playerGPS.WorldZ >= locationRect.top - maxPlayerDistanceOutsideRect &&
@@ -119,8 +123,11 @@ namespace DaggerfallWorkshop.Game.Utility
                 playerInLocationRange = true;
             }
 
-            // Update population
-            SpawnAvailableMobile();
+            // Update population. Skip new spawns while walking the exterior wall fringe —
+            // that band was thrashing Seek/spawn work and hitching along Daggerfall's walls.
+            // Still recycle/update existing mobiles so they clear out of range.
+            if (!playerOutsideCityRect)
+                SpawnAvailableMobile();
             UpdateMobiles();
         }
 
@@ -220,6 +227,10 @@ namespace DaggerfallWorkshop.Game.Utility
                     }
 
                     poolItem.npc.Motor.InitMotor();
+                    // Asset may change when NPC is randomised — refresh renderer cache.
+                    poolItem.billboardRenderer = poolItem.npc.Asset
+                        ? poolItem.npc.Asset.GetComponent<MeshRenderer>()
+                        : null;
 
                     // Adjust billboard position for actual size
                     Vector2 size = poolItem.npc.Asset.GetSize();
@@ -256,9 +267,10 @@ namespace DaggerfallWorkshop.Game.Utility
                 // This hides skating effect while unit aligning to navigation grid
                 if (poolItem.active && poolItem.npc.Asset)
                 {
-                    MeshRenderer billboardRenderer = poolItem.npc.Asset.GetComponent<MeshRenderer>();
-                    if (billboardRenderer)
-                        billboardRenderer.enabled = (poolItem.npc.Motor.MoveCount > 0) ? true : false;
+                    if (poolItem.billboardRenderer == null)
+                        poolItem.billboardRenderer = poolItem.npc.Asset.GetComponent<MeshRenderer>();
+                    if (poolItem.billboardRenderer)
+                        poolItem.billboardRenderer.enabled = poolItem.npc.Motor.MoveCount > 0;
                 }
             }
         }

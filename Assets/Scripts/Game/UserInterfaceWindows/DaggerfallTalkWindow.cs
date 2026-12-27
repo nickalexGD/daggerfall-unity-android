@@ -245,6 +245,19 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         protected bool isCloseWindowDeferred = false;
 
+        // Right-hand contextual follow-up choices (modern quest leads / accept-decline).
+        const string ConversationFollowUpTag = "modern_followup";
+        static readonly Color FollowUpTextColor = new Color(0.95f, 0.88f, 0.55f, 1f);
+        static readonly Color FollowUpSelectedColor = new Color(1.0f, 0.98f, 0.88f, 1f);
+        static readonly Color LogbookConfirmColor = new Color(0.35f, 0.55f, 0.28f, 0.85f);
+        readonly List<TalkManager.ListItem> conversationFollowUpTopics = new List<TalkManager.ListItem>(4);
+        readonly List<int> conversationFollowUpIndexes = new List<int>(4);
+        int conversationFollowUpCursor = -1;
+        bool gamepadFocusConversationFollowUps;
+        float logbookConfirmUntil;
+        Color logbookDefaultBackground = Color.clear;
+        bool logbookDefaultBackgroundCached;
+
         public DaggerfallTalkWindow(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null)
             : base(uiManager, previous)
         {
@@ -362,6 +375,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             ApplyControllerLegendLayout();
             UpdateTopicSelectionHighlight();
+            TickLogbookConfirm();
         }
 
         public virtual void UpdateListboxTopic()
@@ -758,6 +772,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             listboxConversation = new ListBox();
             listboxConversation.OnScroll += ListBoxConversation_OnScroll;
+            listboxConversation.OnUseSelectedItem += ListboxConversation_OnUseSelectedItem;
             listboxConversation.Position = new Vector2(189, 65);
             listboxConversation.Size = new Vector2(114, 126);
             listboxConversation.RowSpacing = 4;
@@ -792,6 +807,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void SetStartConversation()
         {
+            ClearConversationFollowUps(removeFromListbox: false);
+            gamepadFocusConversationFollowUps = false;
+
             if (listboxConversation != null)
             {
                 listboxConversation.ClearItems();
@@ -1526,11 +1544,27 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
 
                 if (customHandled || OrganicTalkDiscovery.HasPendingFollowUp)
+                {
                     UpdateListboxTopic();
+                    RefreshConversationFollowUps(focusFollowUps: true);
+                }
+                else
+                {
+                    ClearConversationFollowUps(removeFromListbox: true);
+                }
 
                 UpdateQuestion(listboxTopic.SelectedIndex); // and get new question text for textlabel
             }
             inListboxTopicContentUpdate = false;
+        }
+
+        protected virtual void ListboxConversation_OnUseSelectedItem()
+        {
+            if (listboxConversation == null)
+                return;
+            int idx = listboxConversation.SelectedIndex;
+            if (TryGetFollowUpTopicAtConversationIndex(idx, out TalkManager.ListItem followUp))
+                AskConversationFollowUp(followUp);
         }
 
         #region event handlers
@@ -1747,6 +1781,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     // Surface the follow-up under Tell Me About so the player can pursue it.
                     selectedTalkOption = TalkOption.TellMeAbout;
                     SetTalkModeTellMeAbout();
+                    RefreshConversationFollowUps(focusFollowUps: true);
+                }
+                else
+                {
+                    ClearConversationFollowUps(removeFromListbox: true);
                 }
             }
             else
@@ -1757,20 +1796,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         protected virtual void ButtonLogbook_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            if (listboxConversation.SelectedIndex < 0)
-                return;
-
-            if (!copyIndexes.Contains(listboxConversation.SelectedIndex))
-            {
-                copyIndexes.Add(listboxConversation.SelectedIndex);
-                MarkCopiedListItem(listboxConversation.GetItem(listboxConversation.SelectedIndex));
-            }
-            else
-            {
-                copyIndexes.Remove(listboxConversation.SelectedIndex);
-                MarkCopiedListItem(listboxConversation.GetItem(listboxConversation.SelectedIndex), true);
-            }
+            GamepadCopySelectedToLogbook();
         }
 
         protected virtual void ButtonLogbook_OnRightMouseClick(BaseScreenComponent sender, Vector2 position)
@@ -1821,6 +1847,147 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         #endregion
 
+        #region Conversation follow-ups
+
+        void ClearConversationFollowUps(bool removeFromListbox)
+        {
+            if (removeFromListbox && listboxConversation != null && conversationFollowUpIndexes.Count > 0)
+            {
+                // Remove from highest index first so earlier indexes stay valid.
+                List<int> sorted = new List<int>(conversationFollowUpIndexes);
+                sorted.Sort();
+                for (int i = sorted.Count - 1; i >= 0; i--)
+                {
+                    int idx = sorted[i];
+                    if (idx >= 0 && idx < listboxConversation.Count)
+                        listboxConversation.RemoveItem(idx);
+                    // Keep notebook copy indexes coherent if a follow-up was somehow copied.
+                    if (copyIndexes != null)
+                    {
+                        for (int c = copyIndexes.Count - 1; c >= 0; c--)
+                        {
+                            if (copyIndexes[c] == idx)
+                                copyIndexes.RemoveAt(c);
+                            else if (copyIndexes[c] > idx)
+                                copyIndexes[c]--;
+                        }
+                    }
+                }
+                UpdateScrollBarConversation();
+                UpdateScrollButtonsConversation();
+            }
+
+            conversationFollowUpTopics.Clear();
+            conversationFollowUpIndexes.Clear();
+            conversationFollowUpCursor = -1;
+            gamepadFocusConversationFollowUps = false;
+        }
+
+        void RefreshConversationFollowUps(bool focusFollowUps)
+        {
+            ClearConversationFollowUps(removeFromListbox: true);
+
+            List<TalkManager.ListItem> followUps = OrganicTalkDiscovery.GetActiveFollowUpTopics();
+            if (followUps == null || followUps.Count == 0 || listboxConversation == null)
+                return;
+
+            for (int i = 0; i < followUps.Count; i++)
+            {
+                TalkManager.ListItem topic = followUps[i];
+                if (topic == null || string.IsNullOrEmpty(topic.caption))
+                    continue;
+
+                ListBox.ListItem row;
+                listboxConversation.AddItem("> " + topic.caption, out row, -1, ConversationFollowUpTag);
+                row.textColor = FollowUpTextColor;
+                row.selectedTextColor = FollowUpSelectedColor;
+                row.highlightedSelectedTextColor = FollowUpSelectedColor;
+                if (DaggerfallUnity.Settings.EnableModernConversationStyleInTalkWindow)
+                {
+                    row.textLabel.TextScale = textScaleModernConversationStyle;
+                    row.textLabel.MaxWidth = (int)(row.textLabel.MaxWidth * textBlockSizeModernConversationStyle);
+                }
+
+                conversationFollowUpTopics.Add(topic);
+                conversationFollowUpIndexes.Add(listboxConversation.Count - 1);
+            }
+
+            if (conversationFollowUpTopics.Count == 0)
+                return;
+
+            conversationFollowUpCursor = 0;
+            listboxConversation.SelectedIndex = conversationFollowUpIndexes[0];
+            UpdateScrollBarConversation();
+            UpdateScrollButtonsConversation();
+
+            if (focusFollowUps)
+                gamepadFocusConversationFollowUps = true;
+        }
+
+        bool TryGetFollowUpTopicAtConversationIndex(int conversationIndex, out TalkManager.ListItem topic)
+        {
+            topic = null;
+            for (int i = 0; i < conversationFollowUpIndexes.Count; i++)
+            {
+                if (conversationFollowUpIndexes[i] == conversationIndex)
+                {
+                    topic = conversationFollowUpTopics[i];
+                    return topic != null;
+                }
+            }
+            return false;
+        }
+
+        void AskConversationFollowUp(TalkManager.ListItem listItem)
+        {
+            if (listItem == null || listItem.type != TalkManager.ListItemType.Item)
+                return;
+
+            // Ensure Tell Me About list is current so custom topic keys resolve after rebuilds.
+            OrganicTalkDiscovery.EnsureFollowUpTopicsInjected();
+
+            currentQuestion = TalkManager.Instance.GetQuestionText(listItem, selectedTalkTone);
+            textlabelPlayerSays.Text = currentQuestion;
+
+            string answer;
+            bool customHandled = OrganicTalkDiscovery.TryHandleCustomTopic(listItem, out answer);
+            if (!customHandled)
+            {
+                answer = TalkManager.Instance.GetAnswerText(listItem);
+                if (DynamicQuestDirector.Instance != null)
+                    DynamicQuestDirector.Instance.NotifyNpcTalkAnswered();
+                answer = OrganicTalkDiscovery.MaybeWeaveRumor(listItem, answer);
+            }
+
+            // Drop previous follow-up rows before appending the new exchange.
+            ClearConversationFollowUps(removeFromListbox: true);
+            SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
+
+            if (customHandled || OrganicTalkDiscovery.HasPendingFollowUp)
+            {
+                selectedTalkOption = TalkOption.TellMeAbout;
+                SetTalkModeTellMeAbout();
+                RefreshConversationFollowUps(focusFollowUps: true);
+            }
+
+            if (listboxTopic != null)
+                UpdateQuestion(listboxTopic.SelectedIndex);
+        }
+
+        void TickLogbookConfirm()
+        {
+            if (buttonLogbook == null || logbookConfirmUntil <= 0f)
+                return;
+            if (Time.unscaledTime < logbookConfirmUntil)
+                return;
+
+            logbookConfirmUntil = 0f;
+            if (logbookDefaultBackgroundCached)
+                buttonLogbook.BackgroundColor = logbookDefaultBackground;
+        }
+
+        #endregion
+
         #region Gamepad helpers
 
         static readonly Color GamepadTopicGold = TopicSelectedCream;
@@ -1838,9 +2005,28 @@ namespace DaggerfallWorkshop.Game.UserInterface
             get { return listboxTopic != null ? listboxTopic.SelectedIndex : -1; }
         }
 
+        /// <summary>True when right-hand contextual follow-ups are available.</summary>
+        public bool GamepadHasConversationFollowUps
+        {
+            get { return conversationFollowUpTopics.Count > 0; }
+        }
+
+        /// <summary>True when D-pad focus is on the right-hand follow-up choices.</summary>
+        public bool GamepadFocusOnConversationFollowUps
+        {
+            get { return gamepadFocusConversationFollowUps && conversationFollowUpTopics.Count > 0; }
+        }
+
         /// <summary>Ask / activate the highlighted topic (same path as Okay / double-click).</summary>
         public void GamepadAskSelectedTopic()
         {
+            if (GamepadFocusOnConversationFollowUps)
+            {
+                if (conversationFollowUpCursor >= 0 && conversationFollowUpCursor < conversationFollowUpTopics.Count)
+                    AskConversationFollowUp(conversationFollowUpTopics[conversationFollowUpCursor]);
+                return;
+            }
+
             ButtonOkay_OnMouseClick(null, Vector2.zero);
         }
 
@@ -1872,6 +2058,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// </summary>
         public void GamepadSetCategoryMode(int modeIndex)
         {
+            gamepadFocusConversationFollowUps = false;
             modeIndex = ((modeIndex % 5) + 5) % 5;
             switch (modeIndex)
             {
@@ -1907,9 +2094,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
-        /// <summary>Move topic selection by delta (-1 previous, +1 next) with gold highlight.</summary>
+        /// <summary>Move topic or follow-up selection by delta (-1 previous, +1 next).</summary>
         public void GamepadMoveTopic(int delta)
         {
+            if (GamepadFocusOnConversationFollowUps)
+            {
+                GamepadMoveConversationFollowUp(delta);
+                return;
+            }
+
             if (listboxTopic == null || listboxTopic.Count <= 0)
                 return;
 
@@ -1922,6 +2115,90 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 listboxTopic.SelectPrevious();
             else if (delta > 0)
                 listboxTopic.SelectNext();
+        }
+
+        /// <summary>Switch D-pad focus between left topics and right follow-ups.</summary>
+        public void GamepadSetFocusColumn(bool conversationFollowUps)
+        {
+            if (conversationFollowUps)
+            {
+                if (conversationFollowUpTopics.Count == 0)
+                    return;
+                gamepadFocusConversationFollowUps = true;
+                if (conversationFollowUpCursor < 0)
+                    conversationFollowUpCursor = 0;
+                listboxConversation.SelectedIndex = conversationFollowUpIndexes[conversationFollowUpCursor];
+            }
+            else
+            {
+                gamepadFocusConversationFollowUps = false;
+                GamepadApplyGoldHighlight();
+            }
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void GamepadMoveConversationFollowUp(int delta)
+        {
+            if (conversationFollowUpTopics.Count == 0)
+                return;
+
+            conversationFollowUpCursor = (conversationFollowUpCursor + delta + conversationFollowUpTopics.Count)
+                % conversationFollowUpTopics.Count;
+            listboxConversation.SelectedIndex = conversationFollowUpIndexes[conversationFollowUpCursor];
+            UpdateScrollBarConversation();
+            UpdateScrollButtonsConversation();
+        }
+
+        /// <summary>X shortcut: copy the current NPC response (selected conversation row) to the logbook.</summary>
+        public void GamepadCopySelectedToLogbook()
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (listboxConversation == null || listboxConversation.SelectedIndex < 0)
+                return;
+
+            // Prefer copying the latest NPC answer, not a follow-up prompt row.
+            int idx = listboxConversation.SelectedIndex;
+            if (TryGetFollowUpTopicAtConversationIndex(idx, out _))
+            {
+                for (int i = idx - 1; i >= 0; i--)
+                {
+                    if (!TryGetFollowUpTopicAtConversationIndex(i, out _))
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+
+            if (!copyIndexes.Contains(idx))
+            {
+                copyIndexes.Add(idx);
+                MarkCopiedListItem(listboxConversation.GetItem(idx));
+            }
+            else
+            {
+                copyIndexes.Remove(idx);
+                MarkCopiedListItem(listboxConversation.GetItem(idx), true);
+            }
+
+            // Brief subtle confirmation flash on the Copy to Logbook button.
+            if (buttonLogbook != null)
+            {
+                if (!logbookDefaultBackgroundCached)
+                {
+                    logbookDefaultBackground = buttonLogbook.BackgroundColor;
+                    logbookDefaultBackgroundCached = true;
+                }
+                buttonLogbook.BackgroundColor = LogbookConfirmColor;
+                logbookConfirmUntil = Time.unscaledTime + 0.35f;
+            }
+        }
+
+        /// <summary>B shortcut: always close the talk window (Goodbye).</summary>
+        public void GamepadGoodbye()
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            CloseWindow();
         }
 
         /// <summary>Back out of a child topic list, or close the talk window.</summary>
@@ -1938,8 +2215,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
-            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            CloseWindow();
+            GamepadGoodbye();
         }
 
         /// <summary>Update the ParentPanel bottom letterbox controller legend (PR #62/#65).</summary>

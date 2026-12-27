@@ -10,7 +10,6 @@
 //
 
 using UnityEngine;
-using System.Linq;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Utility;
 using DaggerfallWorkshop.Game.Utility;
@@ -41,16 +40,19 @@ namespace DaggerfallWorkshop.Game
 
         // Navigation settings
         int[] localWeights = new int[4];
+        int[] directionShuffle = new int[4];
         bool triedPlayerLocation = false;
         MobileDirection currentDirection = MobileDirection.Random;
         DFPosition currentNavPosition = new DFPosition(-1, -1);
         DFPosition targetNavPosition = new DFPosition(-1, -1);
         DFPosition targetWorldPosition = new DFPosition(-1, -1);
+        DFPosition nextNavScratch = new DFPosition(0, 0);
         Vector3 targetScenePosition = Vector3.zero;
         float distanceToTarget;
         float distanceToPlayer;
         int seekCount;
         int moveCount;
+        int directionClearMask = -1;
 
         // References
         DaggerfallEntityBehaviour entityBehaviour;
@@ -339,12 +341,22 @@ namespace DaggerfallWorkshop.Game
             // This will cause mobiles to generally follow roads and other nice surfaces
             if (targetWeight < currentWeight && Random.Range(0f, 1f) > tileDowngradeChance)
             {
-                // Evaluate in random order so if multiple equal "bests" are found we go a random direction
+                // Evaluate in random order so if multiple equal "bests" are found we go a random direction.
+                // Allocation-free Fisher-Yates over the 4 cardinal directions (was LINQ OrderBy).
                 int bestWeight = targetWeight;
                 MobileDirection bestDirection = currentDirection;
-                System.Random rand = new System.Random();
-                foreach (int i in Enumerable.Range(0, 3).OrderBy(x => rand.Next(3)))
+                for (int i = 0; i < 4; i++)
+                    directionShuffle[i] = i;
+                for (int i = 3; i > 0; i--)
                 {
+                    int j = Random.Range(0, i + 1);
+                    int tmp = directionShuffle[i];
+                    directionShuffle[i] = directionShuffle[j];
+                    directionShuffle[j] = tmp;
+                }
+                for (int s = 0; s < 4; s++)
+                {
+                    int i = directionShuffle[s];
                     if (localWeights[i] > bestWeight && IsDirectionClear((MobileDirection)i))
                     {
                         bestWeight = localWeights[i];
@@ -375,7 +387,9 @@ namespace DaggerfallWorkshop.Game
             // If distance below threshold start seeking a new tile
             if (distanceToTarget < 0.1f)
             {
-                currentNavPosition = targetNavPosition;
+                // Copy coords — do not alias DFPosition references (class type).
+                currentNavPosition.X = targetNavPosition.X;
+                currentNavPosition.Y = targetNavPosition.Y;
                 ChangeState(MobileStates.SeekingTile);
                 moveCount++;
             }
@@ -412,21 +426,30 @@ namespace DaggerfallWorkshop.Game
         // Check for geometry in the way (stairs,...)
         bool IsDirectionClear(MobileDirection direction)
         {
-            Vector3 tempTargetScenePosition = cityNavigation.WorldToScenePosition(cityNavigation.NavGridToWorldPosition(GetNextNavPosition(direction)));
+            // refineY:false — clearance only needs XZ; SampleHeight was a wall-walk hitch source.
+            Vector3 tempTargetScenePosition = cityNavigation.WorldToScenePosition(
+                cityNavigation.NavGridToWorldPosition(GetNextNavPosition(direction)), refineY: false);
             // Aim low to better detect stairs
-            tempTargetScenePosition.y += 0.1f;
-            Ray ray = new Ray(transform.position, tempTargetScenePosition - transform.position);
-            // Create mask containing everything but uncorporeal layers and the layer of the mobileAsset gameObject
-            LayerMask mask = ~LayerMask.GetMask(DFULayerMasks.CorporealIgnoredLayers.Append(LayerMask.LayerToName(mobileAsset.gameObject.layer)).ToArray()); 
-            bool collision = Physics.Raycast(transform.position, tempTargetScenePosition - transform.position, Vector3.Distance(transform.position, tempTargetScenePosition), mask);
-            // Debug.DrawRay(transform.position, tempTargetScenePosition - transform.position, collision ? Color.red : Color.green, 1f);
+            tempTargetScenePosition.y = transform.position.y + 0.1f;
+            if (directionClearMask < 0)
+            {
+                // Cache once: everything except uncorporeal layers and this mobile's own layer.
+                int ignored = LayerMask.GetMask(DFULayerMasks.CorporealIgnoredLayers);
+                if (mobileAsset != null)
+                    ignored |= (1 << mobileAsset.gameObject.layer);
+                directionClearMask = ~ignored;
+            }
+            float dist = Vector3.Distance(transform.position, tempTargetScenePosition);
+            bool collision = Physics.Raycast(transform.position, tempTargetScenePosition - transform.position, dist, directionClearMask);
             return !collision;
         }
 
         void SetTargetPosition()
         {
-            // Get target position on navgrid and in world
-            targetNavPosition = GetNextNavPosition(currentDirection);
+            // Get target position on navgrid and in world (copy coords — DFPosition is a class).
+            DFPosition next = GetNextNavPosition(currentDirection);
+            targetNavPosition.X = next.X;
+            targetNavPosition.Y = next.Y;
             targetWorldPosition = cityNavigation.NavGridToWorldPosition(targetNavPosition);
 
             // Get the target position in scene
@@ -490,24 +513,32 @@ namespace DaggerfallWorkshop.Game
 
         DFPosition GetNextNavPosition(MobileDirection direction)
         {
-            DFPosition nextPosition = new DFPosition(0, 0);
+            // Reuse scratch DFPosition to avoid per-seek heap allocations near town walls.
             switch (direction)
             {
                 case MobileDirection.North:
-                    nextPosition = new DFPosition(currentNavPosition.X, currentNavPosition.Y - 1);
+                    nextNavScratch.X = currentNavPosition.X;
+                    nextNavScratch.Y = currentNavPosition.Y - 1;
                     break;
                 case MobileDirection.South:
-                    nextPosition = new DFPosition(currentNavPosition.X, currentNavPosition.Y + 1);
+                    nextNavScratch.X = currentNavPosition.X;
+                    nextNavScratch.Y = currentNavPosition.Y + 1;
                     break;
                 case MobileDirection.East:
-                    nextPosition = new DFPosition(currentNavPosition.X + 1, currentNavPosition.Y);
+                    nextNavScratch.X = currentNavPosition.X + 1;
+                    nextNavScratch.Y = currentNavPosition.Y;
                     break;
                 case MobileDirection.West:
-                    nextPosition = new DFPosition(currentNavPosition.X - 1, currentNavPosition.Y);
+                    nextNavScratch.X = currentNavPosition.X - 1;
+                    nextNavScratch.Y = currentNavPosition.Y;
+                    break;
+                default:
+                    nextNavScratch.X = currentNavPosition.X;
+                    nextNavScratch.Y = currentNavPosition.Y;
                     break;
             }
 
-            return nextPosition;
+            return nextNavScratch;
         }
 
         int GetCurrentNavPositionWeight()
