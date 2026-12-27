@@ -1827,8 +1827,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             for (int i = 0; i < rowButtons.Count; i++)
             {
-                if (rowButtons[i] != null && rowButtons[i].Parent != null)
-                    rowButtons[i].Parent.Components.Remove(rowButtons[i]);
+                if (rowButtons[i] != null && rowButtons[i].Parent is Panel parentPanel)
+                    parentPanel.Components.Remove(rowButtons[i]);
             }
             for (int i = 0; i < rowShells.Count; i++)
             {
