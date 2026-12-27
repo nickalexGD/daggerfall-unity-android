@@ -146,10 +146,27 @@ namespace DaggerfallWorkshop.Game.Utility
             DFPosition playerWorldPos = new DFPosition(playerGPS.WorldX, playerGPS.WorldZ);
             DFPosition playerGridPos = cityNavigation.WorldToNavGridPosition(playerWorldPos);
 
+            // When the player is outside the location rect, WorldToNavGridPosition clamps to the
+            // outer rim (wilderness face of WALL blocks). Always bias those spawns inside walls
+            // so gate approaches don't fill the outside strip with town clusters.
+            RectOffset locationRect = dfLocation.LocationRect;
+            bool playerOutsideCityRect =
+                playerGPS.WorldX < locationRect.left || playerGPS.WorldX > locationRect.right ||
+                playerGPS.WorldZ < locationRect.top || playerGPS.WorldZ > locationRect.bottom;
+
             // Spawn mobile at a random position and schedule to be live
             DFPosition spawnPosition;
-            if (cityNavigation.GetRandomSpawnPosition(playerGridPos, out spawnPosition, navGridSpawnRadius))
+            if (cityNavigation.GetRandomSpawnPosition(playerGridPos, out spawnPosition, navGridSpawnRadius, preferInterior: true))
             {
+                // Extra reject: if player is outside and we still landed outside the interior
+                // mask, skip this tick rather than planting a cluster on the wall's exterior.
+                if (playerOutsideCityRect &&
+                    cityNavigation.HasInteriorSpawnMask &&
+                    !cityNavigation.IsInteriorSpawnTile(spawnPosition.X, spawnPosition.Y))
+                {
+                    return;
+                }
+
                 PoolItem poolItem = populationPool[item];
 
                 // Setup spawn position

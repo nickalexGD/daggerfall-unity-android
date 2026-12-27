@@ -225,12 +225,18 @@ namespace DaggerfallWorkshop.Game
             Color todColor;
             float todDensityBoost;
             float todEnd;
+            // Clear-night exteriors previously used Linear fog ending at 850m. With deferred
+            // excludeSkybox that fully fogged terrain into a flat fog-colored slab under an
+            // unfogged 2D sky — the "blocky fog planes" look. Prefer ExponentialSquared-style
+            // smooth distance fog at night; keep Linear with long ends for daytime depth.
+            bool preferNightExponential = false;
             if (hour >= 5f && hour < 8f)
             {
                 float t = (hour - 5f) / 3f;
                 todColor = Color.Lerp(night, dawn, t);
-                todDensityBoost = Mathf.Lerp(0.004f, 0.0025f, t);
-                todEnd = Mathf.Lerp(900f, 1600f, t);
+                todDensityBoost = Mathf.Lerp(0.0016f, 0.0025f, t);
+                todEnd = Mathf.Lerp(2000f, 1600f, t);
+                preferNightExponential = t < 0.45f;
             }
             else if (hour >= 8f && hour < 16f)
             {
@@ -247,14 +253,16 @@ namespace DaggerfallWorkshop.Game
                 todColor = Color.Lerp(midday, sunset, Mathf.Clamp01(t * 1.4f));
                 if (t > 0.55f)
                     todColor = Color.Lerp(sunset, night, (t - 0.55f) / 0.45f);
-                todDensityBoost = Mathf.Lerp(0.0015f, 0.0035f, t);
-                todEnd = Mathf.Lerp(2000f, 1100f, t);
+                todDensityBoost = Mathf.Lerp(0.0015f, 0.0016f, t);
+                todEnd = Mathf.Lerp(2000f, 2100f, t);
+                preferNightExponential = t > 0.55f;
             }
             else
             {
                 todColor = night;
-                todDensityBoost = 0.0045f;
-                todEnd = 850f;
+                todDensityBoost = 0.0015f;
+                todEnd = 2200f;
+                preferNightExponential = true;
             }
 
             // Climate modulation
@@ -278,7 +286,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Weather
-            mode = FogMode.Linear;
+            mode = preferNightExponential ? FogMode.ExponentialSquared : FogMode.Linear;
             density = todDensityBoost;
             start = 0f;
             end = todEnd;
@@ -291,6 +299,8 @@ namespace DaggerfallWorkshop.Game
                     density = Mathf.Max(density, 0.0022f);
                     end *= 0.85f;
                     color = Color.Lerp(color, new Color(0.55f, 0.58f, 0.62f), 0.35f);
+                    if (preferNightExponential)
+                        mode = FogMode.ExponentialSquared;
                     break;
                 case WeatherType.Rain:
                     mode = FogMode.Exponential;
@@ -313,8 +323,8 @@ namespace DaggerfallWorkshop.Game
                     color = Color.Lerp(color, new Color(0.8f, 0.85f, 0.92f), 0.45f);
                     break;
                 default:
-                    // Sunny — keep linear atmospheric depth
-                    mode = FogMode.Linear;
+                    // Sunny day: linear atmospheric depth. Clear night: smooth exp² haze.
+                    mode = preferNightExponential ? FogMode.ExponentialSquared : FogMode.Linear;
                     break;
             }
 

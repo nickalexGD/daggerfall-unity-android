@@ -817,14 +817,25 @@ namespace DaggerfallWorkshop
                             if (allowYield)
                                 dfLocation.ApplyClimateSettings();
 
-                            // Set navigation info for this block
-                            cityNavigation.SetRMBData(blocks[blockIndex], x, y);
+                            // Set navigation info for this block (ensure RMB name is present for WALL detection)
+                            DFBlock navBlock = blocks[blockIndex];
+                            if (string.IsNullOrEmpty(navBlock.Name) &&
+                                location.Exterior.ExteriorData.BlockNames != null &&
+                                blockIndex < location.Exterior.ExteriorData.BlockNames.Length)
+                            {
+                                navBlock.Name = location.Exterior.ExteriorData.BlockNames[blockIndex];
+                            }
+                            cityNavigation.SetRMBData(navBlock, x, y);
 
                             // Optionally yield after placing block
                             if (allowYield)
                                 yield return new WaitForEndOfFrame();
                         }
                     }
+
+                    // Classify interior vs outside-wall spawn tiles now that every RMB is loaded.
+                    cityNavigation.BuildInteriorSpawnMask();
+
                     // Only apply climate settings after entire location updated if not spanning multiple frames.
                     if (!allowYield)
                         dfLocation.ApplyClimateSettings();
