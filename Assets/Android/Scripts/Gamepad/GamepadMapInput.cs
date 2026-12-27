@@ -61,6 +61,38 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Travel-map pan from Left Stick + D-Pad as a continuous Vector2.
+        /// Lower scale than generic pan so zoomed region maps stay controllable.
+        /// </summary>
+        public static Vector2 GetTravelMapPanStick()
+        {
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft))
+                stick.x = -1f;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight))
+                stick.x = 1f;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp))
+                stick.y = 1f;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
+                stick.y = -1f;
+
+            if (stick.sqrMagnitude < 0.0001f)
+                return Vector2.zero;
+
+            float mag = Mathf.Clamp01(stick.magnitude);
+            float curved = mag * mag; // fine near center
+            const float travelPanScale = 0.42f;
+            return (stick / mag) * curved * travelPanScale;
+        }
+
+        /// <summary>Clear discrete cycle repeat state (call when map ownership changes).</summary>
+        public static void ResetCycleRepeat()
+        {
+            nextRepeatTime = 0f;
+            lastCycleDir = 0;
+        }
+
+        /// <summary>
         /// Local/Town map pan stick (Right Stick): quadratic response (mag²) so small nudges
         /// are fine and full tilt is smooth (~40% of prior speed). Left Stick stays directory.
         /// </summary>

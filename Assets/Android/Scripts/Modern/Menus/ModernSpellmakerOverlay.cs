@@ -190,7 +190,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, 0.55f);
 
             // Touch action buttons (hidden labels; prompt bar carries Xbox glyphs in gamepad mode)
-            closeTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 108, height - 28, 50, 12), "✕ Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 108, height - 28, 50, 12), "X Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeTouch.OnMouseClick += (s, p) => CloseModern();
             closeTouch.Label.TextScale = 0.52f;
 
@@ -222,7 +222,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Button remove = ModernMenuStyle.MakeButton(
                     leftCol,
                     new Rect(leftW - 20, y + 5, 14, 16),
-                    "✕",
+                    "X",
                     new Color(0.22f, 0.1f, 0.1f, 0.95f));
                 remove.Label.TextScale = 0.6f;
                 remove.OnMouseClick += (s, p) =>
@@ -317,15 +317,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card.Components.Add(pickerPanel);
 
             float pickerW = width - 16f;
-            pickerHeader = ModernMenuStyle.Label(pickerPanel, new Vector2(20, 3), "Add Effect — Destruction", ModernMenuStyle.GoldSoft, 0.7f);
+            pickerHeader = ModernMenuStyle.Label(pickerPanel, new Vector2(20, 3), "Add Effect - Destruction", ModernMenuStyle.GoldSoft, 0.7f);
             pickerHeader.MaxWidth = (int)(pickerW - 78);
-            Button prevSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(4, 2, 14, 12), "◂", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            Button prevSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(4, 2, 14, 12), "<", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             prevSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + SchoolOrder.Length - 1) % SchoolOrder.Length;
                 RebuildPickerList();
             };
-            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 54, 2, 14, 12), "▸", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 54, 2, 14, 12), ">", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             nextSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + 1) % SchoolOrder.Length;
@@ -335,10 +335,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pickerBackBtn.Label.TextScale = 0.52f;
             pickerBackBtn.OnMouseClick += (s, p) => ClosePicker();
 
-            pickerScrollUpBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16, 12, 12), "▲", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollUpBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16, 12, 12), "^", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             pickerScrollUpBtn.Label.TextScale = 0.55f;
             pickerScrollUpBtn.OnMouseClick += (s, p) => ScrollPicker(-1);
-            pickerScrollDownBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16 + (VisiblePickerRows - 1) * 14f, 12, 12), "▼", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollDownBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16 + (VisiblePickerRows - 1) * 14f, 12, 12), "v", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             pickerScrollDownBtn.Label.TextScale = 0.55f;
             pickerScrollDownBtn.OnMouseClick += (s, p) => ScrollPicker(1);
 
@@ -1030,8 +1030,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
                 pickerHeader.Text = touch
-                    ? string.Format("Add Effect — {0}", SchoolName(school))
-                    : string.Format("Add Effect — {0}  (LB/RB)", SchoolName(school));
+                    ? string.Format("Add Effect - {0}", SchoolName(school))
+                    : string.Format("Add Effect - {0}  (LB/RB)", SchoolName(school));
             }
             RefreshPickerList();
         }
@@ -1258,7 +1258,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     int mult = s.MagnitudePerLevel > 0 ? (int)Mathf.Floor(level / (float)s.MagnitudePerLevel) : 0;
                     int min = s.MagnitudeBaseMin + s.MagnitudePlusMin * mult;
                     int max = s.MagnitudeBaseMax + s.MagnitudePlusMax * mult;
-                    bits.Add(string.Format("{0}–{1} {2}", min, max, FormatElement(selectedElement)));
+                    bits.Add(string.Format("{0}-{1} {2}", min, max, FormatElement(selectedElement)));
                 }
                 if (template.Properties.SupportDuration)
                 {
@@ -1279,7 +1279,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 sb.AppendLine();
             }
 
-            sb.AppendFormat("{0} · Costs {1} MP", FormatTarget(selectedTarget), liveMpCost);
+            sb.AppendFormat("{0} - Costs {1} MP", FormatTarget(selectedTarget), liveMpCost);
             return sb.ToString().TrimEnd();
         }
 
@@ -1462,7 +1462,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (goldOwnedLabel != null)
             {
                 if (!canAfford && liveGoldCost > 0)
-                    goldOwnedLabel.Text = string.Format("Have {0} — need {1} more", gold, liveGoldCost - gold);
+                    goldOwnedLabel.Text = string.Format("Have {0} - need {1} more", gold, liveGoldCost - gold);
                 else
                     goldOwnedLabel.Text = string.Format("Gold: {0}", gold);
                 goldOwnedLabel.TextColor = canAfford || liveGoldCost == 0 ? ModernMenuStyle.MutedText : ModernMenuStyle.Crimson;
@@ -1498,7 +1498,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 slotNameLabels[i].Text = template.DisplayName ?? template.Key;
                 slotNameLabels[i].TextColor = focus == slotFocus ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
-                slotMetaLabels[i].Text = string.Format("{0} · {1} MP", SchoolName(template.Properties.MagicSkill), shareMp);
+                slotMetaLabels[i].Text = string.Format("{0} - {1} MP", SchoolName(template.Properties.MagicSkill), shareMp);
                 slotMetaLabels[i].TextColor = ModernMenuStyle.MutedText;
             }
         }
@@ -1507,12 +1507,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (targetLabel != null)
             {
-                targetLabel.Text = string.Format("Target: ◂ {0} ▸", FormatTarget(selectedTarget));
+                targetLabel.Text = string.Format("Target: < {0} >", FormatTarget(selectedTarget));
                 targetLabel.TextColor = focus == FocusKind.Target ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
             }
             if (elementLabel != null)
             {
-                elementLabel.Text = string.Format("Element: ◂ {0} ▸", FormatElement(selectedElement));
+                elementLabel.Text = string.Format("Element: < {0} >", FormatElement(selectedElement));
                 elementLabel.TextColor = focus == FocusKind.Element ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
             }
             if (sliderRows.ContainsKey(FocusKind.Target))
@@ -1609,21 +1609,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (mode == UiMode.Picker)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Add  ·  LB/RB School  ·  B Cancel",
-                    "Tap effect  ·  ▲▼ Scroll  ·  Back");
+                    "A Add  -  LB/RB School  -  B Cancel",
+                    "Tap effect  -  ^/v Scroll  -  Back");
                 return;
             }
             if (mode == UiMode.PostCraft)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Equip  ·  Y Pin Wheel  ·  B Done",
-                    "Equip  ·  Pin  ·  Done");
+                    "A Equip  -  Y Pin Wheel  -  B Done",
+                    "Equip  -  Pin  -  Done");
                 return;
             }
 
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Select/Add  ·  Y Craft & Buy  ·  X Remove/Rename  ·  B Close",
-                "Tap slot  ·  ✕ Remove  ·  Craft  ·  Close");
+                "A Select/Add  -  Y Craft & Buy  -  X Remove/Rename  -  B Close",
+                "Tap slot  -  X Remove  -  Craft  -  Close");
         }
 
         static string SliderTitle(FocusKind kind)

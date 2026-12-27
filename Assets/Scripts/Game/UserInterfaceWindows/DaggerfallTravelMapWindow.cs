@@ -172,6 +172,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel controllerLegendLabel;
         bool controllerLegendAdded;
 
+        // Touch Focus on Me chrome (hidden while controller mode is active)
+        Button focusOnMeButton;
+        TextLabel focusHint;
+        Panel gamepadReticle;
+        bool gamepadCursorActive;
+        int lastHoveredIdentifyRegion = -1;
+
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
 
@@ -354,8 +361,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             locationDotsTexture = new Texture2D((int)regionTextureOverlayPanelRect.width, (int)regionTextureOverlayPanelRect.height, TextureFormat.ARGB32, false);
             locationDotsTexture.filterMode = FilterMode.Point;
 
-            // Focus on Me — centers on player region / position (touch + R3)
-            Button focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            // Focus on Me — touch chrome (hidden in controller mode; R3 stays on bottom bar)
+            focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
             focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
             focusOnMeButton.Outline.Enabled = true;
             focusOnMeButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
@@ -365,10 +372,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             focusOnMeButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
             focusOnMeButton.OnMouseClick += (s, p) => FocusOnPlayer();
 
-            TextLabel focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", NativePanel);
+            focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", NativePanel);
             focusHint.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
             focusHint.TextScale = 0.65f;
             focusHint.ShadowColor = Color.clear;
+
+            // Compact modern reticle for controller map cursor (replaces full-screen crosshair)
+            gamepadReticle = new Panel
+            {
+                Position = new Vector2(156, 96),
+                Size = new Vector2(10, 10),
+                BackgroundColor = Color.clear,
+                Enabled = false
+            };
+            gamepadReticle.Outline.Enabled = true;
+            gamepadReticle.Outline.Color = new Color(0.95f, 0.82f, 0.35f, 0.95f);
+            NativePanel.Components.Add(gamepadReticle);
 
             // Load map names for player region
             selectedRegionMapNames = GetRegionMapNames(GetPlayerRegion());
@@ -412,6 +431,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             EnsureControllerLegend();
             ApplyControllerLegendLayout();
+            ApplyFocusOnMeChromeVisibility();
 
             // Clean B back-stack (no bleed-through):
             // 1) TravelPopUp owns B while open (handled by that window)
@@ -461,25 +481,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     ModernWorldMapSidebar.RequestExpand();
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
+                    GamepadMapInput.ResetCycleRepeat();
                 }
 
-                // Sidebar owns stick / D-Pad / LB-RB when expanded — don't fight pixel hunting
-                if (ModernWorldMapSidebar.SidebarOwnsInput)
+                // Expanded drawer hard-owns stick/D-Pad — never cycle continent regions underneath.
+                if (ModernWorldMapSidebar.IsExpanded || ModernWorldMapSidebar.SidebarOwnsInput)
                 {
                     // Keep zoom available on triggers even while sidebar has focus
                     float zoomWhileSidebar = GamepadMapInput.GetZoomDelta();
                     if (RegionSelected && Mathf.Abs(zoomWhileSidebar) > 0.0001f)
                     {
                         zoom = true;
-                        smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 3f, 1.25f, 6f);
+                        smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.25f, 6f);
                         zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
                         ZoomMapTextures();
                     }
+                    if (gamepadReticle != null)
+                        gamepadReticle.Enabled = false;
+                    gamepadCursorActive = false;
                 }
                 else if (HandleGamepadMapNavigation())
                 {
                     return;
                 }
+            }
+            else
+            {
+                gamepadCursorActive = false;
+                if (gamepadReticle != null)
+                    gamepadReticle.Enabled = false;
             }
 
             // Input handling
@@ -533,8 +563,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // Show/hide identify panel when identify is running
-            identifyOverlayPanel.Enabled = identifying && identifyState;
+            // Show/hide identify panel when identify is running, or soft province hover on continent.
+            bool softContinentHover = gamepadCursorActive && !RegionSelected && lastHoveredIdentifyRegion >= 0;
+            identifyOverlayPanel.Enabled = (identifying && identifyState) || softContinentHover;
             AnimateIdentify();
 
             // If a goto location specified, find it and ask if player wants to travel.
@@ -850,23 +881,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!regionTextures.TryGetValue(selectedRegionMapNames[mapIndex], out regionTexture))
                 return;
 
-            // Centre cropped porition over mouse using classic dimensions
+            // Centre cropped portion over cursor using classic dimensions.
+            // Drive from smooth float zoom so LT/RT interpolate continuously.
             int width = (int)regionTextureOverlayPanelRect.width;
             int height = (int)regionTextureOverlayPanelRect.height;
-            int zoomWidth = width / (zoomfactor * 2);
-            int zoomHeight = height / (zoomfactor * 2);
+            float z = Mathf.Max(1.25f, smoothZoomFactor);
+            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(z));
+            int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
+            int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
             int startX = (int)zoomPosition.x - zoomWidth;
             int startY = (int)(height + (-zoomPosition.y - zoomHeight)) + regionPanelOffset;
+            int cropW = Mathf.Max(1, (int)(width / z));
+            int cropH = Mathf.Max(1, (int)(height / z));
 
             // Clamp to edges
             if (startX < 0)
                 startX = 0;
-            else if (startX + width / zoomfactor >= width)
-                startX = width - width / zoomfactor;
+            else if (startX + cropW >= width)
+                startX = width - cropW;
             if (startY < 0)
                 startY = 0;
-            else if (startY + height / zoomfactor >= height)
-                startY = height - height / zoomfactor;
+            else if (startY + cropH >= height)
+                startY = height - cropH;
 
             zoomOffset = new Vector2(startX, startY);
 
@@ -874,10 +910,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float ratioX = regionTexture.width / (float)width;
             float ratioY = regionTexture.height / (float)height;
             regionTextureOverlayPanel.BackgroundTextureLayout = BackgroundLayout.Cropped;
-            regionTextureOverlayPanel.BackgroundCroppedRect = new Rect(startX * ratioX, startY * ratioY, width / zoomfactor * ratioX, height / zoomfactor * ratioY);
+            regionTextureOverlayPanel.BackgroundCroppedRect = new Rect(startX * ratioX, startY * ratioY, cropW * ratioX, cropH * ratioY);
 
             // Set cropped area in location dots panel - always at classic dimensions            
-            Rect locationDotsNewRect = new Rect(startX, startY, width / zoomfactor, height / zoomfactor);
+            Rect locationDotsNewRect = new Rect(startX, startY, cropW, cropH);
             if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
                 for (int i = 0; i < outlineDisplacements.Length; i++)
                 {
@@ -992,14 +1028,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             int width = (int)regionTextureOverlayPanelRect.width;
             int height = (int)regionTextureOverlayPanelRect.height;
+
+            // Controller / modern path: compact ring instead of harsh full-screen axes.
+            bool compact = gamepadCursorActive || GamepadMapInput.IsActive;
+            const int ring = 5;
             for (int x = 0; x < width; x++)
             {
                 for (int y = 0; y < height; y++)
                 {
-                    if (x == scaledX || y + regionPanelOffset == scaledY)
+                    bool hit;
+                    if (compact)
                     {
-                        identifyPixelBuffer[(height - y - 1) * width + x] = identifyFlashColor;
+                        int dx = x - scaledX;
+                        int dy = (y + regionPanelOffset) - scaledY;
+                        int adx = dx < 0 ? -dx : dx;
+                        int ady = dy < 0 ? -dy : dy;
+                        // Compact cross + diamond ring
+                        hit = ((adx <= 1 && ady <= ring) || (ady <= 1 && adx <= ring))
+                              || (adx + ady == ring && adx <= ring && ady <= ring);
                     }
+                    else
+                    {
+                        hit = x == scaledX || y + regionPanelOffset == scaledY;
+                    }
+                    if (hit)
+                        identifyPixelBuffer[(height - y - 1) * width + x] = identifyFlashColor;
                 }
             }
             identifyTexture.SetPixels32(identifyPixelBuffer);
@@ -1129,62 +1182,74 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return true;
             }
 
+            // Expanded sidebar must never drive continent/region cycling.
+            if (ModernWorldMapSidebar.IsExpanded)
+                return false;
+
+            gamepadCursorActive = true;
+            EnsureGamepadCursorInitialized();
+
+            // Smooth pan from Left Stick + D-Pad (never flat location-list cycling).
+            Vector2 pan = GamepadMapInput.GetTravelMapPanStick();
+            if (pan.sqrMagnitude > 0.0001f)
+            {
+                float mapW = regionTextureOverlayPanelRect.width;
+                float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
+                // Zoomed-in region pans much slower so the cursor never flies across the screen.
+                float zoomScale = RegionSelected && zoom
+                    ? 1f / Mathf.Max(1.25f, smoothZoomFactor)
+                    : 1f;
+                float speed = (RegionSelected ? 55f : 70f) * zoomScale * Time.unscaledDeltaTime;
+                // Stick Y is up-positive; screen Y grows downward.
+                lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
+                lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
+
+                if (RegionSelected && zoom)
+                {
+                    zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                    ZoomMapTextures();
+                }
+            }
+
+            UpdateGamepadReticlePosition();
+
             if (!RegionSelected)
             {
-                // Cycle regions on Iliac overview (index stepping with clear highlight)
-                int cycle = GamepadMapInput.GetCycleDeltaHorizontal();
-                if (cycle == 0)
-                    cycle = GamepadMapInput.GetCycleDeltaVertical();
-                if (cycle != 0)
-                    CycleGamepadRegionFocus(cycle);
+                UpdateMouseOverRegion();
+                gamepadRegionFocus = mouseOverRegion;
+                UpdateRegionLabel();
+                HighlightHoveredContinentRegion(mouseOverRegion);
 
-                if (GamepadMapInput.SelectPressed && gamepadRegionFocus >= 0)
+                if (GamepadMapInput.SelectPressed && mouseOverRegion >= 0)
                 {
-                    OpenRegionPanel(gamepadRegionFocus);
-                    RebuildGamepadLocationList();
-                    if (gamepadLocationList.Count > 0)
-                        FocusGamepadLocation(0);
+                    OpenRegionPanel(mouseOverRegion);
+                    EnsureGamepadCursorInitialized(forceCenter: true);
                     return false;
                 }
                 return false;
             }
 
-            // Inside a region
+            // Inside a region — continuous LT/RT zoom
             float zoomDelta = GamepadMapInput.GetZoomDelta();
             if (Mathf.Abs(zoomDelta) > 0.0001f)
             {
                 zoom = true;
-                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 3f, 1.25f, 6f);
+                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.4f, 1.25f, 6f);
                 zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
                 ZoomMapTextures();
             }
 
-            // Right Stick pans freely while zoomed — never trapped behind left-stick cycle threshold.
-            // L-Stick / D-Pad still step discovered locations below.
-            Vector2 rsPan = GamepadMapInput.GetRightStickDelta();
-            if (zoom && rsPan.sqrMagnitude > 0.0001f)
+            // Hover / snap to nearby location dots via classic mouse-over (slightly larger snap).
+            UpdateMouseOverLocation();
+            UpdateRegionLabel();
+            if (locationSelected)
             {
-                // OrbitSpeed-scaled delta → map-pixel nudge; invert Y for screen space
-                zoomPosition += new Vector2(rsPan.x * 1.15f, -rsPan.y * 1.15f);
-                ZoomMapTextures();
+                DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+                UpdateIdentifyTextureForPosition(pos, selectedRegion);
             }
 
-            int locCycle = GamepadMapInput.GetCycleDeltaHorizontal();
-            if (locCycle == 0)
-                locCycle = GamepadMapInput.GetCycleDeltaVertical();
-            if (locCycle != 0)
-            {
-                if (gamepadLocationList.Count == 0)
-                    RebuildGamepadLocationList();
-                if (gamepadLocationList.Count > 0)
-                {
-                    int next = gamepadLocationFocus < 0 ? 0 : gamepadLocationFocus + locCycle;
-                    if (next < 0) next = gamepadLocationList.Count - 1;
-                    if (next >= gamepadLocationList.Count) next = 0;
-                    FocusGamepadLocation(next);
-                }
-            }
-
+            // LB/RB filter cycling only while drawer is collapsed (sidebar owns them when expanded).
             if (GamepadMapInput.FilterPrevPressed || GamepadMapInput.FilterNextPressed)
                 CycleGamepadFilter(GamepadMapInput.FilterNextPressed ? 1 : -1);
 
@@ -1201,6 +1266,83 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             return false;
+        }
+
+        void ApplyFocusOnMeChromeVisibility()
+        {
+            bool controller = GamepadMapInput.IsActive
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                && !AndroidXboxGamepadAdapter.IsTouchMode;
+            if (focusOnMeButton != null)
+                focusOnMeButton.Enabled = !controller;
+            if (focusHint != null)
+                focusHint.Enabled = !controller;
+        }
+
+        void EnsureGamepadCursorInitialized(bool forceCenter = false)
+        {
+            float mapW = regionTextureOverlayPanelRect.width;
+            float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
+            if (forceCenter || lastMousePos == Vector2.zero
+                || lastMousePos.x < 0f || lastMousePos.x > mapW
+                || lastMousePos.y < regionPanelOffset || lastMousePos.y > mapH)
+            {
+                lastMousePos = new Vector2(mapW * 0.5f, mapH * 0.5f);
+            }
+        }
+
+        void UpdateGamepadReticlePosition()
+        {
+            if (gamepadReticle == null)
+                return;
+            gamepadReticle.Enabled = gamepadCursorActive && GamepadMapInput.IsActive
+                && !ModernWorldMapSidebar.IsExpanded;
+            if (!gamepadReticle.Enabled)
+                return;
+            gamepadReticle.Position = new Vector2(lastMousePos.x - 5f, lastMousePos.y - 5f);
+        }
+
+        /// <summary>Soft highlight of the province under the continent reticle (no flash cycle).</summary>
+        void HighlightHoveredContinentRegion(int region)
+        {
+            if (RegionSelected || region < 0)
+                return;
+            if (region == lastHoveredIdentifyRegion && identifyOverlayPanel != null
+                && identifyOverlayPanel.BackgroundTexture == identifyTexture)
+                return;
+            lastHoveredIdentifyRegion = region;
+
+            Array.Clear(identifyPixelBuffer, 0, identifyPixelBuffer.Length);
+            if (regionPickerBitmap == null)
+                regionPickerBitmap = DaggerfallUI.GetImgBitmap(regionPickerImgName);
+            if (regionPickerBitmap == null)
+                return;
+
+            int width = regionPickerBitmap.Width;
+            int height = regionPickerBitmap.Height;
+            int pickerOverlayPanelHeightDifference = height - (int)regionTextureOverlayPanelRect.height - regionPanelOffset + 1;
+            Color32 flash = identifyFlashColor;
+            Color32 soft = new Color32(flash.r, flash.g, flash.b, 110);
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int srcOffset = y * width + x;
+                    int dstOffset = ((height - y - pickerOverlayPanelHeightDifference) * width) + x;
+                    if (dstOffset < 0 || dstOffset >= identifyPixelBuffer.Length)
+                        continue;
+                    int sampleRegion = regionPickerBitmap.Data[srcOffset] - 128;
+                    if (sampleRegion == region)
+                        identifyPixelBuffer[dstOffset] = soft;
+                }
+            }
+            identifyTexture.SetPixels32(identifyPixelBuffer);
+            identifyTexture.Apply();
+            identifyOverlayPanel.BackgroundTexture = identifyTexture;
+            // Keep overlay visible without the harsh flash animator.
+            identifying = false;
+            identifyState = true;
+            identifyOverlayPanel.Enabled = true;
         }
 
         void EnsureControllerLegend()
@@ -1555,6 +1697,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mouseOverRegion = -1;
             locationSelected = false;
             mapIndex = 0;
+            lastHoveredIdentifyRegion = -1;
+            GamepadMapInput.ResetCycleRepeat();
             regionTextureOverlayPanel.Enabled = false;
             if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
                 for (int i = 0; i < outlineDisplacements.Length; i++)
@@ -1604,13 +1748,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int height = (int)regionTextureOverlayPanelRect.height;
 
             Vector2 results = Vector2.zero;
-            Vector2 pos = regionTextureOverlayPanel.ScaledMousePosition;
+            // Gamepad drives lastMousePos; mouse uses panel ScaledMousePosition.
+            Vector2 pos;
+            if (gamepadCursorActive && GamepadMapInput.IsActive)
+                pos = new Vector2(lastMousePos.x, lastMousePos.y - regionPanelOffset);
+            else
+                pos = regionTextureOverlayPanel.ScaledMousePosition;
 
+            float z = zoom ? Mathf.Max(1.25f, smoothZoomFactor) : 1f;
             if (zoom)
             {
-                results.x = (int)Math.Floor(pos.x / zoomfactor + zoomOffset.x + origin.x);
-                float diffy = height / zoomfactor - pos.y;
-                results.y = (int)Math.Floor(height - pos.y / zoomfactor - zoomOffset.y - diffy + origin.y);
+                results.x = (int)Math.Floor(pos.x / z + zoomOffset.x + origin.x);
+                float diffy = height / z - pos.y;
+                results.y = (int)Math.Floor(height - pos.y / z - zoomOffset.y - diffy + origin.y);
             }
             else
             {
@@ -1640,9 +1790,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
 #if UNITY_ANDROID
-            int dotSizeOffset = 1;
+            // Slightly larger snap for controller reticle so nearby location dots highlight cleanly.
+            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 2 : 1;
 #else
-            int dotSizeOffset = 0;
+            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 2 : 0;
 #endif
             for(int xOffset = -dotSizeOffset; xOffset <= dotSizeOffset; ++xOffset){
                 for (int yOffset = -dotSizeOffset; yOffset <= dotSizeOffset; ++yOffset){
@@ -1739,11 +1890,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (RegionSelected == false)
                 regionLabel.Text = GetRegionName(mouseOverRegion);
             else if (locationSelected)
-                regionLabel.Text = string.Format("{0} : {1}", GetRegionName(mouseOverRegion), GetLocationNameInCurrentRegion(locationSummary.MapIndex, true));
+            {
+                string locName = GetLocationNameInCurrentRegion(locationSummary.MapIndex, true);
+                string typeLabel = FormatTravelLocationType(locationSummary.LocationType);
+                if (!string.IsNullOrEmpty(typeLabel))
+                    regionLabel.Text = string.Format("{0} : {1} ({2})", GetRegionName(mouseOverRegion), locName, typeLabel);
+                else
+                    regionLabel.Text = string.Format("{0} : {1}", GetRegionName(mouseOverRegion), locName);
+            }
             else if (MouseOverOtherRegion)
                 regionLabel.Text = string.Format(TextManager.Instance.GetLocalizedText("switchToRegion"), GetRegionName(mouseOverRegion));
             else
                 regionLabel.Text = GetRegionName(mouseOverRegion);
+        }
+
+        static string FormatTravelLocationType(DFRegion.LocationTypes type)
+        {
+            switch (type)
+            {
+                case DFRegion.LocationTypes.TownCity: return "City";
+                case DFRegion.LocationTypes.TownHamlet: return "Town";
+                case DFRegion.LocationTypes.TownVillage: return "Village";
+                case DFRegion.LocationTypes.DungeonLabyrinth:
+                case DFRegion.LocationTypes.DungeonKeep:
+                case DFRegion.LocationTypes.DungeonRuin: return "Dungeon";
+                case DFRegion.LocationTypes.Graveyard: return "Graveyard";
+                case DFRegion.LocationTypes.Coven: return "Coven";
+                case DFRegion.LocationTypes.HomeFarms:
+                case DFRegion.LocationTypes.HomeWealthy:
+                case DFRegion.LocationTypes.HomePoor: return "Home";
+                case DFRegion.LocationTypes.HomeYourShips: return "Ship";
+                case DFRegion.LocationTypes.ReligionTemple: return "Temple";
+                case DFRegion.LocationTypes.ReligionCult: return "Cult";
+                case DFRegion.LocationTypes.Tavern: return "Tavern";
+                default: return string.Empty;
+            }
         }
 
         // Closes windows based on context

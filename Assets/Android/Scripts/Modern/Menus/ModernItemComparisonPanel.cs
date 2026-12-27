@@ -178,7 +178,7 @@ namespace DaggerfallWorkshop.Game
             if (!string.IsNullOrEmpty(mat))
                 sb.AppendLine(mat);
             if (item.IsEnchanted)
-                sb.AppendLine("★ Enchanted");
+                sb.AppendLine("* Enchanted");
 
             bodyLabel.Text = sb.ToString();
             // Tint body by overall score hint
@@ -225,7 +225,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(s))
                 return string.Empty;
-            return s.Length <= max ? s : s.Substring(0, max - 1) + "…";
+            return s.Length <= max ? s : s.Substring(0, max - 1) + "...";
         }
     }
 }

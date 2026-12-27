@@ -14,6 +14,8 @@ namespace DaggerfallWorkshop.Game
         public string RegionName;
         public string LocationName;
         public int MapId;
+        /// <summary>Quest display name when sourced from an active quest site (Quests tab).</summary>
+        public string QuestTitle;
     }
 
     [Serializable]

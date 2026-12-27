@@ -96,14 +96,14 @@ namespace DaggerfallWorkshop.Game
             if (IsExpanded && !IsTravelPopupCovering())
             {
                 if (IsDungeonsTab)
-                    return "[A] Travel   [X] Status   [LB/RB] Tabs   [R3] Focus Me   [B] Map";
-                return "[A] Travel   [Y] Fav   [LB/RB] Tabs   [R3] Focus Me   [B] Map";
+                    return "[A] Travel   [X] Status   [LB/RB] Tabs   [R3] Focus   [B] Map";
+                return "[A] Travel   [Y] Fav   [LB/RB] Tabs   [R3] Focus   [B] Map";
             }
 
             if (!regionSelected)
-                return "[A] Open Region   [L-Stick] Pick Region   [Y] List   [R3] Focus Me   [B] Exit";
+                return "[A] Open Region   [L-Stick/D-Pad] Pan   [Y] List   [R3] Focus   [B] Exit";
 
-            return "[A] Travel   [LT/RT] Zoom   [R-Stick] Pan   [Y] List   [B] Continent";
+            return "[A] Travel   [LT/RT] Zoom   [L-Stick/D-Pad] Pan   [Y] List   [R3] Focus   [B] Continent";
         }
 
         static bool IsTravelPopupCovering()
@@ -167,8 +167,14 @@ namespace DaggerfallWorkshop.Game
                 ApplyChromeVisibility();
             }
 
-            bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
-            sidebarOwnsInput = expanded && !touch && AndroidXboxGamepadAdapter.IsGamepadMode && !hiddenForTravelPopup;
+            // Expanded drawer always owns list D-pad/stick in gamepad mode so map region
+            // cycling cannot flash unrelated provinces (e.g. Wrothgarian Mountains).
+            // Touch taps still work via UI row clicks without needing ownership.
+            bool gamepad = AndroidXboxGamepadAdapter.IsGamepadMode
+                || AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                || GamepadMapInput.IsActive;
+            sidebarOwnsInput = expanded && gamepad && !hiddenForTravelPopup
+                && !AndroidXboxGamepadAdapter.IsTouchMode;
             SidebarOwnsInput = sidebarOwnsInput;
             IsExpanded = expanded;
             IsDungeonsTab = tab == Tab.Dungeons;
@@ -490,19 +496,32 @@ namespace DaggerfallWorkshop.Game
             SiteDetails[] sites = QuestMachine.Instance.GetAllActiveQuestSites();
             if (sites == null)
                 return;
-            var seen = new HashSet<int>();
+            var seen = new HashSet<string>();
             for (int i = 0; i < sites.Length; i++)
             {
                 SiteDetails s = sites[i];
                 if (string.IsNullOrEmpty(s.locationName))
                     continue;
-                if (s.mapId != 0 && !seen.Add(s.mapId))
+                string dedupeKey = s.questUID.ToString() + ":" + s.mapId;
+                if (!seen.Add(dedupeKey))
                     continue;
+
+                string questTitle = "Quest";
+                Quest q = QuestMachine.Instance.GetQuest(s.questUID);
+                if (q != null)
+                {
+                    if (!string.IsNullOrEmpty(q.DisplayName))
+                        questTitle = q.DisplayName;
+                    else if (!string.IsNullOrEmpty(q.QuestName))
+                        questTitle = q.QuestName;
+                }
+
                 entries.Add(new ModernTravelDestEntry
                 {
                     RegionName = s.regionName ?? string.Empty,
                     LocationName = s.locationName,
-                    MapId = s.mapId
+                    MapId = s.mapId,
+                    QuestTitle = questTitle
                 });
             }
         }
@@ -621,7 +640,7 @@ namespace DaggerfallWorkshop.Game
                     if (sub != null)
                     {
                         string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
-                        string line = string.Format("{0} · {1}", tag, ready);
+                        string line = string.Format("{0} - {1}", tag, ready);
                         sub.Text = DungeonTrackerStore.TruncateEllipsis(line, 22);
                         sub.TextColor = focused
                             ? Color.Lerp(statusCol, ModernMenuStyle.FocusGold, 0.35f)
@@ -631,31 +650,92 @@ namespace DaggerfallWorkshop.Game
                 else
                 {
                     ModernTravelDestEntry e = entries[idx];
-                    // Prefer location name alone so rows aren't truncated by a redundant
-                    // ", <CurrentRegion>" suffix (region is visible on the travel map itself).
-                    // Keep the region only when it differs from the player's current region.
-                    string text = e.LocationName ?? string.Empty;
-                    string currentRegion = null;
-                    try
+                    string text;
+                    string subtitle = string.Empty;
+
+                    if (tab == Tab.Quests)
                     {
-                        if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-                            currentRegion = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                        text = DungeonTrackerStore.TruncateEllipsis(
+                            string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle, 22);
+                        string dest = e.LocationName ?? string.Empty;
+                        if (!string.IsNullOrEmpty(e.RegionName))
+                            dest = string.Format("{0}, {1}", e.LocationName, e.RegionName);
+                        subtitle = DungeonTrackerStore.TruncateEllipsis(dest, 24);
                     }
-                    catch { /* GPS unavailable */ }
-                    bool sameRegion = !string.IsNullOrEmpty(e.RegionName)
-                        && !string.IsNullOrEmpty(currentRegion)
-                        && string.Equals(e.RegionName, currentRegion, System.StringComparison.OrdinalIgnoreCase);
-                    if (!string.IsNullOrEmpty(e.RegionName) && !sameRegion)
-                        text = string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                    text = DungeonTrackerStore.TruncateEllipsis(text, 26);
+                    else
+                    {
+                        // Prefer location name alone; keep region when it differs from current.
+                        text = e.LocationName ?? string.Empty;
+                        string currentRegion = null;
+                        try
+                        {
+                            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                                currentRegion = GameManager.Instance.PlayerGPS.CurrentLocalizedRegionName;
+                        }
+                        catch { /* GPS unavailable */ }
+                        bool sameRegion = !string.IsNullOrEmpty(e.RegionName)
+                            && !string.IsNullOrEmpty(currentRegion)
+                            && string.Equals(e.RegionName, currentRegion, System.StringComparison.OrdinalIgnoreCase);
+                        if (!string.IsNullOrEmpty(e.RegionName) && !sameRegion)
+                            text = string.Format("{0}, {1}", e.LocationName, e.RegionName);
+                        text = DungeonTrackerStore.TruncateEllipsis(text, 26);
+
+                        if (tab == Tab.Recent)
+                            subtitle = FormatLocationTypeLabel(ResolveLocationType(e));
+                    }
+
                     if (label != null)
                     {
                         label.Text = text;
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
                     }
                     if (sub != null)
-                        sub.Text = string.Empty;
+                    {
+                        sub.Text = subtitle;
+                        sub.TextColor = focused ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
+                    }
                 }
+            }
+        }
+
+        static DFRegion.LocationTypes ResolveLocationType(ModernTravelDestEntry e)
+        {
+            if (e == null || e.MapId == 0)
+                return DFRegion.LocationTypes.None;
+            try
+            {
+                int pixelId = e.MapId & 0x000fffff;
+                DFPosition pos = MapsFile.GetPixelFromPixelID(pixelId);
+                ContentReader.MapSummary summary;
+                if (DaggerfallUnity.Instance != null
+                    && DaggerfallUnity.Instance.ContentReader != null
+                    && DaggerfallUnity.Instance.ContentReader.HasLocation(pos.X, pos.Y, out summary))
+                    return summary.LocationType;
+            }
+            catch { /* content unavailable */ }
+            return DFRegion.LocationTypes.None;
+        }
+
+        static string FormatLocationTypeLabel(DFRegion.LocationTypes type)
+        {
+            switch (type)
+            {
+                case DFRegion.LocationTypes.TownCity: return "City";
+                case DFRegion.LocationTypes.TownHamlet: return "Town";
+                case DFRegion.LocationTypes.TownVillage: return "Village";
+                case DFRegion.LocationTypes.DungeonLabyrinth:
+                case DFRegion.LocationTypes.DungeonKeep:
+                case DFRegion.LocationTypes.DungeonRuin: return "Dungeon";
+                case DFRegion.LocationTypes.Graveyard: return "Graveyard";
+                case DFRegion.LocationTypes.Coven: return "Coven";
+                case DFRegion.LocationTypes.HomeFarms:
+                case DFRegion.LocationTypes.HomeWealthy:
+                case DFRegion.LocationTypes.HomePoor: return "Home";
+                case DFRegion.LocationTypes.HomeYourShips: return "Ship";
+                case DFRegion.LocationTypes.ReligionTemple: return "Temple";
+                case DFRegion.LocationTypes.ReligionCult: return "Cult";
+                case DFRegion.LocationTypes.Tavern: return "Tavern";
+                default: return string.Empty;
             }
         }
 
@@ -714,16 +794,12 @@ namespace DaggerfallWorkshop.Game
             if (e == null)
                 return;
 
-            bool nowFav = ModernTravelDestStore.ToggleFavorite(e.RegionName, e.LocationName, e.MapId);
-            string msg = nowFav
-                ? string.Format("* Favorited {0}", e.LocationName)
-                : string.Format("Removed {0}", e.LocationName);
-            if (ModernQuestToast.Instance != null)
-                ModernQuestToast.Show(msg, 3.2f);
-            else
-                DaggerfallUI.AddHUDText(msg);
+            ModernTravelDestStore.ToggleFavorite(e.RegionName, e.LocationName, e.MapId);
+            // No HUD toast banners when toggling favorites on the Travel Map.
             if (tab == Tab.Favorites)
                 RebuildList();
+            else
+                RefreshFocus();
         }
 
         void TravelTo(ModernTravelDestEntry e)

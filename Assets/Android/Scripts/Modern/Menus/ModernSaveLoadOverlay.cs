@@ -64,7 +64,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             headerLabel.MaxWidth = (int)(width - 62);
             promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
 
-            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "✕ Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
+            closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "X Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.5f;
             closeBtn.OnMouseClick += (s, p) =>
             {
@@ -160,7 +160,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RefreshActionButtons();
             };
 
-            prevPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 108, actionY, 48, btnH), "◂ Prev", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            prevPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 108, actionY, 48, btnH), "< Prev", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             prevPageBtn.Label.TextScale = 0.48f;
             prevPageBtn.OnMouseClick += (s, p) =>
             {
@@ -168,7 +168,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ChangePage(-1);
             };
 
-            nextPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 56, actionY, 50, btnH), "Next ▸", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            nextPageBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 56, actionY, 50, btnH), "Next >", new Color(0.12f, 0.14f, 0.18f, 0.95f));
             nextPageBtn.Label.TextScale = 0.48f;
             nextPageBtn.OnMouseClick += (s, p) =>
             {
@@ -394,7 +394,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             string action = Mode == Modes.SaveGame ? "Save Game" : "Load Game";
             int pageCount = Mathf.Max(1, (saves.Count + CardsPerPage - 1) / CardsPerPage);
-            headerLabel.Text = string.Format("{0} — {1}   p{2}/{3}", action, currentPlayerName, page + 1, pageCount);
+            headerLabel.Text = string.Format("{0} - {1}   p{2}/{3}", action, currentPlayerName, page + 1, pageCount);
         }
 
         void RefreshCards()
@@ -439,7 +439,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 btn.BackgroundColor = focused ? ModernMenuStyle.FocusFill : new Color(0.06f, 0.07f, 0.1f, 0.95f);
                 btn.Outline.Color = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
 
-                string gameDate = "—";
+                string gameDate = "-";
                 try
                 {
                     var dt = new DaggerfallDateTime();
@@ -448,7 +448,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 catch { }
 
-                string realDate = "—";
+                string realDate = "-";
                 try
                 {
                     realDate = DateTime.FromBinary(info.dateAndTime.realTime).ToShortDateString();
@@ -460,7 +460,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     labels[0].Text = string.IsNullOrEmpty(info.saveName) ? "(unnamed)" : info.saveName;
                     labels[0].TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
-                    labels[1].Text = string.Format("{0}  ·  {1}", info.characterName, gameDate);
+                    labels[1].Text = string.Format("{0}  -  {1}", info.characterName, gameDate);
                     labels[2].Text = string.Format("Saved {0}", realDate);
                     labels[3].Text = isAuto ? "AUTO" : "MANUAL";
                     labels[3].TextColor = isAuto ? ModernMenuStyle.AutoPill : ModernMenuStyle.ManualPill;
@@ -483,20 +483,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             if (confirmDelete)
             {
-                promptHint.Text = ModernMenuStyle.GamepadPrompt("A Confirm Delete  ·  B Cancel", "Confirm Delete  ·  Cancel  ·  Close");
+                promptHint.Text = ModernMenuStyle.GamepadPrompt("A Confirm Delete  -  B Cancel", "Confirm Delete  -  Cancel  -  Close");
                 return;
             }
             if (Mode == Modes.SaveGame)
             {
                 promptHint.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Save/Overwrite  ·  Y New Manual  ·  X Delete  ·  B Back",
-                    "Tap slot  ·  + New Save  ·  Delete  ·  Prev/Next  ·  Close");
+                    "A Save/Overwrite  -  Y New Manual  -  X Delete  -  B Back",
+                    "Tap slot  -  + New Save  -  Delete  -  Prev/Next  -  Close");
             }
             else
             {
                 promptHint.Text = ModernMenuStyle.GamepadPrompt(
-                    "A Load  ·  X Delete  ·  LB/RB Page  ·  B Back",
-                    "Tap slot  ·  Delete  ·  Prev/Next  ·  Close");
+                    "A Load  -  X Delete  -  LB/RB Page  -  B Back",
+                    "Tap slot  -  Delete  -  Prev/Next  -  Close");
             }
         }
 
