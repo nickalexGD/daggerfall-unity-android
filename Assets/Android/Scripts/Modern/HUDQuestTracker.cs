@@ -91,11 +91,18 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
-            // Keep clear of the town-waypoint name pill when the compass is top-aligned.
+            // Keep clear of the town-waypoint / quest-contract name pill when the compass is top-aligned.
             float trackerY = 20f;
             bool topCompass = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop;
             bool hasTownWaypoint = TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint;
-            if (topCompass && hasTownWaypoint)
+            bool hasContractBearing = false;
+            if (!hasTownWaypoint && QuestPinStore.Instance != null)
+            {
+                Vector3 bearingPos;
+                string bearingLabel;
+                hasContractBearing = QuestPinStore.Instance.TryGetContractMapBearing(out bearingPos, out bearingLabel);
+            }
+            if (topCompass && (hasTownWaypoint || hasContractBearing))
                 trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
             if (Mathf.Abs(Position.y - trackerY) > 0.1f)
                 Position = new Vector2(Position.x, trackerY);

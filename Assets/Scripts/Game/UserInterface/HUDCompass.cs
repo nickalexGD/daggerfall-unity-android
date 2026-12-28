@@ -94,6 +94,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 DrawCompass();
                 DrawTrackedObjects();
                 DrawTownWaypoint();
+                DrawQuestContractMarker();
                 ClearExpiredDetectors();
             }
         }
@@ -382,6 +383,90 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public static float TownWaypointLabelNativeReserve
         {
             get { return 12f; }
+        }
+
+        /// <summary>
+        /// Gold quest/contract marker pointing toward a tracked TargetLocationName when outdoors.
+        /// Skipped when a town waypoint pill is already drawn (closer local guidance wins).
+        /// </summary>
+        void DrawQuestContractMarker()
+        {
+            if (townWaypointDiamond == null)
+                return;
+            if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
+                return;
+            if (QuestPinStore.Instance == null)
+                return;
+
+            Vector3 targetWorldPos;
+            string label;
+            if (!QuestPinStore.Instance.TryGetContractMapBearing(out targetWorldPos, out label))
+                return;
+
+            Rect compassBoxRect = new Rect(Position.x, Position.y, Size.x, Size.y);
+            bool isTopAligned = Position.y < AScreen.height * 0.5f;
+
+            float lerp = GetCompassLerp(targetWorldPos);
+            float iconW = townWaypointDiamond.width * Scale.x * 1.2f;
+            float iconH = townWaypointDiamond.height * Scale.y * 1.2f;
+            float boxLeft = compassBoxRect.x;
+            float boxRight = Mathf.Max(boxLeft, compassBoxRect.xMax - iconW);
+            float markerX = Mathf.Lerp(boxLeft, boxRight, Mathf.Clamp01(lerp));
+            float markerY = compassBoxRect.y + Mathf.Max(0f, (compassBoxRect.height - iconH) * 0.5f);
+            Rect markerRect = new Rect()
+            {
+                x = markerX,
+                y = markerY,
+                width = iconW,
+                height = iconH,
+            };
+            DaggerfallUI.DrawTexture(markerRect, townWaypointDiamond, ScaleMode.StretchToFill, true);
+
+            if (string.IsNullOrEmpty(label))
+                return;
+
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            if (font == null)
+                return;
+
+            Vector2 textScale = new Vector2(0.62f * Scale.x, 0.62f * Scale.y);
+            float textW = font.CalculateTextWidth(label, textScale);
+            float maxW = Size.x;
+            string text = label;
+            if (textW > maxW && text.Length > 8)
+            {
+                string name = text;
+                while (name.Length > 1 && font.CalculateTextWidth(name + "..", textScale) > maxW)
+                    name = name.Substring(0, name.Length - 1);
+                text = name + "..";
+                textW = font.CalculateTextWidth(text, textScale);
+            }
+
+            float padX = 3f * Scale.x;
+            float padY = 1.5f * Scale.y;
+            float labelW = Mathf.Min(maxW, textW + padX * 2f);
+            float labelH = font.GlyphHeight * textScale.y + padY * 2f;
+            float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
+            float labelY = isTopAligned
+                ? compassBoxRect.yMax + 2f * Scale.y
+                : compassBoxRect.y - labelH - 2f * Scale.y;
+
+            if (townWaypointLabelBg != null)
+            {
+                DaggerfallUI.DrawTexture(
+                    new Rect(labelX, labelY, labelW, labelH),
+                    townWaypointLabelBg,
+                    ScaleMode.StretchToFill,
+                    true);
+            }
+
+            font.DrawText(
+                text,
+                new Vector2(labelX + padX, labelY + padY),
+                textScale,
+                new Color(1f, 0.9f, 0.45f, 0.96f),
+                new Color(0f, 0f, 0f, 0.65f),
+                new Vector2(0.6f * Scale.x, 0.6f * Scale.y));
         }
 
         /// <summary>

@@ -68,6 +68,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected string[] selectedRegionMapNames;
 
         protected Place gotoPlace; // Used by journal click-through to fast travel to a specific quest location
+        // Lightweight focus target for modern contracts (no Place/Quest resource required).
+        protected bool hasGotoLocation;
+        protected int gotoLocationRegionIndex = -1;
+        protected string gotoLocationRegionName;
+        protected int gotoLocationMapId;
+        protected string gotoLocationName;
 
         protected DFBitmap regionPickerBitmap;
         protected DFRegion currentDFRegion;
@@ -250,6 +256,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public void GotoPlace(Place place)
         {
             gotoPlace = place;
+            hasGotoLocation = false;
+            gotoLocationName = null;
+        }
+
+        /// <summary>
+        /// Focus Travel Map on a region + location by name (modern contracts / journal).
+        /// Opens the region panel and runs the same Find path as GotoPlace.
+        /// </summary>
+        public void GotoLocation(int regionIndex, string regionName, int mapId, string locationName)
+        {
+            gotoPlace = null;
+            hasGotoLocation = !string.IsNullOrEmpty(locationName);
+            gotoLocationRegionIndex = regionIndex;
+            gotoLocationRegionName = regionName ?? string.Empty;
+            gotoLocationMapId = mapId;
+            gotoLocationName = locationName ?? string.Empty;
         }
 
         #endregion
@@ -429,6 +451,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             teleportationTravel = false;
             findingLocation = false;
             gotoPlace = null;
+            hasGotoLocation = false;
+            gotoLocationName = null;
+            gotoLocationRegionName = null;
+            gotoLocationRegionIndex = -1;
+            gotoLocationMapId = 0;
             distanceRegionName = null;
             distance = null;
         }
@@ -607,17 +634,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AnimateIdentify();
 
             // If a goto location specified, find it and ask if player wants to travel.
-            if (gotoPlace != null)
+            if (gotoPlace != null || hasGotoLocation)
             {
-                // Get localized name for search with fallback to canonical name
-                string localizedGotoPlaceName = TextManager.Instance.GetLocalizedLocationName(gotoPlace.SiteDetails.mapId, gotoPlace.SiteDetails.locationName);
+                string localizedGotoPlaceName;
+                int regionIndex;
+                string regionName;
+
+                if (gotoPlace != null)
+                {
+                    // Get localized name for search with fallback to canonical name
+                    localizedGotoPlaceName = TextManager.Instance.GetLocalizedLocationName(
+                        gotoPlace.SiteDetails.mapId, gotoPlace.SiteDetails.locationName);
+                    regionIndex = gotoPlace.SiteDetails.regionIndex;
+                    regionName = gotoPlace.SiteDetails.regionName;
+                }
+                else
+                {
+                    localizedGotoPlaceName = TextManager.Instance.GetLocalizedLocationName(
+                        gotoLocationMapId, gotoLocationName);
+                    if (string.IsNullOrEmpty(localizedGotoPlaceName))
+                        localizedGotoPlaceName = gotoLocationName;
+                    regionIndex = gotoLocationRegionIndex;
+                    regionName = gotoLocationRegionName;
+                }
 
                 // Open region and search for localizedGotoPlaceName
-                mouseOverRegion = MapsFile.PatchRegionIndex(gotoPlace.SiteDetails.regionIndex, gotoPlace.SiteDetails.regionName);
+                mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
                 OpenRegionPanel(mouseOverRegion);
                 UpdateRegionLabel();
                 HandleLocationFindEvent(null, localizedGotoPlaceName);
                 gotoPlace = null;
+                hasGotoLocation = false;
+                gotoLocationName = null;
             }
         }
 

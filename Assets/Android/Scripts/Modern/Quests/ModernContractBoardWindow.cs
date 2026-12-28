@@ -131,10 +131,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Four distinct sections — TextLabel ignores '\n' so each gets its own label.
             const float detailPadX = 12f;
             detailWrapWidth = Mathf.Max(40, (int)(detailW - detailPadX * 2f));
+            // Match ModernChronicleWindow arm's-length right-pane scales.
             detailTitleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 4), string.Empty, detailPanel);
             detailTitleLabel.TextColor = new Color(0.98f, 0.9f, 0.55f);
             detailTitleLabel.ShadowColor = Color.clear;
-            detailTitleLabel.TextScale = 0.85f;
+            detailTitleLabel.TextScale = 1.05f;
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
             detailTitleLabel.MaxWidth = detailWrapWidth;
@@ -142,7 +143,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 18), string.Empty, detailPanel);
             detailMetaLabel.TextColor = new Color(0.78f, 0.76f, 0.68f);
             detailMetaLabel.ShadowColor = Color.clear;
-            detailMetaLabel.TextScale = 0.58f;
+            detailMetaLabel.TextScale = 0.86f;
             detailMetaLabel.WrapText = true;
             detailMetaLabel.WrapWords = true;
             detailMetaLabel.MaxWidth = detailWrapWidth;
@@ -150,7 +151,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 36), string.Empty, detailPanel);
             detailBodyLabel.TextColor = new Color(0.92f, 0.90f, 0.82f);
             detailBodyLabel.ShadowColor = Color.clear;
-            detailBodyLabel.TextScale = 0.68f;
+            detailBodyLabel.TextScale = 1.02f;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             detailBodyLabel.MaxWidth = detailWrapWidth;
@@ -158,7 +159,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailObjectiveLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 60), string.Empty, detailPanel);
             detailObjectiveLabel.TextColor = new Color(0.98f, 0.82f, 0.42f);
             detailObjectiveLabel.ShadowColor = Color.clear;
-            detailObjectiveLabel.TextScale = 0.68f;
+            detailObjectiveLabel.TextScale = 0.94f;
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
             detailObjectiveLabel.MaxWidth = detailWrapWidth;
@@ -331,41 +332,47 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
+            // Title -> Meta -> Story -> Objective with generous spacing; never overlap Accept/Track.
+            const float bottomSafe = 4f;
             float y = 4f;
             if (detailTitleLabel != null)
             {
                 detailTitleLabel.Position = new Vector2(detailPadX, y);
+                detailTitleLabel.TextScale = 1.05f;
                 detailTitleLabel.MaxWidth = wrapW;
                 detailTitleLabel.WrapText = true;
                 detailTitleLabel.WrapWords = true;
                 detailTitleLabel.RefreshLayout();
-                y += Mathf.Max(10f, detailTitleLabel.TextHeight) + 5f;
+                y += Mathf.Max(12f, detailTitleLabel.TextHeight) + 6f;
             }
             if (detailMetaLabel != null)
             {
                 detailMetaLabel.Position = new Vector2(detailPadX, y);
+                detailMetaLabel.TextScale = 0.86f;
                 detailMetaLabel.MaxWidth = wrapW;
                 detailMetaLabel.WrapText = true;
                 detailMetaLabel.WrapWords = true;
                 detailMetaLabel.RefreshLayout();
-                y += Mathf.Max(8f, detailMetaLabel.TextHeight) + 7f;
+                y += Mathf.Max(9f, detailMetaLabel.TextHeight) + 8f;
             }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Position = new Vector2(detailPadX, y);
+                detailBodyLabel.TextScale = 1.02f;
                 detailBodyLabel.MaxWidth = wrapW;
                 detailBodyLabel.WrapText = true;
                 detailBodyLabel.WrapWords = true;
                 detailBodyLabel.RefreshLayout();
-                y += Mathf.Max(10f, detailBodyLabel.TextHeight) + 9f;
+                y += Mathf.Max(12f, detailBodyLabel.TextHeight) + 10f;
             }
             if (detailObjectiveLabel != null)
             {
                 detailObjectiveLabel.Position = new Vector2(detailPadX, y);
+                detailObjectiveLabel.TextScale = 0.94f;
                 detailObjectiveLabel.MaxWidth = wrapW;
                 detailObjectiveLabel.WrapText = true;
                 detailObjectiveLabel.WrapWords = true;
-                float remainH = Mathf.Max(10f, panelH - y - 4f);
+                float remainH = Mathf.Max(12f, panelH - y - bottomSafe);
                 detailObjectiveLabel.Size = new Vector2(wrapW, remainH);
                 detailObjectiveLabel.RefreshLayout();
             }

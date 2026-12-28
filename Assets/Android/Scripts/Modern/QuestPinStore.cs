@@ -34,6 +34,12 @@ namespace DaggerfallWorkshop.Game
         bool modernRequireAnyHouse;
         Vector3 modernBuildingWorld;
         bool hasModernBuildingTarget;
+        // Contract map destination for outdoor compass bearing + Travel Map focus.
+        string contractTargetLocationName = string.Empty;
+        string contractTargetRegionName = string.Empty;
+        int contractTargetRegionIndex = -1;
+        int contractTargetMapId;
+        bool hasContractMapTarget;
         float nextBuildingScan;
 
         void Awake()
@@ -94,6 +100,7 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
+            ClearContractMapTarget();
             pinnedQuestUid = quest.UID;
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
@@ -128,6 +135,7 @@ namespace DaggerfallWorkshop.Game
             pinnedBody = string.Empty;
             destLocationName = string.Empty;
             destRegionName = string.Empty;
+            ClearContractMapTarget();
         }
 
         public void PinModernObjective(string title, string body)
@@ -143,9 +151,13 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
+            ClearContractMapTarget();
             // Infer arc id from active arcs if title matches
             ResolveModernArcFromTitle(title);
             RefreshLiveObjectiveText();
+            // Contract pins resolve destination after arc resolve fails.
+            if (string.IsNullOrEmpty(modernArcId))
+                RefreshLiveContractText();
             ScanNearestRequiredBuilding();
         }
 
@@ -283,7 +295,27 @@ namespace DaggerfallWorkshop.Game
             {
                 destLocationName = match.TargetLocationName;
                 destRegionName = match.OriginRegion ?? string.Empty;
+                contractTargetLocationName = match.TargetLocationName;
+                contractTargetRegionName = !string.IsNullOrEmpty(match.OriginRegion)
+                    ? match.OriginRegion
+                    : destRegionName;
+                contractTargetRegionIndex = match.TargetRegionIndex;
+                contractTargetMapId = match.TargetMapId;
+                hasContractMapTarget = true;
             }
+            else
+            {
+                ClearContractMapTarget();
+            }
+        }
+
+        void ClearContractMapTarget()
+        {
+            contractTargetLocationName = string.Empty;
+            contractTargetRegionName = string.Empty;
+            contractTargetRegionIndex = -1;
+            contractTargetMapId = 0;
+            hasContractMapTarget = false;
         }
 
         static ModernContractState FindActiveContractByTitle(string title)
@@ -413,6 +445,7 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
+            ClearContractMapTarget();
             if (pinnedQuestUid == 1)
                 Clear();
         }
@@ -559,7 +592,7 @@ namespace DaggerfallWorkshop.Game
                 && !GameManager.Instance.IsPlayerInsideDungeon)
             {
                 worldPos = modernBuildingWorld;
-                label = "◆";
+                label = "*";
                 return true;
             }
 
@@ -586,27 +619,113 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
 
-            label = "→";
+            label = ">";
             return false;
         }
 
         public bool TryGetModernBuildingGuidance(out Vector3 worldPos, out string label)
         {
             worldPos = modernBuildingWorld;
-            label = "◆";
+            label = "*";
             return modernPinActive && hasModernBuildingTarget && !GameManager.Instance.IsPlayerInsideDungeon;
+        }
+
+        /// <summary>
+        /// Outdoor gold quest/contract marker toward TargetLocationName map bearing.
+        /// Suppressed when a closer town building waypoint is active, or when inside.
+        /// </summary>
+        public bool TryGetContractMapBearing(out Vector3 worldPos, out string label)
+        {
+            worldPos = Vector3.zero;
+            label = string.Empty;
+
+            if (!modernPinActive || !hasContractMapTarget
+                || string.IsNullOrEmpty(contractTargetLocationName))
+                return false;
+            if (GameManager.Instance == null)
+                return false;
+            if (GameManager.Instance.IsPlayerInside || GameManager.Instance.IsPlayerInsideDungeon)
+                return false;
+            // Prefer closer in-town building guidance when available.
+            if (hasModernBuildingTarget)
+                return false;
+            if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
+                return false;
+
+            ModernContractState match = FindActiveContractByTitle(modernPinTitle);
+            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
+                return false;
+            if (DynamicQuestDirector.IsContractObjectiveMet(match))
+                return false;
+
+            if (!DynamicQuestDirector.TryGetContractTargetWorldHint(match, out worldPos))
+                return false;
+
+            string bearing = DynamicQuestDirector.FormatContractBearingFromPlayer(match);
+            label = string.IsNullOrEmpty(bearing)
+                ? match.TargetLocationName
+                : (match.TargetLocationName + " (" + bearing + ")");
+            return true;
         }
 
         public void ShowOnMap()
         {
-            if (string.IsNullOrEmpty(destLocationName))
+            if (string.IsNullOrEmpty(destLocationName) && !hasContractMapTarget)
             {
                 DaggerfallUI.AddHUDText("No destination to show on map.");
                 return;
             }
 
+            string locName = hasContractMapTarget ? contractTargetLocationName : destLocationName;
+            string regionName = hasContractMapTarget ? contractTargetRegionName : destRegionName;
+            int regionIndex = hasContractMapTarget ? contractTargetRegionIndex : -1;
+            int mapId = hasContractMapTarget ? contractTargetMapId : 0;
+
+            OpenTravelMapFocused(regionIndex, regionName, mapId, locName);
+        }
+
+        /// <summary>Open Travel Map focused on a contract target site (region + location find).</summary>
+        public static void OpenTravelMapFocused(int regionIndex, string regionName, int mapId, string locationName)
+        {
+            if (string.IsNullOrEmpty(locationName))
+            {
+                DaggerfallUI.AddHUDText("No destination to show on map.");
+                return;
+            }
+
+            if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
+            {
+                DaggerfallUI.Instance.DfTravelMapWindow.GotoLocation(
+                    regionIndex, regionName ?? string.Empty, mapId, locationName);
+            }
+
             DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
-            DaggerfallUI.AddHUDText(string.Format("Find: {0}", destLocationName));
+            DaggerfallUI.AddHUDText(string.Format("Find: {0}", locationName));
+        }
+
+        /// <summary>Open Travel Map focused on an accepted/posted contract target.</summary>
+        public static void ShowContractOnTravelMap(ModernContractState contract)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+            {
+                DaggerfallUI.AddHUDText("No destination to show on map.");
+                return;
+            }
+
+            // Ensure the site is discovered so Travel Map Find can select it.
+            if (DynamicQuestDirector.Instance != null)
+                DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(contract);
+
+            string regionName = contract.OriginRegion;
+            if (string.IsNullOrEmpty(regionName)
+                && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+
+            OpenTravelMapFocused(
+                contract.TargetRegionIndex,
+                regionName,
+                contract.TargetMapId,
+                contract.TargetLocationName);
         }
     }
 }

@@ -377,8 +377,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
-            // Clipped scroll viewport — body/objective/status/paragraphs live here and use
+            // Clipped scroll viewport — body/objective/paragraphs live here and use
             // DFU RestrictedRenderArea (CustomParent) for pixel-edge scissor clipping.
+            // Status is pinned below the viewport so it is never half-clipped.
             detailViewportPanel = new Panel
             {
                 Position = new Vector2(DetailPadX, 44f),
@@ -400,9 +401,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailObjectiveLabel.WrapWords = true;
             ApplyDetailLabelClip(detailObjectiveLabel);
 
-            detailStatusLine = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 56), string.Empty, DoneSage, 0.72f);
+            // Pinned below the clipped scroll viewport so "Tracking: ..." is never half-sliced.
+            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.72f);
             detailStatusLine.MaxWidth = wrapW;
-            ApplyDetailLabelClip(detailStatusLine);
+            detailStatusLine.WrapText = true;
+            detailStatusLine.WrapWords = true;
 
             // Slim scrollbar track + proportional gold thumb on the right edge of the body box.
             detailScrollTrack = new Panel
@@ -645,7 +648,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             detailViewportTop = headerCursorY;
             float hintReserve = 10f;
-            detailViewportBottom = btnY - hintReserve - 2f;
+
+            // Measure pinned status first so the clipped viewport never slices it in half.
+            float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
+            float statusReserve = statusH > 0.5f ? statusH + 4f : 0f;
+
+            detailViewportBottom = btnY - hintReserve - statusReserve - 2f;
             float viewportH = Mathf.Max(12f, detailViewportBottom - detailViewportTop);
 
             if (detailViewportPanel != null)
@@ -671,6 +679,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Build paragraph labels ONCE (not every scroll tick).
             BuildDetailScrollLabels(wrapW, contentW);
             ApplyDetailScrollPositions(sectionGap, wrapW, contentW);
+
+            LayoutPinnedStatusLine(wrapW, contentW, statusH, btnY, hintReserve);
 
             if (detailScrollHintLabel != null)
             {
@@ -706,7 +716,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool hasBodySingle = false;
             bool hasObjective = false;
-            bool hasStatus = false;
 
             for (int i = 0; i < cachedDetailScrollItems.Count; i++)
             {
@@ -755,28 +764,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         ApplyDetailLabelClip(detailObjectiveLabel);
                     }
                 }
-                else if (item.Kind == ScrollItemKind.Status)
-                {
-                    hasStatus = true;
-                    if (detailStatusLine != null)
-                    {
-                        detailStatusLine.Text = item.Text;
-                        detailStatusLine.TextScale = 0.72f;
-                        detailStatusLine.MaxWidth = wrapW;
-                        detailStatusLine.WrapText = true;
-                        detailStatusLine.WrapWords = true;
-                        detailStatusLine.Size = new Vector2(contentW, item.Height);
-                        ApplyDetailLabelClip(detailStatusLine);
-                    }
-                }
             }
 
             if (detailBodyLabel != null && !hasBodySingle)
                 detailBodyLabel.Enabled = false;
             if (detailObjectiveLabel != null && !hasObjective)
                 detailObjectiveLabel.Enabled = false;
-            if (detailStatusLine != null && !hasStatus)
-                detailStatusLine.Enabled = false;
         }
 
         /// <summary>
@@ -824,12 +817,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailObjectiveLabel.Enabled = true;
                     detailObjectiveLabel.Position = new Vector2(0f, itemTop);
                     detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
-                }
-                else if (item.Kind == ScrollItemKind.Status && detailStatusLine != null)
-                {
-                    detailStatusLine.Enabled = true;
-                    detailStatusLine.Position = new Vector2(0f, itemTop);
-                    detailStatusLine.Size = new Vector2(contentW, item.Height);
                 }
 
                 contentCursorY += item.Height + sectionGap;
@@ -978,26 +965,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = objectiveText, Height = objH });
             }
 
+            // Status is pinned outside the clipped viewport — never part of scroll content.
+        }
+
+        float MeasurePinnedStatusHeight(int wrapW, float contentW)
+        {
             string statusText = currentDetailStatusText ?? string.Empty;
-            if (!string.IsNullOrEmpty(statusText))
+            if (string.IsNullOrEmpty(statusText) || detailStatusLine == null)
+                return 0f;
+
+            detailStatusLine.Text = statusText;
+            detailStatusLine.TextScale = 0.72f;
+            detailStatusLine.MaxWidth = wrapW;
+            detailStatusLine.WrapText = true;
+            detailStatusLine.WrapWords = true;
+            detailStatusLine.Size = new Vector2(contentW, 40f);
+            detailStatusLine.RefreshLayout();
+            return Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
+        }
+
+        void LayoutPinnedStatusLine(int wrapW, float contentW, float statusH, float btnY, float hintReserve)
+        {
+            if (detailStatusLine == null)
+                return;
+
+            string statusText = currentDetailStatusText ?? string.Empty;
+            if (string.IsNullOrEmpty(statusText) || statusH < 0.5f)
             {
-                float statusH;
-                if (detailStatusLine != null)
-                {
-                    detailStatusLine.Text = statusText;
-                    detailStatusLine.TextScale = 0.72f;
-                    detailStatusLine.MaxWidth = wrapW;
-                    detailStatusLine.WrapText = true;
-                    detailStatusLine.WrapWords = true;
-                    detailStatusLine.RefreshLayout();
-                    statusH = Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
-                }
-                else
-                {
-                    statusH = MeasureLabelHeight(statusText, wrapW, contentW, 0.72f, 10f) + 2f;
-                }
-                dest.Add(new ScrollItem { Kind = ScrollItemKind.Status, Text = statusText, Height = statusH });
+                detailStatusLine.Enabled = false;
+                return;
             }
+
+            // Sit cleanly between the clipped viewport and the scroll hint / action row.
+            float statusY = btnY - hintReserve - statusH;
+            if (detailViewportPanel != null)
+                statusY = Mathf.Max(statusY, detailViewportPanel.Position.y + detailViewportPanel.Size.y + 2f);
+
+            detailStatusLine.Enabled = true;
+            detailStatusLine.Text = statusText;
+            detailStatusLine.TextScale = 0.72f;
+            detailStatusLine.MaxWidth = wrapW;
+            detailStatusLine.WrapText = true;
+            detailStatusLine.WrapWords = true;
+            detailStatusLine.Position = new Vector2(DetailPadX, statusY);
+            detailStatusLine.Size = new Vector2(contentW, statusH);
+            detailStatusLine.RefreshLayout();
         }
 
         float MeasureLabelHeight(string text, int wrapW, float contentW, float scale, float minH)
@@ -2775,6 +2787,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 primaryActionBtn.Label.Text = "Return to " + TruncateTitle(originName);
                 primaryActionBtn.BackgroundColor = ChipIdle;
             }
+            else if (!string.IsNullOrEmpty(c.TargetLocationName))
+            {
+                // One-press Travel Map focus on the contract target site.
+                ModernContractState mapTarget = c;
+                SetPrimaryAction("Travel Map  [A]", () =>
+                {
+                    CloseWindow();
+                    QuestPinStore.ShowContractOnTravelMap(mapTarget);
+                });
+            }
 
             SetDetailTrackIdentity(0, null, c.Title);
             bool pinned = QuestPinStore.Instance != null
@@ -2889,9 +2911,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ? TrackedTitleGold
                     : (entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText);
                 b.Label.ShadowColor = Color.clear;
-                b.Label.HorizontalAlignment = HorizontalAlignment.Left;
-                // Leave room for the gold track bar + pip when this row is tracked.
-                b.LeftMargin = tracked ? 12 : 5;
+                // Do NOT use LeftMargin to clear the track bar — DFU shifts ALL children by LeftMargin,
+                // which stacked trackBar / trackPip / Label on top of each other.
+                b.LeftMargin = 0;
+                float labelX = tracked ? 12f : 5f;
+                b.Label.HorizontalAlignment = HorizontalAlignment.None;
+                b.Label.VerticalAlignment = VerticalAlignment.Middle;
+                b.Label.Position = new Vector2(labelX, 0f);
+                float labelMaxW = Mathf.Max(20f, b.Size.x - labelX - 4f);
+                b.Label.MaxWidth = (int)labelMaxW;
                 b.BackgroundColor = RowBg;
                 b.Outline.Enabled = false;
 
@@ -2908,7 +2936,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                     Panel trackPip = new Panel
                     {
-                        Position = new Vector2(TrackBarW + 2f, (innerH - TrackPipSize) * 0.5f),
+                        Position = new Vector2(4.5f, (innerH - TrackPipSize) * 0.5f),
                         Size = new Vector2(TrackPipSize, TrackPipSize),
                         BackgroundColor = TrackedGold,
                     };

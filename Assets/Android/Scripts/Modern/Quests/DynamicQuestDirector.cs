@@ -2663,15 +2663,228 @@ namespace DaggerfallWorkshop.Game
             if (contract == null)
                 return string.Empty;
             int target = GetContractKillTarget(contract);
-            string site = !string.IsNullOrEmpty(contract.TargetLocationName)
-                ? contract.TargetLocationName
-                : "a nearby dungeon";
+            string site = FormatContractSiteWithDirection(contract);
             string town = !string.IsNullOrEmpty(contract.OriginTown)
                 ? contract.OriginTown
                 : "town";
             return string.Format(
                 "Defeat {0} hostile foes at {1} (or in the wilds outside {2})",
                 target, site, town);
+        }
+
+        /// <summary>
+        /// Site name with real 8-way cardinal from origin town, e.g. "The Gathering of Evelyna (NW of Daggerfall)".
+        /// </summary>
+        public static string FormatContractSiteWithDirection(ModernContractState contract)
+        {
+            if (contract == null)
+                return "a nearby dungeon";
+            string site = !string.IsNullOrEmpty(contract.TargetLocationName)
+                ? contract.TargetLocationName
+                : "a nearby dungeon";
+            string relative = FormatContractCardinalFromOrigin(contract);
+            if (string.IsNullOrEmpty(relative))
+                return site;
+            return site + " (" + relative + ")";
+        }
+
+        /// <summary>
+        /// "NW of Daggerfall" from MapTable coords of OriginTown -> TargetLocationName. ASCII-only.
+        /// </summary>
+        public static string FormatContractCardinalFromOrigin(ModernContractState contract)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName)
+                || string.IsNullOrEmpty(contract.OriginTown))
+                return string.Empty;
+
+            DFPosition originPixel;
+            DFPosition targetPixel;
+            if (!TryGetContractOriginMapPixel(contract, out originPixel)
+                || !TryGetContractTargetMapPixel(contract, out targetPixel))
+                return string.Empty;
+
+            string cardinal = CardinalFromMapDelta(
+                targetPixel.X - originPixel.X,
+                originPixel.Y - targetPixel.Y);
+            if (string.IsNullOrEmpty(cardinal))
+                return string.Empty;
+            return cardinal + " of " + contract.OriginTown;
+        }
+
+        /// <summary>
+        /// Short 8-way bearing from the player's current map pixel toward the contract target ("NW").
+        /// </summary>
+        public static string FormatContractBearingFromPlayer(ModernContractState contract)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+                return string.Empty;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                return string.Empty;
+
+            DFPosition targetPixel;
+            if (!TryGetContractTargetMapPixel(contract, out targetPixel))
+                return string.Empty;
+
+            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            return CardinalFromMapDelta(
+                targetPixel.X - playerPixel.X,
+                playerPixel.Y - targetPixel.Y);
+        }
+
+        /// <summary>
+        /// Convert map-pixel east/north deltas into an ASCII 8-way cardinal (N, NE, E, SE, S, SW, W, NW).
+        /// </summary>
+        public static string CardinalFromMapDelta(int eastDelta, int northDelta)
+        {
+            if (eastDelta == 0 && northDelta == 0)
+                return string.Empty;
+
+            // 8-way from atan2(east, north) — 0 = N, 90 = E.
+            float angle = Mathf.Atan2(eastDelta, northDelta) * Mathf.Rad2Deg;
+            if (angle < 0f)
+                angle += 360f;
+
+            if (angle >= 337.5f || angle < 22.5f) return "N";
+            if (angle < 67.5f) return "NE";
+            if (angle < 112.5f) return "E";
+            if (angle < 157.5f) return "SE";
+            if (angle < 202.5f) return "S";
+            if (angle < 247.5f) return "SW";
+            if (angle < 292.5f) return "W";
+            return "NW";
+        }
+
+        public static bool TryGetContractTargetMapPixel(ModernContractState contract, out DFPosition mapPixel)
+        {
+            mapPixel = new DFPosition(0, 0);
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+                return false;
+
+            DFLocation location;
+            if (TryResolveContractTargetLocation(contract, out location))
+            {
+                mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                    (int)location.MapTableData.Longitude, location.MapTableData.Latitude);
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryGetContractOriginMapPixel(ModernContractState contract, out DFPosition mapPixel)
+        {
+            mapPixel = new DFPosition(0, 0);
+            if (contract == null || string.IsNullOrEmpty(contract.OriginTown))
+                return false;
+
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
+                    return false;
+
+                string regionName = contract.OriginRegion;
+                if (string.IsNullOrEmpty(regionName)
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+
+                DFLocation location;
+                if (!string.IsNullOrEmpty(regionName)
+                    && DaggerfallUnity.Instance.ContentReader.GetLocation(regionName, contract.OriginTown, out location))
+                {
+                    mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                        (int)location.MapTableData.Longitude, location.MapTableData.Latitude);
+                    return true;
+                }
+
+                // Fallback: search the target/current region index.
+                int regionIndex = contract.TargetRegionIndex;
+                if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                if (regionIndex < 0)
+                    return false;
+
+                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
+                if (region.MapNames == null || region.MapTable == null || region.MapNameLookup == null)
+                    return false;
+                if (!region.MapNameLookup.ContainsKey(contract.OriginTown))
+                    return false;
+                int idx = region.MapNameLookup[contract.OriginTown];
+                if (idx < 0 || idx >= region.MapTable.Length)
+                    return false;
+                mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                    (int)region.MapTable[idx].Longitude, region.MapTable[idx].Latitude);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool TryResolveContractTargetLocation(ModernContractState contract, out DFLocation location)
+        {
+            location = new DFLocation();
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+                return false;
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
+                    return false;
+
+                string regionName = contract.OriginRegion;
+                if (string.IsNullOrEmpty(regionName)
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+
+                if (!string.IsNullOrEmpty(regionName)
+                    && DaggerfallUnity.Instance.ContentReader.GetLocation(
+                        regionName, contract.TargetLocationName, out location))
+                    return true;
+
+                int regionIndex = contract.TargetRegionIndex;
+                if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                if (regionIndex < 0)
+                    return false;
+
+                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
+                if (region.MapNames == null || region.MapNameLookup == null)
+                    return false;
+                if (!region.MapNameLookup.ContainsKey(contract.TargetLocationName))
+                    return false;
+                int idx = region.MapNameLookup[contract.TargetLocationName];
+                return DaggerfallUnity.Instance.ContentReader.GetLocation(regionIndex, idx, out location);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Approximate Unity-world point in the direction of the contract target (for HUDCompass lerp).
+        /// </summary>
+        public static bool TryGetContractTargetWorldHint(ModernContractState contract, out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            if (contract == null || GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
+                return false;
+
+            DFPosition targetPixel;
+            if (!TryGetContractTargetMapPixel(contract, out targetPixel))
+                return false;
+            if (GameManager.Instance.PlayerGPS == null)
+                return false;
+
+            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            float east = targetPixel.X - playerPixel.X;
+            float north = playerPixel.Y - targetPixel.Y;
+            if (Mathf.Abs(east) < 0.01f && Mathf.Abs(north) < 0.01f)
+                return false;
+
+            Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+            // Unit-scale offset is enough for compass bearing; map Y grows south so north = -dY.
+            worldPos = playerPos + new Vector3(east, 0f, north);
+            return true;
         }
 
         public static bool IsPlayerAtTownSettlement()
@@ -2826,22 +3039,24 @@ namespace DaggerfallWorkshop.Game
                 return "Objective complete. Return to " + origin + " to turn in.";
             }
 
-            string hint = !string.IsNullOrEmpty(c.ObjectiveHint)
-                ? c.ObjectiveHint
-                : BuildContractObjectiveHint(c);
+            // Prefer a fresh directional hint so older ObjectiveHint text without cardinals stays current.
+            string hint = BuildContractObjectiveHint(c);
             if (string.IsNullOrEmpty(hint))
-                hint = "Complete the contract objective.";
+                hint = !string.IsNullOrEmpty(c.ObjectiveHint)
+                    ? c.ObjectiveHint
+                    : "Complete the contract objective.";
 
             if (!c.Accepted)
                 return "Objective: " + hint;
 
             int target = GetContractKillTarget(c);
             int current = Mathf.Min(GetContractKillProgress(c), target);
-            return "Objective: " + hint + " (" + current + " / " + target + ")";
+            return "Objective: " + hint + " - " + current + " / " + target;
         }
 
         /// <summary>
-        /// Compact HUD / pin body for a tracked contract — live progress, never stale template text.
+        /// Compact HUD / pin body for a tracked contract — live progress + direction, never stale.
+        /// Outdoors: "The Gathering of Evelyna (NW) - 0 / 4". Otherwise includes "NW of Town".
         /// </summary>
         public static string FormatContractLivePin(ModernContractState c)
         {
@@ -2857,7 +3072,25 @@ namespace DaggerfallWorkshop.Game
             string site = !string.IsNullOrEmpty(c.TargetLocationName)
                 ? c.TargetLocationName
                 : (!string.IsNullOrEmpty(c.Title) ? c.Title : "Contract");
-            return site + ": " + current + " / " + target;
+
+            string dirTag = string.Empty;
+            bool outdoors = GameManager.Instance != null
+                && !GameManager.Instance.IsPlayerInside
+                && !GameManager.Instance.IsPlayerInsideDungeon;
+            if (outdoors)
+            {
+                string bearing = FormatContractBearingFromPlayer(c);
+                if (!string.IsNullOrEmpty(bearing))
+                    dirTag = " (" + bearing + ")";
+            }
+            if (string.IsNullOrEmpty(dirTag))
+            {
+                string relative = FormatContractCardinalFromOrigin(c);
+                if (!string.IsNullOrEmpty(relative))
+                    dirTag = " (" + relative + ")";
+            }
+
+            return site + dirTag + " - " + current + " / " + target;
         }
 
         public static string FormatContractDueShort(ModernContractState c)
