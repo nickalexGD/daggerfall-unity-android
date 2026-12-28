@@ -413,6 +413,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 meta = string.IsNullOrEmpty(meta)
                     ? "Bonus: unique armor on turn-in"
                     : (meta + "  |  Bonus: unique armor on turn-in");
+            string venueLine = DynamicQuestDirector.FormatContractVenueLocationLine(c);
+            if (!string.IsNullOrEmpty(venueLine))
+                meta = string.IsNullOrEmpty(meta) ? venueLine : (meta + "  |  " + venueLine);
             if (detailMetaLabel != null)
                 detailMetaLabel.Text = SanitizeForPixelFont(meta);
 

@@ -13,6 +13,7 @@ using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.Utility;
+using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -2565,8 +2566,10 @@ namespace DaggerfallWorkshop.Game
             var pool = BuildContractPool(region);
             var list = new List<ModernContractState>(count);
             var used = new HashSet<int>();
-            // Prefer distinct target dungeons across the same board refresh.
+            // Prefer distinct target sites across the same board refresh.
             var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            // Track venue mix so every town board feels varied (not 100% dungeons).
+            int hideouts = 0, camps = 0, dungeons = 0;
             for (int n = 0; n < count && used.Count < pool.Count; n++)
             {
                 int idx = Random.Range(0, pool.Count);
@@ -2577,7 +2580,16 @@ namespace DaggerfallWorkshop.Game
                 ContractTemplate t = pool[idx];
                 ModernContractState contract = MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep,
                     townName, regionName, mapId);
-                AssignContractTargetDungeon(contract, usedTargets);
+                ContractVenueKind preferred = InferPreferredVenue(t);
+                // Soft balance: if one venue already dominates this board, nudge toward another.
+                preferred = BalanceVenuePick(preferred, hideouts, camps, dungeons, n, count);
+                AssignContractVenueTarget(contract, preferred, usedTargets);
+                if (contract.VenueKind == ContractVenueKind.TownHideout)
+                    hideouts++;
+                else if (contract.VenueKind == ContractVenueKind.WildernessCamp)
+                    camps++;
+                else
+                    dungeons++;
                 list.Add(contract);
             }
 
@@ -2593,23 +2605,500 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Ensure a contract has a real nearby target dungeon and reveal it on the Travel Map.
-        /// Safe for older saves that predate TargetLocationName.
+        /// Ensure a contract has a real venue target and reveal it on the Travel Map when applicable.
+        /// Safe for older saves that predate TargetLocationName / VenueKind.
         /// </summary>
         public void EnsureContractTargetAndDiscover(ModernContractState contract)
         {
             if (contract == null)
                 return;
-            AssignContractTargetDungeon(contract, null);
+            // Older saves: VenueKind defaults to Dungeon (0) — keep dungeon assignment path.
+            if (contract.VenueKind == ContractVenueKind.TownHideout
+                || contract.VenueKind == ContractVenueKind.WildernessCamp)
+                AssignContractVenueTarget(contract, contract.VenueKind, null);
+            else
+                AssignContractTargetDungeon(contract, null);
             DiscoverContractTarget(contract);
             if (ModernQuestStateStore.Instance != null)
                 ModernQuestStateStore.Instance.Save();
+        }
+
+        static ContractVenueKind InferPreferredVenue(ContractTemplate t)
+        {
+            string blob = ((t.Title ?? string.Empty) + " " + (t.Body ?? string.Empty) + " " + (t.Objective ?? string.Empty)).ToLowerInvariant();
+
+            // Undead / crypt / stronghold / monster-lair -> dungeon.
+            if (ContainsAny(blob, "crypt", "undead", "lich", "temple", "idol", "vault", "stronghold", "scuttler", "nest"))
+                return ContractVenueKind.Dungeon;
+
+            // Robbery / theft / armorer / assassin / smuggler -> hideout or camp.
+            if (ContainsAny(blob, "thief", "armorer", "ledger", "forged", "bookseller", "poison", "smuggler",
+                "assassin", "political", "magistrate", "debtor", "seal", "cellar", "floorboard"))
+                return Random.value < 0.55f ? ContractVenueKind.TownHideout : ContractVenueKind.WildernessCamp;
+
+            // Wildlife / road raider / patrol / beast / escort-threat -> wilderness camp.
+            if (ContainsAny(blob, "beast", "claw", "highway", "road", "caravan", "tide", "gate", "wild", "storm", "bandit"))
+                return ContractVenueKind.WildernessCamp;
+
+            // Fallback mix.
+            float roll = Random.value;
+            if (roll < 0.34f)
+                return ContractVenueKind.TownHideout;
+            if (roll < 0.67f)
+                return ContractVenueKind.WildernessCamp;
+            return ContractVenueKind.Dungeon;
+        }
+
+        static ContractVenueKind BalanceVenuePick(
+            ContractVenueKind preferred, int hideouts, int camps, int dungeons, int index, int total)
+        {
+            // First posting: keep preferred. Later: avoid a mono-venue board when possible.
+            if (index == 0 || total <= 1)
+                return preferred;
+
+            if (preferred == ContractVenueKind.Dungeon && dungeons > 0 && (hideouts == 0 || camps == 0))
+            {
+                if (hideouts == 0)
+                    return ContractVenueKind.TownHideout;
+                if (camps == 0)
+                    return ContractVenueKind.WildernessCamp;
+            }
+            if (preferred == ContractVenueKind.TownHideout && hideouts > 0 && camps == 0 && dungeons == 0)
+                return Random.value < 0.5f ? ContractVenueKind.WildernessCamp : ContractVenueKind.Dungeon;
+            if (preferred == ContractVenueKind.WildernessCamp && camps > 0 && hideouts == 0 && dungeons == 0)
+                return Random.value < 0.5f ? ContractVenueKind.TownHideout : ContractVenueKind.Dungeon;
+            return preferred;
+        }
+
+        static bool ContainsAny(string haystack, params string[] needles)
+        {
+            if (string.IsNullOrEmpty(haystack) || needles == null)
+                return false;
+            for (int i = 0; i < needles.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(needles[i]) && haystack.IndexOf(needles[i], System.StringComparison.Ordinal) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        void AssignContractVenueTarget(ModernContractState contract, ContractVenueKind venue, HashSet<string> usedTargets)
+        {
+            if (contract == null)
+                return;
+
+            contract.VenueKind = venue;
+            if (venue == ContractVenueKind.TownHideout)
+            {
+                if (contract.TargetBuildingKey == 0)
+                    AssignContractTargetHideout(contract, usedTargets);
+                contract.ObjectiveHint = BuildContractObjectiveHint(contract);
+                return;
+            }
+            if (venue == ContractVenueKind.WildernessCamp)
+            {
+                if (contract.TargetMapPixelX < 0 || contract.TargetMapPixelY < 0)
+                    AssignContractTargetWildernessCamp(contract, usedTargets);
+                contract.ObjectiveHint = BuildContractObjectiveHint(contract);
+                return;
+            }
+
+            AssignContractTargetDungeon(contract, usedTargets);
+        }
+
+        void AssignContractTargetHideout(ModernContractState contract, HashSet<string> usedTargets)
+        {
+            if (contract == null)
+                return;
+
+            contract.VenueKind = ContractVenueKind.TownHideout;
+            contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.TownHideout);
+
+            int buildingKey;
+            string buildingName;
+            if (TryPickTownHideoutBuilding(contract, usedTargets, out buildingKey, out buildingName))
+            {
+                contract.TargetBuildingKey = buildingKey;
+                contract.TargetBuildingName = buildingName;
+                contract.TargetLocationName = !string.IsNullOrEmpty(buildingName)
+                    ? buildingName
+                    : (!string.IsNullOrEmpty(contract.OriginTown) ? contract.OriginTown : "Residence");
+                contract.TargetMapId = contract.OriginMapId;
+                contract.TargetMapPixelX = -1;
+                contract.TargetMapPixelY = -1;
+                if (usedTargets != null && !string.IsNullOrEmpty(buildingName))
+                    usedTargets.Add("hideout:" + buildingKey);
+            }
+            else
+            {
+                // No suitable house — fall back to a wilderness camp so the board stays playable.
+                AssignContractTargetWildernessCamp(contract, usedTargets);
+            }
+        }
+
+        void AssignContractTargetWildernessCamp(ModernContractState contract, HashSet<string> usedTargets)
+        {
+            if (contract == null)
+                return;
+
+            contract.VenueKind = ContractVenueKind.WildernessCamp;
+            contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.WildernessCamp);
+            contract.TargetBuildingKey = 0;
+            contract.TargetBuildingName = string.Empty;
+
+            DFPosition originPixel;
+            if (!TryGetContractOriginMapPixel(contract, out originPixel))
+            {
+                try
+                {
+                    if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                        originPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                }
+                catch { /* GPS mid-transition */ }
+            }
+
+            DFPosition campPixel;
+            string cardinal;
+            if (TryPickWildernessCampPixel(originPixel, contract.ContractId, usedTargets, out campPixel, out cardinal))
+            {
+                contract.TargetMapPixelX = campPixel.X;
+                contract.TargetMapPixelY = campPixel.Y;
+                contract.TargetRegionIndex = ResolveRegionIndexNear(contract, campPixel);
+                ApplyDeterministicCampOffset(contract);
+                string town = !string.IsNullOrEmpty(contract.OriginTown) ? contract.OriginTown : "town";
+                string label = BuildCampDisplayName(contract.TargetFoeTheme, cardinal, town);
+                contract.TargetLocationName = label;
+                if (usedTargets != null)
+                    usedTargets.Add("camp:" + campPixel.X + "," + campPixel.Y);
+            }
+            else
+            {
+                // Sparse map — fall back to dungeon.
+                contract.VenueKind = ContractVenueKind.Dungeon;
+                AssignContractTargetDungeon(contract, usedTargets);
+            }
+        }
+
+        static string InferFoeTheme(ModernContractState contract, ContractVenueKind venue)
+        {
+            string blob = ((contract != null ? contract.Title : null) ?? string.Empty) + " "
+                + ((contract != null ? contract.Body : null) ?? string.Empty);
+            blob = blob.ToLowerInvariant();
+            if (ContainsAny(blob, "undead", "crypt", "lich", "idol"))
+                return "undead";
+            if (ContainsAny(blob, "beast", "claw", "scuttler", "pit", "spider", "creature"))
+                return "beasts";
+            if (ContainsAny(blob, "cult", "whisper", "mage", "storm", "idol"))
+                return "cultists";
+            if (ContainsAny(blob, "thief", "armorer", "ledger", "forged", "bookseller", "smuggler", "seal"))
+                return "thieves";
+            if (ContainsAny(blob, "highway", "road", "caravan", "bandit", "raider"))
+                return "raiders";
+            if (venue == ContractVenueKind.WildernessCamp && ContainsAny(blob, "beast", "gate", "tide"))
+                return "beasts";
+            return venue == ContractVenueKind.TownHideout ? "thieves" : "bandits";
+        }
+
+        static string BuildCampDisplayName(string theme, string cardinal, string town)
+        {
+            string dir = string.IsNullOrEmpty(cardinal) ? "near" : cardinal.ToLowerInvariant() + " of";
+            string t = theme != null ? theme.ToLowerInvariant() : "bandits";
+            if (t.Contains("beast"))
+                return "Beast Lair " + dir + " " + town;
+            if (t.Contains("cult"))
+                return "Cult Camp " + dir + " " + town;
+            if (t.Contains("raider"))
+                return "Raider Camp " + dir + " " + town;
+            if (t.Contains("thief"))
+                return "Thieves' Camp " + dir + " " + town;
+            return "Bandit Camp " + dir + " " + town;
+        }
+
+        static void ApplyDeterministicCampOffset(ModernContractState contract)
+        {
+            if (contract == null)
+                return;
+            int h = unchecked((contract.ContractId != null ? contract.ContractId.GetHashCode() : 0));
+            // Small deterministic offset within the pixel (~+/- 35m).
+            contract.TargetWorldOffsetX = ((h & 0xFF) / 255f - 0.5f) * 70f;
+            contract.TargetWorldOffsetZ = (((h >> 8) & 0xFF) / 255f - 0.5f) * 70f;
+        }
+
+        static int ResolveRegionIndexNear(ModernContractState contract, DFPosition pixel)
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.ContentReader != null
+                    && DaggerfallUnity.Instance.ContentReader.MapFileReader != null)
+                {
+                    int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(pixel.X, pixel.Y);
+                    int region = politic - 128;
+                    if (region >= 0)
+                        return region;
+                }
+            }
+            catch { /* politic lookup failed */ }
+            if (contract != null && contract.TargetRegionIndex >= 0)
+                return contract.TargetRegionIndex;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    return GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            }
+            catch { /* GPS mid-transition */ }
+            return 0;
+        }
+
+        static bool TryPickWildernessCampPixel(
+            DFPosition origin,
+            string contractId,
+            HashSet<string> usedTargets,
+            out DFPosition campPixel,
+            out string cardinal)
+        {
+            campPixel = origin;
+            cardinal = "east";
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null
+                    || DaggerfallUnity.Instance.ContentReader.MapFileReader == null)
+                    return false;
+
+                MapsFile maps = DaggerfallUnity.Instance.ContentReader.MapFileReader;
+                ContentReader reader = DaggerfallUnity.Instance.ContentReader;
+                int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) ^ 0x2c1b3);
+                System.Random rng = new System.Random(seed);
+
+                // Prefer 2-6 map pixels away in a clear cardinal direction.
+                int[] dists = { 3, 4, 2, 5, 6 };
+                int[][] dirs =
+                {
+                    new[] { 1, 0 }, new[] { -1, 0 }, new[] { 0, -1 }, new[] { 0, 1 },
+                    new[] { 1, -1 }, new[] { -1, -1 }, new[] { 1, 1 }, new[] { -1, 1 }
+                };
+                string[] dirNames = { "east", "west", "north", "south", "northeast", "northwest", "southeast", "southwest" };
+
+                int startDir = rng.Next(0, dirs.Length);
+                for (int d = 0; d < dists.Length; d++)
+                {
+                    int dist = dists[d];
+                    for (int i = 0; i < dirs.Length; i++)
+                    {
+                        int di = (startDir + i) % dirs.Length;
+                        int x = origin.X + dirs[di][0] * dist;
+                        int y = origin.Y + dirs[di][1] * dist;
+                        if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
+                            continue;
+
+                        int climate = maps.GetClimateIndex(x, y);
+                        if (climate == (int)MapsFile.Climates.Ocean)
+                            continue;
+
+                        ContentReader.MapSummary summary;
+                        if (reader.HasLocation(x, y, out summary))
+                        {
+                            DFRegion.LocationTypes lt = summary.LocationType;
+                            if (lt == DFRegion.LocationTypes.DungeonKeep
+                                || lt == DFRegion.LocationTypes.DungeonLabyrinth
+                                || lt == DFRegion.LocationTypes.DungeonRuin
+                                || lt == DFRegion.LocationTypes.Graveyard)
+                                continue;
+                            // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
+                            if (lt == DFRegion.LocationTypes.TownCity)
+                                continue;
+                        }
+
+                        string key = "camp:" + x + "," + y;
+                        if (usedTargets != null && usedTargets.Contains(key))
+                            continue;
+
+                        campPixel = new DFPosition(x, y);
+                        cardinal = dirNames[di];
+                        return true;
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: TryPickWildernessCampPixel failed — " + ex.Message);
+            }
+            return false;
+        }
+
+        static bool TryPickTownHideoutBuilding(
+            ModernContractState contract,
+            HashSet<string> usedTargets,
+            out int buildingKey,
+            out string buildingName)
+        {
+            buildingKey = 0;
+            buildingName = string.Empty;
+            try
+            {
+                // Prefer live BuildingDirectory when the player is already in the origin town.
+                if (GameManager.Instance != null
+                    && GameManager.Instance.StreamingWorld != null
+                    && GameManager.Instance.PlayerGPS != null
+                    && IsPlayerAtContractOrigin(contract))
+                {
+                    BuildingDirectory dir = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
+                    DaggerfallLocation loc = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+                    if (dir != null && loc != null
+                        && TryPickHouseFromDirectory(dir, loc, contract, usedTargets, out buildingKey, out buildingName))
+                        return true;
+                }
+
+                // Offline: load origin location exterior buildings.
+                DFLocation location;
+                if (!TryResolveOriginLocation(contract, out location) || !location.Loaded)
+                    return false;
+
+                DFBlock[] blocks = RMBLayout.GetLocationBuildingData(location);
+                if (blocks == null || blocks.Length == 0)
+                    return false;
+
+                int width = location.Exterior.ExteriorData.Width;
+                int height = location.Exterior.ExteriorData.Height;
+                var candidates = new List<BuildingSummary>(24);
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        int index = y * width + x;
+                        if (index < 0 || index >= blocks.Length)
+                            continue;
+                        BuildingSummary[] buildings = RMBLayout.GetBuildingData(blocks[index], x, y);
+                        if (buildings == null)
+                            continue;
+                        for (int i = 0; i < buildings.Length; i++)
+                        {
+                            if (IsHideoutBuildingType(buildings[i].BuildingType))
+                                candidates.Add(buildings[i]);
+                        }
+                    }
+                }
+                if (candidates.Count == 0)
+                    return false;
+
+                int seed = unchecked((contract.ContractId != null ? contract.ContractId.GetHashCode() : 0));
+                for (int n = 0; n < candidates.Count; n++)
+                {
+                    int idx = (seed + n * 17) % candidates.Count;
+                    if (idx < 0)
+                        idx = -idx;
+                    BuildingSummary pick = candidates[idx];
+                    string usedKey = "hideout:" + pick.buildingKey;
+                    if (usedTargets != null && usedTargets.Contains(usedKey))
+                        continue;
+                    buildingKey = pick.buildingKey;
+                    buildingName = BuildingNames.GetName(
+                        pick.NameSeed, pick.BuildingType, pick.FactionId,
+                        location.Name, location.RegionName);
+                    if (string.IsNullOrEmpty(buildingName))
+                        buildingName = "Residence";
+                    return true;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: TryPickTownHideoutBuilding failed — " + ex.Message);
+            }
+            return false;
+        }
+
+        static bool TryPickHouseFromDirectory(
+            BuildingDirectory dir,
+            DaggerfallLocation loc,
+            ModernContractState contract,
+            HashSet<string> usedTargets,
+            out int buildingKey,
+            out string buildingName)
+        {
+            buildingKey = 0;
+            buildingName = string.Empty;
+            DFLocation.BuildingTypes[] types =
+            {
+                DFLocation.BuildingTypes.House1, DFLocation.BuildingTypes.House2,
+                DFLocation.BuildingTypes.House3, DFLocation.BuildingTypes.House4,
+                DFLocation.BuildingTypes.House5, DFLocation.BuildingTypes.House6,
+                DFLocation.BuildingTypes.HouseForSale
+            };
+
+            var candidates = new List<BuildingSummary>(24);
+            for (int t = 0; t < types.Length; t++)
+            {
+                List<BuildingSummary> list = dir.GetBuildingsOfType(types[t]);
+                if (list == null)
+                    continue;
+                for (int i = 0; i < list.Count; i++)
+                    candidates.Add(list[i]);
+            }
+            if (candidates.Count == 0)
+                return false;
+
+            string locName = loc.Summary.LocationName;
+            string regionName = contract.OriginRegion;
+            int seed = unchecked((contract.ContractId != null ? contract.ContractId.GetHashCode() : 0));
+            for (int n = 0; n < candidates.Count; n++)
+            {
+                int idx = (seed + n * 13) % candidates.Count;
+                if (idx < 0)
+                    idx = -idx;
+                BuildingSummary pick = candidates[idx];
+                string usedKey = "hideout:" + pick.buildingKey;
+                if (usedTargets != null && usedTargets.Contains(usedKey))
+                    continue;
+                buildingKey = pick.buildingKey;
+                buildingName = BuildingNames.GetName(
+                    pick.NameSeed, pick.BuildingType, pick.FactionId, locName, regionName);
+                if (string.IsNullOrEmpty(buildingName))
+                    buildingName = "Residence";
+                return true;
+            }
+            return false;
+        }
+
+        static bool IsHideoutBuildingType(DFLocation.BuildingTypes type)
+        {
+            return type == DFLocation.BuildingTypes.House1
+                || type == DFLocation.BuildingTypes.House2
+                || type == DFLocation.BuildingTypes.House3
+                || type == DFLocation.BuildingTypes.House4
+                || type == DFLocation.BuildingTypes.House5
+                || type == DFLocation.BuildingTypes.House6
+                || type == DFLocation.BuildingTypes.HouseForSale;
+        }
+
+        static bool TryResolveOriginLocation(ModernContractState contract, out DFLocation location)
+        {
+            location = new DFLocation();
+            if (contract == null || DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
+                return false;
+            try
+            {
+                string regionName = contract.OriginRegion;
+                string town = contract.OriginTown;
+                if (!string.IsNullOrEmpty(regionName) && !string.IsNullOrEmpty(town)
+                    && DaggerfallUnity.Instance.ContentReader.GetLocation(regionName, town, out location))
+                    return true;
+            }
+            catch { /* location lookup failed */ }
+            return false;
         }
 
         void AssignContractTargetDungeon(ModernContractState contract, HashSet<string> usedTargets)
         {
             if (contract == null)
                 return;
+
+            contract.VenueKind = ContractVenueKind.Dungeon;
+            contract.TargetBuildingKey = 0;
+            contract.TargetBuildingName = string.Empty;
+            contract.TargetMapPixelX = -1;
+            contract.TargetMapPixelY = -1;
+            if (string.IsNullOrEmpty(contract.TargetFoeTheme))
+                contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.Dungeon);
+
             if (!string.IsNullOrEmpty(contract.TargetLocationName))
             {
                 // Keep objective text in sync with the assigned site (older saves / stale templates).
@@ -2813,7 +3302,35 @@ namespace DaggerfallWorkshop.Game
 
         static void DiscoverContractTarget(ModernContractState contract)
         {
-            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+            if (contract == null)
+                return;
+            // Wilderness camps are open map pixels — nothing to DiscoverLocation.
+            if (contract.VenueKind == ContractVenueKind.WildernessCamp)
+                return;
+            // Town hideouts: discover the origin town (and building when possible).
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+            {
+                try
+                {
+                    if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                        return;
+                    string regionName = contract.OriginRegion;
+                    if (string.IsNullOrEmpty(regionName))
+                        regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                    if (!string.IsNullOrEmpty(regionName) && !string.IsNullOrEmpty(contract.OriginTown))
+                        GameManager.Instance.PlayerGPS.DiscoverLocation(regionName, contract.OriginTown);
+                    if (contract.TargetBuildingKey != 0
+                        && IsPlayerAtContractOrigin(contract))
+                        GameManager.Instance.PlayerGPS.DiscoverBuilding(contract.TargetBuildingKey);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning("DynamicQuestDirector: hideout Discover failed — " + ex.Message);
+                }
+                return;
+            }
+
+            if (string.IsNullOrEmpty(contract.TargetLocationName))
                 return;
             try
             {
@@ -2837,13 +3354,33 @@ namespace DaggerfallWorkshop.Game
             if (contract == null)
                 return string.Empty;
             int target = GetContractKillTarget(contract);
-            string site = FormatContractSiteWithDirection(contract);
             string town = !string.IsNullOrEmpty(contract.OriginTown)
                 ? contract.OriginTown
                 : "town";
+
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+            {
+                string building = !string.IsNullOrEmpty(contract.TargetBuildingName)
+                    ? contract.TargetBuildingName
+                    : "the marked residence";
+                return string.Format(
+                    "Raid {0} in {1}: defeat {2} foes, then return to turn in",
+                    building, town, target);
+            }
+            if (contract.VenueKind == ContractVenueKind.WildernessCamp)
+            {
+                string site = !string.IsNullOrEmpty(contract.TargetLocationName)
+                    ? contract.TargetLocationName
+                    : "the open camp";
+                return string.Format(
+                    "Clear {0}: defeat {1} foes, then return to {2}",
+                    site, target, town);
+            }
+
+            string dungeon = FormatContractSiteWithDirection(contract);
             return string.Format(
                 "Defeat {0} hostile foes inside {1}, then return to {2}",
-                target, site, town);
+                target, dungeon, town);
         }
 
         /// <summary>
@@ -2867,8 +3404,13 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public static string FormatContractCardinalFromOrigin(ModernContractState contract)
         {
-            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName)
-                || string.IsNullOrEmpty(contract.OriginTown))
+            if (contract == null || string.IsNullOrEmpty(contract.OriginTown))
+                return string.Empty;
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+                return string.Empty;
+            if (string.IsNullOrEmpty(contract.TargetLocationName)
+                && !(contract.VenueKind == ContractVenueKind.WildernessCamp
+                    && contract.TargetMapPixelX >= 0))
                 return string.Empty;
 
             DFPosition originPixel;
@@ -3112,7 +3654,26 @@ namespace DaggerfallWorkshop.Game
         public static bool TryGetContractTargetMapPixel(ModernContractState contract, out DFPosition mapPixel)
         {
             mapPixel = new DFPosition(0, 0);
-            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+            if (contract == null)
+                return false;
+
+            // Wilderness camps store the pixel directly — zero MAPS.BSA.
+            if (contract.VenueKind == ContractVenueKind.WildernessCamp
+                && contract.TargetMapPixelX >= 0 && contract.TargetMapPixelY >= 0)
+            {
+                string campKey = "campxy|" + contract.TargetMapPixelX + "|" + contract.TargetMapPixelY;
+                if (TryGetCachedMapPixel(campKey, out mapPixel))
+                    return true;
+                mapPixel = new DFPosition(contract.TargetMapPixelX, contract.TargetMapPixelY);
+                CacheMapPixel(campKey, mapPixel);
+                return true;
+            }
+
+            // Town hideouts navigate to the origin town pixel when away from town.
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+                return TryGetContractOriginMapPixel(contract, out mapPixel);
+
+            if (string.IsNullOrEmpty(contract.TargetLocationName))
                 return false;
 
             string regionName = contract.OriginRegion;
@@ -3454,6 +4015,25 @@ namespace DaggerfallWorkshop.Game
         {
             if (c == null)
                 return 3;
+
+            // Venue-tailored kill counts (hideout / camp). Dungeon keeps classic type scaling.
+            if (c.VenueKind == ContractVenueKind.TownHideout)
+            {
+                // 2-3 foes — snappy indoor raid. Prefer investigate=2, others=3.
+                if (c.Type == "investigate")
+                    return 2;
+                return 3;
+            }
+            if (c.VenueKind == ContractVenueKind.WildernessCamp)
+            {
+                // 3-5 foes — open-air skirmish.
+                if (c.Type == "investigate")
+                    return 3;
+                if (c.Type == "hunt")
+                    return 5;
+                return 4;
+            }
+
             if (c.Type == "hunt")
                 return 6;
             if (c.Type == "investigate")
@@ -3461,6 +4041,27 @@ namespace DaggerfallWorkshop.Game
             if (c.Type == "bounty")
                 return 4;
             return 3;
+        }
+
+        /// <summary>ASCII venue location line for board / chronicle detail.</summary>
+        public static string FormatContractVenueLocationLine(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+            if (c.VenueKind == ContractVenueKind.TownHideout)
+            {
+                string building = !string.IsNullOrEmpty(c.TargetBuildingName)
+                    ? c.TargetBuildingName
+                    : (!string.IsNullOrEmpty(c.TargetLocationName) ? c.TargetLocationName : "Residence");
+                return "Location: " + building + " (In Town)";
+            }
+            if (c.VenueKind == ContractVenueKind.WildernessCamp)
+            {
+                string site = !string.IsNullOrEmpty(c.TargetLocationName) ? c.TargetLocationName : "Open Camp";
+                return "Location: " + site + " (Open Camp)";
+            }
+            string dungeon = !string.IsNullOrEmpty(c.TargetLocationName) ? c.TargetLocationName : "a nearby dungeon";
+            return "Location: " + dungeon + " (Dungeon)";
         }
 
         public static int GetContractKillProgress(ModernContractState c)
@@ -3567,7 +4168,39 @@ namespace DaggerfallWorkshop.Game
 
             int target = GetContractKillTarget(c);
             int current = Mathf.Min(GetContractKillProgress(c), target);
-            string site = !string.IsNullOrEmpty(c.TargetLocationName)
+
+            // Town hideout: "Raid <Building> (k/t)" (+ "In <OriginTown>" when away).
+            if (c.VenueKind == ContractVenueKind.TownHideout)
+            {
+                string building = !string.IsNullOrEmpty(c.TargetBuildingName)
+                    ? c.TargetBuildingName
+                    : (!string.IsNullOrEmpty(c.TargetLocationName) ? c.TargetLocationName : "Residence");
+                string line = "Raid " + building + " (" + current + "/" + target + ")";
+                if (!IsPlayerAtContractOrigin(c) && !string.IsNullOrEmpty(c.OriginTown))
+                    line += "\nIn " + c.OriginTown;
+                return line;
+            }
+
+            // Wilderness camp: "Clear <Camp> (k/t)" + travel cue outdoors.
+            if (c.VenueKind == ContractVenueKind.WildernessCamp)
+            {
+                string site = !string.IsNullOrEmpty(c.TargetLocationName)
+                    ? c.TargetLocationName
+                    : "Open Camp";
+                string line = "Clear " + site + " (" + current + "/" + target + ")";
+                bool outdoorsCamp = GameManager.Instance != null
+                    && !GameManager.Instance.IsPlayerInside
+                    && !GameManager.Instance.IsPlayerInsideDungeon;
+                if (outdoorsCamp)
+                {
+                    string travel = FormatContractTravelTimeFromPlayer(c);
+                    if (!string.IsNullOrEmpty(travel))
+                        line += "\n" + travel;
+                }
+                return line;
+            }
+
+            string dungeonSite = !string.IsNullOrEmpty(c.TargetLocationName)
                 ? c.TargetLocationName
                 : (!string.IsNullOrEmpty(c.Title) ? c.Title : "Contract");
 
@@ -3594,7 +4227,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             // No leading hyphen — wraps cleanly as "Site (NW) (1/6)" instead of "- 1 / 6".
-            return site + dirTag + " (" + current + "/" + target + ")";
+            return dungeonSite + dirTag + " (" + current + "/" + target + ")";
         }
 
         /// <summary>Travel-time hint from the player to the contract origin town (on foot).</summary>
@@ -3659,10 +4292,11 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Credit dungeon kills to matching accepted contracts and refresh HUD.
-        /// Only kills inside each contract's own target dungeon increment progress.
+        /// Credit kills to matching accepted contracts and refresh HUD.
+        /// Dungeon: only kills inside the contract's target dungeon.
+        /// Hideout / camp: only foes tagged with <see cref="ModernContractTargetTag"/> for that contract.
         /// </summary>
-        void NotifyContractKillProgress()
+        void NotifyContractKillProgress(string taggedContractId = null)
         {
             if (ModernQuestStateStore.Instance == null)
                 return;
@@ -3694,7 +4328,23 @@ namespace DaggerfallWorkshop.Game
                 ModernContractState c = accepted[i];
                 if (c == null || c.Completed || !c.Accepted)
                     continue;
-                if (!IsPlayerInContractTargetDungeon(c))
+
+                bool credit = false;
+                if (c.VenueKind == ContractVenueKind.TownHideout
+                    || c.VenueKind == ContractVenueKind.WildernessCamp)
+                {
+                    // Exact tag match — works for hideout raids and open camps.
+                    if (!string.IsNullOrEmpty(taggedContractId)
+                        && string.Equals(c.ContractId, taggedContractId, System.StringComparison.Ordinal))
+                        credit = true;
+                }
+                else
+                {
+                    // Dungeon-only matching (legacy + VenueKind.Dungeon).
+                    credit = IsPlayerInContractTargetDungeon(c);
+                }
+
+                if (!credit)
                     continue;
 
                 c.KillsCompleted++;
@@ -3906,6 +4556,12 @@ namespace DaggerfallWorkshop.Game
                 IssuedAtGameSeconds = issued,
                 DeadlineGameSeconds = issued + weekSeconds,
                 IssuedAtRealtime = Time.unscaledTime,
+                VenueKind = ContractVenueKind.Dungeon,
+                TargetBuildingKey = 0,
+                TargetBuildingName = string.Empty,
+                TargetMapPixelX = -1,
+                TargetMapPixelY = -1,
+                TargetFoeTheme = string.Empty,
             };
         }
 
@@ -4046,8 +4702,16 @@ namespace DaggerfallWorkshop.Game
             }
 
             EvaluateStageObjectives();
-            // Contract kill progress (player-attributed only) + live HUD refresh.
-            NotifyContractKillProgress();
+
+            // Hideout / camp: exact ModernContractTargetTag match. Dungeon: location match.
+            string taggedId = null;
+            ModernContractTargetTag tag = death != null
+                ? death.GetComponent<ModernContractTargetTag>()
+                : null;
+            if (tag != null && !string.IsNullOrEmpty(tag.ContractId))
+                taggedId = tag.ContractId;
+
+            NotifyContractKillProgress(taggedId);
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
         }
