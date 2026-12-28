@@ -2891,6 +2891,7 @@ namespace DaggerfallWorkshop.Game
 
                 MapsFile maps = DaggerfallUnity.Instance.ContentReader.MapFileReader;
                 ContentReader reader = DaggerfallUnity.Instance.ContentReader;
+                WoodsFile woods = DaggerfallUnity.Instance.ContentReader.WoodsFileReader;
                 int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) ^ 0x2c1b3);
                 System.Random rng = new System.Random(seed);
 
@@ -2903,51 +2904,113 @@ namespace DaggerfallWorkshop.Game
                 };
                 string[] dirNames = { "east", "west", "north", "south", "northeast", "northwest", "southeast", "southwest" };
 
+                // Pass 0: inland dry land (no ocean climate / low height / ocean neighbors).
+                // Pass 1: any dry land pixel (still never Ocean / submerged height).
+                DFPosition fallbackPixel = origin;
+                string fallbackCardinal = "east";
+                bool haveFallback = false;
+
                 int startDir = rng.Next(0, dirs.Length);
-                for (int d = 0; d < dists.Length; d++)
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    int dist = dists[d];
-                    for (int i = 0; i < dirs.Length; i++)
+                    for (int d = 0; d < dists.Length; d++)
                     {
-                        int di = (startDir + i) % dirs.Length;
-                        int x = origin.X + dirs[di][0] * dist;
-                        int y = origin.Y + dirs[di][1] * dist;
-                        if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
-                            continue;
-
-                        int climate = maps.GetClimateIndex(x, y);
-                        if (climate == (int)MapsFile.Climates.Ocean)
-                            continue;
-
-                        ContentReader.MapSummary summary;
-                        if (reader.HasLocation(x, y, out summary))
+                        int dist = dists[d];
+                        for (int i = 0; i < dirs.Length; i++)
                         {
-                            DFRegion.LocationTypes lt = summary.LocationType;
-                            if (lt == DFRegion.LocationTypes.DungeonKeep
-                                || lt == DFRegion.LocationTypes.DungeonLabyrinth
-                                || lt == DFRegion.LocationTypes.DungeonRuin
-                                || lt == DFRegion.LocationTypes.Graveyard)
+                            int di = (startDir + i) % dirs.Length;
+                            int x = origin.X + dirs[di][0] * dist;
+                            int y = origin.Y + dirs[di][1] * dist;
+                            if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
                                 continue;
-                            // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
-                            if (lt == DFRegion.LocationTypes.TownCity)
+
+                            if (!IsDryCampMapPixel(maps, woods, x, y))
                                 continue;
+
+                            ContentReader.MapSummary summary;
+                            if (reader.HasLocation(x, y, out summary))
+                            {
+                                DFRegion.LocationTypes lt = summary.LocationType;
+                                if (lt == DFRegion.LocationTypes.DungeonKeep
+                                    || lt == DFRegion.LocationTypes.DungeonLabyrinth
+                                    || lt == DFRegion.LocationTypes.DungeonRuin
+                                    || lt == DFRegion.LocationTypes.Graveyard)
+                                    continue;
+                                // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
+                                if (lt == DFRegion.LocationTypes.TownCity)
+                                    continue;
+                            }
+
+                            string key = "camp:" + x + "," + y;
+                            if (usedTargets != null && usedTargets.Contains(key))
+                                continue;
+
+                            bool inland = IsInlandFromOcean(maps, woods, x, y);
+                            if (pass == 0 && !inland)
+                            {
+                                if (!haveFallback)
+                                {
+                                    fallbackPixel = new DFPosition(x, y);
+                                    fallbackCardinal = dirNames[di];
+                                    haveFallback = true;
+                                }
+                                continue;
+                            }
+
+                            campPixel = new DFPosition(x, y);
+                            cardinal = dirNames[di];
+                            return true;
                         }
+                    }
 
-                        string key = "camp:" + x + "," + y;
-                        if (usedTargets != null && usedTargets.Contains(key))
-                            continue;
-
-                        campPixel = new DFPosition(x, y);
-                        cardinal = dirNames[di];
+                    // After inland pass fails, accept the best dry coastal-adjacent fallback.
+                    if (pass == 0 && haveFallback)
+                    {
+                        campPixel = fallbackPixel;
+                        cardinal = fallbackCardinal;
                         return true;
                     }
                 }
             }
             catch (System.Exception ex)
             {
-                Debug.LogWarning("DynamicQuestDirector: TryPickWildernessCampPixel failed — " + ex.Message);
+                Debug.LogWarning("DynamicQuestDirector: TryPickWildernessCampPixel failed - " + ex.Message);
             }
             return false;
+        }
+
+        /// <summary>
+        /// Reject Ocean climate and low WOODS.WDB height samples that sit at/under sea level.
+        /// Classic ocean cells are height 0; keep a small margin so shoreline flats stay dry.
+        /// </summary>
+        static bool IsDryCampMapPixel(MapsFile maps, WoodsFile woods, int x, int y)
+        {
+            if (maps == null)
+                return false;
+            int climate = maps.GetClimateIndex(x, y);
+            if (climate == (int)MapsFile.Climates.Ocean)
+                return false;
+            if (woods != null)
+            {
+                // Height 0 = ocean; 1-2 is often flooded beach that still puts camps in water.
+                byte height = woods.GetHeightMapValue(x, y);
+                if (height <= 2)
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Prefer pixels whose orthogonal neighbors are also dry land (at least 1 pixel inland).
+        /// </summary>
+        static bool IsInlandFromOcean(MapsFile maps, WoodsFile woods, int x, int y)
+        {
+            if (!IsDryCampMapPixel(maps, woods, x, y))
+                return false;
+            return IsDryCampMapPixel(maps, woods, x + 1, y)
+                && IsDryCampMapPixel(maps, woods, x - 1, y)
+                && IsDryCampMapPixel(maps, woods, x, y + 1)
+                && IsDryCampMapPixel(maps, woods, x, y - 1);
         }
 
         static bool TryPickTownHideoutBuilding(
