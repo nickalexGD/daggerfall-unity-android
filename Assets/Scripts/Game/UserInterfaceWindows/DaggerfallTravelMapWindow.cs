@@ -208,6 +208,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         DFPosition cachedTravelContractPixel;
         bool hasCachedTravelContractPixel;
         bool cachedTravelContractObjectiveMet;
+        bool cachedTravelContractAtOrigin;
         int cachedTravelMarkerRegion = int.MinValue;
         string lastYouMarkerText = string.Empty;
         string lastContractMarkerText = string.Empty;
@@ -492,6 +493,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             cachedTravelContractPixel = new DFPosition(0, 0);
             hasCachedTravelContractPixel = false;
             cachedTravelContractObjectiveMet = false;
+            cachedTravelContractAtOrigin = false;
             cachedTravelMarkerRegion = int.MinValue;
         }
 
@@ -1581,10 +1583,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                 }
 
-                // Tracked contract gold marker — cached target pixel for this Travel Map session.
+                // Tracked contract gold marker — dungeon target, or origin town when ready to turn in.
+                // Hidden once the player is already at the origin town (ready to turn in here).
                 EnsureTravelContractMarkerCache();
+                bool showTurnInMarker = cachedTravelContractObjectiveMet && !cachedTravelContractAtOrigin;
+                bool showDungeonMarker = !cachedTravelContractObjectiveMet;
                 if (hasCachedTravelContractPixel
-                    && !cachedTravelContractObjectiveMet
+                    && (showDungeonMarker || showTurnInMarker)
                     && !string.IsNullOrEmpty(cachedTravelContractLocation))
                 {
                     DFPosition targetPixel = cachedTravelContractPixel;
@@ -1605,10 +1610,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             string nextLabel = string.Empty;
                             if (labelOk)
                             {
-                                string name = cachedTravelContractLocation;
-                                if (name.Length > 14)
-                                    name = name.Substring(0, 12) + "..";
-                                nextLabel = name;
+                                if (showTurnInMarker)
+                                {
+                                    // ASCII-only turn-in legend (no Unicode arrows / ellipses).
+                                    string town = cachedTravelContractLocation;
+                                    nextLabel = town.Length <= 12 ? ("Turn in " + town) : ("Turn in");
+                                }
+                                else
+                                {
+                                    string name = cachedTravelContractLocation;
+                                    if (name.Length > 14)
+                                        name = name.Substring(0, 14);
+                                    nextLabel = name;
+                                }
                                 contractMarkerLabel.Position = new Vector2(cPos.x - 10f, cPos.y + cSize * 0.55f + 1f);
                             }
                             if (!string.Equals(lastContractMarkerText, nextLabel, StringComparison.Ordinal))
@@ -1644,7 +1658,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            // Prefer the pin store's already-resolved target pixel (zero MAPS.BSA).
+            // Prefer the pin store's already-resolved guidance pixel (dungeon or origin -- zero MAPS.BSA).
             DFPosition pinPixel;
             string pinLocation;
             int pinRegionIndex;
@@ -1652,10 +1666,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 string pinTitle, pinBody;
                 QuestPinStore.Instance.TryGetPinnedText(out pinTitle, out pinBody);
+                bool pinObjectiveMet;
+                bool pinAtOrigin;
+                QuestPinStore.Instance.TryGetCachedContractTurnInState(out pinObjectiveMet, out pinAtOrigin);
+
                 bool samePin = hasCachedTravelContractPixel
                     && string.Equals(cachedTravelContractLocation, pinLocation, StringComparison.Ordinal)
                     && cachedTravelContractRegionIndex == pinRegionIndex
                     && string.Equals(cachedTravelContractTitle, pinTitle ?? string.Empty, StringComparison.Ordinal)
+                    && cachedTravelContractObjectiveMet == pinObjectiveMet
+                    && cachedTravelContractAtOrigin == pinAtOrigin
                     && cachedTravelMarkerRegion == selectedRegion;
 
                 if (!samePin)
@@ -1669,15 +1689,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     cachedTravelContractId = string.Empty;
                 }
 
-                // Always refresh objective-met (kills can complete while the map is open).
-                cachedTravelContractObjectiveMet = false;
+                cachedTravelContractObjectiveMet = pinObjectiveMet;
+                cachedTravelContractAtOrigin = pinAtOrigin;
                 if (ModernQuestStateStore.Instance != null && !string.IsNullOrEmpty(pinTitle))
                 {
                     ModernContractState tracked = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(pinTitle);
                     if (tracked != null)
                     {
                         cachedTravelContractId = tracked.ContractId ?? string.Empty;
+                        // Live refresh while map is open (player may walk into origin).
                         cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(tracked);
+                        cachedTravelContractAtOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(tracked);
                     }
                 }
                 return;
@@ -1698,7 +1720,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             ModernContractState match = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(title);
-            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
+            if (match == null)
+            {
+                InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+            bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(match);
+            string guidanceName = objectiveMet
+                ? (match.OriginTown ?? string.Empty)
+                : (match.TargetLocationName ?? string.Empty);
+            if (string.IsNullOrEmpty(guidanceName))
             {
                 InvalidateTravelContractMarkerCache();
                 return;
@@ -1706,16 +1739,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             bool unchanged = hasCachedTravelContractPixel
                 && string.Equals(cachedTravelContractId, match.ContractId ?? string.Empty, StringComparison.Ordinal)
-                && string.Equals(cachedTravelContractLocation, match.TargetLocationName, StringComparison.Ordinal)
+                && string.Equals(cachedTravelContractLocation, guidanceName, StringComparison.Ordinal)
+                && cachedTravelContractObjectiveMet == objectiveMet
+                && cachedTravelContractAtOrigin == atOrigin
                 && cachedTravelMarkerRegion == selectedRegion;
             if (unchanged)
             {
-                cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+                cachedTravelContractObjectiveMet = objectiveMet;
+                cachedTravelContractAtOrigin = atOrigin;
                 return;
             }
 
             DFPosition targetPixel;
-            if (!DynamicQuestDirector.TryGetContractTargetMapPixel(match, out targetPixel))
+            bool resolved = objectiveMet
+                ? DynamicQuestDirector.TryGetContractOriginMapPixel(match, out targetPixel)
+                : DynamicQuestDirector.TryGetContractTargetMapPixel(match, out targetPixel);
+            if (!resolved)
             {
                 InvalidateTravelContractMarkerCache();
                 return;
@@ -1723,11 +1762,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             cachedTravelContractId = match.ContractId ?? string.Empty;
             cachedTravelContractTitle = match.Title ?? title;
-            cachedTravelContractLocation = match.TargetLocationName;
-            cachedTravelContractRegionIndex = match.TargetRegionIndex;
+            cachedTravelContractLocation = guidanceName;
+            cachedTravelContractRegionIndex = objectiveMet ? -1 : match.TargetRegionIndex;
             cachedTravelContractPixel = targetPixel;
             hasCachedTravelContractPixel = true;
-            cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+            cachedTravelContractObjectiveMet = objectiveMet;
+            cachedTravelContractAtOrigin = atOrigin;
             cachedTravelMarkerRegion = selectedRegion;
         }
 

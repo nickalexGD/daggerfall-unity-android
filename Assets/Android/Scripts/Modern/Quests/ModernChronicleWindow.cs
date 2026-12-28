@@ -2774,9 +2774,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernContractState captured = c;
                 SetPrimaryAction("Turn In  [A]", () =>
                 {
-                    if (DynamicQuestDirector.Instance != null)
-                        DynamicQuestDirector.Instance.TurnInContract(captured, false);
-                    inlineStatus = "Turned in: " + captured.Title;
+                    DynamicQuestDirector.ContractTurnInPayout payout;
+                    if (DynamicQuestDirector.Instance == null
+                        || !DynamicQuestDirector.Instance.TurnInContract(captured, false, out payout))
+                    {
+                        inlineStatus = "Not ready to turn in.";
+                        if (detailStatusLine != null)
+                            detailStatusLine.Text = inlineStatus;
+                        return;
+                    }
+                    // Banner in the open journal; HUD toast already fired from TurnInContract.
+                    inlineStatus = payout.Confirmation;
+                    if (detailStatusLine != null)
+                        detailStatusLine.Text = inlineStatus;
                     RebuildTab();
                 });
             }
@@ -2784,7 +2794,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 primaryAction = null;
                 primaryActionBtn.Enabled = false;
-                primaryActionBtn.Label.Text = "Return to " + TruncateTitle(originName);
+                // Keep the full town name when it fits the button; no forced "..." trim.
+                string returnLabel = "Return to " + originName;
+                if (returnLabel.Length > 42)
+                    returnLabel = "Return to town";
+                primaryActionBtn.Label.Text = returnLabel;
                 primaryActionBtn.BackgroundColor = ChipIdle;
             }
             else if (!string.IsNullOrEmpty(c.TargetLocationName))
