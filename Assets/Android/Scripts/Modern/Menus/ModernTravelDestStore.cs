@@ -16,6 +16,12 @@ namespace DaggerfallWorkshop.Game
         public int MapId;
         /// <summary>Quest display name when sourced from an active quest site (Quests tab).</summary>
         public string QuestTitle;
+        /// <summary>True when this is a WildernessCamp map-pixel destination (no MAPS.BSA location).</summary>
+        public bool IsCampPixel;
+        /// <summary>Wilderness camp map pixel X; -1 when unused.</summary>
+        public int MapPixelX = -1;
+        /// <summary>Wilderness camp map pixel Y; -1 when unused.</summary>
+        public int MapPixelY = -1;
     }
 
     [Serializable]

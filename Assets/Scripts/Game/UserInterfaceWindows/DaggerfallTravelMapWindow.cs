@@ -201,14 +201,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color SwatchDungeons = new Color(215f / 255f, 119f / 255f, 39f / 255f, 1f);
         static readonly Color ChipLabelOn = new Color(0.92f, 0.90f, 0.82f, 1f);
         static readonly Color ChipLabelOff = new Color(0.55f, 0.52f, 0.45f, 0.75f);
-        // Precision gamepad reticle: thin cross with open center (replaces thick yellow square + red cross)
+        // Precision gamepad reticle: compact open-center ticks (ivory idle / gold when snapped).
         Panel gamepadReticle;
         Panel reticleArmN;
         Panel reticleArmS;
         Panel reticleArmW;
         Panel reticleArmE;
+        Panel reticleShadowN;
+        Panel reticleShadowS;
+        Panel reticleShadowW;
+        Panel reticleShadowE;
         TextLabel reticleHoverLabel;
         bool gamepadCursorActive;
+        bool lastReticleGold;
+        static readonly Color ReticleIvory = new Color(0.96f, 0.94f, 0.88f, 0.96f);
+        static readonly Color ReticleGold = new Color(0.92f, 0.78f, 0.38f, 0.98f);
+        static readonly Color ReticleShadow = new Color(0.05f, 0.04f, 0.03f, 0.75f);
+        static readonly Color32 IdentifyReticleIvory = new Color32(245, 240, 224, 235);
+        static readonly Color32 IdentifyReticleGold = new Color32(235, 200, 95, 245);
+        static readonly Color32 IdentifyReticleOutline = new Color32(12, 10, 8, 200);
         int lastHoveredIdentifyRegion = -1;
         // Local aim offset inside the zoomed viewport (native panel units)
         Vector2 zoomedAimOffset = Vector2.zero;
@@ -233,6 +244,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int cachedTravelMarkerRegion = int.MinValue;
         string lastYouMarkerText = string.Empty;
         string lastContractMarkerText = string.Empty;
+
+        // Wilderness Open Camp destinations are map pixels (not MAPS.BSA locations).
+        // When selected, A / fast-travel must target this pixel instead of a nearby dungeon dot.
+        protected bool campPixelSelected;
+        protected DFPosition selectedCampPixel;
+        protected string selectedCampLabel = string.Empty;
+        // Durable camp focus from GotoMapPixel — survives UpdateMouseOverLocation clear/reselect.
+        protected bool hasFocusCampPixel;
+        protected DFPosition focusCampPixel;
+        protected string focusCampLabel = string.Empty;
 
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
@@ -337,6 +358,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoMapPixelRegionIndex = regionIndex;
             gotoMapPixelRegionName = regionName ?? string.Empty;
             gotoMapPixelHoverLabel = hoverLabel ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Select a wilderness Open Camp map pixel as the fast-travel destination.
+        /// Prefer this over nearby dungeon dots so A travels to the camp itself.
+        /// </summary>
+        public void SelectCampPixelDestination(DFPosition pixel, string label)
+        {
+            campPixelSelected = true;
+            selectedCampPixel = pixel;
+            selectedCampLabel = string.IsNullOrEmpty(label) ? "Open Camp" : label;
+            locationSelected = true;
+        }
+
+        void ClearCampPixelSelection()
+        {
+            campPixelSelected = false;
+            selectedCampLabel = string.Empty;
+        }
+
+        void ClearFocusCampPixel()
+        {
+            hasFocusCampPixel = false;
+            focusCampLabel = string.Empty;
         }
 
         #endregion
@@ -526,6 +571,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoLocationMapId = 0;
             hasGotoMapPixel = false;
             gotoMapPixelHoverLabel = string.Empty;
+            ClearCampPixelSelection();
+            ClearFocusCampPixel();
             distanceRegionName = null;
             distance = null;
             InvalidateTravelContractMarkerCache();
@@ -657,28 +704,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Input handling
             HotkeySequence.KeyModifiers keyModifiers = HotkeySequence.GetKeyboardKeyModifiers();
             Vector2 currentMousePos = new Vector2((NativePanel.ScaledMousePosition.x), (NativePanel.ScaledMousePosition.y));
-
-            if (currentMousePos != lastMousePos)
+            // Gamepad owns lastMousePos while the stick drives the reticle. Never overwrite it
+            // with a stationary ScaledMousePosition / frozen virtual cursor — that rubberbands
+            // the reticle toward center and invents invisible edge clamps.
+            bool gamepadOwnsCursor = GamepadMapInput.IsActive
+                && gamepadCursorActive
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                && !ModernWorldMapSidebar.IsExpanded;
+            if (!gamepadOwnsCursor)
             {
-                lastMousePos = currentMousePos;
-                if (RegionSelected == true)
-                    UpdateMouseOverLocation();
-                else
-                    UpdateMouseOverRegion();
+                if (currentMousePos != lastMousePos)
+                {
+                    lastMousePos = currentMousePos;
+                    if (RegionSelected == true)
+                        UpdateMouseOverLocation();
+                    else
+                        UpdateMouseOverRegion();
+                }
             }
 
             UpdateRegionLabel();
 
                 if (RegionSelected)
                 {
-                if (InputManager.Instance.GetMouseButtonUp(1))
+                if (!gamepadOwnsCursor && InputManager.Instance.GetMouseButtonUp(1))
                 {
                     // Zoom to mouse position
                     zoomPosition = currentMousePos;
                     zoom = !zoom;
                     ZoomMapTextures();
                 }
-                else if ((Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) && zoom && NativePanel.MouseOverComponent)
+                else if (!gamepadOwnsCursor
+                         && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+                         && zoom && NativePanel.MouseOverComponent)
                 {
                     // Scrolling while zoomed in
                     zoomPosition = currentMousePos;
@@ -764,6 +822,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 CenterZoomOnWorldPixel(gotoMapPixel, mouseOverRegion);
                 UpdateIdentifyTextureForPosition(gotoMapPixel, mouseOverRegion);
                 StartIdentify();
+                // Durable focus + immediate selection so A fast-travels here — not a nearby dungeon.
+                string campLabel = !string.IsNullOrEmpty(gotoMapPixelHoverLabel)
+                    ? gotoMapPixelHoverLabel
+                    : "Open Camp";
+                hasFocusCampPixel = true;
+                focusCampPixel = gotoMapPixel;
+                focusCampLabel = campLabel;
+                SelectCampPixelDestination(gotoMapPixel, campLabel);
                 if (!string.IsNullOrEmpty(gotoMapPixelHoverLabel))
                     regionLabel.Text = gotoMapPixelHoverLabel;
                 else
@@ -1166,34 +1232,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!regionTextures.TryGetValue(selectedRegionMapNames[mapIndex], out regionTexture))
                 return;
 
-            // Centre cropped portion over cursor using classic dimensions.
-            // Drive from smooth float zoom so LT/RT interpolate continuously.
-            int width = (int)regionTextureOverlayPanelRect.width;
-            int height = (int)regionTextureOverlayPanelRect.height;
-            float z = Mathf.Max(1.25f, smoothZoomFactor);
+            // Float crop — integer truncation of start/size every frame caused whole-pixel jitter
+            // while smoothZoomFactor interpolated continuously.
+            float width = regionTextureOverlayPanelRect.width;
+            float height = regionTextureOverlayPanelRect.height;
+            float z, startX, startY, cropW, cropH;
+            ComputeZoomCrop(width, height, out z, out startX, out startY, out cropW, out cropH);
             zoomfactor = Mathf.Max(2, Mathf.RoundToInt(z));
-            int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
-            int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
-            int startX = (int)zoomPosition.x - zoomWidth;
-            int startY = (int)(height + (-zoomPosition.y - zoomHeight)) + regionPanelOffset;
-            int cropW = Mathf.Max(1, (int)(width / z));
-            int cropH = Mathf.Max(1, (int)(height / z));
-
-            // Clamp to edges
-            if (startX < 0)
-                startX = 0;
-            else if (startX + cropW >= width)
-                startX = width - cropW;
-            if (startY < 0)
-                startY = 0;
-            else if (startY + cropH >= height)
-                startY = height - cropH;
-
             zoomOffset = new Vector2(startX, startY);
 
             // Set cropped area in region texture - can be a replacement texture so need to determine ratio compared to classic
-            float ratioX = regionTexture.width / (float)width;
-            float ratioY = regionTexture.height / (float)height;
+            float ratioX = regionTexture.width / width;
+            float ratioY = regionTexture.height / height;
             regionTextureOverlayPanel.BackgroundTextureLayout = BackgroundLayout.Cropped;
             regionTextureOverlayPanel.BackgroundCroppedRect = new Rect(startX * ratioX, startY * ratioY, cropW * ratioX, cropH * ratioY);
 
@@ -1217,6 +1267,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             identifyOverlayPanel.BackgroundCroppedRect = regionLocationDotsOverlayPanel.BackgroundCroppedRect;
 
             UpdateBorder();
+        }
+
+        /// <summary>
+        /// Shared float zoom crop used by ZoomMapTextures / TryMapPixelToPanel / GetCoordinates
+        /// so markers, hit-tests, and the texture crop stay in lockstep without integer jitter.
+        /// </summary>
+        void ComputeZoomCrop(float width, float height, out float z, out float startX, out float startY, out float cropW, out float cropH)
+        {
+            z = Mathf.Max(1.25f, smoothZoomFactor);
+            cropW = Mathf.Max(1f, width / z);
+            cropH = Mathf.Max(1f, height / z);
+            startX = zoomPosition.x - cropW * 0.5f;
+            startY = (height - zoomPosition.y + regionPanelOffset) - cropH * 0.5f;
+
+            if (startX < 0f)
+                startX = 0f;
+            else if (startX + cropW > width)
+                startX = Mathf.Max(0f, width - cropW);
+            if (startY < 0f)
+                startY = 0f;
+            else if (startY + cropH > height)
+                startY = Mathf.Max(0f, height - cropH);
         }
 
         // Show/hide map borders based on state
@@ -1316,7 +1388,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UpdateIdentifyTextureForPosition(pos.X, pos.Y, regionIndex);
         }
 
-        // Set location crosshair for identify overlay
+        // Set location crosshair for identify overlay — compact open-center reticle (never full-screen red bars).
         protected virtual void UpdateIdentifyTextureForPosition(int mapPixelX, int mapPixelY, int regionIndex)
         {
             // Only for regions
@@ -1341,35 +1413,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int width = (int)regionTextureOverlayPanelRect.width;
             int height = (int)regionTextureOverlayPanelRect.height;
 
-            // Controller / modern path: compact ring instead of harsh full-screen axes.
-            bool compact = gamepadCursorActive || GamepadMapInput.IsActive;
-            const int ring = 5;
-            for (int x = 0; x < width; x++)
-            {
-                for (int y = 0; y < height; y++)
-                {
-                    bool hit;
-                    if (compact)
-                    {
-                        int dx = x - scaledX;
-                        int dy = (y + regionPanelOffset) - scaledY;
-                        int adx = dx < 0 ? -dx : dx;
-                        int ady = dy < 0 ? -dy : dy;
-                        // Compact cross + diamond ring
-                        hit = ((adx <= 1 && ady <= ring) || (ady <= 1 && adx <= ring))
-                              || (adx + ady == ring && adx <= ring && ady <= ring);
-                    }
-                    else
-                    {
-                        hit = x == scaledX || y + regionPanelOffset == scaledY;
-                    }
-                    if (hit)
-                        identifyPixelBuffer[(height - y - 1) * width + x] = identifyFlashColor;
-                }
-            }
+            // Thin open-center ticks + 1px dark outline. Gold when a destination is selected.
+            bool gold = locationSelected || campPixelSelected || FindingLocation;
+            Color32 fill = gold ? IdentifyReticleGold : IdentifyReticleIvory;
+            const int arm = 4;
+            const int gap = 2;
+            int cx = scaledX;
+            int cy = scaledY - regionPanelOffset;
+
+            // Four short ticks around an open center (location dots stay visible underneath).
+            PlotIdentifyReticleTick(width, height, cx, cy - gap - arm, cx, cy - gap - 1, fill); // N
+            PlotIdentifyReticleTick(width, height, cx, cy + gap + 1, cx, cy + gap + arm, fill); // S
+            PlotIdentifyReticleTick(width, height, cx - gap - arm, cy, cx - gap - 1, cy, fill); // W
+            PlotIdentifyReticleTick(width, height, cx + gap + 1, cy, cx + gap + arm, cy, fill); // E
+
             identifyTexture.SetPixels32(identifyPixelBuffer);
             identifyTexture.Apply();
             identifyOverlayPanel.BackgroundTexture = identifyTexture;
+        }
+
+        void PlotIdentifyReticleTick(int width, int height, int x0, int y0, int x1, int y1, Color32 fill)
+        {
+            int minX = Mathf.Min(x0, x1);
+            int maxX = Mathf.Max(x0, x1);
+            int minY = Mathf.Min(y0, y1);
+            int maxY = Mathf.Max(y0, y1);
+            for (int px = minX - 1; px <= maxX + 1; px++)
+            {
+                for (int py = minY - 1; py <= maxY + 1; py++)
+                {
+                    if (px < 0 || px >= width || py < 0 || py >= height)
+                        continue;
+                    bool inTick = px >= minX && px <= maxX && py >= minY && py <= maxY;
+                    int dst = (height - py - 1) * width + px;
+                    if (inTick)
+                        identifyPixelBuffer[dst] = fill;
+                    else
+                        identifyPixelBuffer[dst] = IdentifyReticleOutline;
+                }
+            }
         }
 
         #endregion
@@ -1518,9 +1600,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     float z = Mathf.Max(1.25f, smoothZoomFactor);
                     float mag = pan.magnitude;
-                    // Gentle response: small nudges precise, full deflection controllable.
-                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.42f), 1.35f);
-                    float panSpeed = (10f + 10f * response) / z * Time.unscaledDeltaTime;
+                    // Gentle response on top of GamepadMapInput's already-curved stick (#121).
+                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
+                    float panSpeed = (7f + 7f * response) / z * Time.unscaledDeltaTime;
                     // Clamp to the crop's effective centre range — matching ZoomMapTextures —
                     // so stick never sinks into an invisible deadzone/perimeter hug at min zoom.
                     float minX, maxX, minY, maxY;
@@ -1536,12 +1618,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (pan.sqrMagnitude > 0.0001f)
             {
-                // Unzoomed: free reticle movement across the map (smooth, not twitchy).
-                // Region map (16) feels right; Iliac Bay overworld needs a slower cursor.
+                // Unzoomed: free reticle across the full panel (including edges when zoomed out).
+                // Region map keeps #121's tuned 11; Iliac Bay overworld is slower than region.
                 float mag = pan.magnitude;
-                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.42f), 1.35f);
-                float baseSpeed = RegionSelected ? 16f : 9.5f;
-                float speed = (baseSpeed + baseSpeed * 0.45f * response) * Time.unscaledDeltaTime;
+                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
+                float baseSpeed = RegionSelected ? 11f : 8.5f;
+                float speed = (baseSpeed + baseSpeed * 0.35f * response) * Time.unscaledDeltaTime;
                 lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
                 lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
                 zoomedAimOffset = Vector2.zero;
@@ -1602,12 +1684,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Hover / snap — tight radius so only a single location sits under the reticle.
             UpdateMouseOverLocation();
             UpdateRegionLabel();
-            UpdateReticleHoverLabel(locationSelected
-                ? GetLocationNameForSummary(locationSummary)
-                : null);
+            string hoverName = null;
+            if (campPixelSelected)
+                hoverName = selectedCampLabel;
+            else if (locationSelected)
+                hoverName = GetLocationNameForSummary(locationSummary);
+            UpdateReticleHoverLabel(hoverName);
+            ApplyReticleHoverColor(locationSelected || campPixelSelected);
 
             // Do not paint the classic identify cross while the precision reticle is active.
-            if (locationSelected && !GamepadMapInput.IsActive)
+            if (campPixelSelected && !GamepadMapInput.IsActive)
+            {
+                UpdateIdentifyTextureForPosition(selectedCampPixel, selectedRegion);
+            }
+            else if (locationSelected && !campPixelSelected && !GamepadMapInput.IsActive)
             {
                 DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
                 UpdateIdentifyTextureForPosition(pos, selectedRegion);
@@ -1627,7 +1717,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return false;
             }
 
-            if (GamepadMapInput.SelectPressed && locationSelected)
+            if (GamepadMapInput.SelectPressed && (locationSelected || campPixelSelected))
             {
                 CreatePopUpWindow();
                 return false;
@@ -1750,24 +1840,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
-                // Recompute the same clamped crop ZoomMapTextures wrote into zoomOffset.
-                int width = (int)regionTextureOverlayPanelRect.width;
-                int height = (int)regionTextureOverlayPanelRect.height;
-                float z = Mathf.Max(1.25f, smoothZoomFactor);
-                int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
-                int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
-                int startX = (int)zoomPosition.x - zoomWidth;
-                int startY = (int)(height + (-zoomPosition.y - zoomHeight)) + regionPanelOffset;
-                int cropW = Mathf.Max(1, (int)(width / z));
-                int cropH = Mathf.Max(1, (int)(height / z));
-                if (startX < 0)
-                    startX = 0;
-                else if (startX + cropW >= width)
-                    startX = width - cropW;
-                if (startY < 0)
-                    startY = 0;
-                else if (startY + cropH >= height)
-                    startY = height - cropH;
+                float width = regionTextureOverlayPanelRect.width;
+                float height = regionTextureOverlayPanelRect.height;
+                float z, startX, startY, cropW, cropH;
+                ComputeZoomCrop(width, height, out z, out startX, out startY, out cropW, out cropH);
 
                 // Inverse of GetCoordinates (zoomed):
                 //   results.x = pos.x/z + startX + origin.x
@@ -1818,47 +1894,60 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
 
                 // Tracked contract gold marker — dungeon target, or origin town when ready to turn in.
-                // Hidden once the player is already at the origin town (ready to turn in here).
+                // Also draw durable GotoMapPixel Open Camp focus when pin cache is still cold.
                 EnsureTravelContractMarkerCache();
                 bool showTurnInMarker = cachedTravelContractObjectiveMet && !cachedTravelContractAtOrigin;
                 bool showDungeonMarker = !cachedTravelContractObjectiveMet;
-                if (hasCachedTravelContractPixel
+                bool drawFromPin = hasCachedTravelContractPixel
                     && (showDungeonMarker || showTurnInMarker)
-                    && !string.IsNullOrEmpty(cachedTravelContractLocation))
+                    && !string.IsNullOrEmpty(cachedTravelContractLocation);
+                bool drawFromFocusCamp = !drawFromPin && hasFocusCampPixel;
+                if (drawFromPin || drawFromFocusCamp)
                 {
-                    DFPosition targetPixel = cachedTravelContractPixel;
+                    DFPosition targetPixel = drawFromPin ? cachedTravelContractPixel : focusCampPixel;
+                    bool isCampMarker = drawFromFocusCamp || cachedTravelContractIsCamp;
                     // Only draw when the target sits in the open region (map-pixel politic).
                     int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(targetPixel.X, targetPixel.Y);
                     int targetRegion = politic - 128;
-                    if (targetRegion == selectedRegion || cachedTravelContractRegionIndex == selectedRegion)
+                    if (targetRegion == selectedRegion
+                        || cachedTravelContractRegionIndex == selectedRegion
+                        || drawFromFocusCamp)
                     {
                         Vector2 cPos;
                         if (TryMapPixelToPanel(targetPixel, selectedRegion, out cPos))
                         {
                             showContract = true;
-                            const float cSize = 6f;
+                            // Open camps get a larger gold diamond so they read clearly vs dungeon dots.
+                            float cSize = isCampMarker ? 9f : 6f;
+                            if (isCampMarker)
+                            {
+                                float pulse = 0.9f + 0.1f * Mathf.Sin(Time.unscaledTime * 3.5f);
+                                cSize *= pulse;
+                            }
                             contractMarkerDiamond.Size = new Vector2(cSize, cSize);
                             contractMarkerDiamond.Position = new Vector2(cPos.x - cSize * 0.5f, cPos.y - cSize * 0.5f);
-                            // Short label when zoomed in or close to the crop center.
-                            bool labelOk = zoom && smoothZoomFactor >= 2.5f;
+                            // Camps always show a label; other markers when zoomed in.
+                            bool labelOk = isCampMarker || (zoom && smoothZoomFactor >= 2.5f);
                             string nextLabel = string.Empty;
                             if (labelOk)
                             {
-                                if (showTurnInMarker)
+                                if (drawFromPin && showTurnInMarker)
                                 {
                                     // ASCII-only turn-in legend (no Unicode arrows / ellipses).
                                     string town = cachedTravelContractLocation;
                                     nextLabel = town.Length <= 12 ? ("Turn in " + town) : ("Turn in");
                                 }
-                                else if (cachedTravelContractIsCamp)
+                                else if (isCampMarker)
                                 {
                                     // ASCII hover for open wilderness camps (no Unicode / ellipsis).
-                                    string title = cachedTravelContractTitle;
-                                    if (string.IsNullOrEmpty(title))
-                                        title = cachedTravelContractLocation;
+                                    string title = drawFromFocusCamp
+                                        ? focusCampLabel
+                                        : (!string.IsNullOrEmpty(cachedTravelContractTitle)
+                                            ? cachedTravelContractTitle
+                                            : cachedTravelContractLocation);
                                     if (!string.IsNullOrEmpty(title) && title.Length > 18)
                                         title = title.Substring(0, 18);
-                                    nextLabel = "Contract Camp: " + title;
+                                    nextLabel = "Open Camp: " + title;
                                 }
                                 else
                                 {
@@ -2020,10 +2109,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildPrecisionReticle()
         {
-            // Thin 1–2px cross with a small open center (~1 location-dot wide).
-            const float arm = 5f;
-            const float gap = 2f;
-            const float thick = 1.25f;
+            // Compact open-center ticks: thin ivory arms + 1px dark shadow so dots stay readable.
+            const float arm = 3.5f;
+            const float gap = 2.25f;
+            const float thick = 1.1f;
             float size = (arm + gap) * 2f;
 
             gamepadReticle = new Panel
@@ -2036,37 +2125,62 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gamepadReticle.Outline.Enabled = false;
             NativePanel.Components.Add(gamepadReticle);
 
-            Color armColor = new Color(1f, 0.92f, 0.45f, 0.95f);
             float mid = size * 0.5f;
+            const float shadowPad = 0.55f;
 
-            reticleArmN = new Panel
-            {
-                Position = new Vector2(mid - thick * 0.5f, 0f),
-                Size = new Vector2(thick, arm),
-                BackgroundColor = armColor
-            };
-            reticleArmS = new Panel
-            {
-                Position = new Vector2(mid - thick * 0.5f, mid + gap),
-                Size = new Vector2(thick, arm),
-                BackgroundColor = armColor
-            };
-            reticleArmW = new Panel
-            {
-                Position = new Vector2(0f, mid - thick * 0.5f),
-                Size = new Vector2(arm, thick),
-                BackgroundColor = armColor
-            };
-            reticleArmE = new Panel
-            {
-                Position = new Vector2(mid + gap, mid - thick * 0.5f),
-                Size = new Vector2(arm, thick),
-                BackgroundColor = armColor
-            };
+            reticleShadowN = MakeReticleArm(
+                new Vector2(mid - thick * 0.5f - shadowPad * 0.25f, -shadowPad * 0.25f),
+                new Vector2(thick + shadowPad * 0.5f, arm + shadowPad * 0.5f),
+                ReticleShadow);
+            reticleShadowS = MakeReticleArm(
+                new Vector2(mid - thick * 0.5f - shadowPad * 0.25f, mid + gap - shadowPad * 0.25f),
+                new Vector2(thick + shadowPad * 0.5f, arm + shadowPad * 0.5f),
+                ReticleShadow);
+            reticleShadowW = MakeReticleArm(
+                new Vector2(-shadowPad * 0.25f, mid - thick * 0.5f - shadowPad * 0.25f),
+                new Vector2(arm + shadowPad * 0.5f, thick + shadowPad * 0.5f),
+                ReticleShadow);
+            reticleShadowE = MakeReticleArm(
+                new Vector2(mid + gap - shadowPad * 0.25f, mid - thick * 0.5f - shadowPad * 0.25f),
+                new Vector2(arm + shadowPad * 0.5f, thick + shadowPad * 0.5f),
+                ReticleShadow);
+
+            reticleArmN = MakeReticleArm(new Vector2(mid - thick * 0.5f, 0f), new Vector2(thick, arm), ReticleIvory);
+            reticleArmS = MakeReticleArm(new Vector2(mid - thick * 0.5f, mid + gap), new Vector2(thick, arm), ReticleIvory);
+            reticleArmW = MakeReticleArm(new Vector2(0f, mid - thick * 0.5f), new Vector2(arm, thick), ReticleIvory);
+            reticleArmE = MakeReticleArm(new Vector2(mid + gap, mid - thick * 0.5f), new Vector2(arm, thick), ReticleIvory);
+
+            gamepadReticle.Components.Add(reticleShadowN);
+            gamepadReticle.Components.Add(reticleShadowS);
+            gamepadReticle.Components.Add(reticleShadowW);
+            gamepadReticle.Components.Add(reticleShadowE);
             gamepadReticle.Components.Add(reticleArmN);
             gamepadReticle.Components.Add(reticleArmS);
             gamepadReticle.Components.Add(reticleArmW);
             gamepadReticle.Components.Add(reticleArmE);
+            lastReticleGold = false;
+        }
+
+        static Panel MakeReticleArm(Vector2 pos, Vector2 size, Color color)
+        {
+            return new Panel
+            {
+                Position = pos,
+                Size = size,
+                BackgroundColor = color
+            };
+        }
+
+        void ApplyReticleHoverColor(bool gold)
+        {
+            if (lastReticleGold == gold && reticleArmN != null)
+                return;
+            lastReticleGold = gold;
+            Color fill = gold ? ReticleGold : ReticleIvory;
+            if (reticleArmN != null) reticleArmN.BackgroundColor = fill;
+            if (reticleArmS != null) reticleArmS.BackgroundColor = fill;
+            if (reticleArmW != null) reticleArmW.BackgroundColor = fill;
+            if (reticleArmE != null) reticleArmE.BackgroundColor = fill;
         }
 
         void UpdateGamepadReticlePosition()
@@ -2512,6 +2626,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             selectedRegion = -1;
             mouseOverRegion = -1;
             locationSelected = false;
+            ClearCampPixelSelection();
+            ClearFocusCampPixel();
             mapIndex = 0;
             lastHoveredIdentifyRegion = -1;
             GamepadMapInput.ResetCycleRepeat();
@@ -2565,7 +2681,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             string mapName = selectedRegionMapNames[mapIndex];
             Vector2 origin = offsetLookup[mapName];
-            int height = (int)regionTextureOverlayPanelRect.height;
 
             Vector2 results = Vector2.zero;
             // Gamepad drives lastMousePos; mouse uses panel ScaledMousePosition.
@@ -2578,10 +2693,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float z = zoom ? Mathf.Max(1.25f, smoothZoomFactor) : 1f;
             if (zoom)
             {
-                // Exact inverse of ZoomMapTextures crop (BackgroundCroppedRect, Unity bottom-Y).
-                // Classic diffy form only agreed with the crop at z==2; at z>=3 it drifted ~40–53px.
-                results.x = (int)Math.Floor(pos.x / z + zoomOffset.x + origin.x);
-                results.y = (int)Math.Floor(origin.y + height - zoomOffset.y - height / z + pos.y / z);
+                // Exact inverse of ZoomMapTextures float crop (BackgroundCroppedRect, Unity bottom-Y).
+                // Use live ComputeZoomCrop so hit-tests track the same rect as the texture.
+                float width = regionTextureOverlayPanelRect.width;
+                float heightF = regionTextureOverlayPanelRect.height;
+                float liveZ, startX, startY, cropW, cropH;
+                ComputeZoomCrop(width, heightF, out liveZ, out startX, out startY, out cropW, out cropH);
+                z = liveZ;
+                results.x = (int)Math.Floor(pos.x / z + startX + origin.x);
+                results.y = (int)Math.Floor(origin.y + heightF - startY - heightF / z + pos.y / z);
             }
             else
             {
@@ -2600,6 +2720,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             locationSelected = false;
+            ClearCampPixelSelection();
             mouseOverRegion = selectedRegion;
 
             if (lastMousePos.x < 0 ||
@@ -2610,6 +2731,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
+
+            // Prefer Open Camp contract markers over nearby dungeon dots so A never
+            // accidentally fast-travels to an unrelated site under the camp reticle.
+            if (TrySelectCampUnderCursor(coordinates, scale))
+                return;
+
             // Slightly forgiving gamepad hit radius so stick selection feels responsive.
             int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 3 : 0;
             for(int xOffset = -dotSizeOffset; xOffset <= dotSizeOffset; ++xOffset){
@@ -2667,6 +2794,63 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        /// <summary>
+        /// If the reticle sits on a focused/tracked WildernessCamp pixel, select that camp for travel.
+        /// </summary>
+        bool TrySelectCampUnderCursor(Vector2 coordinates, float scale)
+        {
+            DFPosition campPixel;
+            string label;
+            if (!TryGetSelectableCampPixel(out campPixel, out label))
+                return false;
+
+            int x = (int)(coordinates.x / scale);
+            int y = (int)(coordinates.y / scale);
+            if (selectedRegion == betonyIndex)
+            {
+                x += 60;
+                y += 212;
+            }
+            if (selectedRegion == 61)
+            {
+                int xDiff = (x - 440) / 4;
+                int yDiff = (y - 340) / 4;
+                x = 440 + xDiff;
+                y = 340 + yDiff;
+            }
+
+            int hit = (gamepadCursorActive || GamepadMapInput.IsActive) ? 4 : 2;
+            if (Mathf.Abs(x - campPixel.X) > hit || Mathf.Abs(y - campPixel.Y) > hit)
+                return false;
+
+            SelectCampPixelDestination(campPixel, label);
+            return true;
+        }
+
+        bool TryGetSelectableCampPixel(out DFPosition campPixel, out string label)
+        {
+            campPixel = new DFPosition(0, 0);
+            label = string.Empty;
+
+            // Prefer the durable GotoMapPixel focus (works even before pin cache warms).
+            if (hasFocusCampPixel)
+            {
+                campPixel = focusCampPixel;
+                label = !string.IsNullOrEmpty(focusCampLabel) ? focusCampLabel : "Open Camp";
+                return true;
+            }
+
+            EnsureTravelContractMarkerCache();
+            if (!hasCachedTravelContractPixel || !cachedTravelContractIsCamp)
+                return false;
+
+            campPixel = cachedTravelContractPixel;
+            label = !string.IsNullOrEmpty(cachedTravelContractLocation)
+                ? cachedTravelContractLocation
+                : (!string.IsNullOrEmpty(cachedTravelContractTitle) ? cachedTravelContractTitle : "Open Camp");
+            return true;
+        }
+
         // Check if mouse over a region
         protected virtual void UpdateMouseOverRegion()
         {
@@ -2711,6 +2895,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // centered (0, 2) headers never draw on top of each other.
             if (RegionSelected == false)
                 regionLabel.Text = GetRegionName(mouseOverRegion);
+            else if (campPixelSelected)
+            {
+                regionLabel.Text = string.Format("{0} : {1} (Open Camp)",
+                    GetRegionName(mouseOverRegion), selectedCampLabel);
+            }
             else if (locationSelected)
             {
                 string locName = GetLocationNameInCurrentRegion(locationSummary.MapIndex, true);
@@ -3131,16 +3320,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             const int doYouWishToTravelToTextId = 31;
 
-            if (!locationSelected)
+            if (!locationSelected && !campPixelSelected)
                 return;
 
             // Get text tokens
             TextFile.Token[] textTokens = DaggerfallUnity.Instance.TextProvider.GetRSCTokens(doYouWishToTravelToTextId);
 
             // Hack to set location name in text token for now
-            textTokens[2].text = textTokens[2].text.Replace(
-                "%tcn",
-                TextManager.Instance.GetLocalizedLocationName(locationSummary.MapID, GetLocationNameInCurrentRegion(locationSummary.MapIndex)));
+            string destinationName = campPixelSelected
+                ? selectedCampLabel
+                : TextManager.Instance.GetLocalizedLocationName(
+                    locationSummary.MapID, GetLocationNameInCurrentRegion(locationSummary.MapIndex));
+            textTokens[2].text = textTokens[2].text.Replace("%tcn", destinationName);
 
             DaggerfallMessageBox messageBox = new DaggerfallMessageBox(uiManager, this);
             messageBox.SetTextTokens(textTokens);
@@ -3152,12 +3343,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void CreatePopUpWindow()
         {
-            DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+            DFPosition pos = campPixelSelected
+                ? selectedCampPixel
+                : MapsFile.GetPixelFromPixelID(locationSummary.ID);
             if (teleportationTravel)
             {
                 DaggerfallTeleportPopUp telePopup = (DaggerfallTeleportPopUp)UIWindowFactory.GetInstanceWithArgs(UIWindowType.TeleportPopUp, new object[] { uiManager, uiManager.TopWindow, this });
                 telePopup.DestinationPos = pos;
-                telePopup.DestinationName = GetLocationNameInCurrentRegion(locationSummary.MapIndex);
+                telePopup.DestinationName = campPixelSelected
+                    ? selectedCampLabel
+                    : GetLocationNameInCurrentRegion(locationSummary.MapIndex);
                 uiManager.PushWindow(telePopup);
             }
             else

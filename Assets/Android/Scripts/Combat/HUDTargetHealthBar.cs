@@ -80,7 +80,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             nameLabel.ShadowPosition = new Vector2(0.5f, 0.5f);
             nameLabel.TextScale = 0.70f;
-            nameLabel.MaxCharacters = 0;
+            // DFU TextLabel: -1 = unlimited. 0 truncates every name to "" (empty combat HUD).
+            nameLabel.MaxCharacters = -1;
             contentPanel.Components.Add(nameLabel);
 
             // Row 1 — numerical HP flush to the far right edge (4f right margin, opposite the name).

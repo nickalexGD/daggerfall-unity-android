@@ -121,6 +121,15 @@ namespace DaggerfallWorkshop.Game
         public float TargetWorldOffsetZ;
         /// <summary>Foe theme string: bandits, thieves, cultists, beasts, undead, raiders.</summary>
         public string TargetFoeTheme;
+        /// <summary>
+        /// Template objective with <c>{site}</c> / <c>{town}</c> placeholders. Empty on older saves —
+        /// objective formatting falls back to legacy "defeat N foes" phrasing.
+        /// </summary>
+        public string ObjectivePattern;
+        /// <summary>
+        /// Preferred open-camp display label (e.g. "Highwaymen's Camp"). Empty when unused / older saves.
+        /// </summary>
+        public string CampLabel;
     }
 
     [Serializable]
@@ -697,6 +706,22 @@ namespace DaggerfallWorkshop.Game
                 blob.Contracts[i].IssuedAtRealtime = blob.EnemiesSlain;
                 blob.Contracts[i].KillsCompleted = 0;
                 LastAcceptedContractId = contractId;
+
+                // 7-day deadline starts at acceptance, not board-posting time, so a freshly
+                // accepted notice can never immediately read "overdue".
+                double nowSeconds = 0;
+                try
+                {
+                    if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                        nowSeconds = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+                }
+                catch { /* world clock unavailable */ }
+                if (nowSeconds > 0)
+                {
+                    const double weekSeconds = 7 * 86400.0;
+                    blob.Contracts[i].IssuedAtGameSeconds = nowSeconds;
+                    blob.Contracts[i].DeadlineGameSeconds = nowSeconds + weekSeconds;
+                }
 
                 // Assign + discover a real venue target for older saves / fresh accepts.
                 if (DynamicQuestDirector.Instance != null)

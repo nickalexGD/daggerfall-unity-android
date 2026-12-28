@@ -132,6 +132,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailTitleLabel;
         TextLabel detailMetaLabel;
         TextLabel detailStageLabel;
+        TextLabel detailVenueLabel;
         TextLabel detailBodyLabel;
         TextLabel detailObjectiveLabel;
         TextLabel detailStatusLine;
@@ -377,12 +378,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
+            // Separate venue/location line — DFU TextLabel ignores "\n", so Due + Location
+            // must never share one label (they would mash as "Due: 7d leftLocation: ...").
+            detailVenueLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 42), string.Empty, ReadyGold, 0.78f);
+            detailVenueLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
+            detailVenueLabel.MaxWidth = wrapW;
+            detailVenueLabel.WrapText = true;
+            detailVenueLabel.WrapWords = true;
+            detailVenueLabel.Enabled = false;
+
             // Clipped scroll viewport — body/objective/paragraphs live here and use
             // DFU RestrictedRenderArea (CustomParent) for pixel-edge scissor clipping.
             // Status is pinned below the viewport so it is never half-clipped.
             detailViewportPanel = new Panel
             {
-                Position = new Vector2(DetailPadX, 44f),
+                Position = new Vector2(DetailPadX, 54f),
                 Size = new Vector2(rightW - DetailPadX * 2f - DetailScrollBarW - 2f, 60f),
                 BackgroundColor = Color.clear,
             };
@@ -643,6 +653,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     float stageH = Mathf.Max(10f, detailStageLabel.TextHeight);
                     detailStageLabel.Size = new Vector2(fullContentW, stageH);
                     headerCursorY += stageH + sectionGap;
+                }
+            }
+            if (detailVenueLabel != null)
+            {
+                bool hasVenue = !string.IsNullOrEmpty(detailVenueLabel.Text);
+                detailVenueLabel.Enabled = hasVenue;
+                if (hasVenue)
+                {
+                    detailVenueLabel.Position = new Vector2(DetailPadX, headerCursorY);
+                    detailVenueLabel.TextScale = 0.78f;
+                    detailVenueLabel.TextColor = ReadyGold;
+                    detailVenueLabel.MaxWidth = wrapW;
+                    detailVenueLabel.WrapText = true;
+                    detailVenueLabel.WrapWords = true;
+                    detailVenueLabel.RefreshLayout();
+                    float venueH = Mathf.Max(10f, detailVenueLabel.TextHeight);
+                    detailVenueLabel.Size = new Vector2(fullContentW, venueH);
+                    headerCursorY += venueH + sectionGap;
                 }
             }
 
@@ -2781,12 +2809,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.TextColor = ActiveBlue;
 
             // Stage row: structured metadata only (warm gold) — never mashed into the body.
+            // Venue/location is a separate label: DFU TextLabel ignores "\n" and would mash Due+Location.
             string meta = DynamicQuestDirector.FormatContractMetaLine(c);
-            string venueLine = DynamicQuestDirector.FormatContractVenueLocationLine(c);
-            if (!string.IsNullOrEmpty(venueLine))
-                meta = string.IsNullOrEmpty(meta) ? venueLine : (meta + "\n" + venueLine);
             detailStageLabel.Text = meta ?? string.Empty;
             detailStageLabel.TextColor = ReadyGold;
+            if (detailVenueLabel != null)
+            {
+                detailVenueLabel.Text = DynamicQuestDirector.FormatContractVenueLocationLine(c) ?? string.Empty;
+                detailVenueLabel.TextColor = ReadyGold;
+            }
 
             // Body: clean contract story only — never ObjectiveHint / Reward / From / Due.
             detailBodyLabel.Text = NormalizeDetailBody(c.Body ?? string.Empty);
@@ -3164,6 +3195,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailStageLabel.Text = string.Empty;
                 detailStageLabel.Enabled = true;
                 detailStageLabel.TextColor = ModernMenuStyle.BodyText;
+            }
+            if (detailVenueLabel != null)
+            {
+                detailVenueLabel.Text = string.Empty;
+                detailVenueLabel.Enabled = false;
+                detailVenueLabel.TextColor = ReadyGold;
             }
             if (detailScrollHintLabel != null)
             {

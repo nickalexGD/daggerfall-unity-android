@@ -774,7 +774,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     label,
                     RowBg);
                 btn.Label.TextScale = 0.72f;
-                btn.Label.MaxCharacters = 0;
+                btn.Label.MaxCharacters = -1;
                 FitBestiaryRowLabel(btn.Label, name, badge, listW - 10f);
                 btn.Label.TextColor = (state == BestiaryStore.CreatureState.Studied
                     || rowTier >= BestiaryStore.CombatIntelTier.Tier3)
