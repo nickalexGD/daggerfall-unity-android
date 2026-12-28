@@ -776,40 +776,51 @@ namespace DaggerfallWorkshop.Game
                     line = e.TypeLabel;
                 if (isPinned)
                     line = "* " + line;
-                float maxLabelW = Mathf.Max(4f, listViewport.Size.x - (CubeSize + 7f));
-                line = TruncateToPixelWidth(line, maxLabelW, TextScale);
+
+                // Label starts at CubeSize+5; budget uses CubeSize+6 so text keeps a 1px right inset
+                // inside listViewport and never draws past directoryPanel's right border.
+                float maxLabelW = Mathf.Max(4f, listViewport.Size.x - (CubeSize + 6f));
+                rw.Label.TextScale = TextScale;
+                line = TruncateToPixelWidth(rw.Label, line, maxLabelW);
 
                 rw.Label.Text = line;
                 rw.Label.TextColor = isPinned
                     ? new Color(1f, 0.9f, 0.45f, 1f)
                     : new Color(0.92f, 0.9f, 0.82f);
-                rw.Label.TextScale = TextScale;
                 float textH = DaggerfallUI.DefaultFont.GlyphHeight * TextScale;
                 rw.Label.Position = new Vector2(CubeSize + 5f, (cachedRowH - textH) * 0.5f);
             }
         }
 
         /// <summary>
-        /// Pixel-width-aware truncation matching ModernWorldMapSidebar — use full row width
-        /// instead of a hardcoded character cutoff that left half the sidebar empty.
+        /// Truncate using the label's real rendered <see cref="TextLabel.TextWidth"/> after
+        /// <see cref="TextLabel.TextScale"/> / <see cref="TextLabel.RefreshLayout"/>.
+        /// <para>
+        /// Do NOT pass <c>new Vector2(textScale, textScale)</c> into
+        /// <see cref="DaggerfallFont.CalculateTextWidth"/> for this: SDF
+        /// <c>GetGlyphWidth</c> multiplies by <c>scale.y</c> then divides by <c>scale.x</c>,
+        /// cancelling textScale and returning unscaled advance. Classic glyphs ignore the
+        /// scale vector entirely. Either way that over-reports width vs
+        /// <c>TextLabel.TextWidth = totalWidth * textScale</c>, which was truncating names
+        /// like "Andywyr's Quality Equipment Store" while ~30% of the sidebar stayed empty.
+        /// </para>
         /// </summary>
-        static string TruncateToPixelWidth(string text, float maxWidth, float textScale)
+        static string TruncateToPixelWidth(TextLabel label, string text, float maxWidth)
         {
             if (string.IsNullOrEmpty(text))
                 return text ?? string.Empty;
             if (maxWidth < 4f)
                 return string.Empty;
-
-            DaggerfallFont font = DaggerfallUI.DefaultFont;
-            if (font == null)
+            if (label == null)
                 return text;
 
-            Vector2 scale = new Vector2(textScale, textScale);
-            if (font.CalculateTextWidth(text, scale) <= maxWidth)
+            label.Text = text;
+            if (label.TextWidth <= maxWidth)
                 return text;
 
             const string ellipsis = "..";
-            float ellipsisW = font.CalculateTextWidth(ellipsis, scale);
+            label.Text = ellipsis;
+            float ellipsisW = label.TextWidth;
             if (ellipsisW >= maxWidth)
                 return ellipsis;
 
@@ -819,8 +830,8 @@ namespace DaggerfallWorkshop.Game
             while (lo < hi)
             {
                 int mid = (lo + hi + 1) / 2;
-                float w = font.CalculateTextWidth(text.Substring(0, mid), scale);
-                if (w <= budget)
+                label.Text = text.Substring(0, mid);
+                if (label.TextWidth <= budget)
                     lo = mid;
                 else
                     hi = mid - 1;
@@ -948,7 +959,8 @@ namespace DaggerfallWorkshop.Game
             {
                 wp = string.Format("Pinned: {0}", label);
             }
-            statusLabel.Text = wp;
+            // Keep status inside directoryPanel (PanelW) with a small right inset.
+            statusLabel.Text = TruncateToPixelWidth(statusLabel, wp, Mathf.Max(4f, PanelW - 6f));
         }
 
         static Color ColorForBuildingType(DFLocation.BuildingTypes type)
