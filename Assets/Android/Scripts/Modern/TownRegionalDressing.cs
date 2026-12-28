@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Collections;
 using System.Collections.Generic;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
@@ -35,6 +36,9 @@ namespace DaggerfallWorkshop.Game
         float lazyDressRetryInterval = LazyDressRetryInterval;
         int lazyDressAttempts;
         int lazyDressAttemptMapId = int.MinValue;
+        /// <summary>Spreads settlement prop spawns across frames to avoid town-arrival hitch.</summary>
+        Coroutine settlementDressCoroutine;
+        int settlementDressGeneration;
         static readonly RaycastHit[] groundHitsBuffer = new RaycastHit[32];
         /// <summary>
         /// Local-space door/plaza anchor under the location transform. Used by OnExitLocation
@@ -509,8 +513,18 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        struct PendingSettlementProp
+        {
+            public int Archive;
+            public int Record;
+            public Vector3 LocalPos;
+        }
+
         void DressSettlement(DFLocation location, Transform locationTransform)
         {
+            // Cancel any in-flight staggered spawn from a previous town arrival.
+            StopSettlementDressCoroutine();
+
             int seed = location.MapTableData.MapId;
             var rng = new System.Random(seed);
             ClimateNatureSets nature = ClimateSwaps.FromAPITextureSet(location.Climate.NatureSet);
@@ -536,6 +550,8 @@ namespace DaggerfallWorkshop.Game
 
             int propBudget = wealthy ? 28 : (desert || mountain || swamp ? 18 : 22);
             propBudget = Mathf.Min(propBudget, 36);
+
+            var pending = new List<PendingSettlementProp>(propBudget + 16);
 
             for (int i = 0; i < propBudget; i++)
             {
@@ -577,7 +593,7 @@ namespace DaggerfallWorkshop.Game
                 int archive;
                 int record;
                 PickSettlementProp(rng, desert, mountain, swamp, wealthy, natureArchive, out archive, out record);
-                SpawnFlat(archive, record, localPos, locationTransform);
+                pending.Add(new PendingSettlementProp { Archive = archive, Record = record, LocalPos = localPos });
             }
 
             // Market / tavern block clutter — small crate/barrel/lantern clusters near building edges
@@ -599,10 +615,85 @@ namespace DaggerfallWorkshop.Game
                     int rec = MiscCrateBarrelRecords[rng.Next(0, MiscCrateBarrelRecords.Length)];
                     // Prefer lights archive lanterns mixed with misc clutter
                     if (k == 2)
-                        SpawnFlat(TextureReader.LightsTextureArchive, LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)], lp, locationTransform);
+                    {
+                        pending.Add(new PendingSettlementProp
+                        {
+                            Archive = TextureReader.LightsTextureArchive,
+                            Record = LightBrazierRecords[rng.Next(0, LightBrazierRecords.Length)],
+                            LocalPos = lp
+                        });
+                    }
                     else
-                        SpawnFlat(200, rec, lp, locationTransform);
+                    {
+                        pending.Add(new PendingSettlementProp { Archive = 200, Record = rec, LocalPos = lp });
+                    }
                 }
+            }
+
+            if (pending.Count == 0)
+                return;
+
+            // Spawn a small first batch synchronously so TryDressLocation sees children and
+            // locks the mapId; remaining props stream in over subsequent frames.
+            const int firstBatch = 4;
+            int spawned = 0;
+            for (int i = 0; i < pending.Count && spawned < firstBatch; i++)
+            {
+                PendingSettlementProp p = pending[i];
+                SpawnFlat(p.Archive, p.Record, p.LocalPos, locationTransform);
+                spawned++;
+            }
+
+            if (spawned >= pending.Count)
+                return;
+
+            var remainder = pending.GetRange(spawned, pending.Count - spawned);
+            int generation = ++settlementDressGeneration;
+            Transform capturedTransform = locationTransform;
+            settlementDressCoroutine = StartCoroutine(DressSettlementSpread(remainder, capturedTransform, generation));
+        }
+
+        IEnumerator DressSettlementSpread(List<PendingSettlementProp> props, Transform locationTransform, int generation)
+        {
+            const int perFrame = 4;
+            int index = 0;
+            while (index < props.Count)
+            {
+                // Abort if a newer dress started, root was cleaned up, or location changed.
+                if (generation != settlementDressGeneration
+                    || activeDressingRoot == null
+                    || locationTransform == null
+                    || activeDressingRoot.transform.parent != locationTransform)
+                {
+                    settlementDressCoroutine = null;
+                    yield break;
+                }
+
+                int batchEnd = Mathf.Min(index + perFrame, props.Count);
+                for (int i = index; i < batchEnd; i++)
+                {
+                    if (activeDressingRoot == null)
+                    {
+                        settlementDressCoroutine = null;
+                        yield break;
+                    }
+                    PendingSettlementProp p = props[i];
+                    SpawnFlat(p.Archive, p.Record, p.LocalPos, locationTransform);
+                }
+                index = batchEnd;
+                yield return null;
+            }
+
+            settlementDressCoroutine = null;
+        }
+
+        void StopSettlementDressCoroutine()
+        {
+            settlementDressGeneration++;
+            if (settlementDressCoroutine != null)
+            {
+                StopCoroutine(settlementDressCoroutine);
+                settlementDressCoroutine = null;
             }
         }
 
@@ -2276,6 +2367,7 @@ namespace DaggerfallWorkshop.Game
 
         void CleanupDressing()
         {
+            StopSettlementDressCoroutine();
             if (activeDressingRoot != null)
             {
                 Destroy(activeDressingRoot);

@@ -161,7 +161,17 @@ namespace DaggerfallWorkshop.Game
 
         public bool CanRunUnlessRiding()
         {
-            return !playerMotor.IsRiding;
+            if (playerMotor.IsRiding)
+                return false;
+            // Crouch always uses crouch speed — never run/sprint while crouched.
+            if (playerMotor.IsCrouching)
+                return false;
+            // Block sprinting while moving backwards (keyboard/action or analog stick).
+            if (InputManager.Instance != null
+                && (InputManager.Instance.HasAction(InputManager.Actions.MoveBackwards)
+                    || InputManager.Instance.Vertical < 0f))
+                return false;
+            return true;
         }
 
 
