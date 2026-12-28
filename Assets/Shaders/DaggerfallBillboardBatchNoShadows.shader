@@ -43,13 +43,24 @@ Shader "Daggerfall/BillboardBatchNoShadows" {
 
 		void vert (inout appdata_full v)
 		{
-			// Direction we are viewing the billboard from
-			float3 viewDirection = UNITY_MATRIX_V._m02_m12_m22;
+			// Cylindrical facing toward camera position in object space.
+			// Batch meshes may be translated, so convert the camera into object space
+			// before subtracting the (object-space) billboard centre vertex.
+			float3 camObjPos = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1.0)).xyz;
+			float3 toCam = camObjPos - v.vertex.xyz;
+			// Flatten along up so yaw-only (cylindrical) facing — no pitch tilt
+			toCam -= _UpVector * dot(toCam, _UpVector);
+			float toCamLenSq = dot(toCam, toCam);
+			// Fallback keeps original camera-forward when coincident with the sprite
+			float3 viewDirection = (toCamLenSq > 0.0001)
+				? toCam * rsqrt(toCamLenSq)
+				: UNITY_MATRIX_V._m02_m12_m22;
+			// Same cross order as the original UNITY_MATRIX_V path to preserve winding
 			float3 rightVector = normalize(cross(viewDirection, _UpVector));
 
-			// Transform billboard normal for lighting support
-			// Comment out this line to stop light changing as billboards rotate
-			v.normal = mul((float3x3)UNITY_MATRIX_V, v.normal);
+			// Normal from cylindrical view dir (keeps lighting stable when panning in place)
+			// Preserves the original half-up + forward lighting character
+			v.normal = normalize(viewDirection + _UpVector);
 
 			// Offset vertices based on corners scaled by size
 			v.vertex.xyz += rightVector * (v.tangent.z - 0.5) * v.tangent.x;

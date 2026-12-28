@@ -198,10 +198,12 @@ namespace DaggerfallWorkshop
             // Rotate to face camera in game
             if (mainCamera && Application.isPlaying)
             {
-                // Rotate billboard based on camera facing
+                // Cylindrical facing toward camera position — stays fixed when panning in place
                 cameraPosition = mainCamera.transform.position;
-                Vector3 viewDirection = -new Vector3(mainCamera.transform.forward.x, 0, mainCamera.transform.forward.z);
-                transform.LookAt(transform.position + viewDirection);
+                Vector3 toCamera = cameraPosition - transform.position;
+                toCamera.y = 0f;
+                if (toCamera.sqrMagnitude > 0.0001f)
+                    transform.LookAt(transform.position + toCamera);
 
                 // Orient based on camera position
                 UpdateOrientation();
@@ -558,8 +560,10 @@ namespace DaggerfallWorkshop
                 {
                     // Editor camera stands in for player camera in edit mode
                     cameraPosition = sceneView.camera.transform.position;
-                    Vector3 viewDirection = -new Vector3(sceneView.camera.transform.forward.x, 0, sceneView.camera.transform.forward.z);
-                    transform.LookAt(transform.position + viewDirection);
+                    Vector3 toCamera = cameraPosition - transform.position;
+                    toCamera.y = 0f;
+                    if (toCamera.sqrMagnitude > 0.0001f)
+                        transform.LookAt(transform.position + toCamera);
                     UpdateOrientation();
                 }
             }
