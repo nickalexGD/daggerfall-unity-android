@@ -395,7 +395,7 @@ namespace DaggerfallWorkshop.Game
         }
     }
 
-    /// <summary>Lightweight Y-billboard for waymark flame quads.</summary>
+    /// <summary>Lightweight Y-billboard for waymark flame / clue / note quads.</summary>
     public class WaymarkBillboard : MonoBehaviour
     {
         void LateUpdate()
@@ -403,11 +403,13 @@ namespace DaggerfallWorkshop.Game
             Camera cam = GameManager.Instance != null ? GameManager.Instance.MainCamera : Camera.main;
             if (cam == null)
                 return;
-            Vector3 fwd = cam.transform.forward;
-            fwd.y = 0f;
-            if (fwd.sqrMagnitude < 0.001f)
+            // Cylindrical facing: preserve prior LookRotation(camera.forward) winding
+            // (cam.forward ≈ -(camPos - spritePos) when looking at the sprite).
+            Vector3 awayFromCamera = transform.position - cam.transform.position;
+            awayFromCamera.y = 0f;
+            if (awayFromCamera.sqrMagnitude < 0.001f)
                 return;
-            transform.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+            transform.rotation = Quaternion.LookRotation(awayFromCamera.normalized, Vector3.up);
         }
     }
 }

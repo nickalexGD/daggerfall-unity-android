@@ -107,9 +107,12 @@ namespace DaggerfallWorkshop
             // Visible child of treasure objects have their own MeshRenderer and DaggerfallBillboard to apply rotations.
             if (mainCamera && Application.isPlaying && meshRenderer.enabled)
             {
-                float y = (FaceY) ? mainCamera.transform.forward.y : 0;
-                Vector3 viewDirection = -new Vector3(mainCamera.transform.forward.x, y, mainCamera.transform.forward.z);
-                transform.LookAt(transform.position + viewDirection);
+                // Cylindrical (Y-axis) facing toward camera position — stays fixed when panning in place
+                Vector3 toCamera = mainCamera.transform.position - transform.position;
+                if (!FaceY)
+                    toCamera.y = 0f;
+                if (toCamera.sqrMagnitude > 0.0001f)
+                    transform.LookAt(transform.position + toCamera);
             }
         }
 
@@ -441,9 +444,11 @@ namespace DaggerfallWorkshop
                 if (sceneView)
                 {
                     // Editor camera stands in for player camera in edit mode
-                    float y = (FaceY) ? mainCamera.transform.forward.y : 0;
-                    Vector3 viewDirection = -new Vector3(sceneView.camera.transform.forward.x, y, sceneView.camera.transform.forward.z);
-                    transform.LookAt(transform.position + viewDirection);
+                    Vector3 toCamera = sceneView.camera.transform.position - transform.position;
+                    if (!FaceY)
+                        toCamera.y = 0f;
+                    if (toCamera.sqrMagnitude > 0.0001f)
+                        transform.LookAt(transform.position + toCamera);
                 }
             }
         }
