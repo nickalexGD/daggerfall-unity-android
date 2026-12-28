@@ -380,31 +380,18 @@ namespace DaggerfallWorkshop.Game.UserInterface
         }
 
         /// <summary>
-        /// Make Copy-to-Logbook unmistakable on controller: label the button [X] COPY TO LOGBOOK
-        /// whenever gamepad UI is active (footer already shows "X Logbook").
+        /// COPY TO LOGBOOK is baked into the stone Talk background artwork; buttonLogbook is only
+        /// a transparent hit-box. Never draw label text over those letters (double-rendered mess).
+        /// Controller footer already shows "X Logbook"; GamepadCopySelectedToLogbook still works
+        /// whenever an NPC reply is showing.
         /// </summary>
         void RefreshLogbookControllerLabel()
         {
             if (buttonLogbook == null)
                 return;
 
-            bool controller = AndroidXboxGamepadAdapter.IsGamepadMode
-                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
-                && (GamepadMapInput.IsActive || AndroidXboxGamepadAdapter.HasRecentGamepadActivity);
-
-            if (controller)
-            {
-                buttonLogbook.Label.Text = "[X] COPY TO LOGBOOK";
-                buttonLogbook.Label.TextScale = 0.52f;
-                buttonLogbook.Label.TextColor = new Color(0.98f, 0.94f, 0.78f, 1f);
-                buttonLogbook.Label.ShadowColor = Color.clear;
-                buttonLogbook.Label.HorizontalAlignment = HorizontalAlignment.Center;
-                buttonLogbook.Label.VerticalAlignment = VerticalAlignment.Middle;
-            }
-            else if (!string.IsNullOrEmpty(buttonLogbook.Label.Text))
-            {
+            if (!string.IsNullOrEmpty(buttonLogbook.Label.Text))
                 buttonLogbook.Label.Text = string.Empty;
-            }
         }
 
         public virtual void UpdateListboxTopic()
@@ -1972,7 +1959,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (listItem == null || listItem.type != TalkManager.ListItemType.Item)
                 return;
 
-            // Ensure Tell Me About list is current so custom topic keys resolve after rebuilds.
+            // Keep HowKnowMe starter pinned and scrub any leftover follow-ups from the left list.
             OrganicTalkDiscovery.EnsureFollowUpTopicsInjected();
 
             currentQuestion = TalkManager.Instance.GetQuestionText(listItem, selectedTalkTone);
