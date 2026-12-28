@@ -5,10 +5,12 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
+using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Questing;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
+using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -63,6 +65,15 @@ namespace DaggerfallWorkshop.Game
         DFPosition cachedTargetMapPixel;
         bool hasCachedTargetMapPixel;
         string cachedBearingLabel = string.Empty;
+        // Town hideout building world position (cached once per town load — zero per-frame alloc).
+        int cachedHideoutBuildingKey;
+        int cachedHideoutMapId;
+        Vector3 cachedHideoutBuildingWorld;
+        bool hasCachedHideoutBuildingWorld;
+        ContractVenueKind cachedVenueKind = ContractVenueKind.Dungeon;
+        // Wilderness camp world hint (when streamed in / nearby).
+        Vector3 cachedCampWorldHint;
+        bool hasCachedCampWorldHint;
 
         // ---- Vanilla pin dirty keys (avoid rebuilding log text every HUD frame) ----
         ulong cachedVanillaQuestUid;
@@ -97,6 +108,8 @@ namespace DaggerfallWorkshop.Game
                 return;
             nextBuildingScan = Time.unscaledTime + 1.25f;
             ScanNearestRequiredBuilding();
+            ScanTrackedHideoutBuilding();
+            RefreshCampWorldHintIfNeeded();
         }
 
         public bool HasPinnedQuest
@@ -345,9 +358,13 @@ namespace DaggerfallWorkshop.Game
             string contractId = match.ContractId ?? string.Empty;
             // Destination shown on compass/map flips to origin after the kill goal -- compare the
             // resolved guidance name, not the raw dungeon field (avoids perpetual dirty).
-            string guidanceName = objectiveMet
-                ? (match.OriginTown ?? string.Empty)
-                : (match.TargetLocationName ?? string.Empty);
+            string guidanceName;
+            if (objectiveMet)
+                guidanceName = match.OriginTown ?? string.Empty;
+            else if (match.VenueKind == ContractVenueKind.TownHideout)
+                guidanceName = match.OriginTown ?? string.Empty; // travel guidance is the town
+            else
+                guidanceName = match.TargetLocationName ?? string.Empty;
 
             bool hudRelevant = IsHudRelevantForLivePin();
             bool dirty = liveContractDirty
@@ -358,6 +375,7 @@ namespace DaggerfallWorkshop.Game
                 || objectiveMet != cachedObjectiveMet
                 || mapX != cachedPlayerMapX
                 || mapY != cachedPlayerMapY
+                || match.VenueKind != cachedVenueKind
                 || !string.Equals(contractId, cachedContractId, System.StringComparison.Ordinal)
                 || !string.Equals(guidanceName, contractTargetLocationName, System.StringComparison.Ordinal)
                 || (hudRelevant && Time.unscaledTime >= nextLiveContractRefresh);
@@ -407,8 +425,9 @@ namespace DaggerfallWorkshop.Game
 
             cachedObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
             cachedAtOrigin = atOrigin;
+            cachedVenueKind = match.VenueKind;
 
-            // After the kill goal: guide back to origin town. Otherwise: target dungeon.
+            // After the kill goal: guide back to origin town. Otherwise: venue target.
             if (cachedObjectiveMet)
             {
                 string originName = match.OriginTown ?? string.Empty;
@@ -428,6 +447,42 @@ namespace DaggerfallWorkshop.Game
                 {
                     ClearContractMapTarget();
                 }
+                hasCachedHideoutBuildingWorld = false;
+                hasCachedCampWorldHint = false;
+            }
+            else if (match.VenueKind == ContractVenueKind.WildernessCamp
+                && match.TargetMapPixelX >= 0 && match.TargetMapPixelY >= 0)
+            {
+                destLocationName = match.TargetLocationName ?? string.Empty;
+                destRegionName = match.OriginRegion ?? string.Empty;
+                contractTargetLocationName = !string.IsNullOrEmpty(match.TargetLocationName)
+                    ? match.TargetLocationName
+                    : "Open Camp";
+                contractTargetRegionName = destRegionName;
+                contractTargetRegionIndex = match.TargetRegionIndex;
+                contractTargetMapId = 0;
+                hasContractMapTarget = true;
+                hasCachedTargetMapPixel = DynamicQuestDirector.TryGetContractTargetMapPixel(
+                    match, out cachedTargetMapPixel);
+                hasCachedHideoutBuildingWorld = false;
+            }
+            else if (match.VenueKind == ContractVenueKind.TownHideout)
+            {
+                // Away from town: travel map / compass use origin town pixel.
+                // In town: ScanTrackedHideoutBuilding caches the building world pos.
+                string originName = match.OriginTown ?? string.Empty;
+                destLocationName = !string.IsNullOrEmpty(match.TargetBuildingName)
+                    ? match.TargetBuildingName
+                    : originName;
+                destRegionName = match.OriginRegion ?? string.Empty;
+                contractTargetLocationName = originName;
+                contractTargetRegionName = destRegionName;
+                contractTargetRegionIndex = -1;
+                contractTargetMapId = match.OriginMapId;
+                hasContractMapTarget = !string.IsNullOrEmpty(originName);
+                hasCachedTargetMapPixel = DynamicQuestDirector.TryGetContractOriginMapPixel(
+                    match, out cachedTargetMapPixel);
+                hasCachedCampWorldHint = false;
             }
             else if (!string.IsNullOrEmpty(match.TargetLocationName))
             {
@@ -442,6 +497,8 @@ namespace DaggerfallWorkshop.Game
                 hasContractMapTarget = true;
                 hasCachedTargetMapPixel = DynamicQuestDirector.TryGetContractTargetMapPixel(
                     match, out cachedTargetMapPixel);
+                hasCachedHideoutBuildingWorld = false;
+                hasCachedCampWorldHint = false;
             }
             else
             {
@@ -505,7 +562,19 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (string.IsNullOrEmpty(match.TargetLocationName))
+            if (match.VenueKind == ContractVenueKind.TownHideout)
+            {
+                string building = !string.IsNullOrEmpty(match.TargetBuildingName)
+                    ? match.TargetBuildingName
+                    : "Residence";
+                cachedBearingLabel = building;
+                return;
+            }
+
+            string siteName = !string.IsNullOrEmpty(match.TargetLocationName)
+                ? match.TargetLocationName
+                : string.Empty;
+            if (string.IsNullOrEmpty(siteName))
             {
                 cachedBearingLabel = string.Empty;
                 return;
@@ -513,7 +582,7 @@ namespace DaggerfallWorkshop.Game
 
             if (!outdoors || !hasCachedTargetMapPixel)
             {
-                cachedBearingLabel = match.TargetLocationName;
+                cachedBearingLabel = siteName;
                 return;
             }
 
@@ -529,13 +598,13 @@ namespace DaggerfallWorkshop.Game
             }
 
             if (!string.IsNullOrEmpty(killBearing) && !string.IsNullOrEmpty(killTravel))
-                cachedBearingLabel = match.TargetLocationName + " (" + killBearing + ", " + killTravel + ")";
+                cachedBearingLabel = siteName + " (" + killBearing + ", " + killTravel + ")";
             else if (!string.IsNullOrEmpty(killBearing))
-                cachedBearingLabel = match.TargetLocationName + " (" + killBearing + ")";
+                cachedBearingLabel = siteName + " (" + killBearing + ")";
             else if (!string.IsNullOrEmpty(killTravel))
-                cachedBearingLabel = match.TargetLocationName + " (" + killTravel + ")";
+                cachedBearingLabel = siteName + " (" + killTravel + ")";
             else
-                cachedBearingLabel = match.TargetLocationName;
+                cachedBearingLabel = siteName;
         }
 
         void ClearContractMapTarget()
@@ -550,6 +619,13 @@ namespace DaggerfallWorkshop.Game
             cachedBearingLabel = string.Empty;
             cachedObjectiveMet = false;
             cachedAtOrigin = false;
+            cachedVenueKind = ContractVenueKind.Dungeon;
+            hasCachedHideoutBuildingWorld = false;
+            cachedHideoutBuildingKey = 0;
+            cachedHideoutMapId = 0;
+            cachedHideoutBuildingWorld = Vector3.zero;
+            hasCachedCampWorldHint = false;
+            cachedCampWorldHint = Vector3.zero;
         }
 
         void ClearLiveContractCache()
@@ -646,6 +722,133 @@ namespace DaggerfallWorkshop.Game
                     found = true;
                 }
             }
+        }
+
+        /// <summary>
+        /// Cache the tracked TownHideout building world position once per town load.
+        /// Also highlights the building on ExteriorAutomap via SetSelectedBuilding.
+        /// </summary>
+        void ScanTrackedHideoutBuilding()
+        {
+            if (!modernPinActive || !string.IsNullOrEmpty(modernArcId))
+                return;
+            if (cachedObjectiveMet || cachedVenueKind != ContractVenueKind.TownHideout)
+            {
+                if (hasCachedHideoutBuildingWorld)
+                {
+                    hasCachedHideoutBuildingWorld = false;
+                    TryClearAutomapHideoutSelection();
+                }
+                return;
+            }
+            if (GameManager.Instance == null || GameManager.Instance.IsPlayerInsideDungeon)
+                return;
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(modernPinTitle))
+                return;
+
+            ModernContractState match = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(modernPinTitle);
+            if (match == null || match.VenueKind != ContractVenueKind.TownHideout || match.TargetBuildingKey == 0)
+                return;
+            if (!DynamicQuestDirector.IsPlayerAtContractOrigin(match))
+            {
+                hasCachedHideoutBuildingWorld = false;
+                TryClearAutomapHideoutSelection();
+                return;
+            }
+            if (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+                return;
+            if (GameManager.Instance.StreamingWorld == null)
+                return;
+
+            int mapId = 0;
+            try { mapId = GameManager.Instance.PlayerGPS.CurrentMapID; }
+            catch { return; }
+
+            // Reuse cache when still in the same town with the same building key.
+            if (hasCachedHideoutBuildingWorld
+                && cachedHideoutBuildingKey == match.TargetBuildingKey
+                && cachedHideoutMapId == mapId)
+            {
+                TrySelectAutomapHideout(match.TargetBuildingKey);
+                return;
+            }
+
+            var loc = GameManager.Instance.StreamingWorld.CurrentPlayerLocationObject;
+            var dir = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
+            if (loc == null || dir == null)
+                return;
+
+            BuildingSummary summary;
+            if (!dir.GetBuildingSummary(match.TargetBuildingKey, out summary))
+                return;
+
+            cachedHideoutBuildingWorld = loc.transform.TransformPoint(summary.Position);
+            cachedHideoutBuildingKey = match.TargetBuildingKey;
+            cachedHideoutMapId = mapId;
+            hasCachedHideoutBuildingWorld = true;
+            TrySelectAutomapHideout(match.TargetBuildingKey);
+        }
+
+        static void TrySelectAutomapHideout(int buildingKey)
+        {
+            try
+            {
+                if (ExteriorAutomap.instance != null)
+                    ExteriorAutomap.instance.SetSelectedBuilding(buildingKey);
+            }
+            catch { /* automap may be inactive */ }
+        }
+
+        static void TryClearAutomapHideoutSelection()
+        {
+            try
+            {
+                if (ExteriorAutomap.instance != null)
+                    ExteriorAutomap.instance.SetSelectedBuilding(-1);
+            }
+            catch { /* automap may be inactive */ }
+        }
+
+        /// <summary>
+        /// Refresh wilderness-camp world hint when the player is near / in the target pixel.
+        /// Uses only GPS + arithmetic — zero MAPS.BSA.
+        /// </summary>
+        void RefreshCampWorldHintIfNeeded()
+        {
+            hasCachedCampWorldHint = false;
+            if (!modernPinActive || !string.IsNullOrEmpty(modernArcId))
+                return;
+            if (cachedObjectiveMet || cachedVenueKind != ContractVenueKind.WildernessCamp)
+                return;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
+                return;
+            if (GameManager.Instance.IsPlayerInside || GameManager.Instance.IsPlayerInsideDungeon)
+                return;
+            if (!hasCachedTargetMapPixel)
+                return;
+
+            // Prefer a precise world hint when already in / near the camp pixel.
+            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            int dx = cachedTargetMapPixel.X - playerPixel.X;
+            int dy = cachedTargetMapPixel.Y - playerPixel.Y;
+            if (dx * dx + dy * dy > 4)
+            {
+                // Far away: TryGetWorldHintFromMapPixel is enough for compass bearing.
+                return;
+            }
+
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(modernPinTitle))
+                return;
+            ModernContractState match = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(modernPinTitle);
+            if (match == null || match.VenueKind != ContractVenueKind.WildernessCamp)
+                return;
+
+            Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+            float east = dx * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float north = -dy * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            cachedCampWorldHint = playerPos + new Vector3(
+                east + match.TargetWorldOffsetX, 0f, north + match.TargetWorldOffsetZ);
+            hasCachedCampWorldHint = true;
         }
 
         public void ClearModernPin()
@@ -988,24 +1191,59 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Outdoor gold quest/contract marker toward TargetLocationName map bearing.
-        /// Suppressed when a closer town building waypoint is active, or when inside.
-        /// Zero-allocation: uses cached target map pixel + live player position. Never calls
-        /// ContentReader.GetLocation or allocates contract lists per frame.
+        /// Outdoor gold quest/contract marker toward venue target.
+        /// TownHideout in origin town: points at the cached building world position.
+        /// WildernessCamp: points at camp world hint when nearby, else map-pixel bearing.
+        /// Zero-allocation hot path: uses session caches only (no MAPS.BSA / list allocs).
         /// </summary>
         public bool TryGetContractMapBearing(out Vector3 worldPos, out string label)
         {
             worldPos = Vector3.zero;
             label = string.Empty;
 
+            if (GameManager.Instance == null
+                || GameManager.Instance.IsPlayerInside
+                || GameManager.Instance.IsPlayerInsideDungeon)
+                return false;
+
+            // Town hideout in origin town: point at the cached building world position.
+            if (modernPinActive
+                && !cachedObjectiveMet
+                && cachedVenueKind == ContractVenueKind.TownHideout
+                && hasCachedHideoutBuildingWorld
+                && cachedAtOrigin)
+            {
+                worldPos = cachedHideoutBuildingWorld;
+                label = cachedBearingLabel;
+                return true;
+            }
+
             if (!HasActiveOutdoorContractMarker)
                 return false;
+
+            if (cachedVenueKind == ContractVenueKind.WildernessCamp && hasCachedCampWorldHint)
+            {
+                worldPos = cachedCampWorldHint;
+                label = cachedBearingLabel;
+                return true;
+            }
 
             if (!DynamicQuestDirector.TryGetWorldHintFromMapPixel(cachedTargetMapPixel, out worldPos))
                 return false;
 
             label = cachedBearingLabel;
             return true;
+        }
+
+        /// <summary>True when a tracked TownHideout building should be highlighted on the Town Map.</summary>
+        public bool TryGetTrackedHideoutBuildingKey(out int buildingKey)
+        {
+            buildingKey = cachedHideoutBuildingKey;
+            return modernPinActive
+                && !cachedObjectiveMet
+                && cachedVenueKind == ContractVenueKind.TownHideout
+                && hasCachedHideoutBuildingWorld
+                && cachedHideoutBuildingKey != 0;
         }
 
         public void ShowOnMap()
@@ -1046,7 +1284,44 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Open Travel Map focused on an accepted/posted contract target.</summary>
         public static void ShowContractOnTravelMap(ModernContractState contract)
         {
-            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+            if (contract == null)
+            {
+                DaggerfallUI.AddHUDText("No destination to show on map.");
+                return;
+            }
+
+            // In-town hideout: open the Town Map with the house pinned.
+            if (contract.VenueKind == ContractVenueKind.TownHideout
+                && DynamicQuestDirector.IsPlayerAtContractOrigin(contract))
+            {
+                ShowHideoutOnTownMap(contract);
+                return;
+            }
+
+            // Wilderness camp: open Travel Map centered on the camp map pixel.
+            if (contract.VenueKind == ContractVenueKind.WildernessCamp
+                && contract.TargetMapPixelX >= 0 && contract.TargetMapPixelY >= 0)
+            {
+                string regionName = contract.OriginRegion;
+                if (string.IsNullOrEmpty(regionName)
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+
+                if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
+                {
+                    DaggerfallUI.Instance.DfTravelMapWindow.GotoMapPixel(
+                        contract.TargetRegionIndex,
+                        regionName,
+                        new DFPosition(contract.TargetMapPixelX, contract.TargetMapPixelY),
+                        "Contract Camp: " + (contract.Title ?? "Contract"));
+                }
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+                DaggerfallUI.AddHUDText("Find: " + (contract.TargetLocationName ?? "Open Camp"));
+                return;
+            }
+
+            if (string.IsNullOrEmpty(contract.TargetLocationName)
+                && contract.VenueKind != ContractVenueKind.TownHideout)
             {
                 DaggerfallUI.AddHUDText("No destination to show on map.");
                 return;
@@ -1056,16 +1331,51 @@ namespace DaggerfallWorkshop.Game
             if (DynamicQuestDirector.Instance != null)
                 DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(contract);
 
-            string regionName = contract.OriginRegion;
-            if (string.IsNullOrEmpty(regionName)
+            // Hideout while away from town: focus Travel Map on the origin town.
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+            {
+                string regionName = contract.OriginRegion;
+                if (string.IsNullOrEmpty(regionName)
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                OpenTravelMapFocused(-1, regionName, contract.OriginMapId, contract.OriginTown);
+                return;
+            }
+
+            string dungeonRegion = contract.OriginRegion;
+            if (string.IsNullOrEmpty(dungeonRegion)
                 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-                regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                dungeonRegion = GameManager.Instance.PlayerGPS.CurrentRegionName;
 
             OpenTravelMapFocused(
                 contract.TargetRegionIndex,
-                regionName,
+                dungeonRegion,
                 contract.TargetMapId,
                 contract.TargetLocationName);
+        }
+
+        /// <summary>Open ExteriorAutomap (Town Map) with the hideout building selected.</summary>
+        public static void ShowHideoutOnTownMap(ModernContractState contract)
+        {
+            if (contract == null || contract.TargetBuildingKey == 0)
+            {
+                DaggerfallUI.AddHUDText("No hideout marked on the Town Map.");
+                return;
+            }
+
+            try
+            {
+                ExteriorAutomap.EnsureExteriorAutomapActive();
+                if (ExteriorAutomap.instance != null)
+                    ExteriorAutomap.instance.SetSelectedBuilding(contract.TargetBuildingKey);
+            }
+            catch { /* automap bootstrap may fail mid-transition */ }
+
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenAutomap);
+            string name = !string.IsNullOrEmpty(contract.TargetBuildingName)
+                ? contract.TargetBuildingName
+                : "Hideout";
+            DaggerfallUI.AddHUDText("Raid: " + name);
         }
     }
 }

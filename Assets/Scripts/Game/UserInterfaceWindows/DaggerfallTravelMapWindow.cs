@@ -209,6 +209,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool hasCachedTravelContractPixel;
         bool cachedTravelContractObjectiveMet;
         bool cachedTravelContractAtOrigin;
+        bool cachedTravelContractIsCamp;
         int cachedTravelMarkerRegion = int.MinValue;
         string lastYouMarkerText = string.Empty;
         string lastContractMarkerText = string.Empty;
@@ -292,6 +293,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoLocationRegionName = regionName ?? string.Empty;
             gotoLocationMapId = mapId;
             gotoLocationName = locationName ?? string.Empty;
+            hasGotoMapPixel = false;
+        }
+
+        // Pending focus on a raw map pixel (wilderness contract camps — no named location).
+        protected bool hasGotoMapPixel;
+        protected DFPosition gotoMapPixel;
+        protected int gotoMapPixelRegionIndex = -1;
+        protected string gotoMapPixelRegionName = string.Empty;
+        protected string gotoMapPixelHoverLabel = string.Empty;
+
+        /// <summary>
+        /// Focus Travel Map on a wilderness map pixel (open contract camps).
+        /// Opens the region panel and centers/zooms on the pixel so the player can fast-travel.
+        /// </summary>
+        public void GotoMapPixel(int regionIndex, string regionName, DFPosition mapPixel, string hoverLabel)
+        {
+            gotoPlace = null;
+            hasGotoLocation = false;
+            gotoLocationName = null;
+            hasGotoMapPixel = true;
+            gotoMapPixel = mapPixel;
+            gotoMapPixelRegionIndex = regionIndex;
+            gotoMapPixelRegionName = regionName ?? string.Empty;
+            gotoMapPixelHoverLabel = hoverLabel ?? string.Empty;
         }
 
         #endregion
@@ -479,6 +504,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoLocationRegionName = null;
             gotoLocationRegionIndex = -1;
             gotoLocationMapId = 0;
+            hasGotoMapPixel = false;
+            gotoMapPixelHoverLabel = string.Empty;
             distanceRegionName = null;
             distance = null;
             InvalidateTravelContractMarkerCache();
@@ -494,6 +521,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hasCachedTravelContractPixel = false;
             cachedTravelContractObjectiveMet = false;
             cachedTravelContractAtOrigin = false;
+            cachedTravelContractIsCamp = false;
             cachedTravelMarkerRegion = int.MinValue;
         }
 
@@ -682,6 +710,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 gotoPlace = null;
                 hasGotoLocation = false;
                 gotoLocationName = null;
+            }
+            else if (hasGotoMapPixel)
+            {
+                int regionIndex = gotoMapPixelRegionIndex;
+                string regionName = gotoMapPixelRegionName;
+                if (regionIndex < 0)
+                {
+                    try
+                    {
+                        int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(
+                            gotoMapPixel.X, gotoMapPixel.Y);
+                        regionIndex = politic - 128;
+                    }
+                    catch { regionIndex = GetPlayerRegion(); }
+                }
+                mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
+                OpenRegionPanel(mouseOverRegion);
+                CenterZoomOnWorldPixel(gotoMapPixel, mouseOverRegion);
+                UpdateIdentifyTextureForPosition(gotoMapPixel, mouseOverRegion);
+                StartIdentify();
+                if (!string.IsNullOrEmpty(gotoMapPixelHoverLabel))
+                    regionLabel.Text = gotoMapPixelHoverLabel;
+                else
+                    UpdateRegionLabel();
+                hasGotoMapPixel = false;
             }
         }
 
@@ -1616,6 +1669,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                     string town = cachedTravelContractLocation;
                                     nextLabel = town.Length <= 12 ? ("Turn in " + town) : ("Turn in");
                                 }
+                                else if (cachedTravelContractIsCamp)
+                                {
+                                    // ASCII hover for open wilderness camps (no Unicode / ellipsis).
+                                    string title = cachedTravelContractTitle;
+                                    if (string.IsNullOrEmpty(title))
+                                        title = cachedTravelContractLocation;
+                                    if (!string.IsNullOrEmpty(title) && title.Length > 18)
+                                        title = title.Substring(0, 18);
+                                    nextLabel = "Contract Camp: " + title;
+                                }
                                 else
                                 {
                                     string name = cachedTravelContractLocation;
@@ -1700,6 +1763,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         // Live refresh while map is open (player may walk into origin).
                         cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(tracked);
                         cachedTravelContractAtOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(tracked);
+                        cachedTravelContractIsCamp = tracked.VenueKind == ContractVenueKind.WildernessCamp
+                            && !cachedTravelContractObjectiveMet;
                     }
                 }
                 return;
@@ -1768,6 +1833,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hasCachedTravelContractPixel = true;
             cachedTravelContractObjectiveMet = objectiveMet;
             cachedTravelContractAtOrigin = atOrigin;
+            cachedTravelContractIsCamp = !objectiveMet && match.VenueKind == ContractVenueKind.WildernessCamp;
             cachedTravelMarkerRegion = selectedRegion;
         }
 

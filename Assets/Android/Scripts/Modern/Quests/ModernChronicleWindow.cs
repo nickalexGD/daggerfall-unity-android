@@ -2782,6 +2782,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Stage row: structured metadata only (warm gold) — never mashed into the body.
             string meta = DynamicQuestDirector.FormatContractMetaLine(c);
+            string venueLine = DynamicQuestDirector.FormatContractVenueLocationLine(c);
+            if (!string.IsNullOrEmpty(venueLine))
+                meta = string.IsNullOrEmpty(meta) ? venueLine : (meta + "\n" + venueLine);
             detailStageLabel.Text = meta ?? string.Empty;
             detailStageLabel.TextColor = ReadyGold;
 
@@ -2829,9 +2832,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 primaryActionBtn.Label.Text = returnLabel;
                 primaryActionBtn.BackgroundColor = ChipIdle;
             }
-            else if (!string.IsNullOrEmpty(c.TargetLocationName))
+            else if (c.VenueKind == ContractVenueKind.TownHideout && atOrigin)
             {
-                // One-press Travel Map focus on the contract target site.
+                // In-town hideout: open Town Map with the house pinned.
+                ModernContractState mapTarget = c;
+                SetPrimaryAction("Town Map  [A]", () =>
+                {
+                    CloseWindow();
+                    QuestPinStore.ShowHideoutOnTownMap(mapTarget);
+                });
+            }
+            else if (c.VenueKind == ContractVenueKind.WildernessCamp
+                || c.VenueKind == ContractVenueKind.Dungeon
+                || !string.IsNullOrEmpty(c.TargetLocationName)
+                || c.VenueKind == ContractVenueKind.TownHideout)
+            {
+                // Travel Map focus (dungeon / camp / away-from-town hideout).
                 ModernContractState mapTarget = c;
                 SetPrimaryAction("Travel Map  [A]", () =>
                 {

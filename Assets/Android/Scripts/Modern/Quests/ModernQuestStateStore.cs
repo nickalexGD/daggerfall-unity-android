@@ -53,6 +53,17 @@ namespace DaggerfallWorkshop.Game
         public string AssignedDungeonName;
     }
 
+    /// <summary>
+    /// Where a Local Contract Board posting is carried out.
+    /// Saved as int via JsonUtility — older saves omit the field and deserialize as <see cref="Dungeon"/> (0).
+    /// </summary>
+    public enum ContractVenueKind
+    {
+        Dungeon = 0,
+        TownHideout = 1,
+        WildernessCamp = 2,
+    }
+
     [Serializable]
     public class ModernContractState
     {
@@ -69,7 +80,7 @@ namespace DaggerfallWorkshop.Game
         public string TwistChoice;
         /// <summary>
         /// After accept: legacy EnemiesSlain baseline (kept for older saves). Before accept: unscaled time at issue.
-        /// Kill progress now uses <see cref="KillsCompleted"/> (dungeon-scoped).
+        /// Kill progress now uses <see cref="KillsCompleted"/> (venue-scoped).
         /// </summary>
         public float IssuedAtRealtime;
         public bool Accepted;
@@ -79,7 +90,7 @@ namespace DaggerfallWorkshop.Game
         public double IssuedAtGameSeconds;
         public double DeadlineGameSeconds;
         /// <summary>
-        /// Real nearby dungeon / cave / ruin / crypt assigned for this contract.
+        /// Real nearby dungeon / cave / ruin / crypt, or open-camp display name.
         /// Empty on older saves — assigned lazily on accept or board refresh.
         /// </summary>
         public string TargetLocationName;
@@ -88,10 +99,28 @@ namespace DaggerfallWorkshop.Game
         /// <summary>DFU map id for the target dungeon (0 when unset on older saves).</summary>
         public int TargetMapId;
         /// <summary>
-        /// Kills credited only inside this contract's target dungeon.
-        /// 0 on older saves — progress initializes cleanly (no credit until new matching dungeon kills).
+        /// Kills credited for this contract's venue (dungeon / hideout / camp).
+        /// 0 on older saves — progress initializes cleanly (no credit until new matching kills).
         /// </summary>
         public int KillsCompleted;
+        /// <summary>
+        /// Venue for this posting. Defaults to <see cref="ContractVenueKind.Dungeon"/> on older saves (missing field = 0).
+        /// </summary>
+        public ContractVenueKind VenueKind = ContractVenueKind.Dungeon;
+        /// <summary>Town building key for <see cref="ContractVenueKind.TownHideout"/>; 0 when unused.</summary>
+        public int TargetBuildingKey;
+        /// <summary>Display name of the hideout building (e.g. "Northside Residence").</summary>
+        public string TargetBuildingName;
+        /// <summary>Wilderness camp map pixel X; -1 when unused.</summary>
+        public int TargetMapPixelX = -1;
+        /// <summary>Wilderness camp map pixel Y; -1 when unused.</summary>
+        public int TargetMapPixelY = -1;
+        /// <summary>Deterministic world offset within the wilderness pixel so the camp respawns consistently.</summary>
+        public float TargetWorldOffsetX;
+        /// <summary>Deterministic world offset within the wilderness pixel so the camp respawns consistently.</summary>
+        public float TargetWorldOffsetZ;
+        /// <summary>Foe theme string: bandits, thieves, cultists, beasts, undead, raiders.</summary>
+        public string TargetFoeTheme;
     }
 
     [Serializable]
@@ -664,7 +693,7 @@ namespace DaggerfallWorkshop.Game
                 blob.Contracts[i].KillsCompleted = 0;
                 LastAcceptedContractId = contractId;
 
-                // Assign + discover a real nearby target for older saves / fresh accepts.
+                // Assign + discover a real venue target for older saves / fresh accepts.
                 if (DynamicQuestDirector.Instance != null)
                     DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(blob.Contracts[i]);
 
