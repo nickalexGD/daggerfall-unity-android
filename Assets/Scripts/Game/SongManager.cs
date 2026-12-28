@@ -205,8 +205,12 @@ namespace DaggerfallWorkshop.Game
 
             PlayerMusicUpdateContext();
 
+            // Respect active crossfades so we never treat a fade-out as end-of-track
+            bool songIdle = !songPlayer.IsPlaying && !songPlayer.IsFading;
+            bool songEndedNaturally = songPlayer.ConsumeSongEndedNaturally();
+
             // Update current playlist if context changed
-            if (!currentContext.Equals(lastContext) || (!songPlayer.IsPlaying && playSong))
+            if (!currentContext.Equals(lastContext) || (songIdle && playSong))
             {
                 bool dayChanged = currentContext.gameDays != lastContext.gameDays;
                 bool locationChanged = currentContext.locationIndex != lastContext.locationIndex;
@@ -226,8 +230,14 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            if (!songPlayer.IsPlaying)
-                PlayCurrentSong();
+            if (songIdle)
+            {
+                // Natural end-of-track: advance through the playlist (wraps; Length==1 replays the same track)
+                if (songEndedNaturally)
+                    PlayNextSong();
+                else
+                    PlayCurrentSong();
+            }
         }
 
         #endregion
