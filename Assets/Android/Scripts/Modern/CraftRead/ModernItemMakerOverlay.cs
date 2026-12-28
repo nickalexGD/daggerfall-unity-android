@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using DaggerfallConnect.FallExe;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.MagicAndEffects;
@@ -16,14 +17,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
     /// Controller-first / touch-friendly Item Maker (Enchanting). Preserves classic DFU enchanting
-    /// rules (capacity, gold cost ×10, slot limit 10, forced enchantments, exclusivity filters).
+    /// rules (capacity, gold cost x10, slot limit 10, forced enchantments, exclusivity filters).
     /// </summary>
     public class ModernItemMakerOverlay : DaggerfallItemMakerWindow
     {
         const int MaxEnchantSlots = 10;
         const int VisibleItemRows = 6;
-        const int VisibleSelectedRows = 5;
-        const int VisibleCatalogRows = 7;
+        const float HeaderScale = 0.85f;
+        const float BodyScale = 0.75f;
+        const float ButtonScale = 0.72f;
+        const float SelectedRowH = 15f;
+        const float CatalogRowH = 12f;
+        const float PromptH = 16f;
+        const float SummaryH = 30f;
 
         enum UiMode { Main, ItemPick, Catalog, Secondary }
         enum CatalogTab { Powers, SideEffects }
@@ -35,6 +41,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel capacityTrack;
         Panel capacityFill;
         Panel overlayPanel;
+        Panel selectedViewport;
+        Panel catalogViewport;
+        Panel summaryPanel;
 
         Button nameBtn;
         TextLabel nameLabel;
@@ -44,18 +53,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel selectedHeader;
         TextLabel catalogHeader;
         TextLabel summaryLabel;
+        TextLabel soulBoundLabel;
         TextLabel promptLabel;
         Button powersTabBtn;
         Button sideTabBtn;
         Button enchantTouchBtn;
         Button closeBtn;
         Button pickItemBtn;
+        Button removeBtn;
         Button catalogScrollUpBtn;
         Button catalogScrollDownBtn;
+        Button selectedScrollUpBtn;
+        Button selectedScrollDownBtn;
         Button overlayBackBtn;
         Button overlayScrollUpBtn;
         Button overlayScrollDownBtn;
         TextLabel catalogRangeLabel;
+        TextLabel selectedRangeLabel;
         TextLabel overlayTitleLabel;
         TextLabel overlayRangeLabel;
 
@@ -66,6 +80,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly List<TextLabel> itemPickLabels = new List<TextLabel>();
         readonly List<Button> selectedRows = new List<Button>();
         readonly List<TextLabel> selectedLabels = new List<TextLabel>();
+        readonly List<TextLabel> selectedCostLabels = new List<TextLabel>();
         readonly List<Button> catalogRows = new List<Button>();
         readonly List<TextLabel> catalogLabels = new List<TextLabel>();
         readonly List<TextLabel> catalogCostLabels = new List<TextLabel>();
@@ -88,14 +103,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         string customName = string.Empty;
         bool nameManuallySet;
         bool modernBuilt;
+        bool selectedArmed;
 
+        int visibleSelectedRows = 4;
+        int visibleCatalogRows = 5;
         int itemPickFocus;
         int itemPickScroll;
         int selectedFocus;
+        int selectedScroll;
         int catalogFocus;
         int catalogScroll;
         int secondaryFocus;
         int secondaryScroll;
+
         public ModernItemMakerOverlay(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null)
             : base(uiManager, previous)
         {
@@ -122,17 +142,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(card);
 
             // Top bar: name + capacity + gold
-            nameBtn = DaggerfallUI.AddButton(new Rect(6, 3, width * 0.36f, 12), card);
+            nameBtn = DaggerfallUI.AddButton(new Rect(6, 3, width * 0.34f, 14), card);
             nameBtn.BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.75f);
             nameBtn.Outline.Enabled = true;
             nameBtn.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.55f);
             nameBtn.OnMouseClick += (s, p) => PromptRename();
-            nameLabel = ModernMenuStyle.Label(nameBtn, new Vector2(3, 2), "Select an item", ModernMenuStyle.GoldSoft, 0.65f);
+            nameLabel = ModernMenuStyle.Label(nameBtn, new Vector2(3, 2), "Select an item", ModernMenuStyle.GoldSoft, HeaderScale);
+            nameLabel.MaxWidth = (int)(width * 0.34f - 6);
+            nameLabel.WrapText = false;
 
             capacityTrack = new Panel
             {
-                Position = new Vector2(width * 0.38f, 5),
-                Size = new Vector2(width * 0.24f, 8),
+                Position = new Vector2(width * 0.36f, 4),
+                Size = new Vector2(width * 0.22f, 8),
                 BackgroundColor = ModernMenuStyle.BarTrack
             };
             card.Components.Add(capacityTrack);
@@ -143,86 +165,149 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = ModernMenuStyle.Better
             };
             capacityTrack.Components.Add(capacityFill);
-            capacityLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.38f, 14), "0/0 pts", ModernMenuStyle.MutedText, 0.5f);
+            capacityLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.36f, 13), "0/0 pts", ModernMenuStyle.MutedText, BodyScale);
 
-            goldPill = ModernMenuStyle.Label(card, new Vector2(width * 0.64f, 4), "0 gp", ModernMenuStyle.GoldSoft, 0.6f);
-            goldPill.Size = new Vector2(width - 50 - width * 0.64f - 4f, 10);
-            goldOwnedLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.64f, 13), string.Empty, ModernMenuStyle.MutedText, 0.5f);
-            goldOwnedLabel.Size = new Vector2(width - 50 - width * 0.64f - 4f, 9);
+            goldPill = ModernMenuStyle.Label(card, new Vector2(width * 0.60f, 3), "0 gp", ModernMenuStyle.GoldSoft, BodyScale);
+            goldPill.Size = new Vector2(width - 54 - width * 0.60f - 4f, 10);
+            goldOwnedLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.60f, 13), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            goldOwnedLabel.Size = new Vector2(width - 54 - width * 0.60f - 4f, 9);
 
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
-                new Rect(width - 50, 3, 46, 12),
+                new Rect(width - 50, 3, 46, 13),
                 "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.Label.TextScale = ButtonScale;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 CloseWindow();
             };
+            closeBtn.Enabled = IsTouchUiActive();
 
-            float leftW = width * 0.44f - 8f;
-            float rightW = width * 0.56f - 10f;
+            float leftW = width * 0.46f - 8f;
+            float rightX = leftW + 10f;
+            float rightW = width - rightX - 6f;
+            float colTop = 22f;
+            float colH = height - PromptH - SummaryH - colTop - 2f;
 
             leftCol = new Panel
             {
-                Position = new Vector2(6, 22),
-                Size = new Vector2(leftW, height - 40),
+                Position = new Vector2(6, colTop),
+                Size = new Vector2(leftW, colH),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             card.Components.Add(leftCol);
 
             rightCol = new Panel
             {
-                Position = new Vector2(leftW + 10f, 22),
-                Size = new Vector2(rightW, height - 40),
+                Position = new Vector2(rightX, colTop),
+                Size = new Vector2(rightW, colH),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             rightCol.Outline.Enabled = true;
             rightCol.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.45f);
             card.Components.Add(rightCol);
 
-            pickItemBtn = ModernMenuStyle.MakeButton(leftCol, new Rect(3, 3, leftW - 6, 12), "Y - Pick Item", new Color(0.12f, 0.13f, 0.18f, 0.95f));
+            pickItemBtn = ModernMenuStyle.MakeButton(leftCol, new Rect(3, 2, leftW - 6, 13), "Y - Pick Item", new Color(0.12f, 0.13f, 0.18f, 0.95f));
             pickItemBtn.OnMouseClick += (s, p) => OpenItemPick();
-            pickItemBtn.Label.TextScale = 0.55f;
+            pickItemBtn.Label.TextScale = ButtonScale;
 
-            selectedHeader = ModernMenuStyle.Label(leftCol, new Vector2(4, 18), "Powers & Side Effects", ModernMenuStyle.Gold, 0.55f);
-            for (int i = 0; i < VisibleSelectedRows; i++)
+            selectedHeader = ModernMenuStyle.Label(leftCol, new Vector2(4, 16), "Selected", ModernMenuStyle.Gold, HeaderScale);
+            selectedHeader.Size = new Vector2(leftW - 70, 11);
+            selectedHeader.MaxWidth = (int)(leftW - 70);
+            selectedRangeLabel = ModernMenuStyle.Label(leftCol, new Vector2(leftW - 66, 17), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            selectedRangeLabel.Size = new Vector2(32, 10);
+
+            selectedScrollUpBtn = ModernMenuStyle.MakeButton(
+                leftCol,
+                new Rect(leftW - 30, 16, 13, 11),
+                "^",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            selectedScrollUpBtn.Label.TextScale = ButtonScale;
+            selectedScrollUpBtn.OnMouseClick += (s, p) =>
             {
-                Button row = DaggerfallUI.AddButton(new Rect(3, 28 + i * 14, leftW - 6, 13), leftCol);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollSelected(-1);
+            };
+            selectedScrollDownBtn = ModernMenuStyle.MakeButton(
+                leftCol,
+                new Rect(leftW - 15, 16, 13, 11),
+                "v",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            selectedScrollDownBtn.Label.TextScale = ButtonScale;
+            selectedScrollDownBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollSelected(1);
+            };
+
+            float selectedViewTop = 28f;
+            float removeH = 13f;
+            float selectedViewH = colH - selectedViewTop - removeH - 4f;
+            visibleSelectedRows = Mathf.Max(3, Mathf.FloorToInt(selectedViewH / SelectedRowH));
+            selectedViewH = visibleSelectedRows * SelectedRowH;
+
+            selectedViewport = new Panel
+            {
+                Position = new Vector2(3, selectedViewTop),
+                Size = new Vector2(leftW - 6, selectedViewH),
+                BackgroundColor = Color.clear
+            };
+            leftCol.Components.Add(selectedViewport);
+            ClipTo(selectedViewport, selectedViewport);
+
+            for (int i = 0; i < visibleSelectedRows; i++)
+            {
+                Button row = DaggerfallUI.AddButton(new Rect(0, i * SelectedRowH, leftW - 6, SelectedRowH - 1f), selectedViewport);
                 row.BackgroundColor = new Color(0.08f, 0.09f, 0.12f, 0.85f);
                 int captured = i;
-                row.OnMouseClick += (s, p) =>
-                {
-                    selectedFocus = captured;
-                    // Touch: tap focused row again to remove
-                    RemoveFocusedEnchantment();
-                };
+                row.OnMouseClick += (s, p) => HandleSelectedRowTap(selectedScroll + captured);
+                ClipTo(row, selectedViewport);
                 selectedRows.Add(row);
-                TextLabel lbl = ModernMenuStyle.Label(row, new Vector2(3, 2), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+                TextLabel lbl = ModernMenuStyle.Label(row, new Vector2(3, 2), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+                lbl.WrapText = true;
+                lbl.WrapWords = true;
+                lbl.MaxWidth = (int)(leftW - 40);
+                ClipTo(lbl, selectedViewport);
                 selectedLabels.Add(lbl);
+                TextLabel cost = ModernMenuStyle.Label(row, new Vector2(leftW - 34, 2), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+                ClipTo(cost, selectedViewport);
+                selectedCostLabels.Add(cost);
             }
 
-            powersTabBtn = ModernMenuStyle.MakeButton(rightCol, new Rect(3, 3, (rightW - 10) * 0.5f, 11), "Powers", new Color(0.14f, 0.12f, 0.06f, 0.95f));
+            removeBtn = ModernMenuStyle.MakeButton(
+                leftCol,
+                new Rect(3, colH - removeH - 2f, leftW - 6, removeH),
+                "Remove",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            removeBtn.Label.TextScale = ButtonScale;
+            removeBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                TryRemoveFocusedEnchantment();
+            };
+
+            powersTabBtn = ModernMenuStyle.MakeButton(rightCol, new Rect(3, 2, (rightW - 10) * 0.5f, 13), "Powers", new Color(0.14f, 0.12f, 0.06f, 0.95f));
             powersTabBtn.OnMouseClick += (s, p) => { catalogTab = CatalogTab.Powers; catalogFocus = 0; catalogScroll = 0; RebuildCatalogList(); RefreshAll(); };
-            powersTabBtn.Label.TextScale = 0.55f;
+            powersTabBtn.Label.TextScale = ButtonScale;
 
-            sideTabBtn = ModernMenuStyle.MakeButton(rightCol, new Rect(6 + (rightW - 10) * 0.5f, 3, (rightW - 10) * 0.5f, 11), "Side Effects", new Color(0.12f, 0.13f, 0.18f, 0.95f));
+            sideTabBtn = ModernMenuStyle.MakeButton(rightCol, new Rect(6 + (rightW - 10) * 0.5f, 2, (rightW - 10) * 0.5f, 13), "Side Effects", new Color(0.12f, 0.13f, 0.18f, 0.95f));
             sideTabBtn.OnMouseClick += (s, p) => { catalogTab = CatalogTab.SideEffects; catalogFocus = 0; catalogScroll = 0; RebuildCatalogList(); RefreshAll(); };
-            sideTabBtn.Label.TextScale = 0.55f;
+            sideTabBtn.Label.TextScale = ButtonScale;
 
-            catalogHeader = ModernMenuStyle.Label(rightCol, new Vector2(4, 16), "Catalog", ModernMenuStyle.MutedText, 0.5f);
-            catalogHeader.Size = new Vector2(rightW - 70, 10);
-            catalogRangeLabel = ModernMenuStyle.Label(rightCol, new Vector2(rightW - 66, 16), string.Empty, ModernMenuStyle.MutedText, 0.42f);
-            catalogRangeLabel.Size = new Vector2(34, 10);
+            catalogHeader = ModernMenuStyle.Label(rightCol, new Vector2(4, 16), "Catalog", ModernMenuStyle.Gold, HeaderScale);
+            catalogHeader.Size = new Vector2(rightW - 70, 11);
+            catalogHeader.MaxWidth = (int)(rightW - 70);
+            catalogRangeLabel = ModernMenuStyle.Label(rightCol, new Vector2(rightW - 66, 17), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            catalogRangeLabel.Size = new Vector2(32, 10);
 
             catalogScrollUpBtn = ModernMenuStyle.MakeButton(
                 rightCol,
-                new Rect(rightW - 30, 15, 13, 10),
+                new Rect(rightW - 30, 16, 13, 11),
                 "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            catalogScrollUpBtn.Label.TextScale = 0.5f;
+            catalogScrollUpBtn.Label.TextScale = ButtonScale;
             catalogScrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -230,19 +315,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             catalogScrollDownBtn = ModernMenuStyle.MakeButton(
                 rightCol,
-                new Rect(rightW - 15, 15, 13, 10),
+                new Rect(rightW - 15, 16, 13, 11),
                 "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            catalogScrollDownBtn.Label.TextScale = 0.5f;
+            catalogScrollDownBtn.Label.TextScale = ButtonScale;
             catalogScrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 ScrollCatalog(1);
             };
 
-            for (int i = 0; i < VisibleCatalogRows; i++)
+            float catalogViewTop = 28f;
+            float catalogViewH = colH - catalogViewTop - 2f;
+            visibleCatalogRows = Mathf.Max(3, Mathf.FloorToInt(catalogViewH / CatalogRowH));
+            catalogViewH = visibleCatalogRows * CatalogRowH;
+
+            catalogViewport = new Panel
             {
-                Button row = DaggerfallUI.AddButton(new Rect(3, 26 + i * 12, rightW - 6, 11), rightCol);
+                Position = new Vector2(3, catalogViewTop),
+                Size = new Vector2(rightW - 6, catalogViewH),
+                BackgroundColor = Color.clear
+            };
+            rightCol.Components.Add(catalogViewport);
+            ClipTo(catalogViewport, catalogViewport);
+
+            for (int i = 0; i < visibleCatalogRows; i++)
+            {
+                Button row = DaggerfallUI.AddButton(new Rect(0, i * CatalogRowH, rightW - 6, CatalogRowH - 1f), catalogViewport);
                 row.BackgroundColor = new Color(0.08f, 0.09f, 0.12f, 0.85f);
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -255,31 +354,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         ActivateCatalogSelection();
                     }
                 };
+                ClipTo(row, catalogViewport);
                 catalogRows.Add(row);
-                TextLabel name = ModernMenuStyle.Label(row, new Vector2(3, 1), string.Empty, ModernMenuStyle.BodyText, 0.5f);
+                TextLabel name = ModernMenuStyle.Label(row, new Vector2(3, 1), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+                name.MaxWidth = (int)(rightW - 48);
+                ClipTo(name, catalogViewport);
                 catalogLabels.Add(name);
-                TextLabel cost = ModernMenuStyle.Label(row, new Vector2(rightW - 50, 1), string.Empty, ModernMenuStyle.MutedText, 0.48f);
+                TextLabel cost = ModernMenuStyle.Label(row, new Vector2(rightW - 44, 1), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+                ClipTo(cost, catalogViewport);
                 catalogCostLabels.Add(cost);
             }
 
-            summaryLabel = ModernMenuStyle.Label(rightCol, new Vector2(4, rightCol.Size.y - 28), string.Empty, ModernMenuStyle.MutedText, 0.48f);
+            summaryPanel = new Panel
+            {
+                Position = new Vector2(6, height - PromptH - SummaryH),
+                Size = new Vector2(width - 12, SummaryH - 1f),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.96f)
+            };
+            summaryPanel.Outline.Enabled = true;
+            summaryPanel.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.4f);
+            card.Components.Add(summaryPanel);
+            ClipTo(summaryPanel, summaryPanel);
+
+            summaryLabel = ModernMenuStyle.Label(summaryPanel, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, BodyScale);
             summaryLabel.WrapText = true;
             summaryLabel.WrapWords = true;
-            summaryLabel.MaxWidth = (int)(rightW - 8);
+            summaryLabel.MaxWidth = (int)(width - 78);
+            ClipTo(summaryLabel, summaryPanel);
 
-            enchantTouchBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 58, height - 28, 52, 12), "Enchant", new Color(0.18f, 0.16f, 0.08f, 0.95f));
+            soulBoundLabel = ModernMenuStyle.Label(summaryPanel, new Vector2(4, 16), string.Empty, ModernMenuStyle.GoldSoft, BodyScale);
+            soulBoundLabel.WrapText = true;
+            soulBoundLabel.WrapWords = true;
+            soulBoundLabel.MaxWidth = (int)(width - 78);
+            soulBoundLabel.Enabled = false;
+            ClipTo(soulBoundLabel, summaryPanel);
+
+            enchantTouchBtn = ModernMenuStyle.MakeButton(summaryPanel, new Rect(width - 70, 8, 52, 13), "Enchant", new Color(0.18f, 0.16f, 0.08f, 0.95f));
             enchantTouchBtn.OnMouseClick += (s, p) => EnchantItem();
-            enchantTouchBtn.Label.TextScale = 0.55f;
+            enchantTouchBtn.Label.TextScale = ButtonScale;
 
             promptBar = new Panel
             {
-                Position = new Vector2(0, height - 14),
-                Size = new Vector2(width, 14),
+                Position = new Vector2(0, height - PromptH),
+                Size = new Vector2(width, PromptH),
                 // Fully opaque bottom bar so controller bindings stay readable on Fold 8.
                 BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 1f)
             };
             card.Components.Add(promptBar);
-            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.BodyText, 0.52f);
+            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 3), string.Empty, ModernMenuStyle.BodyText, ButtonScale);
+            promptLabel.MaxWidth = (int)(width - 8);
 
             BuildOverlay(width, height);
 
@@ -301,17 +424,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             card.Components.Add(overlayPanel);
 
-            overlayTitleLabel = ModernMenuStyle.Label(overlayPanel, new Vector2(10, 4), "Pick Item", ModernMenuStyle.GoldSoft, 0.7f);
+            overlayTitleLabel = ModernMenuStyle.Label(overlayPanel, new Vector2(10, 4), "Pick Item", ModernMenuStyle.GoldSoft, HeaderScale);
             overlayTitleLabel.Size = new Vector2(width - 120, 12);
-            overlayRangeLabel = ModernMenuStyle.Label(overlayPanel, new Vector2(10, 16), string.Empty, ModernMenuStyle.MutedText, 0.45f);
+            overlayRangeLabel = ModernMenuStyle.Label(overlayPanel, new Vector2(10, 17), string.Empty, ModernMenuStyle.MutedText, BodyScale);
             overlayRangeLabel.Size = new Vector2(width - 90, 10);
 
             overlayScrollUpBtn = ModernMenuStyle.MakeButton(
                 overlayPanel,
-                new Rect(width - 78, 4, 13, 11),
+                new Rect(width - 78, 4, 13, 12),
                 "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            overlayScrollUpBtn.Label.TextScale = 0.5f;
+            overlayScrollUpBtn.Label.TextScale = ButtonScale;
             overlayScrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -319,10 +442,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             overlayScrollDownBtn = ModernMenuStyle.MakeButton(
                 overlayPanel,
-                new Rect(width - 63, 4, 13, 11),
+                new Rect(width - 63, 4, 13, 12),
                 "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            overlayScrollDownBtn.Label.TextScale = 0.5f;
+            overlayScrollDownBtn.Label.TextScale = ButtonScale;
             overlayScrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -331,10 +454,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             overlayBackBtn = ModernMenuStyle.MakeButton(
                 overlayPanel,
-                new Rect(width - 46, 3, 40, 12),
+                new Rect(width - 46, 3, 40, 13),
                 "Back",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            overlayBackBtn.Label.TextScale = 0.52f;
+            overlayBackBtn.Label.TextScale = ButtonScale;
             overlayBackBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -343,7 +466,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             for (int i = 0; i < VisibleItemRows; i++)
             {
-                Button row = DaggerfallUI.AddButton(new Rect(10, 28 + i * 18, width - 20, 16), overlayPanel);
+                Button row = DaggerfallUI.AddButton(new Rect(10, 30 + i * 18, width - 20, 16), overlayPanel);
                 row.BackgroundColor = new Color(0.1f, 0.11f, 0.14f, 0.95f);
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -361,9 +484,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                 };
                 itemPickRows.Add(row);
-                TextLabel lbl = ModernMenuStyle.Label(row, new Vector2(4, 3), string.Empty, ModernMenuStyle.BodyText, 0.6f);
+                TextLabel lbl = ModernMenuStyle.Label(row, new Vector2(4, 3), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+                lbl.MaxWidth = (int)(width - 28);
                 itemPickLabels.Add(lbl);
             }
+        }
+
+        static void ClipTo(BaseScreenComponent component, Panel viewport)
+        {
+            if (component == null || viewport == null)
+                return;
+            component.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            component.RestrictedRenderAreaCustomParent = viewport;
+        }
+
+        static bool IsTouchUiActive()
+        {
+            return AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
         }
 
         public override void OnPush()
@@ -380,6 +517,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mode = UiMode.Catalog;
             catalogTab = CatalogTab.Powers;
             selectedFocus = PickItemFocusSlot;
+            selectedScroll = 0;
+            selectedArmed = false;
             catalogFocus = 0;
             catalogScroll = 0;
             EnumerateEnchantments();
@@ -397,9 +536,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             ParentPanel.Update();
+            RefreshChrome();
             RefreshPrompt();
 
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            if (IsTouchUiActive())
             {
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                     HandleBack();
@@ -528,7 +668,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         int TotalGoldCost()
         {
-            // Classic gold: all powers including forced × 10 (side effects do not add gold)
+            // Classic gold: all powers including forced x 10 (side effects do not add gold)
             int powerGold = 0;
             for (int i = 0; i < selectedPowers.Count; i++)
                 powerGold += selectedPowers[i].EnchantCost;
@@ -549,6 +689,67 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (sideIdx >= 0 && sideIdx < selectedSideEffects.Count)
                 return selectedSideEffects[sideIdx];
             return default(EnchantmentSettings);
+        }
+
+        bool SelectedHasSoulBound()
+        {
+            string key = EnchantmentTypes.SoulBound.ToString();
+            for (int i = 0; i < selectedPowers.Count; i++)
+            {
+                if (selectedPowers[i].ClassicType == EnchantmentTypes.SoulBound || selectedPowers[i].EffectKey == key)
+                    return true;
+            }
+            for (int i = 0; i < selectedSideEffects.Count; i++)
+            {
+                if (selectedSideEffects[i].ClassicType == EnchantmentTypes.SoulBound || selectedSideEffects[i].EffectKey == key)
+                    return true;
+            }
+            return false;
+        }
+
+        bool CatalogHighlightsSoulBound()
+        {
+            if (mode != UiMode.Catalog && mode != UiMode.Secondary)
+                return false;
+            if (catalogFocus < 0 || catalogFocus >= catalogEffects.Count)
+                return false;
+            IEntityEffect effect = catalogEffects[catalogFocus];
+            return effect != null && effect.Key == EnchantmentTypes.SoulBound.ToString();
+        }
+
+        /// <summary>
+        /// Matches SoulBound.EnumerateFilledTraps: player inventory soul traps plus filled Azura's Star.
+        /// Wagon is not counted by classic Item Maker / SoulBound consumption.
+        /// </summary>
+        int CountFilledSoulGems()
+        {
+            PlayerEntity player = GameManager.Instance.PlayerEntity;
+            if (player == null || player.Items == null)
+                return 0;
+
+            int count = 0;
+            for (int i = 0; i < player.Items.Count; i++)
+            {
+                DaggerfallUnityItem item = player.Items.GetItem(i);
+                if (item != null
+                    && item.IsOfTemplate(ItemGroups.MiscItems, (int)MiscItems.Soul_trap)
+                    && item.TrappedSoulType != MobileTypes.None)
+                    count++;
+            }
+
+            List<DaggerfallUnityItem> amulets = player.Items.SearchItems(ItemGroups.Jewellery, (int)Jewellery.Amulet);
+            if (amulets != null)
+            {
+                for (int i = 0; i < amulets.Count; i++)
+                {
+                    DaggerfallUnityItem amulet = amulets[i];
+                    if (amulet != null
+                        && amulet.ContainsEnchantment(EnchantmentTypes.SpecialArtifactEffect, (short)ArtifactsSubTypes.Azuras_Star)
+                        && amulet.TrappedSoulType != MobileTypes.None)
+                        count++;
+                }
+            }
+            return count;
         }
 
         #endregion
@@ -603,6 +804,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mode = UiMode.ItemPick;
             itemPickFocus = 0;
             itemPickScroll = 0;
+            selectedArmed = false;
             overlayPanel.Enabled = true;
             RefreshOverlayList();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -620,6 +822,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Return to catalog so Up/Down immediately browses powers again.
             mode = UiMode.Catalog;
             selectedFocus = PickItemFocusSlot;
+            selectedScroll = 0;
+            selectedArmed = false;
             overlayPanel.Enabled = false;
             RebuildCatalogList();
             RefreshAll();
@@ -655,6 +859,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 AddEnchantmentSettings(filtered[0]);
                 // Stay in Catalog so Up/Down keeps browsing powers after an add.
                 mode = UiMode.Catalog;
+                selectedArmed = false;
                 RebuildCatalogList();
                 RefreshAll();
                 return;
@@ -693,6 +898,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mode = UiMode.Secondary;
             secondaryFocus = 0;
             secondaryScroll = 0;
+            selectedArmed = false;
             overlayPanel.Enabled = true;
             RefreshOverlayList();
         }
@@ -738,6 +944,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddForcedSideEffects(forcedSideEffects);
 
             mode = UiMode.Catalog;
+            selectedArmed = false;
             overlayPanel.Enabled = false;
             RebuildCatalogList();
             MaybeAutogenName();
@@ -792,6 +999,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 selectedSideEffects.Add(sideEffectEnchantments[i]);
         }
 
+        void HandleSelectedRowTap(int abs)
+        {
+            int total = SelectedCount();
+            if (abs < 0 || abs >= total)
+                return;
+
+            // First tap / tap of a different row only focuses. Second tap on the armed row removes.
+            if (mode == UiMode.Main && selectedFocus == abs && selectedArmed)
+            {
+                RemoveFocusedEnchantment();
+                return;
+            }
+
+            selectedFocus = abs;
+            mode = UiMode.Main;
+            selectedArmed = true;
+            EnsureSelectedVisible();
+            RefreshAll();
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void TryRemoveFocusedEnchantment()
+        {
+            if (SelectedCount() <= 0 || selectedFocus < 0 || selectedFocus >= SelectedCount())
+                return;
+            RemoveFocusedEnchantment();
+        }
+
         void RemoveFocusedEnchantment()
         {
             int total = SelectedCount();
@@ -810,14 +1045,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             selectedPowers.RemoveAll(e => e.ParentEnchantment == parentHash);
             selectedSideEffects.RemoveAll(e => e.ParentEnchantment == parentHash);
 
+            selectedArmed = false;
             if (SelectedCount() <= 0)
             {
                 selectedFocus = PickItemFocusSlot;
+                selectedScroll = 0;
                 mode = UiMode.Catalog;
             }
             else
             {
                 selectedFocus = Mathf.Clamp(selectedFocus, 0, SelectedCount() - 1);
+                EnsureSelectedVisible();
             }
             RebuildCatalogList();
             MaybeAutogenName();
@@ -890,6 +1128,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             selectedSideEffects.Clear();
             customName = string.Empty;
             nameManuallySet = false;
+            selectedArmed = false;
+            selectedScroll = 0;
             RebuildCatalogList();
             RefreshEligibleItems();
             RefreshAll();
@@ -979,22 +1219,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshOverlayList();
             RefreshPrompt();
             RefreshCatalogScrollChrome();
+            RefreshSelectedScrollChrome();
+            RefreshChrome();
+        }
+
+        void RefreshChrome()
+        {
+            bool touch = IsTouchUiActive();
+            bool overlayOpen = overlayPanel != null && overlayPanel.Enabled;
+            if (closeBtn != null)
+                closeBtn.Enabled = touch && !overlayOpen;
+            if (removeBtn != null)
+                removeBtn.Enabled = !overlayOpen && SelectedCount() > 0 && selectedFocus >= 0;
+            if (enchantTouchBtn != null)
+                enchantTouchBtn.Enabled = !overlayOpen;
         }
 
         void ScrollCatalog(int delta)
         {
-            if (catalogEffects.Count <= VisibleCatalogRows)
+            if (catalogEffects.Count <= visibleCatalogRows)
                 return;
-            int maxOffset = Mathf.Max(0, catalogEffects.Count - VisibleCatalogRows);
+            int maxOffset = Mathf.Max(0, catalogEffects.Count - visibleCatalogRows);
             int next = Mathf.Clamp(catalogScroll + delta, 0, maxOffset);
             if (next == catalogScroll)
                 return;
             catalogScroll = next;
             if (catalogFocus < catalogScroll)
                 catalogFocus = catalogScroll;
-            if (catalogFocus >= catalogScroll + VisibleCatalogRows)
-                catalogFocus = catalogScroll + VisibleCatalogRows - 1;
+            if (catalogFocus >= catalogScroll + visibleCatalogRows)
+                catalogFocus = catalogScroll + visibleCatalogRows - 1;
             mode = UiMode.Catalog;
+            RefreshAll();
+        }
+
+        void ScrollSelected(int delta)
+        {
+            int total = SelectedCount();
+            if (total <= visibleSelectedRows)
+                return;
+            int maxOffset = Mathf.Max(0, total - visibleSelectedRows);
+            int next = Mathf.Clamp(selectedScroll + delta, 0, maxOffset);
+            if (next == selectedScroll)
+                return;
+            selectedScroll = next;
+            if (selectedFocus >= 0)
+            {
+                if (selectedFocus < selectedScroll)
+                    selectedFocus = selectedScroll;
+                if (selectedFocus >= selectedScroll + visibleSelectedRows)
+                    selectedFocus = selectedScroll + visibleSelectedRows - 1;
+                selectedArmed = false;
+                mode = UiMode.Main;
+            }
             RefreshAll();
         }
 
@@ -1033,9 +1309,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshCatalogScrollChrome()
         {
-            bool canScroll = catalogEffects.Count > VisibleCatalogRows;
+            bool canScroll = catalogEffects.Count > visibleCatalogRows;
             bool canUp = canScroll && catalogScroll > 0;
-            bool canDown = canScroll && catalogScroll + VisibleCatalogRows < catalogEffects.Count;
+            bool canDown = canScroll && catalogScroll + visibleCatalogRows < catalogEffects.Count;
             SetScrollButtonState(catalogScrollUpBtn, canUp, canScroll);
             SetScrollButtonState(catalogScrollDownBtn, canDown, canScroll);
             if (catalogRangeLabel != null)
@@ -1045,11 +1321,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else if (canScroll)
                 {
                     int start = catalogScroll + 1;
-                    int end = Mathf.Min(catalogEffects.Count, catalogScroll + VisibleCatalogRows);
+                    int end = Mathf.Min(catalogEffects.Count, catalogScroll + visibleCatalogRows);
                     catalogRangeLabel.Text = string.Format("{0}-{1}", start, end);
                 }
                 else
                     catalogRangeLabel.Text = string.Format("{0}", catalogEffects.Count);
+            }
+        }
+
+        void RefreshSelectedScrollChrome()
+        {
+            int total = SelectedCount();
+            bool canScroll = total > visibleSelectedRows;
+            bool canUp = canScroll && selectedScroll > 0;
+            bool canDown = canScroll && selectedScroll + visibleSelectedRows < total;
+            SetScrollButtonState(selectedScrollUpBtn, canUp, canScroll);
+            SetScrollButtonState(selectedScrollDownBtn, canDown, canScroll);
+            if (selectedRangeLabel != null)
+            {
+                if (total <= 0)
+                    selectedRangeLabel.Text = string.Empty;
+                else if (canScroll)
+                {
+                    int start = selectedScroll + 1;
+                    int end = Mathf.Min(total, selectedScroll + visibleSelectedRows);
+                    selectedRangeLabel.Text = string.Format("{0}-{1}", start, end);
+                }
+                else
+                    selectedRangeLabel.Text = string.Format("{0}", total);
             }
         }
 
@@ -1131,16 +1430,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ? new Color(0.22f, 0.18f, 0.08f, 0.95f)
                 : new Color(0.12f, 0.13f, 0.18f, 0.95f);
             catalogHeader.Text = catalogTab == CatalogTab.Powers
-                ? "Powers (LB/RB)"
-                : "Side Effects - refund pts!";
+                ? "Powers"
+                : "Sides";
         }
 
         void RefreshSelectedList()
         {
             int total = SelectedCount();
-            selectedHeader.Text = string.Format("Enchantments ({0}/{1})", total, MaxEnchantSlots);
+            selectedHeader.Text = "Selected";
+            EnsureSelectedVisible();
 
-            // Focusable Pick/Swap header — always available so Main never goes dead with zero enchantments.
+            // Focusable Pick/Swap header -- always available so Main never goes dead with zero enchantments.
             if (pickItemBtn != null)
             {
                 bool pickFocused = mode == UiMode.Main && (total == 0 || selectedFocus == PickItemFocusSlot);
@@ -1153,17 +1453,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 pickItemBtn.Label.TextColor = pickFocused ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
             }
 
-            for (int i = 0; i < VisibleSelectedRows; i++)
+            for (int i = 0; i < visibleSelectedRows; i++)
             {
+                int abs = selectedScroll + i;
                 Button row = selectedRows[i];
-                if (i >= total)
+                if (abs < 0 || abs >= total)
                 {
                     row.Enabled = false;
                     continue;
                 }
                 row.Enabled = true;
-                EnchantmentSettings e = GetSelectedAt(i);
-                bool focused = mode == UiMode.Main && selectedFocus == i;
+                EnchantmentSettings e = GetSelectedAt(abs);
+                bool focused = mode == UiMode.Main && selectedFocus == abs;
                 row.BackgroundColor = focused ? ModernMenuStyle.FocusFill : new Color(0.08f, 0.09f, 0.12f, 0.85f);
                 row.Outline.Enabled = focused;
                 row.Outline.Color = ModernMenuStyle.FocusGold;
@@ -1174,10 +1475,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string label = string.IsNullOrEmpty(e.SecondaryDisplayName)
                     ? e.PrimaryDisplayName
                     : string.Format("{0}: {1}", e.PrimaryDisplayName, e.SecondaryDisplayName);
-                if (label != null && label.Length > 28)
-                    label = label.Substring(0, 27) + "...";
-                selectedLabels[i].Text = string.Format("{0}  {1}", label, pts);
+                selectedLabels[i].Text = label ?? string.Empty;
                 selectedLabels[i].TextColor = e.EnchantCost > 0 ? ModernMenuStyle.GoldSoft : ModernMenuStyle.Better;
+                selectedCostLabels[i].Text = pts;
+                selectedCostLabels[i].TextColor = e.EnchantCost > 0 ? ModernMenuStyle.GoldSoft : ModernMenuStyle.Better;
             }
         }
 
@@ -1187,11 +1488,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 catalogFocus = Mathf.Max(0, catalogEffects.Count - 1);
             if (catalogFocus < catalogScroll)
                 catalogScroll = catalogFocus;
-            if (catalogFocus >= catalogScroll + VisibleCatalogRows)
-                catalogScroll = catalogFocus - VisibleCatalogRows + 1;
-            catalogScroll = Mathf.Clamp(catalogScroll, 0, Mathf.Max(0, catalogEffects.Count - VisibleCatalogRows));
+            if (catalogFocus >= catalogScroll + visibleCatalogRows)
+                catalogScroll = catalogFocus - visibleCatalogRows + 1;
+            catalogScroll = Mathf.Clamp(catalogScroll, 0, Mathf.Max(0, catalogEffects.Count - visibleCatalogRows));
 
-            for (int i = 0; i < VisibleCatalogRows; i++)
+            for (int i = 0; i < visibleCatalogRows; i++)
             {
                 int abs = catalogScroll + i;
                 Button row = catalogRows[i];
@@ -1233,9 +1534,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshSummary()
         {
+            bool showSoul = CatalogHighlightsSoulBound() || SelectedHasSoulBound();
+            if (soulBoundLabel != null)
+            {
+                soulBoundLabel.Enabled = showSoul;
+                if (showSoul)
+                    soulBoundLabel.Text = string.Format("Soul Bound consumes 1 filled Soul Gem (You have: {0})", CountFilledSoulGems());
+                else
+                    soulBoundLabel.Text = string.Empty;
+            }
+
+            if (summaryLabel != null)
+            {
+                summaryLabel.MaxWidth = (int)(card.Size.x - 78);
+                if (showSoul)
+                    summaryLabel.Position = new Vector2(4, 1);
+                else
+                    summaryLabel.Position = new Vector2(4, 4);
+            }
+
             if (selectedItem == null)
             {
-                summaryLabel.Text = "Pick an item, then add Powers. Side Effects refund capacity so you can fit more magic.";
+                summaryLabel.Text = "Pick an item, then add Powers. Side Effects refund capacity.";
                 return;
             }
 
@@ -1243,15 +1563,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 IEntityEffect effect = catalogEffects[catalogFocus];
                 string tip = catalogTab == CatalogTab.Powers
-                    ? string.Format("{0} - adds magical power (costs capacity & gold).", effect.GroupName)
-                    : string.Format("{0} - side effect that refunds capacity (negative pts).", effect.GroupName);
+                    ? string.Format("{0} - adds power (capacity and gold).", effect.GroupName)
+                    : string.Format("{0} - side effect that refunds capacity.", effect.GroupName);
                 int used = TotalEnchantmentCost();
                 int max = selectedItem.GetEnchantmentPower();
-                summaryLabel.Text = string.Format("{0}\nBalance {1}/{2} - Cost {3} gp", tip, used, max, TotalGoldCost());
+                summaryLabel.Text = string.Format("{0}  {1}/{2} pts  {3} gp", tip, used, max, TotalGoldCost());
             }
             else
             {
-                summaryLabel.Text = string.Format("{0}\n{1}/{2} pts - {3} gp to enchant",
+                summaryLabel.Text = string.Format("{0}  {1}/{2} pts  {3} gp to enchant",
                     customName, TotalEnchantmentCost(), selectedItem.GetEnchantmentPower(), TotalGoldCost());
             }
         }
@@ -1319,6 +1639,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             scroll = Mathf.Clamp(scroll, 0, Mathf.Max(0, count - visible));
         }
 
+        void EnsureSelectedVisible()
+        {
+            int total = SelectedCount();
+            if (total <= 0)
+            {
+                selectedScroll = 0;
+                return;
+            }
+            selectedScroll = Mathf.Clamp(selectedScroll, 0, Mathf.Max(0, total - visibleSelectedRows));
+            if (selectedFocus < 0)
+                return;
+            if (selectedFocus >= total)
+                selectedFocus = total - 1;
+            if (selectedFocus < selectedScroll)
+                selectedScroll = selectedFocus;
+            if (selectedFocus >= selectedScroll + visibleSelectedRows)
+                selectedScroll = selectedFocus - visibleSelectedRows + 1;
+            selectedScroll = Mathf.Clamp(selectedScroll, 0, Mathf.Max(0, total - visibleSelectedRows));
+        }
+
         void RefreshPrompt()
         {
             if (promptLabel == null)
@@ -1328,23 +1668,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 case UiMode.ItemPick:
                     promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                        "A Select Item  -  ^/v Scroll  -  B Back",
-                        "Tap item - ^/v Scroll - Back");
+                        "A Select  ^/v Scroll  B Back",
+                        "Tap item  ^/v Scroll  Back");
                     break;
                 case UiMode.Secondary:
                     promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                        "A Add Variant  -  ^/v Scroll  -  B Back",
-                        "Tap variant - ^/v Scroll - Back");
+                        "A Add  ^/v Scroll  B Back",
+                        "Tap variant  ^/v Scroll  Back");
                     break;
                 default:
-                    string aAction = mode == UiMode.Main
-                        ? (SelectedCount() == 0 || selectedFocus == PickItemFocusSlot ? "A Pick/Swap Item" : "A Remove")
-                        : "A Add";
+                    string aAction;
+                    string xAction;
+                    if (mode == UiMode.Main && SelectedCount() > 0 && selectedFocus >= 0)
+                    {
+                        aAction = selectedArmed ? "A Remove" : "A Select";
+                        xAction = "X Remove";
+                    }
+                    else if (mode == UiMode.Main)
+                    {
+                        aAction = "A Pick";
+                        xAction = "X Enchant";
+                    }
+                    else
+                    {
+                        aAction = "A Add";
+                        xAction = "X Enchant";
+                    }
                     promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                        string.Format(
-                            "L/R Columns  -  LB/RB Powers/Sides  -  Y Pick/Swap Item  -  {0}  -  X Enchant  -  B Close",
-                            aAction),
-                        "Pick/Swap - Catalog - Enchant - ^/v Scroll - Close");
+                        string.Format("{0}  {1}  LB Rename  Y Item  RB Tab  B Close", aAction, xAction),
+                        "Tap name Rename  Tap row twice Remove  Enchant  Close");
                     break;
             }
         }
@@ -1355,25 +1707,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void HandleMainInput()
         {
-            // LB / RB switch catalog tabs (Powers / Side Effects)
+            // LB opens rename. RB toggles Powers / Side Effects.
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxLB);
-                catalogTab = CatalogTab.Powers;
-                catalogFocus = 0;
-                catalogScroll = 0;
-                mode = UiMode.Catalog;
-                RebuildCatalogList();
-                RefreshAll();
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                PromptRename();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxRB);
-                catalogTab = CatalogTab.SideEffects;
+                catalogTab = catalogTab == CatalogTab.Powers ? CatalogTab.SideEffects : CatalogTab.Powers;
                 catalogFocus = 0;
                 catalogScroll = 0;
                 mode = UiMode.Catalog;
+                selectedArmed = false;
                 RebuildCatalogList();
                 RefreshAll();
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -1382,6 +1729,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int dx, dy;
             if (navigator.TryGetNavigationStep(out dx, out dy))
             {
+                selectedArmed = false;
                 if (dx != 0)
                 {
                     // Left column <-> right catalog. Empty Main still keeps Pick Item focusable.
@@ -1412,6 +1760,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         NavigateMainColumn(dy);
                     }
                 }
+                EnsureSelectedVisible();
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 RefreshAll();
             }
@@ -1429,8 +1778,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     if (SelectedCount() <= 0 || selectedFocus == PickItemFocusSlot)
                         OpenItemPick();
-                    else
+                    else if (selectedArmed)
                         RemoveFocusedEnchantment();
+                    else
+                    {
+                        selectedArmed = true;
+                        RefreshAll();
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
                 }
                 else
                 {
@@ -1444,7 +1799,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
                 ModernMenuStyle.ConsumeX();
-                EnchantItem();
+                if (mode == UiMode.Main && SelectedCount() > 0 && selectedFocus >= 0)
+                    RemoveFocusedEnchantment();
+                else
+                    EnchantItem();
             }
             else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
                      || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))

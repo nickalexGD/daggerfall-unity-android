@@ -23,7 +23,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     public class ModernSpellmakerOverlay : DaggerfallSpellMakerWindow
     {
         const int MaxSlots = 3;
-        const int VisiblePickerRows = 8;
+        const int VisiblePickerRows = 6;
+        const float HeaderScale = 0.85f;
+        const float BodyScale = 0.75f;
+        const float ButtonScale = 0.72f;
+        const float TuningRowH = 11f;
+        const float PromptBarH = 16f;
+        const float ActionBtnH = 14f;
+        const float BottomReserve = 32f;
 
         enum UiMode { Main, Picker, PostCraft }
         enum FocusKind
@@ -64,12 +71,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ElementTypes.Magic,
         };
 
+        static readonly FocusKind[] TuningOrder =
+        {
+            FocusKind.DurBase, FocusKind.DurPlus, FocusKind.DurPer,
+            FocusKind.ChanceBase, FocusKind.ChancePlus, FocusKind.ChancePer,
+            FocusKind.MagMin, FocusKind.MagMax, FocusKind.MagPlusMin, FocusKind.MagPlusMax, FocusKind.MagPer,
+        };
+
         Panel card;
         Panel leftCol;
         Panel rightCol;
         Panel promptBar;
         Panel pickerPanel;
+        Panel pickerDescPanel;
         Panel postCraftPanel;
+        Panel tuningViewport;
+        Panel tuningContent;
+        Panel previewBox;
 
         Button nameBtn;
         TextLabel nameLabel;
@@ -78,11 +96,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel goldOwnedLabel;
         TextLabel targetLabel;
         TextLabel elementLabel;
-        TextLabel previewLabel;
+        TextLabel previewSummary;
+        TextLabel previewTargetNote;
+        TextLabel previewElementNote;
+        TextLabel previewGold;
+        TextLabel previewMp;
         TextLabel promptLabel;
         TextLabel tuningHeader;
         TextLabel pickerHeader;
+        TextLabel pickerDescLabel;
         TextLabel postCraftLabel;
+        TextLabel postCraftHint;
+        TextLabel tuningScrollUp;
+        TextLabel tuningScrollDown;
 
         readonly Button[] slotButtons = new Button[MaxSlots];
         readonly Button[] slotRemoveButtons = new Button[MaxSlots];
@@ -94,8 +120,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Button pickerScrollDownBtn;
         Button pickerBackBtn;
         Button closeTouch;
+        Button closeTopTouch;
         Button craftTouch;
+        Button postEquipBtn;
+        Button postPinBtn;
+        Button postDoneBtn;
         readonly Dictionary<FocusKind, TextLabel> sliderValueLabels = new Dictionary<FocusKind, TextLabel>();
+        readonly Dictionary<FocusKind, TextLabel> sliderTitleLabels = new Dictionary<FocusKind, TextLabel>();
         readonly Dictionary<FocusKind, Button> sliderRows = new Dictionary<FocusKind, Button>();
         readonly List<IEntityEffect> allSpellmakerEffects = new List<IEntityEffect>();
         readonly List<IEntityEffect> pickerEffects = new List<IEntityEffect>();
@@ -116,6 +147,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int craftedSpellIndex = -1;
         float bumperHoldNext;
 
+        float cardW;
+        float cardH;
+        float rightColW;
+        float tuningViewportH;
+        float tuningContentH;
+        float tuningScrollY;
+        bool tuningDragging;
+        bool tuningDragMoved;
+        Vector2 tuningDragLast;
+
         public ModernSpellmakerOverlay(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null)
             : base(uiManager, previous)
         {
@@ -135,68 +176,84 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             spellNameLabel.Enabled = false;
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 310f : 300f;
-            float height = unfolded ? 175f : 168f;
+            cardW = unfolded ? 310f : 300f;
+            cardH = unfolded ? 175f : 168f;
+            float width = cardW;
+            float height = cardH;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
             // Header: name + cost pills
-            nameBtn = DaggerfallUI.AddButton(new Rect(6, 3, width * 0.42f, 12), card);
+            nameBtn = DaggerfallUI.AddButton(new Rect(6, 2, width * 0.42f, 14), card);
             nameBtn.BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.75f);
             nameBtn.Outline.Enabled = true;
             nameBtn.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.55f);
             nameBtn.OnMouseClick += (s, p) => { focus = FocusKind.Name; PromptRename(); RefreshAll(); };
-            nameLabel = ModernMenuStyle.Label(nameBtn, new Vector2(3, 2), "New Spell", ModernMenuStyle.GoldSoft, 0.7f);
+            nameLabel = ModernMenuStyle.Label(nameBtn, new Vector2(3, 2), "New Spell", ModernMenuStyle.GoldSoft, HeaderScale);
+            nameLabel.MaxWidth = (int)(width * 0.42f - 8f);
+            nameLabel.WrapText = true;
+            nameLabel.WrapWords = true;
 
-            mpPill = ModernMenuStyle.Label(card, new Vector2(width * 0.44f, 4), "0 MP", ModernMenuStyle.MagickaPill, 0.65f);
-            goldPill = ModernMenuStyle.Label(card, new Vector2(width * 0.58f, 4), "0 gp", ModernMenuStyle.GoldSoft, 0.65f);
-            goldOwnedLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.74f, 4), string.Empty, ModernMenuStyle.MutedText, 0.6f);
+            mpPill = ModernMenuStyle.Label(card, new Vector2(width * 0.44f, 4), "0 MP", ModernMenuStyle.MagickaPill, BodyScale);
+            goldPill = ModernMenuStyle.Label(card, new Vector2(width * 0.56f, 4), "0 gp", ModernMenuStyle.GoldSoft, BodyScale);
+            goldOwnedLabel = ModernMenuStyle.Label(card, new Vector2(width * 0.68f, 4), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            goldOwnedLabel.Enabled = false;
 
-            float leftW = width * 0.42f - 8f;
-            float rightW = width * 0.58f - 10f;
+            closeTopTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 52, 2, 48, 13), "X Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeTopTouch.Label.TextScale = ButtonScale;
+            closeTopTouch.OnMouseClick += (s, p) => CloseModern();
+
+            float leftW = width * 0.47f - 8f;
+            rightColW = width * 0.53f - 10f;
+            float contentTop = 18f;
+            float previewH = 41f;
+            float previewGap = 2f;
+            float columnH = height - contentTop - BottomReserve - previewH - previewGap;
 
             leftCol = new Panel
             {
-                Position = new Vector2(6, 18),
-                Size = new Vector2(leftW, height - 36),
+                Position = new Vector2(6, contentTop),
+                Size = new Vector2(leftW, columnH),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             card.Components.Add(leftCol);
 
             rightCol = new Panel
             {
-                Position = new Vector2(leftW + 10f, 18),
-                Size = new Vector2(rightW, height - 36),
+                Position = new Vector2(leftW + 10f, contentTop),
+                Size = new Vector2(rightColW, columnH),
                 BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.6f)
             };
             rightCol.Outline.Enabled = true;
             rightCol.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.45f);
             card.Components.Add(rightCol);
 
-            BuildSlots(leftW);
-            BuildTargetElementRows(leftW);
-            BuildTuningPanel(rightW);
+            BuildSlots(leftW, columnH);
+            BuildTargetElementRows(leftW, columnH);
+            BuildTuningPanel(rightColW, columnH);
+            BuildPreviewBox(width, height, contentTop + columnH + previewGap, previewH);
             BuildPickerOverlay(width, height);
             BuildPostCraftOverlay(width, height);
 
             promptBar = new Panel
             {
-                Position = new Vector2(0, height - 14),
-                Size = new Vector2(width, 14),
-                BackgroundColor = ModernMenuStyle.PromptBg
+                Position = new Vector2(0, height - PromptBarH),
+                Size = new Vector2(width, PromptBarH),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 1f)
             };
             card.Components.Add(promptBar);
-            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 2), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(4, 3), string.Empty, ModernMenuStyle.BodyText, ButtonScale);
+            promptLabel.MaxWidth = (int)(width - 8f);
 
-            // Touch action buttons (hidden labels; prompt bar carries Xbox glyphs in gamepad mode)
-            closeTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 108, height - 28, 50, 12), "X Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            // Touch action buttons sit above the opaque prompt bar.
+            closeTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 112, height - BottomReserve + 1f, 54, ActionBtnH), "X Close", new Color(0.22f, 0.1f, 0.1f, 0.95f));
             closeTouch.OnMouseClick += (s, p) => CloseModern();
-            closeTouch.Label.TextScale = 0.52f;
+            closeTouch.Label.TextScale = ButtonScale;
 
-            craftTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 54, height - 28, 48, 12), "Craft", new Color(0.18f, 0.16f, 0.08f, 0.95f));
+            craftTouch = ModernMenuStyle.MakeButton(card, new Rect(width - 54, height - BottomReserve + 1f, 48, ActionBtnH), "Craft", new Color(0.18f, 0.16f, 0.08f, 0.95f));
             craftTouch.OnMouseClick += (s, p) => CraftSpell();
-            craftTouch.Label.TextScale = 0.55f;
+            craftTouch.Label.TextScale = ButtonScale;
 
             modernBuilt = true;
             CacheSpellmakerEffects();
@@ -204,27 +261,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshAll();
         }
 
-        void BuildSlots(float leftW)
+        void BuildSlots(float leftW, float contentH)
         {
+            float slotH = contentH >= 80f ? 16f : 14f;
             for (int i = 0; i < MaxSlots; i++)
             {
-                float y = 4 + i * 28f;
-                Button row = DaggerfallUI.AddButton(new Rect(3, y, leftW - 6, 26), leftCol);
+                float y = 2 + i * slotH;
+                Button row = DaggerfallUI.AddButton(new Rect(3, y, leftW - 6, slotH - 1f), leftCol);
                 row.BackgroundColor = Color.clear;
                 row.Outline.Enabled = true;
                 row.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.35f);
                 int captured = i;
                 row.OnMouseClick += (s, p) => OnSlotActivated(captured);
                 slotButtons[i] = row;
-                slotNameLabels[i] = ModernMenuStyle.Label(row, new Vector2(3, 3), "+ Add Effect", ModernMenuStyle.BodyText, 0.65f);
-                slotMetaLabels[i] = ModernMenuStyle.Label(row, new Vector2(3, 14), string.Empty, ModernMenuStyle.MutedText, 0.55f);
+                slotNameLabels[i] = ModernMenuStyle.Label(row, new Vector2(3, 3), "+ Add Effect", ModernMenuStyle.BodyText, BodyScale);
+                slotNameLabels[i].MaxWidth = (int)(leftW - 24f);
+                slotMetaLabels[i] = ModernMenuStyle.Label(row, new Vector2(leftW - 48f, 3), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+                slotMetaLabels[i].MaxWidth = 28;
 
                 Button remove = ModernMenuStyle.MakeButton(
                     leftCol,
-                    new Rect(leftW - 20, y + 5, 14, 16),
+                    new Rect(leftW - 18, y + 1, 14, 13),
                     "X",
                     new Color(0.22f, 0.1f, 0.1f, 0.95f));
-                remove.Label.TextScale = 0.6f;
+                remove.Label.TextScale = ButtonScale;
                 remove.OnMouseClick += (s, p) =>
                 {
                     focusedSlot = captured;
@@ -236,71 +296,123 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        void BuildTargetElementRows(float leftW)
+        void BuildTargetElementRows(float leftW, float contentH)
         {
-            float y = 4 + MaxSlots * 28f + 2f;
-            Button targetBtn = DaggerfallUI.AddButton(new Rect(3, y, leftW - 6, 14), leftCol);
+            float slotH = contentH >= 80f ? 16f : 14f;
+            float y = 2 + MaxSlots * slotH + 2f;
+            Button targetBtn = DaggerfallUI.AddButton(new Rect(3, y, leftW - 6, 13), leftCol);
             targetBtn.BackgroundColor = Color.clear;
             targetBtn.OnMouseClick += (s, p) =>
             {
                 focus = FocusKind.Target;
                 CycleTarget(1);
             };
-            targetLabel = ModernMenuStyle.Label(targetBtn, new Vector2(2, 2), "Target: Self", ModernMenuStyle.BodyText, 0.6f);
+            targetLabel = ModernMenuStyle.Label(targetBtn, new Vector2(2, 2), "Target: Self", ModernMenuStyle.BodyText, BodyScale);
+            targetLabel.MaxWidth = (int)(leftW - 10f);
             targetBtn.Tag = FocusKind.Target;
             sliderRows[FocusKind.Target] = targetBtn;
 
-            Button elementBtn = DaggerfallUI.AddButton(new Rect(3, y + 16, leftW - 6, 14), leftCol);
+            Button elementBtn = DaggerfallUI.AddButton(new Rect(3, y + 14, leftW - 6, 13), leftCol);
             elementBtn.BackgroundColor = Color.clear;
             elementBtn.OnMouseClick += (s, p) =>
             {
                 focus = FocusKind.Element;
                 CycleElement(1);
             };
-            elementLabel = ModernMenuStyle.Label(elementBtn, new Vector2(2, 2), "Element: Magic", ModernMenuStyle.BodyText, 0.6f);
+            elementLabel = ModernMenuStyle.Label(elementBtn, new Vector2(2, 2), "Element: Magic", ModernMenuStyle.BodyText, BodyScale);
+            elementLabel.MaxWidth = (int)(leftW - 10f);
             elementBtn.Tag = FocusKind.Element;
             sliderRows[FocusKind.Element] = elementBtn;
         }
 
-        void BuildTuningPanel(float rightW)
+        void BuildTuningPanel(float rightW, float contentH)
         {
-            tuningHeader = ModernMenuStyle.Label(rightCol, new Vector2(4, 2), "Effect Tuning", ModernMenuStyle.GoldSoft, 0.7f);
+            tuningHeader = ModernMenuStyle.Label(rightCol, new Vector2(4, 1), "Effect Tuning", ModernMenuStyle.GoldSoft, HeaderScale);
+            tuningHeader.MaxWidth = (int)(rightW - 8f);
+            tuningHeader.WrapText = true;
+            tuningHeader.WrapWords = true;
 
-            FocusKind[] kinds =
+            float headerH = 13f;
+            tuningViewportH = contentH - headerH - 2f;
+
+            tuningViewport = new Panel
             {
-                FocusKind.DurBase, FocusKind.DurPlus, FocusKind.DurPer,
-                FocusKind.ChanceBase, FocusKind.ChancePlus, FocusKind.ChancePer,
-                FocusKind.MagMin, FocusKind.MagMax, FocusKind.MagPlusMin, FocusKind.MagPlusMax, FocusKind.MagPer,
+                Position = new Vector2(2, headerH),
+                Size = new Vector2(rightW - 4f, tuningViewportH),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.08f, 0.55f)
             };
+            rightCol.Components.Add(tuningViewport);
 
-            float y = 14f;
-            for (int i = 0; i < kinds.Length; i++)
+            tuningContent = new Panel
             {
-                FocusKind kind = kinds[i];
-                Button row = DaggerfallUI.AddButton(new Rect(3, y, rightW - 6, 11), rightCol);
+                Position = Vector2.zero,
+                Size = new Vector2(rightW - 4f, TuningOrder.Length * TuningRowH),
+                BackgroundColor = Color.clear
+            };
+            tuningViewport.Components.Add(tuningContent);
+
+            for (int i = 0; i < TuningOrder.Length; i++)
+            {
+                FocusKind kind = TuningOrder[i];
+                Button row = DaggerfallUI.AddButton(new Rect(2, i * TuningRowH, rightW - 16f, TuningRowH), tuningContent);
                 row.BackgroundColor = Color.clear;
                 FocusKind captured = kind;
                 row.OnMouseClick += (s, p) =>
                 {
+                    if (tuningDragMoved)
+                        return;
                     focus = captured;
-                    // Tap left half −1, right half +1
+                    // Tap left half -1, right half +1
                     Vector2 local = p;
                     bool increase = local.x > row.Size.x * 0.5f;
                     AdjustFocusedSlider(increase ? 1 : -1);
                     RefreshAll();
                 };
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), SliderTitle(kind), ModernMenuStyle.MutedText, 0.55f);
-                TextLabel value = ModernMenuStyle.Label(row, new Vector2(rightW - 36, 1), "1", ModernMenuStyle.BodyText, 0.55f);
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), SliderTitle(kind), ModernMenuStyle.MutedText, BodyScale);
+                TextLabel value = ModernMenuStyle.Label(row, new Vector2(rightW - 40f, 1), "1", ModernMenuStyle.BodyText, BodyScale);
                 sliderRows[kind] = row;
+                sliderTitleLabels[kind] = label;
                 sliderValueLabels[kind] = value;
                 row.Tag = label;
-                y += 11f;
+                ClipToViewport(row, tuningViewport);
+                ClipToViewport(label, tuningViewport);
+                ClipToViewport(value, tuningViewport);
             }
 
-            previewLabel = ModernMenuStyle.Label(rightCol, new Vector2(4, y + 2), string.Empty, ModernMenuStyle.BodyText, 0.55f);
-            previewLabel.WrapText = true;
-            previewLabel.WrapWords = true;
-            previewLabel.MaxWidth = (int)(rightW - 8);
+            tuningScrollUp = ModernMenuStyle.Label(rightCol, new Vector2(rightW - 12f, headerH), "^", ModernMenuStyle.GoldSoft, ButtonScale);
+            tuningScrollUp.Enabled = false;
+            tuningScrollDown = ModernMenuStyle.Label(rightCol, new Vector2(rightW - 12f, headerH + tuningViewportH - 9f), "v", ModernMenuStyle.GoldSoft, ButtonScale);
+            tuningScrollDown.Enabled = false;
+        }
+
+        void BuildPreviewBox(float width, float height, float previewY, float previewH)
+        {
+            previewBox = new Panel
+            {
+                Position = new Vector2(6, previewY),
+                Size = new Vector2(width - 12f, previewH),
+                BackgroundColor = new Color(0.06f, 0.07f, 0.10f, 0.92f)
+            };
+            previewBox.Outline.Enabled = true;
+            previewBox.Outline.Color = new Color(ModernMenuStyle.Gold.r, ModernMenuStyle.Gold.g, ModernMenuStyle.Gold.b, 0.4f);
+            card.Components.Add(previewBox);
+
+            int previewWrap = (int)(width - 20f);
+            previewSummary = MakeClippedPreviewLabel(new Vector2(3, 1), previewWrap, true);
+            previewTargetNote = MakeClippedPreviewLabel(new Vector2(3, 16), previewWrap, false);
+            previewElementNote = MakeClippedPreviewLabel(new Vector2(3, 23), previewWrap, false);
+            previewGold = MakeClippedPreviewLabel(new Vector2(3, 30), (int)(width * 0.58f), false);
+            previewMp = MakeClippedPreviewLabel(new Vector2(width * 0.62f, 30), (int)(width * 0.32f), false);
+        }
+
+        TextLabel MakeClippedPreviewLabel(Vector2 pos, int wrap, bool wrapText)
+        {
+            TextLabel label = ModernMenuStyle.Label(previewBox, pos, string.Empty, ModernMenuStyle.BodyText, BodyScale);
+            label.MaxWidth = wrap;
+            label.WrapText = wrapText;
+            label.WrapWords = wrapText;
+            ClipToViewport(label, previewBox);
+            return label;
         }
 
         void BuildPickerOverlay(float width, float height)
@@ -317,35 +429,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card.Components.Add(pickerPanel);
 
             float pickerW = width - 16f;
-            pickerHeader = ModernMenuStyle.Label(pickerPanel, new Vector2(20, 3), "Add Effect - Destruction", ModernMenuStyle.GoldSoft, 0.7f);
-            pickerHeader.MaxWidth = (int)(pickerW - 78);
-            Button prevSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(4, 2, 14, 12), "<", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerHeader = ModernMenuStyle.Label(pickerPanel, new Vector2(20, 2), "Add Effect - Destruction", ModernMenuStyle.GoldSoft, HeaderScale);
+            pickerHeader.MaxWidth = (int)(pickerW - 86);
+            Button prevSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(4, 2, 14, 13), "<", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            prevSchool.Label.TextScale = ButtonScale;
             prevSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + SchoolOrder.Length - 1) % SchoolOrder.Length;
                 RebuildPickerList();
             };
-            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 54, 2, 14, 12), ">", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            Button nextSchool = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 58, 2, 14, 13), ">", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            nextSchool.Label.TextScale = ButtonScale;
             nextSchool.OnMouseClick += (s, p) =>
             {
                 schoolIndex = (schoolIndex + 1) % SchoolOrder.Length;
                 RebuildPickerList();
             };
-            pickerBackBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 38, 2, 34, 12), "Back", new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            pickerBackBtn.Label.TextScale = 0.52f;
+            pickerBackBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 42, 2, 38, 13), "Back", new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            pickerBackBtn.Label.TextScale = ButtonScale;
             pickerBackBtn.OnMouseClick += (s, p) => ClosePicker();
 
-            pickerScrollUpBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16, 12, 12), "^", new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            pickerScrollUpBtn.Label.TextScale = 0.55f;
+            float rowH = 13f;
+            float listTop = 16f;
+            pickerScrollUpBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, listTop, 12, 12), "^", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollUpBtn.Label.TextScale = ButtonScale;
             pickerScrollUpBtn.OnMouseClick += (s, p) => ScrollPicker(-1);
-            pickerScrollDownBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, 16 + (VisiblePickerRows - 1) * 14f, 12, 12), "v", new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            pickerScrollDownBtn.Label.TextScale = 0.55f;
+            pickerScrollDownBtn = ModernMenuStyle.MakeButton(pickerPanel, new Rect(pickerW - 16, listTop + (VisiblePickerRows - 1) * rowH, 12, 12), "v", new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            pickerScrollDownBtn.Label.TextScale = ButtonScale;
             pickerScrollDownBtn.OnMouseClick += (s, p) => ScrollPicker(1);
 
             for (int i = 0; i < VisiblePickerRows; i++)
             {
-                float y = 16 + i * 14f;
-                Button row = DaggerfallUI.AddButton(new Rect(4, y, pickerW - 22, 13), pickerPanel);
+                float y = listTop + i * rowH;
+                Button row = DaggerfallUI.AddButton(new Rect(4, y, pickerW - 22, 12), pickerPanel);
                 row.BackgroundColor = Color.clear;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
@@ -353,18 +469,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     pickerFocus = pickerScroll + captured;
                     ConfirmPickerSelection();
                 };
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(3, 2), string.Empty, ModernMenuStyle.BodyText, 0.62f);
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(3, 1), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+                label.MaxWidth = (int)(pickerW - 28f);
                 pickerRows.Add(row);
                 pickerRowLabels.Add(label);
             }
+
+            float descY = listTop + VisiblePickerRows * rowH + 2f;
+            pickerDescPanel = new Panel
+            {
+                Position = new Vector2(4, descY),
+                Size = new Vector2(pickerW - 8f, 22f),
+                BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.9f)
+            };
+            pickerPanel.Components.Add(pickerDescPanel);
+            pickerDescLabel = ModernMenuStyle.Label(pickerDescPanel, new Vector2(3, 2), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            pickerDescLabel.MaxWidth = (int)(pickerW - 16f);
+            pickerDescLabel.WrapText = true;
+            pickerDescLabel.WrapWords = true;
+            ClipToViewport(pickerDescLabel, pickerDescPanel);
         }
 
         void BuildPostCraftOverlay(float width, float height)
         {
             postCraftPanel = new Panel
             {
-                Position = new Vector2(40, 50),
-                Size = new Vector2(width - 80, 70),
+                Position = new Vector2(16, 40),
+                Size = new Vector2(width - 32, 82),
                 BackgroundColor = new Color(0.08f, 0.09f, 0.12f, 0.98f),
                 Enabled = false
             };
@@ -372,17 +503,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             postCraftPanel.Outline.Color = ModernMenuStyle.Gold;
             card.Components.Add(postCraftPanel);
 
-            postCraftLabel = ModernMenuStyle.Label(postCraftPanel, new Vector2(6, 8), string.Empty, ModernMenuStyle.BodyText, 0.65f);
+            postCraftLabel = ModernMenuStyle.Label(postCraftPanel, new Vector2(6, 6), string.Empty, ModernMenuStyle.BodyText, BodyScale);
             postCraftLabel.WrapText = true;
             postCraftLabel.WrapWords = true;
-            postCraftLabel.MaxWidth = (int)(width - 96);
+            postCraftLabel.MaxWidth = (int)(width - 48);
 
-            Button equipBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(6, 46, 70, 14), "Equip (A)", new Color(0.12f, 0.18f, 0.12f, 0.95f));
-            equipBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: true, pin: false);
-            Button pinBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(82, 46, 70, 14), "Pin LB (Y)", new Color(0.12f, 0.14f, 0.22f, 0.95f));
-            pinBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: true, pin: true);
-            Button doneBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(158, 46, 50, 14), "Done", new Color(0.2f, 0.12f, 0.1f, 0.95f));
-            doneBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: false, pin: false);
+            postCraftHint = ModernMenuStyle.Label(postCraftPanel, new Vector2(6, 28), string.Empty, ModernMenuStyle.MutedText, BodyScale);
+            postCraftHint.WrapText = true;
+            postCraftHint.WrapWords = true;
+            postCraftHint.MaxWidth = (int)(width - 48);
+
+            postEquipBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(6, 60, 70, 16), "Equip", new Color(0.12f, 0.18f, 0.12f, 0.95f));
+            postEquipBtn.Label.TextScale = ButtonScale;
+            postEquipBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: true, pin: false);
+            postPinBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(80, 60, 100, 16), "Pin Quick Cast", new Color(0.12f, 0.14f, 0.22f, 0.95f));
+            postPinBtn.Label.TextScale = ButtonScale;
+            postPinBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: true, pin: true);
+            postDoneBtn = ModernMenuStyle.MakeButton(postCraftPanel, new Rect(184, 60, 52, 16), "Done", new Color(0.2f, 0.12f, 0.1f, 0.95f));
+            postDoneBtn.Label.TextScale = ButtonScale;
+            postDoneBtn.OnMouseClick += (s, p) => FinishPostCraft(equip: false, pin: false);
         }
 
         public override void OnPush()
@@ -393,6 +532,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             focusedSlot = 0;
             focus = FocusKind.Slot0;
             schoolIndex = 0;
+            tuningScrollY = 0f;
+            tuningDragging = false;
+            tuningDragMoved = false;
             if (modernBuilt)
                 ResetModernDefaults();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.OpenBook);
@@ -455,7 +597,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            UpdateTuningScrolling();
+
+            if (IsTouchUi())
             {
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                     CloseModern();
@@ -463,6 +607,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             HandleMainGamepad();
+        }
+
+        static bool IsTouchUi()
+        {
+            return AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
         }
 
         void HandleMainGamepad()
@@ -490,7 +639,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RefreshAll();
             }
 
-            // LB / RB fast ±5 on sliders (edge + hold-to-repeat)
+            // LB / RB fast +/-5 on sliders (edge + hold-to-repeat)
             if (IsSliderFocus(focus))
             {
                 if (TryBumperStep(AndroidXboxGamepadAdapter.IdxLB, -5)
@@ -525,7 +674,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void HandlePickerInput()
         {
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            if (IsTouchUi())
             {
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                     ClosePicker();
@@ -571,7 +720,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void HandlePostCraftInput()
         {
-            if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
+            if (IsTouchUi())
             {
                 if (InputManager.Instance != null && InputManager.Instance.GetBackButtonUp())
                     FinishPostCraft(equip: false, pin: false);
@@ -594,6 +743,125 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernMenuStyle.ConsumeBAndBack();
                 FinishPostCraft(equip: false, pin: false);
             }
+        }
+
+        #endregion
+
+        #region Tuning scroll / clip
+
+        static void ClipToViewport(BaseScreenComponent component, Panel viewport)
+        {
+            if (component == null || viewport == null)
+                return;
+            component.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            component.RestrictedRenderAreaCustomParent = viewport;
+        }
+
+        void UpdateTuningScrolling()
+        {
+            if (tuningViewport == null || mode != UiMode.Main)
+                return;
+
+            float maxScroll = Mathf.Max(0f, tuningContentH - tuningViewportH);
+            bool canScroll = maxScroll > 0.5f;
+
+            Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
+            if (canScroll && Mathf.Abs(rightStick.y) > 0.25f)
+                ScrollTuning(-rightStick.y * 48f * Time.unscaledDeltaTime);
+
+            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            if (canScroll && Mathf.Abs(wheel) > 0.01f)
+                ScrollTuning(-wheel * 40f);
+
+            Vector2 mouse = new Vector2(Input.mousePosition.x, AScreen.height - Input.mousePosition.y);
+            if (Input.GetMouseButtonDown(0))
+            {
+                Rect screen = tuningViewport.Rectangle;
+                if (screen.Contains(mouse))
+                {
+                    tuningDragging = true;
+                    tuningDragMoved = false;
+                    tuningDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButton(0) && tuningDragging)
+            {
+                float dy = mouse.y - tuningDragLast.y;
+                if (Mathf.Abs(dy) > 2f)
+                    tuningDragMoved = true;
+                float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
+                if (canScroll)
+                    ScrollTuning(-dy / nativeScale);
+                tuningDragLast = mouse;
+            }
+            else if (Input.GetMouseButtonUp(0))
+            {
+                tuningDragging = false;
+            }
+        }
+
+        void ScrollTuning(float delta)
+        {
+            float maxScroll = Mathf.Max(0f, tuningContentH - tuningViewportH);
+            float next = Mathf.Clamp(tuningScrollY + delta, 0f, maxScroll);
+            if (Mathf.Abs(next - tuningScrollY) < 0.01f)
+                return;
+            tuningScrollY = next;
+            ApplyTuningScrollPositions();
+        }
+
+        void ApplyTuningScrollPositions()
+        {
+            if (tuningContent == null)
+                return;
+            float maxScroll = Mathf.Max(0f, tuningContentH - tuningViewportH);
+            tuningScrollY = Mathf.Clamp(tuningScrollY, 0f, maxScroll);
+            tuningContent.Position = new Vector2(0f, -tuningScrollY);
+            tuningContent.Size = new Vector2(tuningContent.Size.x, Mathf.Max(tuningViewportH, tuningContentH));
+
+            bool canScroll = maxScroll > 0.5f;
+            if (tuningScrollUp != null)
+                tuningScrollUp.Enabled = canScroll && tuningScrollY > 0.5f;
+            if (tuningScrollDown != null)
+                tuningScrollDown.Enabled = canScroll && tuningScrollY < maxScroll - 0.5f;
+        }
+
+        void EnsureFocusedTuningVisible()
+        {
+            if (!IsSliderFocus(focus))
+                return;
+            Button row;
+            if (!sliderRows.TryGetValue(focus, out row) || row == null || !row.Enabled)
+                return;
+
+            float rowTop = row.Position.y;
+            float rowBot = rowTop + TuningRowH;
+            if (rowTop < tuningScrollY)
+                tuningScrollY = rowTop;
+            else if (rowBot > tuningScrollY + tuningViewportH)
+                tuningScrollY = rowBot - tuningViewportH;
+            ApplyTuningScrollPositions();
+        }
+
+        void LayoutTuningRows()
+        {
+            float y = 0f;
+            for (int i = 0; i < TuningOrder.Length; i++)
+            {
+                FocusKind kind = TuningOrder[i];
+                Button row;
+                if (!sliderRows.TryGetValue(kind, out row) || row == null)
+                    continue;
+                if (!row.Enabled)
+                    continue;
+                row.Position = new Vector2(2f, y);
+                y += TuningRowH;
+            }
+            tuningContentH = y;
+            if (tuningContentH < 0.5f)
+                tuningScrollY = 0f;
+            ApplyTuningScrollPositions();
+            EnsureFocusedTuningVisible();
         }
 
         #endregion
@@ -1028,8 +1296,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pickerScroll = 0;
             if (pickerHeader != null)
             {
-                bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
-                pickerHeader.Text = touch
+                pickerHeader.Text = IsTouchUi()
                     ? string.Format("Add Effect - {0}", SchoolName(school))
                     : string.Format("Add Effect - {0}  (LB/RB)", SchoolName(school));
             }
@@ -1072,7 +1339,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 pickerRows[i].Enabled = true;
                 bool selected = idx == pickerFocus;
                 pickerRows[i].BackgroundColor = selected ? ModernMenuStyle.FocusFill : Color.clear;
-                pickerRowLabels[i].Text = pickerEffects[idx].DisplayName ?? pickerEffects[idx].Key;
+                pickerRowLabels[i].Text = pickerEffects[idx].DisplayName ?? "Spell Effect";
                 pickerRowLabels[i].TextColor = selected ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
             }
 
@@ -1081,6 +1348,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 pickerScrollUpBtn.Enabled = canScroll && pickerScroll > 0;
             if (pickerScrollDownBtn != null)
                 pickerScrollDownBtn.Enabled = canScroll && pickerScroll + VisiblePickerRows < pickerEffects.Count;
+
+            if (pickerDescLabel != null)
+            {
+                if (pickerFocus >= 0 && pickerFocus < pickerEffects.Count)
+                    pickerDescLabel.Text = DescribeEffect(pickerEffects[pickerFocus]);
+                else
+                    pickerDescLabel.Text = "No effects in this school.";
+            }
         }
 
         void ConfirmPickerSelection()
@@ -1234,7 +1509,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        string BuildPreviewText()
+        string BuildPreviewSummary()
         {
             if (CountUsedEffectSlots() == 0)
                 return "Add an effect to begin crafting.";
@@ -1250,7 +1525,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     continue;
 
                 EffectSettings s = EffectEntries[i].Settings;
-                string name = template.DisplayName ?? template.Key;
+                string name = template.DisplayName ?? "Spell Effect";
                 List<string> bits = new List<string>();
 
                 if (template.Properties.SupportMagnitude)
@@ -1273,14 +1548,158 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     bits.Add(string.Format("{0}% chance", chance));
                 }
 
+                if (sb.Length > 0)
+                    sb.Append(" | ");
                 sb.Append(name);
                 if (bits.Count > 0)
                     sb.Append(": ").Append(string.Join(", ", bits.ToArray()));
-                sb.AppendLine();
             }
 
-            sb.AppendFormat("{0} - Costs {1} MP", FormatTarget(selectedTarget), liveMpCost);
-            return sb.ToString().TrimEnd();
+            return sb.ToString();
+        }
+
+        static string TargetNote(TargetTypes t)
+        {
+            switch (t)
+            {
+                case TargetTypes.CasterOnly: return "Caster Only - affects you";
+                case TargetTypes.ByTouch: return "Touch - melee range";
+                case TargetTypes.SingleTargetAtRange: return "Single Target - hits one foe at range";
+                case TargetTypes.AreaAroundCaster: return "Area Around Caster - hits nearby foes";
+                case TargetTypes.AreaAtRange: return "Area at Range - explodes on impact";
+                default: return "Choose who this spell affects";
+            }
+        }
+
+        static string ElementNote(ElementTypes e)
+        {
+            switch (e)
+            {
+                case ElementTypes.Fire: return "Fire - burns foes";
+                case ElementTypes.Cold: return "Frost - chills foes";
+                case ElementTypes.Shock: return "Shock - zaps foes";
+                case ElementTypes.Poison: return "Poison - toxic damage";
+                case ElementTypes.Magic: return "Magic - pure arcane";
+                default: return "Choose the spell element";
+            }
+        }
+
+        static string DescribeEffect(IEntityEffect effect)
+        {
+            if (effect == null)
+                return "Select an effect to see what it does.";
+
+            string key = effect.Key ?? string.Empty;
+            string group = effect.GroupName ?? string.Empty;
+            string display = effect.DisplayName ?? string.Empty;
+            string hay = (key + " " + group + " " + display);
+
+            if (HasToken(hay, "ContinuousDamage") || HasToken(hay, "Continuous Damage"))
+                return "Deals damage over several rounds.";
+            if (HasToken(hay, "Damage"))
+                return "Deals instant damage to the target.";
+            if (HasToken(hay, "Drain"))
+                return "Temporarily lowers an attribute or pool.";
+            if (HasToken(hay, "Transfer"))
+                return "Steals health or attributes from the target.";
+            if (HasToken(hay, "Disintegrate"))
+                return "Destroys the target if the spell takes hold.";
+            if (HasToken(hay, "Heal") || HasToken(hay, "Restore"))
+                return "Restores lost health, attributes, or fatigue.";
+            if (HasToken(hay, "Regenerate"))
+                return "Slowly restores health over time.";
+            if (HasToken(hay, "Cure"))
+                return "Removes poison, disease, or paralysis.";
+            if (HasToken(hay, "Fortify"))
+                return "Temporarily raises an attribute.";
+            if (HasToken(hay, "FreeAction") || HasToken(hay, "Free Action"))
+                return "Protects against paralysis.";
+            if (HasToken(hay, "SpellAbsorption") || HasToken(hay, "Spell Absorption") || HasToken(hay, "Absorption"))
+                return "Chance to absorb hostile spells as magicka.";
+            if (HasToken(hay, "SpellReflection") || HasToken(hay, "Spell Reflection") || HasToken(hay, "Reflection"))
+                return "Chance to bounce spells back at the caster.";
+            if (HasToken(hay, "SpellResistance") || HasToken(hay, "Spell Resistance"))
+                return "Chance to ignore hostile spells.";
+            if (HasToken(hay, "ElementalResistance") || HasToken(hay, "Resistance") || HasToken(hay, "Resist"))
+                return "Reduces damage from an element.";
+            if (HasToken(hay, "Shield"))
+                return "Absorbs incoming physical damage.";
+            if (HasToken(hay, "Levitate"))
+                return "Lets you fly freely for a time.";
+            if (HasToken(hay, "WaterWalking") || HasToken(hay, "Water Walking"))
+                return "Lets you walk on water.";
+            if (HasToken(hay, "WaterBreathing") || HasToken(hay, "Water Breathing"))
+                return "Lets you breathe underwater.";
+            if (HasToken(hay, "Slowfall"))
+                return "Slows your fall from heights.";
+            if (HasToken(hay, "Jumping"))
+                return "Increases jump height.";
+            if (HasToken(hay, "Climbing"))
+                return "Improves climbing on walls.";
+            if (HasToken(hay, "Paralyze"))
+                return "Freezes the target in place.";
+            if (HasToken(hay, "Invisibility"))
+                return "Makes you unseen by foes.";
+            if (HasToken(hay, "Chameleon"))
+                return "Makes you harder to notice.";
+            if (HasToken(hay, "Shadow"))
+                return "Hides you in darkness.";
+            if (HasToken(hay, "Light"))
+                return "Creates a light around you.";
+            if (HasToken(hay, "Open"))
+                return "Unlocks doors and containers.";
+            if (HasToken(hay, "Lock"))
+                return "Locks a door or container.";
+            if (HasToken(hay, "Recall"))
+                return "Returns you to a marked place.";
+            if (HasToken(hay, "Teleport"))
+                return "Marks a spot or returns you to it.";
+            if (HasToken(hay, "Silence"))
+                return "Stops the target from casting.";
+            if (HasToken(hay, "Sleep"))
+                return "Puts the target to sleep.";
+            if (HasToken(hay, "Pacify") || HasToken(hay, "Calm"))
+                return "Calms a type of creature so it ignores you.";
+            if (HasToken(hay, "Charm"))
+                return "Makes a humanoid friendlier.";
+            if (HasToken(hay, "Frenzy"))
+                return "Enrages the target into attacking.";
+            if (HasToken(hay, "Dispel"))
+                return "Dispels magic, undead, or daedra.";
+            if (HasToken(hay, "Detect"))
+                return "Reveals enemies, magic, or treasure nearby.";
+            if (HasToken(hay, "Identify"))
+                return "Identifies a magic item you hold.";
+            if (HasToken(hay, "SoulTrap") || HasToken(hay, "Soul Trap"))
+                return "Traps a soul in a soul gem.";
+            if (HasToken(hay, "CreateItem") || HasToken(hay, "Create Item"))
+                return "Creates a temporary item.";
+            if (HasToken(hay, "Comprehend"))
+                return "Lets you understand other tongues.";
+
+            switch (effect.Properties.MagicSkill)
+            {
+                case DFCareer.MagicSkills.Destruction:
+                    return "A Destruction effect that harms a foe.";
+                case DFCareer.MagicSkills.Restoration:
+                    return "A Restoration effect that mends or wards.";
+                case DFCareer.MagicSkills.Alteration:
+                    return "An Alteration effect that changes the body or world.";
+                case DFCareer.MagicSkills.Illusion:
+                    return "An Illusion effect that tricks the senses.";
+                case DFCareer.MagicSkills.Mysticism:
+                    return "A Mysticism effect that bends magic itself.";
+                case DFCareer.MagicSkills.Thaumaturgy:
+                    return "A Thaumaturgy effect that aids travel or awareness.";
+                default:
+                    return "A spell effect you can add and then tune.";
+            }
+        }
+
+        static bool HasToken(string hay, string token)
+        {
+            return !string.IsNullOrEmpty(hay)
+                && hay.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         #endregion
@@ -1321,7 +1740,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (spellNameLabel == null || string.IsNullOrEmpty(spellNameLabel.Text))
             {
-                // Auto-name before failing — controller players shouldn't be blocked
+                // Auto-name before failing -- controller players shouldn't be blocked
                 MaybeAutogenName();
                 if (string.IsNullOrEmpty(spellNameLabel.Text))
                 {
@@ -1358,10 +1777,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pickerPanel.Enabled = false;
             postCraftPanel.Enabled = true;
             if (postCraftLabel != null)
+                postCraftLabel.Text = string.Format("'{0}' added to your spellbook.", craftedSpellName);
+            if (postCraftHint != null)
             {
-                postCraftLabel.Text = string.Format(
-                    "'{0}' added to your spellbook.\nEquip for LB quick-cast, or pin to the radial wheel.",
-                    craftedSpellName);
+                postCraftHint.Text = IsTouchUi()
+                    ? "Equip for quick-cast, or pin to the radial wheel."
+                    : "Equip for LB quick-cast, or pin to the radial wheel.";
             }
             RefreshPrompt();
         }
@@ -1461,10 +1882,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (goldOwnedLabel != null)
             {
-                if (!canAfford && liveGoldCost > 0)
-                    goldOwnedLabel.Text = string.Format("Have {0} - need {1} more", gold, liveGoldCost - gold);
-                else
-                    goldOwnedLabel.Text = string.Format("Gold: {0}", gold);
+                goldOwnedLabel.Text = string.Format("Gold: {0}", gold);
                 goldOwnedLabel.TextColor = canAfford || liveGoldCost == 0 ? ModernMenuStyle.MutedText : ModernMenuStyle.Crimson;
             }
         }
@@ -1484,6 +1902,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     slotNameLabels[i].Text = string.Format("Slot {0}: + Add Effect", i + 1);
                     slotNameLabels[i].TextColor = focus == slotFocus ? ModernMenuStyle.FocusGold : ModernMenuStyle.MutedText;
+                    slotNameLabels[i].MaxWidth = (int)(slotButtons[i].Size.x - 8f);
                     slotMetaLabels[i].Text = string.Empty;
                     continue;
                 }
@@ -1496,9 +1915,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 catch { }
 
-                slotNameLabels[i].Text = template.DisplayName ?? template.Key;
+                slotNameLabels[i].Text = template.DisplayName ?? "Spell Effect";
                 slotNameLabels[i].TextColor = focus == slotFocus ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
-                slotMetaLabels[i].Text = string.Format("{0} - {1} MP", SchoolName(template.Properties.MagicSkill), shareMp);
+                slotNameLabels[i].MaxWidth = (int)(slotButtons[i].Size.x - 50f);
+                slotMetaLabels[i].Text = string.Format("{0} MP", shareMp);
                 slotMetaLabels[i].TextColor = ModernMenuStyle.MutedText;
             }
         }
@@ -1527,7 +1947,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (tuningHeader != null)
             {
                 tuningHeader.Text = template != null
-                    ? string.Format("Tuning: {0}", template.DisplayName)
+                    ? string.Format("Tuning: {0}", template.DisplayName ?? "Spell Effect")
                     : "Select a slot to tune";
             }
 
@@ -1547,6 +1967,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SetSlider(FocusKind.MagPlusMin, hasMag, s.MagnitudePlusMin);
             SetSlider(FocusKind.MagPlusMax, hasMag, s.MagnitudePlusMax);
             SetSlider(FocusKind.MagPer, hasMag, s.MagnitudePerLevel);
+            LayoutTuningRows();
         }
 
         void SetSlider(FocusKind kind, bool enabled, int value)
@@ -1558,8 +1979,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!enabled)
                 return;
             row.BackgroundColor = focus == kind ? ModernMenuStyle.FocusFill : Color.clear;
-            TextLabel title = row.Tag as TextLabel;
-            if (title != null)
+            TextLabel title;
+            if (sliderTitleLabels.TryGetValue(kind, out title) && title != null)
             {
                 title.Text = SliderTitle(kind);
                 title.TextColor = focus == kind ? ModernMenuStyle.FocusGold : ModernMenuStyle.MutedText;
@@ -1569,13 +1990,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 val.Text = value.ToString();
                 val.TextColor = focus == kind ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                val.TextScale = BodyScale;
+                float valueX = row.Size.x - val.TextWidth - 4f;
+                val.Position = new Vector2(Mathf.Max(70f, valueX), 1f);
             }
         }
 
         void RefreshPreview()
         {
-            if (previewLabel != null)
-                previewLabel.Text = BuildPreviewText();
+            PlayerEntity player = GameManager.Instance.PlayerEntity;
+            int gold = player != null ? player.GetGoldAmount() : 0;
+
+            if (previewSummary != null)
+                previewSummary.Text = BuildPreviewSummary();
+            if (previewTargetNote != null)
+                previewTargetNote.Text = TargetNote(selectedTarget);
+            if (previewElementNote != null)
+                previewElementNote.Text = ElementNote(selectedElement);
+            if (previewGold != null)
+                previewGold.Text = string.Format("Gold Cost {0} / Your Gold {1}", liveGoldCost, gold);
+            if (previewMp != null)
+                previewMp.Text = string.Format("MP Cost {0}", liveMpCost);
         }
 
         void RefreshFocusVisuals()
@@ -1596,14 +2031,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             bool overlayOpen = mode != UiMode.Main;
+            bool touch = IsTouchUi();
+
             if (closeTouch != null)
-                closeTouch.Enabled = !overlayOpen;
+                closeTouch.Enabled = !overlayOpen && touch;
+            if (closeTopTouch != null)
+                closeTopTouch.Enabled = !overlayOpen && touch;
             if (craftTouch != null)
-                craftTouch.Enabled = !overlayOpen;
+                craftTouch.Enabled = !overlayOpen && touch;
             for (int i = 0; i < MaxSlots; i++)
             {
                 if (slotRemoveButtons[i] != null)
                     slotRemoveButtons[i].Enabled = !overlayOpen && SlotFilled(i);
+            }
+
+            if (postEquipBtn != null)
+                postEquipBtn.Label.Text = touch ? "Equip" : "Equip [A]";
+            if (postPinBtn != null)
+            {
+                postPinBtn.Label.Text = touch ? "Pin Quick Cast" : "Pin [Y]";
+                postPinBtn.Size = new Vector2(touch ? 100f : 70f, postPinBtn.Size.y);
+            }
+            if (postDoneBtn != null)
+            {
+                float pinRight = postPinBtn != null ? postPinBtn.Position.x + postPinBtn.Size.x + 4f : 154f;
+                postDoneBtn.Position = new Vector2(pinRight, postDoneBtn.Position.y);
             }
 
             if (mode == UiMode.Picker)
@@ -1622,25 +2074,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                "A Select/Add  -  Y Craft & Buy  -  X Remove/Rename  -  B Close",
-                "Tap slot  -  X Remove  -  Craft  -  Close");
+                "A Select/Add  -  Y Craft  -  X Remove  -  B Close  -  Stick Scroll",
+                "Tap slot  -  Drag tune  -  Craft  -  Close");
         }
 
         static string SliderTitle(FocusKind kind)
         {
             switch (kind)
             {
-                case FocusKind.DurBase: return "Duration base";
-                case FocusKind.DurPlus: return "Duration +per";
-                case FocusKind.DurPer: return "Duration /levels";
-                case FocusKind.ChanceBase: return "Chance base %";
-                case FocusKind.ChancePlus: return "Chance +per";
-                case FocusKind.ChancePer: return "Chance /levels";
-                case FocusKind.MagMin: return "Magnitude min";
-                case FocusKind.MagMax: return "Magnitude max";
-                case FocusKind.MagPlusMin: return "Mag +min";
-                case FocusKind.MagPlusMax: return "Mag +max";
-                case FocusKind.MagPer: return "Magnitude /levels";
+                case FocusKind.DurBase: return "Base Duration";
+                case FocusKind.DurPlus: return "Duration Bonus";
+                case FocusKind.DurPer: return "Duration / Lvl";
+                case FocusKind.ChanceBase: return "Base Chance";
+                case FocusKind.ChancePlus: return "Chance Bonus";
+                case FocusKind.ChancePer: return "Chance / Lvl";
+                case FocusKind.MagMin: return "Base Min Power";
+                case FocusKind.MagMax: return "Base Max Power";
+                case FocusKind.MagPlusMin: return "Bonus Power";
+                case FocusKind.MagPlusMax: return "Bonus Max Power";
+                case FocusKind.MagPer: return "Power / Lvl";
                 default: return kind.ToString();
             }
         }

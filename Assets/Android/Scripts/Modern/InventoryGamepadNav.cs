@@ -63,6 +63,9 @@ namespace DaggerfallWorkshop.Game
         static Panel rtBadge;
         static TextLabel rtBadgeLabel;
         static TextLabel headerItemLabel;
+        static Panel tradeReadoutBar;
+        static Panel tradeReadoutAccent;
+        static TextLabel tradeReadoutLabel;
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
@@ -139,6 +142,7 @@ namespace DaggerfallWorkshop.Game
             UpdateTabAndPaneHighlights(window, focused == local);
             UpdateTopHeader(window, focused != null ? focused.SelectedItem : null);
             UpdateLegend(window, focused == local);
+            UpdateTradeReadout(window);
         }
 
         public static void OnWindowClose()
@@ -298,14 +302,28 @@ namespace DaggerfallWorkshop.Game
 
             DaggerfallUnityItem item = focused != null ? focused.SelectedItem : null;
             bool isLocal = focused == local;
+            var trade = window as DaggerfallTradeWindow;
+
+            // Trade confirm: X or Start fires Buy/Sell/Repair/Identify when the basket has items.
+            if (trade != null
+                && trade.ModernCanConfirmTrade
+                && (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX)
+                    || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxStart)))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxStart);
+                trade.ModernConfirmTrade();
+                return;
+            }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && item != null)
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 window.ModernActivateItem(item, isLocal);
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
+            else if (trade == null && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
+                // Inventory only -- trade remaps X to confirm above.
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
                 if (!isLocal)
                     window.ModernLootAll();
@@ -313,15 +331,15 @@ namespace DaggerfallWorkshop.Game
                     window.ModernDropItem(item);
             }
 
-            // Sell Junk (Y) — trade sell mode only
-            var trade = window as DaggerfallTradeWindow;
+            // Sell Junk (Y) -- trade sell mode only
             if (trade != null && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
                 trade.ModernSellJunk();
                 return;
             }
 
-            // Send to Wagon (Y) — inventory only, when player owns a cart and access is allowed
+            // Send to Wagon (Y) -- inventory only, when player owns a cart and access is allowed
             if (trade == null
                 && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
                 && item != null
@@ -709,6 +727,7 @@ namespace DaggerfallWorkshop.Game
             if (paneHighlight != null) paneHighlight.Enabled = false;
             if (headerBar != null) headerBar.Enabled = false;
             if (legendBar != null) legendBar.Enabled = false;
+            if (tradeReadoutBar != null) tradeReadoutBar.Enabled = false;
         }
 
         static void UpdateLegend(DaggerfallInventoryWindow window, bool localFocused)
@@ -717,15 +736,195 @@ namespace DaggerfallWorkshop.Game
             if (legendBar == null || legendLabel == null)
                 return;
 
-            bool lootOpen = window.ModernHasRemoteItems;
-            string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
-            bool wagon = WagonQuickTransfer.CanAccessWagon(window);
-            string yPart = wagon ? "    [Y] Wagon" : string.Empty;
-            legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
-                + xAction + yPart + "    [B] Close";
+            var trade = window as DaggerfallTradeWindow;
+            if (trade != null)
+            {
+                // Exact Wave 1 trade controller-bar copy (mode verb on X).
+                string verb = trade.ModernTradeConfirmVerb();
+                switch (trade.ModernTradeMode)
+                {
+                    case DaggerfallTradeWindow.WindowModes.Sell:
+                    case DaggerfallTradeWindow.WindowModes.SellMagic:
+                        legendLabel.Text = string.Format(
+                            "A Move Item   X {0} Basket   Y Sell Junk   B Close", verb);
+                        break;
+                    default:
+                        legendLabel.Text = string.Format(
+                            "A Move Item   X {0} Basket   B Close", verb);
+                        break;
+                }
+            }
+            else
+            {
+                bool lootOpen = window.ModernHasRemoteItems;
+                string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
+                bool wagon = WagonQuickTransfer.CanAccessWagon(window);
+                string yPart = wagon ? "    [Y] Wagon" : string.Empty;
+                legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
+                    + xAction + yPart + "    [B] Close";
+            }
 
             // Layout after text so width-fit uses the live legend string.
             ApplyLegendLayout(window);
+        }
+
+        static void UpdateTradeReadout(DaggerfallInventoryWindow window)
+        {
+            var trade = window as DaggerfallTradeWindow;
+            if (trade == null)
+            {
+                if (tradeReadoutBar != null)
+                    tradeReadoutBar.Enabled = false;
+                return;
+            }
+
+            EnsureTradeReadout(window);
+            if (tradeReadoutBar == null || tradeReadoutLabel == null)
+                return;
+
+            int gold = 0;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                gold = GameManager.Instance.PlayerEntity.GetGoldAmount();
+
+            tradeReadoutBar.Enabled = true;
+            tradeReadoutLabel.Text = string.Format(
+                "Cost: {0}    Your Gold: {1}",
+                trade.ModernTradeCost,
+                gold);
+            ApplyTradeReadoutLayout(window);
+        }
+
+        static void EnsureTradeReadout(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+
+            if (tradeReadoutBar != null && tradeReadoutBar.Parent == window.ParentPanel)
+            {
+                ApplyTradeReadoutLayout(window);
+                return;
+            }
+
+            RemoveFromParent(tradeReadoutBar);
+            tradeReadoutBar = null;
+            tradeReadoutAccent = null;
+            tradeReadoutLabel = null;
+
+            tradeReadoutBar = new Panel
+            {
+                BackgroundColor = LegendBg,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero
+            };
+            tradeReadoutAccent = new Panel
+            {
+                BackgroundColor = LegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero
+            };
+            tradeReadoutBar.Components.Add(tradeReadoutAccent);
+            tradeReadoutLabel = new TextLabel
+            {
+                TextColor = LegendText,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
+                Text = "Cost: 0    Your Gold: 0"
+            };
+            tradeReadoutBar.Components.Add(tradeReadoutLabel);
+            window.ParentPanel.Components.Add(tradeReadoutBar);
+            ApplyTradeReadoutLayout(window);
+        }
+
+        /// <summary>
+        /// Opaque Cost / Your Gold strip for trade -- arm's-length readable (>= 0.78 scale).
+        /// Prefers the top letterbox; falls back to a strip just above the bottom legend.
+        /// </summary>
+        static void ApplyTradeReadoutLayout(DaggerfallInventoryWindow window)
+        {
+            if (tradeReadoutBar == null || tradeReadoutLabel == null || window == null || window.ParentPanel == null)
+                return;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel != null
+                ? window.ModernNativePanel.Rectangle
+                : parentR;
+
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+            float parentH = window.ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            float letterboxAbove = GetLetterboxAboveNative(window);
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float minLetterbox = 16f;
+            float barY;
+            float barH;
+            if (letterboxAbove >= minLetterbox)
+            {
+                barY = 0f;
+                barH = letterboxAbove;
+            }
+            else if (letterboxBelow >= minLetterbox + 18f)
+            {
+                // Sit above the bottom controller legend inside the lower letterbox.
+                barH = Mathf.Clamp(letterboxBelow * 0.42f, 16f, 28f);
+                float legendH = letterboxBelow >= 18f ? letterboxBelow : Mathf.Clamp(parentH * 0.09f, 14f, 22f);
+                float legendY = letterboxBelow >= 18f
+                    ? nativeR.yMax - parentR.yMin
+                    : parentH - legendH;
+                barY = Mathf.Max(0f, legendY - barH);
+            }
+            else
+            {
+                barH = Mathf.Clamp(parentH * 0.07f, 14f, 22f);
+                barY = 0f;
+            }
+
+            tradeReadoutBar.Enabled = true;
+            tradeReadoutBar.BackgroundColor = LegendBg;
+            tradeReadoutBar.Position = new Vector2(0f, barY);
+            tradeReadoutBar.Size = new Vector2(parentW, barH);
+
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            if (tradeReadoutAccent != null)
+            {
+                tradeReadoutAccent.Position = new Vector2(0f, barH - accentH);
+                tradeReadoutAccent.Size = new Vector2(parentW, accentH);
+                tradeReadoutAccent.BackgroundColor = LegendGold;
+            }
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float maxScaleForHeight = Mathf.Max(0.78f, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(0.78f * sx, 0.78f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            string text = tradeReadoutLabel.Text ?? string.Empty;
+            tradeReadoutLabel.TextColor = LegendText;
+            tradeReadoutLabel.TextScale = textScale;
+            tradeReadoutLabel.Text = text;
+
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = tradeReadoutLabel.TextWidth > 0
+                ? tradeReadoutLabel.TextWidth
+                : text.Length * 5.5f * textScale;
+            // Prefer keeping >= 0.78; only shrink if the strip truly cannot fit.
+            if (textW > maxW && textW > 0.01f)
+            {
+                float shrunk = textScale * (maxW / textW);
+                textScale = Mathf.Max(0.78f, shrunk);
+                tradeReadoutLabel.TextScale = textScale;
+                tradeReadoutLabel.Text = text;
+            }
+
+            tradeReadoutLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            tradeReadoutLabel.VerticalAlignment = VerticalAlignment.Middle;
+            tradeReadoutLabel.Position = new Vector2(0f, -accentH * 0.25f);
         }
 
         static void EnsureLegend(DaggerfallInventoryWindow window)
@@ -831,8 +1030,12 @@ namespace DaggerfallWorkshop.Game
 
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
-            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
-            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+            bool isTrade = window is DaggerfallTradeWindow;
+            // Wave 1: trade controller bar stays >= 0.72; inventory keeps prior letterbox sizing.
+            float minScale = isTrade ? 0.72f : 1.0f;
+            float baseScale = isTrade ? 0.72f * sx : 0.62f * sx;
+            float maxScaleForHeight = Mathf.Max(minScale, ((barH - accentH) * 0.42f) / 7f);
+            float textScale = Mathf.Clamp(baseScale, minScale, Mathf.Min(4.2f, maxScaleForHeight));
 
             string text = legendLabel.Text ?? string.Empty;
             legendLabel.TextColor = LegendText;
@@ -845,7 +1048,9 @@ namespace DaggerfallWorkshop.Game
                 : text.Length * 5.5f * textScale;
             if (textW > maxW && textW > 0.01f)
             {
-                textScale *= maxW / textW;
+                float shrunk = textScale * (maxW / textW);
+                // Trade bars must stay arm's-length readable; prefer clipping over tiny glyphs.
+                textScale = isTrade ? Mathf.Max(0.72f, shrunk) : shrunk;
                 legendLabel.TextScale = textScale;
                 legendLabel.Text = text;
             }
@@ -921,6 +1126,11 @@ namespace DaggerfallWorkshop.Game
             legendAccent = null;
             legendLabel = null;
 
+            RemoveFromParent(tradeReadoutBar);
+            tradeReadoutBar = null;
+            tradeReadoutAccent = null;
+            tradeReadoutLabel = null;
+
             RemoveFromParent(headerBar);
             headerBar = null;
             headerAccent = null;
@@ -930,7 +1140,7 @@ namespace DaggerfallWorkshop.Game
             rtBadgeLabel = null;
             headerItemLabel = null;
 
-            // Native overlays are tied to a specific inventory NativePanel — drop them on close
+            // Native overlays are tied to a specific inventory NativePanel -- drop them on close
             // so the next open recreates them on the live panel.
             RemoveFromParent(tabHighlight);
             RemoveFromParent(paneHighlight);
