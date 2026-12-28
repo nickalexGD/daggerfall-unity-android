@@ -1,0 +1,2 @@
+{"utc":"2026-12-28T02:08:48.2272930Z","type":"android_exit_info","timestampMs":1798422431651,"reason":"USER_REQUESTED","reasonCode":10,"status":0,"description":"[REMOVE TASK] remove task","pssKb":0,"rssKb":0}
+{"utc":"2026-12-28T02:08:48.2274140Z","type":"android_exit_info","timestampMs":1798421442277,"reason":"SIGNALED","reasonCode":2,"status":11,"description":"","pssKb":0,"rssKb":1479844}
