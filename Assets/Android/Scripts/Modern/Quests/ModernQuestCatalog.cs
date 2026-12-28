@@ -230,7 +230,7 @@ namespace DaggerfallWorkshop.Game
                 TalkAcceptReply = "Keep your hand near your hilt, then. Start by asking around town about Vayne.",
                 TalkDeclineOption = "Noble debts aren't my problem.",
                 TalkDeclineReply = "Smart. Folks who meddle in Wayrest ledgers rarely keep their fingers.",
-                TalkBuckets = new[] { OrganicTalkBucket.Tavern, OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.StreetLocal },
+                TalkBuckets = new[] { OrganicTalkBucket.Tavern, OrganicTalkBucket.CourtOrWealth },
                 Stages = new ModernQuestStage[]
                 {
                     S("a1", "Embers in the Cup",
@@ -327,7 +327,7 @@ namespace DaggerfallWorkshop.Game
                 TalkAcceptReply = "Best bring silver or steel if you go near that crypt.",
                 TalkDeclineOption = "Leave old oaths to the dead.",
                 TalkDeclineReply = "Wise enough. Some doors were barred for a reason.",
-                TalkBuckets = new[] { OrganicTalkBucket.Temple, OrganicTalkBucket.GuildOrScholar, OrganicTalkBucket.StreetLocal },
+                TalkBuckets = new[] { OrganicTalkBucket.Temple, OrganicTalkBucket.GuildOrScholar },
                 Stages = new ModernQuestStage[]
                 {
                     S("h1", "Seal of Dust",
@@ -406,7 +406,7 @@ namespace DaggerfallWorkshop.Game
                 TalkAcceptReply = "Then watch your back on the roads. Their hunters don't announce themselves.",
                 TalkDeclineOption = "Sounds like tavern gossip.",
                 TalkDeclineReply = "Hope you're right. Still, check the locks tonight.",
-                TalkBuckets = new[] { OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.Tavern, OrganicTalkBucket.StreetLocal },
+                TalkBuckets = new[] { OrganicTalkBucket.CourtOrWealth, OrganicTalkBucket.Tavern },
                 Stages = new ModernQuestStage[]
                 {
                     S("p1", "Ink Without Mercy",
@@ -487,7 +487,7 @@ namespace DaggerfallWorkshop.Game
                 TalkAcceptReply = "If the air goes dead quiet down there, turn around.",
                 TalkDeclineOption = "Mages can clean up their own messes.",
                 TalkDeclineReply = "Can't blame you. Half their expeditions end in smoke.",
-                TalkBuckets = new[] { OrganicTalkBucket.GuildOrScholar, OrganicTalkBucket.Temple, OrganicTalkBucket.StreetLocal },
+                TalkBuckets = new[] { OrganicTalkBucket.GuildOrScholar, OrganicTalkBucket.Temple },
                 Stages = new ModernQuestStage[]
                 {
                     S("s1", "Quiet Geometry",
