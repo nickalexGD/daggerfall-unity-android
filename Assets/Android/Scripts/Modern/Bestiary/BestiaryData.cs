@@ -192,6 +192,128 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Book Knowledge weapon-material warning (ASCII). Examples:
+        /// "Requires Silver or better", "Normal weapons harm it".
+        /// </summary>
+        public static string GetWeaponMaterialWarning(MobileTypes type)
+        {
+            return FormatWeaponMaterialWarning(GetMinMetal(type));
+        }
+
+        public static string FormatWeaponMaterialWarning(WeaponMaterialTypes minMetal)
+        {
+            switch (minMetal)
+            {
+                case WeaponMaterialTypes.None:
+                case WeaponMaterialTypes.Iron:
+                    return "Normal weapons harm it";
+                case WeaponMaterialTypes.Steel:
+                    return "Requires Steel or better";
+                case WeaponMaterialTypes.Silver:
+                    return "Requires Silver or better";
+                case WeaponMaterialTypes.Elven:
+                    return "Requires Elven or better";
+                case WeaponMaterialTypes.Dwarven:
+                    return "Requires Dwarven or better";
+                case WeaponMaterialTypes.Mithril:
+                    return "Requires Mithril or better";
+                case WeaponMaterialTypes.Adamantium:
+                    return "Requires Adamantium or better";
+                case WeaponMaterialTypes.Ebony:
+                    return "Requires Ebony or better";
+                case WeaponMaterialTypes.Orcish:
+                    return "Requires Orcish or better";
+                case WeaponMaterialTypes.Daedric:
+                    return "Requires Daedric weapons";
+                default:
+                    return "Normal weapons harm it";
+            }
+        }
+
+        /// <summary>
+        /// One broad Book Knowledge hazard hint derived from the live profile (never exact resists).
+        /// </summary>
+        public static string GetBroadHazardHint(MobileTypes type)
+        {
+            MobileEnemy mobile;
+            if (!TryGetMobile(type, out mobile))
+                return "Relies on physical ambush";
+
+            if (mobile.CastsMagic || mobile.HasSpellAnimation)
+                return "Casts elemental spells";
+
+            DFCareer career = TryGetCareer(type);
+            if (career != null)
+            {
+                if (career.Paralysis == DFCareer.Tolerance.Immune
+                    && (mobile.Affinity == MobileAffinity.Undead || GetEnemyGroup(type) == DFCareer.EnemyGroups.Undead))
+                    return "Uses paralysis";
+                if (career.Disease == DFCareer.Tolerance.Immune
+                    && (mobile.Affinity == MobileAffinity.Undead || GetEnemyGroup(type) == DFCareer.EnemyGroups.Undead))
+                    return "Known to carry disease";
+                if (career.Poison == DFCareer.Tolerance.Immune
+                    && (type == MobileTypes.Spider || type == MobileTypes.GiantScorpion || type == MobileTypes.Lamia))
+                    return "Known to carry poison";
+            }
+
+            switch (type)
+            {
+                case MobileTypes.Werewolf:
+                case MobileTypes.Wereboar:
+                    return "Known to carry disease";
+                case MobileTypes.Spider:
+                case MobileTypes.GiantScorpion:
+                case MobileTypes.Lamia:
+                    return "Known to carry poison";
+                case MobileTypes.Ghost:
+                case MobileTypes.Wraith:
+                case MobileTypes.Mummy:
+                    return "Uses paralysis";
+                case MobileTypes.Zombie:
+                case MobileTypes.Vampire:
+                case MobileTypes.VampireAncient:
+                    return "Known to carry disease";
+            }
+
+            if (mobile.HasRangedAttack1 || mobile.HasRangedAttack2 || mobile.PrefersRanged)
+                return "Attacks from range";
+            if (mobile.Behaviour == MobileBehaviour.Flying)
+                return "Strikes from the air";
+
+            List<string> specials = GetCombatSpecialNotes(type);
+            if (specials.Count > 0)
+            {
+                if (specials.Contains("Spellcaster"))
+                    return "Casts elemental spells";
+                if (specials.Contains("Lycanthrope"))
+                    return "Known to carry disease";
+            }
+
+            return "Relies on physical ambush";
+        }
+
+        /// <summary>Short Book Knowledge nature + habitat blurb (ASCII).</summary>
+        public static string GetNatureAndHabitatBlurb(MobileTypes type)
+        {
+            string family = GetFamilyLabel(type);
+            string habitat = GetHabitatSummary(type);
+            MobileAffinity affinity = GetAffinity(type);
+            if (affinity != MobileAffinity.None && affinity != MobileAffinity.Animal)
+            {
+                return Truncate(
+                    string.Format("{0} ({1}). Commonly found: {2}.", family, affinity.ToString(), habitat),
+                    72);
+            }
+            return Truncate(string.Format("{0}. Commonly found: {1}.", family, habitat), 72);
+        }
+
+        /// <summary>Locked-combat atmospheric hint — never shows numeric kill counts.</summary>
+        public static string GetCombatMasteryLockedHint()
+        {
+            return "Fight more of these foes to uncover full weaknesses and combat profile";
+        }
+
         public static List<string> GetImmunityLabels(MobileTypes type)
         {
             return CollectToleranceLabels(type, DFCareer.Tolerance.Immune, "Immune");
@@ -669,11 +791,11 @@ namespace DaggerfallWorkshop.Game
                 parts.Add("May carry map");
             if (parts.Count == 0)
                 parts.Add("Meagre corpse spoils");
-            return string.Join(" · ", parts.ToArray());
+            return string.Join(" / ", parts.ToArray());
         }
 
         /// <summary>
-        /// Builds the 2–3 Combat Intel lines for the detail card based on progressive tier.
+        /// Builds the 2-3 Combat Intel lines for the detail card based on progressive tier.
         /// </summary>
         public static void BuildCombatIntelLines(
             MobileTypes type,
@@ -688,9 +810,9 @@ namespace DaggerfallWorkshop.Game
 
             if (tier == BestiaryStore.CombatIntelTier.Tier0)
             {
-                line1 = GetFamilyLabel(type) + " · Field impression only";
+                line1 = GetFamilyLabel(type) + " / Field impression only";
                 line2 = "Level: ???   HP: ???";
-                line3 = "Vital signs locked — fight on";
+                line3 = "Vital signs locked - fight on";
                 return;
             }
 
@@ -718,7 +840,7 @@ namespace DaggerfallWorkshop.Game
                 hpPart = "HP ???";
             }
 
-            line1 = levelPart + " · " + hpPart;
+            line1 = levelPart + " / " + hpPart;
 
             if (tier == BestiaryStore.CombatIntelTier.Tier1)
             {
@@ -750,7 +872,7 @@ namespace DaggerfallWorkshop.Game
                     if (string.IsNullOrEmpty(line3))
                         line3 = loot;
                     else
-                        line3 = Truncate(line3 + " · " + loot, 56);
+                        line3 = Truncate(line3 + " / " + loot, 56);
                 }
             }
         }

@@ -40,8 +40,8 @@ namespace DaggerfallWorkshop.Game
         {
             int n = BestiaryStore.CountUnstudied();
             if (n > 0)
-                return string.Format("Research Bestiary ({0})", n);
-            return "Research Bestiary";
+                return string.Format("Book Knowledge ({0})", n);
+            return "Book Knowledge";
         }
 
         public static bool IsGuildMember(IGuild guild)

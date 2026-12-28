@@ -5,14 +5,17 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using DaggerfallConnect;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Witcher-style bestiary discovery store: Unseen → Encountered → Studied,
+    /// Witcher-style bestiary discovery store: Unseen → Encountered → Studied (Book Knowledge),
     /// with progressive EncounterCount / KillCount combat intel across four earned tiers.
+    /// Scholar gold never unlocks Tier 3/4 combat mastery — only capped Book Knowledge.
     /// </summary>
     public static class BestiaryStore
     {
@@ -20,17 +23,18 @@ namespace DaggerfallWorkshop.Game
         {
             Unseen = 0,
             Encountered = 1,
+            /// <summary>Book Knowledge (ScholarStudied) — nature, weapon warning, broad hazard. Never full mastery.</summary>
             Studied = 2,
         }
 
-        /// <summary>Progressive combat knowledge unlocked by fighting the creature.</summary>
+        /// <summary>Progressive combat knowledge unlocked by fighting the creature (never by gold).</summary>
         public enum CombatIntelTier
         {
             Tier0 = 0, // Encountered — name / family / field impression only
             Tier1 = 1, // Vital Signs — Level + HP (+ HUD cur/max)
-            Tier2 = 2, // Combat Lethality — damage ranges + special hazards
-            Tier3 = 3, // Studied — defenses, MinMetalToHit, immunities/resists/weaknesses
-            Tier4 = 4, // Mastered — habitat / loot / soul / veteran tactics
+            Tier2 = 2, // Combat Lethality — damage ranges + special hazards (also gates scholar sale)
+            Tier3 = 3, // Field Studied — exact defenses, immunities/resists/weaknesses, live profile
+            Tier4 = 4, // Mastered — tactical counterplay / loot / soul
         }
 
         public const int KillsToTier1 = 3;
@@ -44,7 +48,8 @@ namespace DaggerfallWorkshop.Game
         // Legacy aliases kept so older call sites / overlays still compile.
         public const int KillsToAutoStudy = KillsToStudy;
         public const int EncountersToAutoStudy = EncountersToStudy;
-        public const int ScholarFeeGold = 50;
+        /// <summary>Legacy flat fee — prefer <see cref="GetScholarResearchPrice"/>.</summary>
+        public const int ScholarFeeGold = 75;
 
         /// <summary>Same enemy instance won't bump EncounterCount again within this window.</summary>
         const float EncounterInstanceCooldownSeconds = 180f;
@@ -217,6 +222,18 @@ namespace DaggerfallWorkshop.Game
             return GetState(type) == CreatureState.Studied;
         }
 
+        /// <summary>
+        /// Book Knowledge from a scholar (or field combat that already covers what books teach).
+        /// Never grants Tier 3/4 combat mastery by itself.
+        /// </summary>
+        public static bool HasBookKnowledge(MobileTypes type)
+        {
+            if (GetState(type) == CreatureState.Studied)
+                return true;
+            // Tier 2+ field combat already covers Nature / weapon warning / broad hazard.
+            return GetCombatIntelTier(type) >= CombatIntelTier.Tier2;
+        }
+
         public static bool IsMastered(MobileTypes type)
         {
             return GetKills(type) >= KillsToMaster;
@@ -228,15 +245,18 @@ namespace DaggerfallWorkshop.Game
             return s == CreatureState.Encountered || s == CreatureState.Studied;
         }
 
+        /// <summary>
+        /// Combat intel from kills/encounters only. Scholar Book Knowledge never raises this above Tier 2.
+        /// </summary>
         public static CombatIntelTier GetCombatIntelTier(MobileTypes type)
         {
             int enc = GetEncounters(type);
             int kills = GetKills(type);
-            bool studied = GetState(type) == CreatureState.Studied;
 
             if (kills >= KillsToMaster)
                 return CombatIntelTier.Tier4;
-            if (studied || kills >= KillsToStudy || enc >= EncountersToStudy)
+            // Tier 3+ only from repeated field combat — never from gold / Book Knowledge.
+            if (kills >= KillsToStudy || enc >= EncountersToStudy)
                 return CombatIntelTier.Tier3;
             if (kills >= KillsToTier2 || enc >= EncountersToTier2)
                 return CombatIntelTier.Tier2;
@@ -250,19 +270,97 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public static string GetFieldNotesLabel(MobileTypes type)
         {
-            switch (GetCombatIntelTier(type))
+            CombatIntelTier tier = GetCombatIntelTier(type);
+            switch (tier)
             {
                 case CombatIntelTier.Tier4:
                     return "Field Notes: Mastered";
                 case CombatIntelTier.Tier3:
-                    return "Field Notes: Studied";
+                    return "Field Notes: Field Study";
                 case CombatIntelTier.Tier2:
                     return "Field Notes: Lethality";
                 case CombatIntelTier.Tier1:
                     return "Field Notes: Vitals";
                 default:
+                    if (HasBookKnowledge(type))
+                        return "Field Notes: Book Knowledge";
                     return "Field Notes: Early";
             }
+        }
+
+        /// <summary>
+        /// Tiered scholar fee for Book Knowledge only (never full mastery).
+        /// Common pests 25 gp, mid foes 75 gp, rare/dangerous 150-250 gp.
+        /// </summary>
+        public static int GetScholarResearchPrice(MobileTypes type)
+        {
+            switch (type)
+            {
+                case MobileTypes.Rat:
+                case MobileTypes.GiantBat:
+                case MobileTypes.Imp:
+                case MobileTypes.Spider:
+                case MobileTypes.Slaughterfish:
+                    return 25;
+
+                case MobileTypes.Lich:
+                case MobileTypes.AncientLich:
+                case MobileTypes.VampireAncient:
+                case MobileTypes.DaedraLord:
+                case MobileTypes.Dragonling:
+                case MobileTypes.Dragonling_Alternate:
+                    return 250;
+
+                case MobileTypes.Wraith:
+                case MobileTypes.Vampire:
+                case MobileTypes.Ghost:
+                case MobileTypes.Mummy:
+                case MobileTypes.FrostDaedra:
+                case MobileTypes.FireDaedra:
+                case MobileTypes.Daedroth:
+                case MobileTypes.DaedraSeducer:
+                    return 150;
+
+                default:
+                    break;
+            }
+
+            WeaponMaterialTypes metal = BestiaryData.GetMinMetal(type);
+            if (metal >= WeaponMaterialTypes.Mithril)
+                return 250;
+            if (metal >= WeaponMaterialTypes.Silver)
+                return 150;
+
+            DFCareer.EnemyGroups group = BestiaryData.GetEnemyGroup(type);
+            if (group == DFCareer.EnemyGroups.Daedra)
+                return 150;
+            if (group == DFCareer.EnemyGroups.Undead)
+                return 75;
+
+            return ScholarFeeGold;
+        }
+
+        /// <summary>Sum of Book Knowledge fees for every creature the scholar will still sell.</summary>
+        public static int GetScholarResearchAllPrice()
+        {
+            List<MobileTypes> pending = GetUnstudiedEncountered();
+            int total = 0;
+            for (int i = 0; i < pending.Count; i++)
+                total += GetScholarResearchPrice(pending[i]);
+            return total;
+        }
+
+        /// <summary>
+        /// True when the scholar still offers Book Knowledge for this foe:
+        /// encountered, no Book Knowledge yet, and below combat Tier 2.
+        /// </summary>
+        public static bool CanOfferScholarResearch(MobileTypes type)
+        {
+            if (GetState(type) != CreatureState.Encountered)
+                return false;
+            if (HasBookKnowledge(type))
+                return false;
+            return true;
         }
 
         public static string StudiedPrefsKey(MobileTypes type)
@@ -326,7 +424,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     string name = BestiaryData.GetDisplayName(type);
                     ShowToast(string.Format(
-                        "Bestiary: {0} added — has immunities. Research at a town scholar.",
+                        "Bestiary: {0} added - has immunities. Buy Book Knowledge at a town scholar.",
                         name));
                 }
             }
@@ -368,6 +466,9 @@ namespace DaggerfallWorkshop.Game
             RecordEncounter(type, 0);
         }
 
+        /// <summary>
+        /// Marks Book Knowledge (ScholarStudied). Does not grant Tier 3/4 combat mastery.
+        /// </summary>
         public static void MarkStudied(MobileTypes type)
         {
             if (!IsBestiaryEligible(type))
@@ -403,7 +504,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     string name = BestiaryData.GetDisplayName(type);
                     ShowToast(string.Format(
-                        "Bestiary: {0} added — has immunities. Research at a town scholar.",
+                        "Bestiary: {0} added - has immunities. Buy Book Knowledge at a town scholar.",
                         name));
                 }
             }
@@ -416,7 +517,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Tier 3 progress auto-unlocks Studied (defenses / material / elemental profile).
+        /// Tier 3 field progress also stamps Book Knowledge prefs for dungeon-tracker sync.
         /// Mastery (Tier 4) still requires KillsToMaster kills — never announced with kill counts.
         /// </summary>
         static bool TryAutoStudyFromProgress(CreatureRecord r, MobileTypes type)
@@ -430,8 +531,8 @@ namespace DaggerfallWorkshop.Game
             r.state = (int)CreatureState.Studied;
             SyncStudiedPrefs(type, true);
             string name = BestiaryData.GetDisplayName(type);
-            string weapon = BestiaryData.GetWeaponTierLabel(type);
-            ShowToast(string.Format("Studied: {0} — Requires {1}", name, weapon));
+            string weapon = BestiaryData.GetWeaponMaterialWarning(type);
+            ShowToast(string.Format("Field Study: {0} - {1}", name, weapon));
             return true;
         }
 
@@ -493,13 +594,17 @@ namespace DaggerfallWorkshop.Game
             return list;
         }
 
+        /// <summary>
+        /// Creatures the scholar will still sell Book Knowledge for
+        /// (no prior Book Knowledge, not already Tier 2+ from combat).
+        /// </summary>
         public static List<MobileTypes> GetUnstudiedEncountered()
         {
             List<MobileTypes> all = GetVisibleCreatures();
             List<MobileTypes> result = new List<MobileTypes>();
             for (int i = 0; i < all.Count; i++)
             {
-                if (GetState(all[i]) == CreatureState.Encountered)
+                if (CanOfferScholarResearch(all[i]))
                     result.Add(all[i]);
             }
             return result;
@@ -543,13 +648,13 @@ namespace DaggerfallWorkshop.Game
         public static bool TryResearch(MobileTypes type, bool freeForMember, out string toast)
         {
             toast = string.Empty;
-            if (GetState(type) != CreatureState.Encountered)
+            if (!CanOfferScholarResearch(type))
             {
                 toast = "Nothing new to research.";
                 return false;
             }
 
-            int fee = freeForMember ? 0 : ScholarFeeGold;
+            int fee = freeForMember ? 0 : GetScholarResearchPrice(type);
             PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
             if (player == null)
             {
@@ -561,21 +666,21 @@ namespace DaggerfallWorkshop.Game
             {
                 if (player.GetGoldAmount() < fee)
                 {
-                    toast = string.Format("Need {0} gp to research.", fee);
+                    toast = string.Format("Need {0} gp for Book Knowledge.", fee);
                     return false;
                 }
                 int unpaid = player.DeductGoldAmount(fee);
                 if (unpaid > 0)
                 {
-                    toast = string.Format("Need {0} gp to research.", fee);
+                    toast = string.Format("Need {0} gp for Book Knowledge.", fee);
                     return false;
                 }
             }
 
             MarkStudied(type);
             string name = BestiaryData.GetDisplayName(type);
-            string weapon = BestiaryData.GetWeaponTierLabel(type);
-            toast = string.Format("Studied: {0} — Requires {1}", name, weapon);
+            string weapon = BestiaryData.GetWeaponMaterialWarning(type);
+            toast = string.Format("Book Knowledge: {0} - {1}", name, weapon);
             return true;
         }
 
@@ -605,11 +710,11 @@ namespace DaggerfallWorkshop.Game
 
             if (done == 0)
             {
-                toast = "No unstudied creatures to research.";
+                toast = "No creatures left for Book Knowledge.";
                 return 0;
             }
 
-            toast = done == 1 ? last : string.Format("Studied {0} creatures.", done);
+            toast = done == 1 ? last : string.Format("Book Knowledge gained for {0} creatures.", done);
             return done;
         }
     }
