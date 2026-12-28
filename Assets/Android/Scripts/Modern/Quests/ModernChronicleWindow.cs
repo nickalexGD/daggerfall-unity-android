@@ -517,23 +517,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailBodyLabel.Text = string.Empty;
                     detailBodyLabel.Enabled = false;
                     string[] paragraphs = bodyText.Split(new[] { '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
-                    float y = bodyY;
-                    float maxY = bodyY + bodyH;
+                    float paraY = bodyY;
+                    float paraMaxY = bodyY + bodyH;
                     const float paraGap = 6f;
                     for (int i = 0; i < paragraphs.Length; i++)
                     {
                         string para = paragraphs[i].Trim();
                         if (string.IsNullOrEmpty(para))
                             continue;
-                        if (y + 8f > maxY)
+                        if (paraY + 8f > paraMaxY)
                             break;
                         TextLabel paraLabel = ModernMenuStyle.Label(
                             detailPanel,
-                            new Vector2(DetailPadX, y),
+                            new Vector2(DetailPadX, paraY),
                             para,
                             ModernMenuStyle.BodyText,
                             0.62f);
-                        paraLabel.Size = new Vector2(contentW, Mathf.Max(8f, maxY - y));
+                        paraLabel.Size = new Vector2(contentW, Mathf.Max(8f, paraMaxY - paraY));
                         paraLabel.MaxWidth = wrapW;
                         paraLabel.WrapText = true;
                         paraLabel.WrapWords = true;
@@ -542,7 +542,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         float h = Mathf.Max(8f, paraLabel.TextHeight);
                         paraLabel.Size = new Vector2(contentW, h);
                         detailBodyParagraphLabels.Add(paraLabel);
-                        y += h + paraGap;
+                        paraY += h + paraGap;
                     }
                 }
                 else
