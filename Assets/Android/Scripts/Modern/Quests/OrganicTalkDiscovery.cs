@@ -10,10 +10,14 @@ using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Guilds;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
+using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game
 {
-    /// <summary>NPC context used to match organic Talk leads to plausible sources.</summary>
+    /// <summary>
+    /// NPC context used to match organic Talk leads to purposeful interior hubs.
+    /// StreetLocal remains for classification only — custom quest leads never weave there.
+    /// </summary>
     public enum OrganicTalkBucket
     {
         Tavern = 0,
@@ -25,9 +29,10 @@ namespace DaggerfallWorkshop.Game
 
     /// <summary>
     /// Conversation-first organic quest discovery inside vanilla Talk.
-    /// Weaves natural rumor lines into answers, queues follow-up replies for the
-    /// right-hand conversation pane only (never the left-hand topic list), and only
-    /// starts arcs when the player explicitly accepts — never on Talk-open alone.
+    /// Custom leads cluster at interior hubs (taverns, guilds, temples, courts, shops)
+    /// and never on random exterior street pedestrians. Follow-up replies stay in the
+    /// right-hand conversation pane only (never the left-hand topic list). Arcs start
+    /// only when the player explicitly accepts — never on Talk-open alone.
     /// </summary>
     public static class OrganicTalkDiscovery
     {
@@ -36,12 +41,7 @@ namespace DaggerfallWorkshop.Game
         public const string DeclineKeyPrefix = "modern_decline:";
         public const string HowKnowMeKey = "modern_how_know_me";
 
-        const float TownVisitCooldownSeconds = 480f; // 8 minutes — entering a town shouldn't fire an arc on the first chat
-        const float DomainWeaveChance = 0.22f;
-        const float StreetWeaveChance = 0.07f;
-        const float StreetUnsuspectingChance = 0.04f;
-        /// <summary>Distinct NPC conversations in this town before street can offer Medium+ without an unsuspecting roll.</summary>
-        const int MinTownEngagementForMajorStreet = 3;
+        const float TownVisitCooldownSeconds = 480f; // 8 minutes — one hub lead per town visit window
 
         static string conversationKey = string.Empty;
         static string pendingFollowUpArcId = string.Empty;
@@ -49,9 +49,6 @@ namespace DaggerfallWorkshop.Game
         static bool leadWovenThisConversation;
         static float lastWeaveRealtime = -999f;
         static int lastWeaveMapId = int.MinValue;
-        static int engagementMapId = int.MinValue;
-        static int townEngagementCount;
-        static string lastEngagementConversationKey = string.Empty;
         /// <summary>
         /// Pending lead / accept / decline choices for the right-hand conversation pane only.
         /// Never injected into TalkManager's left-hand topic list.
@@ -178,38 +175,7 @@ namespace DaggerfallWorkshop.Game
                 choiceTopicsActive = false;
                 leadWovenThisConversation = false;
                 activeFollowUpTopics.Clear();
-                NoteTownEngagement(key);
             }
-        }
-
-        /// <summary>
-        /// Count distinct NPC conversations in the current town so street Major/Epic leads
-        /// feel earned (or rare) rather than firing on the first townsfolk chat.
-        /// </summary>
-        static void NoteTownEngagement(string key)
-        {
-            if (string.IsNullOrEmpty(key) || key == "none" || key.StartsWith("talk:"))
-                return;
-
-            int mapId = CurrentMapId();
-            if (mapId != engagementMapId)
-            {
-                engagementMapId = mapId;
-                townEngagementCount = 0;
-                lastEngagementConversationKey = string.Empty;
-            }
-
-            if (key == lastEngagementConversationKey)
-                return;
-
-            lastEngagementConversationKey = key;
-            townEngagementCount++;
-        }
-
-        static bool StreetCanOfferMajorArc(bool streetUnsuspecting)
-        {
-            // Rare unsuspecting roll, or the player has already talked to several townsfolk.
-            return streetUnsuspecting || townEngagementCount >= MinTownEngagementForMajorStreet;
         }
 
         static string BuildConversationKey()
@@ -225,30 +191,55 @@ namespace DaggerfallWorkshop.Game
             return "talk:" + Time.frameCount;
         }
 
+        /// <summary>
+        /// True for purposeful interior hubs that may carry custom quest leads.
+        /// Exterior street pedestrians and ordinary houses are never hubs.
+        /// </summary>
+        public static bool IsPurposefulHubBucket(OrganicTalkBucket bucket)
+        {
+            return bucket == OrganicTalkBucket.Tavern
+                || bucket == OrganicTalkBucket.GuildOrScholar
+                || bucket == OrganicTalkBucket.Temple
+                || bucket == OrganicTalkBucket.CourtOrWealth;
+        }
+
         public static OrganicTalkBucket ResolveContextBucket()
         {
             PlayerEnterExit pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
-            if (pee != null && pee.IsPlayerInsideBuilding)
-            {
-                if (pee.IsPlayerInsideTavern)
-                    return OrganicTalkBucket.Tavern;
 
-                DFLocation.BuildingTypes bt = pee.BuildingType;
-                switch (bt)
-                {
-                    case DFLocation.BuildingTypes.Temple:
-                        return OrganicTalkBucket.Temple;
-                    case DFLocation.BuildingTypes.GuildHall:
-                    case DFLocation.BuildingTypes.Library:
-                    case DFLocation.BuildingTypes.Bookseller:
-                        return OrganicTalkBucket.GuildOrScholar;
-                    case DFLocation.BuildingTypes.Palace:
-                    case DFLocation.BuildingTypes.Bank:
-                        return OrganicTalkBucket.CourtOrWealth;
-                }
+            // Exterior street pedestrians stay StreetLocal — custom quest leads never weave there.
+            if (pee == null || !pee.IsPlayerInsideBuilding)
+                return OrganicTalkBucket.StreetLocal;
+
+            if (pee.IsPlayerInsideTavern)
+                return OrganicTalkBucket.Tavern;
+
+            DFLocation.BuildingTypes bt = pee.BuildingType;
+            switch (bt)
+            {
+                case DFLocation.BuildingTypes.Temple:
+                    return OrganicTalkBucket.Temple;
+                case DFLocation.BuildingTypes.GuildHall:
+                case DFLocation.BuildingTypes.Library:
+                case DFLocation.BuildingTypes.Bookseller:
+                    return OrganicTalkBucket.GuildOrScholar;
+                case DFLocation.BuildingTypes.Palace:
+                case DFLocation.BuildingTypes.Bank:
+                    return OrganicTalkBucket.CourtOrWealth;
             }
 
-            // Faction hints for static NPCs when building type is ambiguous.
+            // Shopkeepers / trade counters — merchant and trade-route leads.
+            // Bookseller already mapped to GuildOrScholar above.
+            if (RMBLayout.IsShop(bt))
+                return OrganicTalkBucket.CourtOrWealth;
+
+            // Ordinary residences stay non-hub (vanilla talk only).
+            if (RMBLayout.IsResidence(bt)
+                || (bt >= DFLocation.BuildingTypes.House1 && bt <= DFLocation.BuildingTypes.House6)
+                || bt == DFLocation.BuildingTypes.HouseForSale)
+                return OrganicTalkBucket.StreetLocal;
+
+            // Faction hints for static NPCs when building type is ambiguous public interiors.
             if (TalkManager.Instance != null
                 && TalkManager.Instance.CurrentNPCType == TalkManager.NPCType.Static
                 && TalkManager.Instance.StaticNPC != null)
@@ -267,7 +258,14 @@ namespace DaggerfallWorkshop.Game
                         case FactionFile.GuildGroups.MagesGuild:
                         case FactionFile.GuildGroups.DarkBrotherHood:
                         case FactionFile.GuildGroups.KnightlyOrder:
+                        case FactionFile.GuildGroups.Necromancers:
+                        case FactionFile.GuildGroups.Witches:
                             return OrganicTalkBucket.GuildOrScholar;
+                        case FactionFile.GuildGroups.GeneralPopulace:
+                            // Thieves Guild uses GeneralPopulace + Underworld social group.
+                            if (factionData.sgroup == (int)FactionFile.SocialGroups.Underworld)
+                                return OrganicTalkBucket.GuildOrScholar;
+                            break;
                     }
 
                     switch ((FactionFile.FactionTypes)factionData.type)
@@ -280,6 +278,14 @@ namespace DaggerfallWorkshop.Game
                         case FactionFile.FactionTypes.Group:
                             return OrganicTalkBucket.GuildOrScholar;
                     }
+
+                    if (factionData.sgroup == (int)FactionFile.SocialGroups.Merchants
+                        || factionData.sgroup == (int)FactionFile.SocialGroups.Nobility)
+                        return OrganicTalkBucket.CourtOrWealth;
+                    if (factionData.sgroup == (int)FactionFile.SocialGroups.Scholars
+                        || factionData.sgroup == (int)FactionFile.SocialGroups.GuildMembers
+                        || factionData.sgroup == (int)FactionFile.SocialGroups.Underworld)
+                        return OrganicTalkBucket.GuildOrScholar;
                 }
             }
 
@@ -376,6 +382,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// After a normal answer, maybe append a rumor paragraph and queue a right-pane follow-up.
+        /// Street / exterior pedestrians never receive custom quest leads — only purposeful hubs.
         /// </summary>
         public static string MaybeWeaveRumor(TalkManager.ListItem listItem, string answer)
         {
@@ -388,6 +395,10 @@ namespace DaggerfallWorkshop.Game
                 return answer;
 
             OrganicTalkBucket bucket = ResolveContextBucket();
+            // Keep exterior street talk (and ordinary houses) vanilla — no custom leads.
+            if (!IsPurposefulHubBucket(bucket))
+                return answer;
+
             string arcId;
             if (!TryPickArcForBucket(bucket, out arcId))
                 return answer;
@@ -779,33 +790,13 @@ namespace DaggerfallWorkshop.Game
         static bool TryPickArcForBucket(OrganicTalkBucket bucket, out string arcId)
         {
             arcId = null;
-            float roll = Random.value;
-            float chance = bucket == OrganicTalkBucket.StreetLocal ? StreetWeaveChance : DomainWeaveChance;
-            if (roll > chance)
+            if (!IsPurposefulHubBucket(bucket))
                 return false;
 
-            bool streetUnsuspecting = bucket == OrganicTalkBucket.StreetLocal && Random.value < StreetUnsuspectingChance;
-
-            List<string> candidates = new List<string>(16);
-            for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
-            {
-                ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
-                if (string.IsNullOrEmpty(arc.Id))
-                    continue;
-                if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arc.Id))
-                    continue;
-                if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arc.Id))
-                    continue;
-                if (ModernQuestStateStore.Instance.HasTriggeredHook("offered_" + arc.Id)
-                    && ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arc.Id))
-                    continue;
-
-                if (!ArcMatchesBucket(arc, bucket, streetUnsuspecting))
-                    continue;
-
-                candidates.Add(arc.Id);
-            }
-
+            // CanWeaveNow already enforced the town/global cooldown. When a matching hub has
+            // eligible arcs, the first News/Work/etc. inquiry surfaces a lead reliably —
+            // no spam-talking required, and no random street fishing.
+            List<string> candidates = CollectEligibleArcsForBucket(bucket);
             if (candidates.Count == 0)
                 return false;
 
@@ -822,69 +813,94 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
-        static bool ArcMatchesBucket(ModernQuestArc arc, OrganicTalkBucket bucket, bool streetUnsuspecting)
+        static List<string> CollectEligibleArcsForBucket(OrganicTalkBucket bucket)
         {
-            bool streetAllowsMajor = StreetCanOfferMajorArc(streetUnsuspecting);
+            List<string> candidates = new List<string>(16);
+            for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+            {
+                ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
+                if (string.IsNullOrEmpty(arc.Id))
+                    continue;
+                if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arc.Id))
+                    continue;
+                if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arc.Id))
+                    continue;
+                if (ModernQuestStateStore.Instance.HasTriggeredHook("offered_" + arc.Id)
+                    && ModernQuestStateStore.Instance.HasTriggeredHook("lead_" + arc.Id))
+                    continue;
+
+                if (!ArcMatchesBucket(arc, bucket))
+                    continue;
+
+                candidates.Add(arc.Id);
+            }
+            return candidates;
+        }
+
+        /// <summary>
+        /// Match an arc to a purposeful hub. StreetLocal never matches — former street/town
+        /// arcs remount to Tavern (general Iliac Bay) or their thematic hub via Hook/TalkBuckets.
+        /// </summary>
+        static bool ArcMatchesBucket(ModernQuestArc arc, OrganicTalkBucket bucket)
+        {
+            if (!IsPurposefulHubBucket(bucket))
+                return false;
 
             if (arc.TalkBuckets != null && arc.TalkBuckets.Length > 0)
             {
-                bool listed = false;
                 for (int i = 0; i < arc.TalkBuckets.Length; i++)
                 {
-                    if (arc.TalkBuckets[i] == bucket)
-                    {
-                        listed = true;
-                        break;
-                    }
-                }
-                if (!listed)
-                    return false;
-
-                // Street townsfolk: grounded Small/local color by default.
-                // Medium/Epic (e.g. Pale Sovereign) only via rare unsuspecting roll or earned engagement.
-                // Never treat "listed in many TalkBuckets" as a free Major pass on the street.
-                if (bucket == OrganicTalkBucket.StreetLocal)
-                {
-                    if (arc.Tier == ModernQuestTier.Small)
+                    OrganicTalkBucket listed = arc.TalkBuckets[i];
+                    // Legacy StreetLocal catalog entries remount to Tavern hubs.
+                    if (listed == OrganicTalkBucket.StreetLocal)
+                        listed = OrganicTalkBucket.Tavern;
+                    if (listed == bucket)
                         return true;
-                    return streetAllowsMajor;
                 }
-                return true;
+                return false;
             }
 
             // Fallback mapping for Expanded / HighFantasy / Wave2 by Hook + Tier.
+            // Former StreetLocal Small arcs now surface at Tavern (and fitting domain hubs).
             if (arc.Tier == ModernQuestTier.Small)
             {
-                return bucket == OrganicTalkBucket.StreetLocal
-                    || bucket == OrganicTalkBucket.Tavern
-                    || (bucket == OrganicTalkBucket.GuildOrScholar && arc.Hook == ModernQuestHookKind.BuildingVisit);
+                if (bucket == OrganicTalkBucket.Tavern)
+                    return true;
+                if (bucket == OrganicTalkBucket.GuildOrScholar
+                    && (arc.Hook == ModernQuestHookKind.BuildingVisit
+                        || arc.Hook == ModernQuestHookKind.RareDiscovery
+                        || arc.Hook == ModernQuestHookKind.ItemDiscovery
+                        || arc.Hook == ModernQuestHookKind.RelicDrop))
+                    return true;
+                if (bucket == OrganicTalkBucket.Temple
+                    && (arc.Hook == ModernQuestHookKind.BuildingVisit
+                        || arc.Hook == ModernQuestHookKind.ItemDiscovery
+                        || arc.Hook == ModernQuestHookKind.RelicDrop))
+                    return true;
+                if (bucket == OrganicTalkBucket.CourtOrWealth
+                    && (arc.Hook == ModernQuestHookKind.BuildingVisit
+                        || arc.Hook == ModernQuestHookKind.CityHappening
+                        || arc.Hook == ModernQuestHookKind.ReputationMilestone))
+                    return true;
+                return false;
             }
 
-            // Medium / Epic: keep primarily on fitting domain NPCs.
+            // Medium / Epic: domain NPCs only (no street fallback).
             switch (arc.Hook)
             {
                 case ModernQuestHookKind.TavernRumor:
                 case ModernQuestHookKind.CityHappening:
-                    if (bucket == OrganicTalkBucket.Tavern)
-                        return true;
-                    if (bucket == OrganicTalkBucket.StreetLocal)
-                    {
-                        // Engagement can unlock Medium street color; Epic only on rare unsuspecting.
-                        if (arc.Tier == ModernQuestTier.Epic)
-                            return streetUnsuspecting;
-                        return streetAllowsMajor;
-                    }
-                    return false;
+                    return bucket == OrganicTalkBucket.Tavern
+                        || (arc.Hook == ModernQuestHookKind.CityHappening
+                            && bucket == OrganicTalkBucket.CourtOrWealth);
                 case ModernQuestHookKind.RareDiscovery:
                 case ModernQuestHookKind.ItemDiscovery:
                 case ModernQuestHookKind.RelicDrop:
-                    if (bucket == OrganicTalkBucket.GuildOrScholar || bucket == OrganicTalkBucket.Temple)
-                        return true;
-                    return bucket == OrganicTalkBucket.StreetLocal && streetUnsuspecting;
+                    return bucket == OrganicTalkBucket.GuildOrScholar
+                        || bucket == OrganicTalkBucket.Temple;
                 case ModernQuestHookKind.ReputationMilestone:
-                    if (bucket == OrganicTalkBucket.CourtOrWealth || bucket == OrganicTalkBucket.Tavern)
-                        return true;
-                    return bucket == OrganicTalkBucket.StreetLocal && streetUnsuspecting;
+                    return bucket == OrganicTalkBucket.CourtOrWealth
+                        || bucket == OrganicTalkBucket.Tavern;
                 case ModernQuestHookKind.CombatMilestone:
                     return bucket == OrganicTalkBucket.GuildOrScholar
                         || bucket == OrganicTalkBucket.Tavern
@@ -896,16 +912,10 @@ namespace DaggerfallWorkshop.Game
                         || bucket == OrganicTalkBucket.Tavern;
                 case ModernQuestHookKind.NightWalk:
                 case ModernQuestHookKind.RestDiscovery:
-                    if (bucket == OrganicTalkBucket.Tavern)
-                        return true;
-                    // Street: Small already handled above; Medium only with engagement / unsuspecting.
-                    return bucket == OrganicTalkBucket.StreetLocal && streetAllowsMajor
-                        && arc.Tier != ModernQuestTier.Epic;
+                    // Night/rest color now told by innkeepers and tavern patrons.
+                    return bucket == OrganicTalkBucket.Tavern;
                 default:
-                    if (bucket == OrganicTalkBucket.Tavern)
-                        return true;
-                    return bucket == OrganicTalkBucket.StreetLocal && arc.Tier == ModernQuestTier.Medium
-                        && streetAllowsMajor;
+                    return bucket == OrganicTalkBucket.Tavern;
             }
         }
 
