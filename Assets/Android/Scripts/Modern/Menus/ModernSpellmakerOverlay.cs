@@ -2090,7 +2090,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 case FocusKind.ChancePer: return "Chance / Lvl";
                 case FocusKind.MagMin: return "Base Min Power";
                 case FocusKind.MagMax: return "Base Max Power";
-                case FocusKind.MagPlusMin: return "Bonus Min Power";
+                case FocusKind.MagPlusMin: return "Bonus Power";
                 case FocusKind.MagPlusMax: return "Bonus Max Power";
                 case FocusKind.MagPer: return "Power / Lvl";
                 default: return kind.ToString();
