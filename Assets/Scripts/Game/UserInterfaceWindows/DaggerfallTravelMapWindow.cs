@@ -182,24 +182,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Button focusOnMeButton;
         TextLabel focusHint;
 
-        // Modern bottom legend/filter chips (swatch + TextLabel — replaces microscopic TRAV01I0 textures).
-        Panel townsFilterSwatch;
-        Panel homesFilterSwatch;
-        Panel templesFilterSwatch;
-        Panel dungeonsFilterSwatch;
-        static readonly Color FilterChipBg = new Color(0.10f, 0.10f, 0.12f, 0.92f);
-        static readonly Color FilterChipBgOff = new Color(0.06f, 0.06f, 0.07f, 0.78f);
-        static readonly Color FilterChipBorder = new Color(0.55f, 0.52f, 0.42f, 0.75f);
-        static readonly Color FilterChipBorderOff = new Color(0.30f, 0.28f, 0.24f, 0.55f);
-        static readonly Color FilterLabelOn = new Color(0.96f, 0.94f, 0.88f, 1f);
-        static readonly Color FilterLabelOff = new Color(0.55f, 0.53f, 0.48f, 0.85f);
-        // Match travel-map location-dot palette (towns/homes/temples/dungeons).
-        static readonly Color SwatchTowns = new Color(0.89f, 0.71f, 0.56f, 1f);
-        static readonly Color SwatchHomes = new Color(0.74f, 0.54f, 0.54f, 1f);
-        static readonly Color SwatchTemples = new Color(0.69f, 0.80f, 1f, 1f);
-        static readonly Color SwatchDungeons = new Color(0.84f, 0.47f, 0.15f, 1f);
-        const float FilterChipTextScale = 0.92f;
-        const float FilterActionTextScale = 0.92f;
+        // Modern bottom legend / filter bar (replaces chunky TRAV0I* bitmap buttons)
+        Panel modernFilterBar;
+        Button modernTownsChip;
+        Button modernHomesChip;
+        Button modernTemplesChip;
+        Button modernDungeonsChip;
+        Button modernFindPill;
+        Button modernClosePill;
+        Panel modernTownsSwatch;
+        Panel modernHomesSwatch;
+        Panel modernTemplesSwatch;
+        Panel modernDungeonsSwatch;
+        static readonly Color FilterBarBg = new Color(0.07f, 0.08f, 0.11f, 0.92f);
+        static readonly Color SwatchTowns = new Color(227f / 255f, 180f / 255f, 144f / 255f, 1f);
+        static readonly Color SwatchHomes = new Color(168f / 255f, 118f / 255f, 148f / 255f, 1f);
+        static readonly Color SwatchTemples = new Color(120f / 255f, 168f / 255f, 230f / 255f, 1f);
+        static readonly Color SwatchDungeons = new Color(215f / 255f, 119f / 255f, 39f / 255f, 1f);
+        static readonly Color ChipLabelOn = new Color(0.92f, 0.90f, 0.82f, 1f);
+        static readonly Color ChipLabelOff = new Color(0.55f, 0.52f, 0.45f, 0.75f);
         // Precision gamepad reticle: compact open-center ticks (ivory idle / gold when snapped).
         Panel gamepadReticle;
         Panel reticleArmN;
@@ -661,10 +662,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     float zoomWhileSidebar = GamepadMapInput.GetZoomDelta();
                     if (RegionSelected && Mathf.Abs(zoomWhileSidebar) > 0.0001f)
                     {
-                        zoom = true;
-                        smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.25f, 6f);
-                        zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                        ZoomMapTextures();
+                        if (zoom && zoomWhileSidebar < 0f && smoothZoomFactor <= 1.26f)
+                        {
+                            zoom = false;
+                            zoomedAimOffset = Vector2.zero;
+                            ZoomMapTextures();
+                        }
+                        else
+                        {
+                            zoom = true;
+                            smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.25f, 6f);
+                            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                            float minX, maxX, minY, maxY;
+                            GetZoomPanLimits(smoothZoomFactor, (int)regionTextureOverlayPanelRect.width,
+                                (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
+                            zoomPosition.x = Mathf.Clamp(zoomPosition.x, minX, maxX);
+                            zoomPosition.y = Mathf.Clamp(zoomPosition.y, minY, maxY);
+                            ZoomMapTextures();
+                        }
                     }
                     if (gamepadReticle != null)
                         gamepadReticle.Enabled = false;
@@ -830,152 +845,163 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Initial button setup
         void SetupButtons()
         {
-            // Modern single-row bottom bar in native 320x200:
-            // [Towns][Homes][Temples][Dungeons]  [arrows]  [Find][Close]
-            const float barY = 176f;
-            const float barH = 22f;
-            const float gap = 2f;
-            const float actionW = 38f;
-            const float arrowW = 18f;
-            const float leftPad = 2f;
-            const float rightPad = 2f;
-
-            float closeX = 320f - rightPad - actionW;
-            float findX = closeX - gap - actionW;
-            float arrowsRight = findX - gap;
-            float arrowsLeft = arrowsRight - arrowW - gap - arrowW;
-            float chipsRight = arrowsLeft - gap;
-            float chipsWidth = Mathf.Max(80f, chipsRight - leftPad);
-            float chipW = (chipsWidth - gap * 3f) / 4f;
-            float chipH = barH;
-
-            // Close (replaces classic EXIT texture) — touch mode only; B closes on controller.
-            exitButton = DaggerfallUI.AddButton(new Rect(closeX, barY, actionW, barH), NativePanel);
-            StyleTravelActionButton(exitButton, "Close", new Color(0.28f, 0.12f, 0.10f, 0.94f));
+            // Keep vanilla button instances for gamepad filter cycling / save restore, but hide
+            // the chunky TRAV0I* bitmap chrome — replaced by SetupModernFilterBar().
+            exitButton = DaggerfallUI.AddButton(new Rect(278, 175, 39, 22), NativePanel);
             exitButton.OnMouseClick += ExitButtonClickHandler;
+            exitButton.Enabled = false;
 
-            // Find — enabled once a region is open; touch mode only (Y finds on controller).
-            findButton = DaggerfallUI.AddButton(new Rect(findX, barY, actionW, barH), NativePanel);
-            StyleTravelActionButton(findButton, "Find", new Color(0.10f, 0.16f, 0.28f, 0.94f));
+            findButton = DaggerfallUI.AddButton(new Rect(3, 175, findButtonRect.width, findButtonRect.height), NativePanel);
+            findButton.BackgroundTexture = findButtonTexture;
             findButton.OnMouseClick += FindlocationButtonClickHandler;
             findButton.Enabled = false;
 
-            // Classic "I'm At" is superseded by Focus on Me — keep a hidden hook for shortcuts.
-            atButton = DaggerfallUI.AddButton(new Rect(0, 0, 1, 1), NativePanel);
+            atButton = DaggerfallUI.AddButton(new Rect(3, 186, atButtonRect.width, atButtonRect.height), NativePanel);
+            atButton.BackgroundTexture = atButtonTexture;
             atButton.OnMouseClick += AtButtonClickHandler;
             atButton.Enabled = false;
 
-            // Legend/filter chips — swatch on left, TextLabel explicitly to the right (zero overlap).
-            townsFilterSwatch = CreateFilterChip(townsFilterButton, "townsFilterButton", "Towns",
-                leftPad, barY, chipW, chipH, SwatchTowns);
-            homesFilterSwatch = CreateFilterChip(homesFilterButton, "homesFilterButton", "Homes",
-                leftPad + (chipW + gap), barY, chipW, chipH, SwatchHomes);
-            templesFilterSwatch = CreateFilterChip(templesFilterButton, "templesFilterButton", "Temples",
-                leftPad + 2f * (chipW + gap), barY, chipW, chipH, SwatchTemples);
-            dungeonsFilterSwatch = CreateFilterChip(dungeonsFilterButton, "dungeonsFilterButton", "Dungeons",
-                leftPad + 3f * (chipW + gap), barY, chipW, chipH, SwatchDungeons);
+            dungeonsFilterButton.Position = new Vector2(50, 175);
+            dungeonsFilterButton.Size = new Vector2(dungeonsFilterButtonSrcRect.width, dungeonsFilterButtonSrcRect.height);
+            dungeonsFilterButton.Name = "dungeonsFilterButton";
+            dungeonsFilterButton.OnMouseClick += FilterButtonClickHandler;
+            dungeonsFilterButton.Enabled = false;
+            NativePanel.Components.Add(dungeonsFilterButton);
 
-            // Horizontal arrow button (multi-map regions)
-            horizontalArrowButton.Position = new Vector2(arrowsLeft, barY + 1f);
-            horizontalArrowButton.Size = new Vector2(arrowW, barH - 2f);
+            templesFilterButton.Position = new Vector2(50, 186);
+            templesFilterButton.Size = new Vector2(templesFilterButtonSrcRect.width, templesFilterButtonSrcRect.height);
+            templesFilterButton.Name = "templesFilterButton";
+            templesFilterButton.OnMouseClick += FilterButtonClickHandler;
+            templesFilterButton.Enabled = false;
+            NativePanel.Components.Add(templesFilterButton);
+
+            homesFilterButton.Position = new Vector2(149, 175);
+            homesFilterButton.Size = new Vector2(homesFilterButtonSrcRect.width, homesFilterButtonSrcRect.height);
+            homesFilterButton.Name = "homesFilterButton";
+            homesFilterButton.OnMouseClick += FilterButtonClickHandler;
+            homesFilterButton.Enabled = false;
+            NativePanel.Components.Add(homesFilterButton);
+
+            townsFilterButton.Position = new Vector2(149, 186);
+            townsFilterButton.Size = new Vector2(townsFilterButtonSrcRect.width, townsFilterButtonSrcRect.height);
+            townsFilterButton.Name = "townsFilterButton";
+            townsFilterButton.OnMouseClick += FilterButtonClickHandler;
+            townsFilterButton.Enabled = false;
+            NativePanel.Components.Add(townsFilterButton);
+
+            // Region multi-map arrows — compact, sit above the modern bar's right pills.
+            horizontalArrowButton.Position = new Vector2(220, 176);
+            horizontalArrowButton.Size = new Vector2(18, 18);
             horizontalArrowButton.Enabled = false;
             NativePanel.Components.Add(horizontalArrowButton);
             horizontalArrowButton.Name = "horizontalArrowButton";
             horizontalArrowButton.OnMouseClick += ArrowButtonClickHandler;
 
-            // Vertical arrow button
-            verticalArrowButton.Position = new Vector2(arrowsLeft + arrowW + gap, barY + 1f);
-            verticalArrowButton.Size = new Vector2(arrowW, barH - 2f);
+            verticalArrowButton.Position = new Vector2(240, 176);
+            verticalArrowButton.Size = new Vector2(18, 18);
             verticalArrowButton.Enabled = false;
             NativePanel.Components.Add(verticalArrowButton);
             verticalArrowButton.Name = "verticalArrowButton";
             verticalArrowButton.OnMouseClick += ArrowButtonClickHandler;
 
+            SetupModernFilterBar();
+
             // Store toggle closed binding for this window
             toggleClosedBinding = InputManager.Instance.GetBinding(InputManager.Actions.TravelMap);
         }
 
-        static void StyleTravelActionButton(Button button, string text, Color bg)
+        void SetupModernFilterBar()
         {
-            if (button == null)
-                return;
-            button.BackgroundTexture = null;
-            button.BackgroundColor = bg;
-            button.Outline.Enabled = true;
-            button.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.9f);
-            button.Label.Text = text;
-            button.Label.TextColor = FilterLabelOn;
-            button.Label.ShadowColor = Color.clear;
-            button.Label.ShadowPosition = Vector2.zero;
-            button.Label.TextScale = FilterActionTextScale;
-            button.Label.HorizontalAlignment = HorizontalAlignment.Center;
-            button.Label.VerticalAlignment = VerticalAlignment.Middle;
-            button.Label.Position = Vector2.zero;
+            modernFilterBar = DaggerfallUI.AddPanel(new Rect(0, 174, 320, 26), NativePanel);
+            modernFilterBar.BackgroundColor = FilterBarBg;
+            modernFilterBar.Outline.Enabled = true;
+            modernFilterBar.Outline.Color = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.28f);
+
+            // Left/center: color-swatch legend chips (also filter toggles).
+            modernTownsChip = MakeFilterChip(modernFilterBar, 2f, 46f, "Towns", SwatchTowns, out modernTownsSwatch);
+            modernTownsChip.OnMouseClick += (s, p) => ToggleModernFilter("townsFilterButton");
+            modernHomesChip = MakeFilterChip(modernFilterBar, 50f, 46f, "Homes", SwatchHomes, out modernHomesSwatch);
+            modernHomesChip.OnMouseClick += (s, p) => ToggleModernFilter("homesFilterButton");
+            modernTemplesChip = MakeFilterChip(modernFilterBar, 98f, 52f, "Temples", SwatchTemples, out modernTemplesSwatch);
+            modernTemplesChip.OnMouseClick += (s, p) => ToggleModernFilter("templesFilterButton");
+            modernDungeonsChip = MakeFilterChip(modernFilterBar, 152f, 56f, "Dungeons", SwatchDungeons, out modernDungeonsSwatch);
+            modernDungeonsChip.OnMouseClick += (s, p) => ToggleModernFilter("dungeonsFilterButton");
+
+            // Right: Find / Close — touch only (controller uses R3 Focus / B in letterbox bar).
+            modernFindPill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(262, 5, 26, 16), "Find", 0.52f);
+            modernFindPill.OnMouseClick += FindlocationButtonClickHandler;
+            modernClosePill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(291, 5, 26, 16), "Close", 0.52f);
+            modernClosePill.BackgroundColor = new Color(0.22f, 0.1f, 0.1f, 0.95f);
+            modernClosePill.OnMouseClick += ExitButtonClickHandler;
+
+            RefreshModernFilterBar();
         }
 
-        /// <summary>
-        /// Builds one bottom-bar filter chip: colored swatch on the left, label to its right.
-        /// Uses HorizontalAlignment.None + explicit Position so DFU TextLabel never snaps onto the swatch.
-        /// </summary>
-        Panel CreateFilterChip(Button button, string name, string label, float x, float y, float w, float h, Color swatchColor)
+        static Button MakeFilterChip(Panel parent, float x, float width, string label, Color swatchColor, out Panel swatch)
         {
-            button.Position = new Vector2(x, y);
-            button.Size = new Vector2(w, h);
-            button.Name = name;
-            button.BackgroundTexture = null;
-            button.BackgroundColor = FilterChipBg;
-            button.Outline.Enabled = true;
-            button.Outline.Color = FilterChipBorder;
-            button.OnMouseClick += FilterButtonClickHandler;
-            NativePanel.Components.Add(button);
+            Button chip = DaggerfallUI.AddButton(new Rect(x, 4, width, 18), parent);
+            chip.BackgroundColor = new Color(0.12f, 0.13f, 0.17f, 0.9f);
+            chip.Outline.Enabled = true;
+            chip.Outline.Color = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.3f);
+            chip.Label.Text = label;
+            chip.Label.TextColor = ChipLabelOn;
+            chip.Label.ShadowColor = Color.clear;
+            chip.Label.TextScale = 0.50f;
+            chip.Label.Position = new Vector2(11f, 0f);
+            chip.Label.HorizontalAlignment = HorizontalAlignment.Left;
 
-            const float swatchSize = 8f;
-            const float swatchLeft = 4f;
-            const float gapAfterSwatch = 3f;
-            float swatchY = (h - swatchSize) * 0.5f;
-            Panel swatch = new Panel
-            {
-                Position = new Vector2(swatchLeft, swatchY),
-                Size = new Vector2(swatchSize, swatchSize),
-                BackgroundColor = swatchColor
-            };
-            button.Components.Add(swatch);
-
-            // Explicit label to the right of the swatch — never center/left-snap onto x=0.
-            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
-            button.Label.Text = label;
-            button.Label.TextColor = FilterLabelOn;
-            button.Label.ShadowColor = Color.clear;
-            button.Label.ShadowPosition = Vector2.zero;
-            button.Label.TextScale = FilterChipTextScale;
-            button.Label.HorizontalAlignment = HorizontalAlignment.None;
-            button.Label.VerticalAlignment = VerticalAlignment.None;
-            button.Label.Position = new Vector2(labelX, (h - 8f * FilterChipTextScale) * 0.5f);
-            return swatch;
+            swatch = DaggerfallUI.AddPanel(new Rect(3, 5, 7, 8), chip);
+            swatch.BackgroundColor = swatchColor;
+            swatch.Outline.Enabled = true;
+            swatch.Outline.Color = new Color(0f, 0f, 0f, 0.45f);
+            return chip;
         }
 
-        void ApplyFilterChipVisual(Button button, Panel swatch, Color swatchColor, bool filteredOut)
+        void ToggleModernFilter(string buttonName)
         {
-            if (button == null)
+            BaseScreenComponent sender = townsFilterButton;
+            if (buttonName == "dungeonsFilterButton") sender = dungeonsFilterButton;
+            else if (buttonName == "templesFilterButton") sender = templesFilterButton;
+            else if (buttonName == "homesFilterButton") sender = homesFilterButton;
+            else if (buttonName == "townsFilterButton") sender = townsFilterButton;
+            FilterButtonClickHandler(sender, Vector2.zero);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
+        void RefreshModernFilterBar()
+        {
+            if (modernFilterBar == null)
                 return;
-            button.BackgroundTexture = null;
-            button.BackgroundColor = filteredOut ? FilterChipBgOff : FilterChipBg;
-            button.Outline.Color = filteredOut ? FilterChipBorderOff : FilterChipBorder;
-            button.Label.TextColor = filteredOut ? FilterLabelOff : FilterLabelOn;
-            button.Label.TextScale = FilterChipTextScale;
-            // Keep label pinned to the right of the swatch every refresh (DFU can reset alignment).
-            button.Label.HorizontalAlignment = HorizontalAlignment.None;
-            button.Label.VerticalAlignment = VerticalAlignment.None;
-            const float swatchSize = 8f;
-            const float swatchLeft = 4f;
-            const float gapAfterSwatch = 3f;
-            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
-            button.Label.Position = new Vector2(labelX, (button.Size.y - 8f * FilterChipTextScale) * 0.5f);
+
+            ApplyFilterChipVisual(modernTownsChip, modernTownsSwatch, SwatchTowns, !filterTowns);
+            ApplyFilterChipVisual(modernHomesChip, modernHomesSwatch, SwatchHomes, !filterHomes);
+            ApplyFilterChipVisual(modernTemplesChip, modernTemplesSwatch, SwatchTemples, !filterTemples);
+            ApplyFilterChipVisual(modernDungeonsChip, modernDungeonsSwatch, SwatchDungeons, !filterDungeons);
+
+            bool controller = GamepadMapInput.IsActive
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                && !AndroidXboxGamepadAdapter.IsTouchMode;
+            // Find only useful inside a region; Close always available on touch.
+            if (modernFindPill != null)
+                modernFindPill.Enabled = !controller && RegionSelected;
+            if (modernClosePill != null)
+                modernClosePill.Enabled = !controller;
+        }
+
+        static void ApplyFilterChipVisual(Button chip, Panel swatch, Color onColor, bool active)
+        {
+            if (chip == null)
+                return;
+            chip.Label.TextColor = active ? ChipLabelOn : ChipLabelOff;
+            chip.BackgroundColor = active
+                ? new Color(0.12f, 0.13f, 0.17f, 0.9f)
+                : new Color(0.08f, 0.08f, 0.1f, 0.7f);
             if (swatch != null)
             {
-                swatch.BackgroundColor = filteredOut
-                    ? new Color(swatchColor.r, swatchColor.g, swatchColor.b, 0.35f)
-                    : swatchColor;
+                Color c = onColor;
+                if (!active)
+                    c = new Color(onColor.r * 0.45f, onColor.g * 0.45f, onColor.b * 0.45f, 0.55f);
+                swatch.BackgroundColor = c;
             }
         }
 
@@ -1271,6 +1297,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             borderPanel.Enabled = (RegionSelected && !zoom);
         }
 
+        /// <summary>
+        /// Effective zoomPosition range where ZoomMapTextures crop still moves.
+        /// Clamping stick pan to this range prevents the invisible perimeter hug at min zoom.
+        /// </summary>
+        static void GetZoomPanLimits(float z, int width, int height, out float minX, out float maxX, out float minY, out float maxY)
+        {
+            z = Mathf.Max(1.25f, z);
+            int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
+            int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
+            int cropW = Mathf.Max(1, (int)(width / z));
+            int cropH = Mathf.Max(1, (int)(height / z));
+
+            // startX = zoomPosition.x - zoomWidth, clamped to [0, width - cropW]
+            minX = zoomWidth;
+            maxX = width - cropW + zoomWidth;
+            if (maxX < minX)
+                minX = maxX = width * 0.5f;
+
+            // startY = height - zoomPosition.y - zoomHeight + regionPanelOffset, clamped to [0, height - cropH]
+            float yAtStart0 = height - zoomHeight + regionPanelOffset;
+            float yAtStartMax = cropH - zoomHeight + regionPanelOffset;
+            minY = Mathf.Min(yAtStart0, yAtStartMax);
+            maxY = Mathf.Max(yAtStart0, yAtStartMax);
+            if (maxY < minY)
+                minY = maxY = regionPanelOffset + height * 0.5f;
+        }
+
         // Set region block for identify overlay
         protected virtual void UpdateIdentifyTextureForPlayerRegion()
         {
@@ -1547,11 +1600,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     float z = Mathf.Max(1.25f, smoothZoomFactor);
                     float mag = pan.magnitude;
-                    // Single gentle response on top of GamepadMapInput's already-curved stick.
+                    // Gentle response on top of GamepadMapInput's already-curved stick (#121).
                     float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
                     float panSpeed = (7f + 7f * response) / z * Time.unscaledDeltaTime;
-                    zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, 0f, mapW - 1f);
-                    zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, regionPanelOffset, mapH - 1f);
+                    // Clamp to the crop's effective centre range — matching ZoomMapTextures —
+                    // so stick never sinks into an invisible deadzone/perimeter hug at min zoom.
+                    float minX, maxX, minY, maxY;
+                    GetZoomPanLimits(z, (int)regionTextureOverlayPanelRect.width,
+                        (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
+                    zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, minX, maxX);
+                    zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, minY, maxY);
                     ZoomMapTextures();
                 }
 
@@ -1561,9 +1619,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (pan.sqrMagnitude > 0.0001f)
             {
                 // Unzoomed: free reticle across the full panel (including edges when zoomed out).
+                // Region map keeps #121's tuned 11; Iliac Bay overworld is slower than region.
                 float mag = pan.magnitude;
                 float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
-                float baseSpeed = RegionSelected ? 11f : 14f;
+                float baseSpeed = RegionSelected ? 11f : 8.5f;
                 float speed = (baseSpeed + baseSpeed * 0.35f * response) * Time.unscaledDeltaTime;
                 lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
                 lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
@@ -1594,15 +1653,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float zoomDelta = GamepadMapInput.GetZoomDelta();
             if (Mathf.Abs(zoomDelta) > 0.0001f)
             {
-                if (!zoom)
+                // Zooming out past the floor exits crop mode so the yellow border / free
+                // reticle return — no sticky invisible perimeter at "all the way out".
+                if (zoom && zoomDelta < 0f && smoothZoomFactor <= 1.26f)
                 {
-                    zoom = true;
-                    zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                    zoom = false;
                     zoomedAimOffset = Vector2.zero;
+                    ZoomMapTextures();
                 }
-                smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.8f, 1.25f, 6f);
-                zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                ZoomMapTextures();
+                else
+                {
+                    if (!zoom)
+                    {
+                        zoom = true;
+                        zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                        zoomedAimOffset = Vector2.zero;
+                    }
+                    smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.8f, 1.25f, 6f);
+                    zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
+                    // Keep pan centre inside the crop-effective range after zoom changes.
+                    float minX, maxX, minY, maxY;
+                    GetZoomPanLimits(smoothZoomFactor, (int)regionTextureOverlayPanelRect.width,
+                        (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
+                    zoomPosition.x = Mathf.Clamp(zoomPosition.x, minX, maxX);
+                    zoomPosition.y = Mathf.Clamp(zoomPosition.y, minY, maxY);
+                    ZoomMapTextures();
+                }
             }
 
             // Hover / snap — tight radius so only a single location sits under the reticle.
@@ -1659,16 +1735,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusOnMeButton.Enabled = !controller;
             if (focusHint != null)
                 focusHint.Enabled = !controller;
-
-            // Find / Close are touch affordances; controller uses Y Find + B Back.
-            if (exitButton != null)
-                exitButton.Enabled = !controller;
-            if (findButton != null)
-            {
-                bool wantFind = !controller && RegionSelected;
-                if (findButton.Enabled != wantFind)
-                    findButton.Enabled = wantFind;
-            }
+            RefreshModernFilterBar();
         }
 
         void EnsureGamepadCursorInitialized(bool forceCenter = false)
@@ -2499,8 +2566,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            UpdateSearchButtons();
+            if (filterDungeons)
+                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonDisabled;
+            else
+                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonEnabled;
+            if (filterTemples)
+                templesFilterButton.BackgroundTexture = templesFilterButtonDisabled;
+            else
+                templesFilterButton.BackgroundTexture = templesFilterButtonEnabled;
+            if (filterHomes)
+                homesFilterButton.BackgroundTexture = homesFilterButtonDisabled;
+            else
+                homesFilterButton.BackgroundTexture = homesFilterButtonEnabled;
+            if (filterTowns)
+                townsFilterButton.BackgroundTexture = townsFilterButtonDisabled;
+            else
+                townsFilterButton.BackgroundTexture = townsFilterButtonEnabled;
+
             UpdateMapLocationDotsTexture();
+            RefreshModernFilterBar();
         }
 
         #endregion
@@ -2523,7 +2607,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 for (int i = 0; i < outlineDisplacements.Length; i++)
                     regionLocationDotsOutlinesOverlayPanel[i].Enabled = true;
             regionLocationDotsOverlayPanel.Enabled = true;
-            // Find visibility is owned by ApplyFocusOnMeChromeVisibility (touch + region).
+            findButton.Enabled = false; // modern Find pill owns touch Find
             findingLocation = false;
             currentDFRegion = DaggerfallUnity.ContentReader.MapFileReader.GetRegion(region);
             currentDFRegionIndex = region;
@@ -2533,6 +2617,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UpdateBorder();
             StartIdentify();
             UpdateCrosshair();
+            RefreshModernFilterBar();
         }
 
         // Close region panel and reset values
@@ -2553,8 +2638,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             regionLocationDotsOverlayPanel.Enabled = false;
             horizontalArrowButton.Enabled = false;
             verticalArrowButton.Enabled = false;
-            if (findButton != null)
-                findButton.Enabled = false;
+            findButton.Enabled = false;
             zoom = false;
             zoomedAimOffset = Vector2.zero;
             if (reticleHoverLabel != null)
@@ -2562,6 +2646,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ZoomMapTextures();
             StartIdentify();
             UpdateIdentifyTextureForPlayerRegion();
+            RefreshModernFilterBar();
         }
 
         // Check if location with MapSummary summary is already discovered
@@ -2865,11 +2950,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Updates search button toggle state based on current flags
         protected virtual void UpdateSearchButtons()
         {
-            // filterX == true means that location type is hidden (classic "disabled" texture).
-            ApplyFilterChipVisual(townsFilterButton, townsFilterSwatch, SwatchTowns, filterTowns);
-            ApplyFilterChipVisual(homesFilterButton, homesFilterSwatch, SwatchHomes, filterHomes);
-            ApplyFilterChipVisual(templesFilterButton, templesFilterSwatch, SwatchTemples, filterTemples);
-            ApplyFilterChipVisual(dungeonsFilterButton, dungeonsFilterSwatch, SwatchDungeons, filterDungeons);
+            // Dungeons
+            if (!filterDungeons)
+                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonEnabled;
+            else
+                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonDisabled;
+
+            // Temples
+            if (!filterTemples)
+                templesFilterButton.BackgroundTexture = templesFilterButtonEnabled;
+            else
+                templesFilterButton.BackgroundTexture = templesFilterButtonDisabled;
+
+            // Homes
+            if (!filterHomes)
+                homesFilterButton.BackgroundTexture = homesFilterButtonEnabled;
+            else
+                homesFilterButton.BackgroundTexture = homesFilterButtonDisabled;
+
+            // Towns
+            if (!filterTowns)
+                townsFilterButton.BackgroundTexture = townsFilterButtonEnabled;
+            else
+                townsFilterButton.BackgroundTexture = townsFilterButtonDisabled;
+
+            RefreshModernFilterBar();
         }
 
         public TravelMapSaveData GetTravelMapSaveData()

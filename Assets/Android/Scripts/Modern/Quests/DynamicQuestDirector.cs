@@ -2617,7 +2617,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Picks <paramref name="count"/> contracts completely at random from the 15-template pool
-        /// (no forced venue split). Each template keeps its own PreferredVenue via InferPreferredVenue.
+        /// (no forced venue split). Each template keeps its own PreferredVenue.
         /// Never duplicates the same template title on one board.
         /// </summary>
         List<ModernContractState> BuildRandomBoardContracts(
@@ -2659,11 +2659,9 @@ namespace DaggerfallWorkshop.Game
                 used.Add(idx);
 
                 ContractTemplate t = pool[idx];
-                ModernContractState contract = MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep,
-                    townName, regionName, mapId);
-                // Keep each template's PreferredVenue intact — no forced 1/1/1 venue split.
-                ContractVenueKind preferred = InferPreferredVenue(t);
-                AssignContractVenueTarget(contract, preferred, usedTargets);
+                ModernContractState contract = MakeContract(t, townName, regionName, mapId);
+                // Honor the template's natural PreferredVenue — no forced 1/1/1 venue split.
+                AssignContractVenueTarget(contract, t.PreferredVenue, usedTargets);
                 list.Add(contract);
             }
 
@@ -2695,32 +2693,6 @@ namespace DaggerfallWorkshop.Game
             DiscoverContractTarget(contract);
             if (ModernQuestStateStore.Instance != null)
                 ModernQuestStateStore.Instance.Save();
-        }
-
-        static ContractVenueKind InferPreferredVenue(ContractTemplate t)
-        {
-            string blob = ((t.Title ?? string.Empty) + " " + (t.Body ?? string.Empty) + " " + (t.Objective ?? string.Empty)).ToLowerInvariant();
-
-            // Undead / crypt / stronghold / monster-lair -> dungeon.
-            if (ContainsAny(blob, "crypt", "undead", "lich", "temple", "idol", "vault", "stronghold", "scuttler", "nest"))
-                return ContractVenueKind.Dungeon;
-
-            // Robbery / theft / armorer / assassin / smuggler -> hideout or camp.
-            if (ContainsAny(blob, "thief", "armorer", "ledger", "forged", "bookseller", "poison", "smuggler",
-                "assassin", "political", "magistrate", "debtor", "seal", "cellar", "floorboard"))
-                return Random.value < 0.55f ? ContractVenueKind.TownHideout : ContractVenueKind.WildernessCamp;
-
-            // Wildlife / road raider / patrol / beast / escort-threat -> wilderness camp.
-            if (ContainsAny(blob, "beast", "claw", "highway", "road", "caravan", "tide", "gate", "wild", "storm", "bandit"))
-                return ContractVenueKind.WildernessCamp;
-
-            // Fallback mix.
-            float roll = Random.value;
-            if (roll < 0.34f)
-                return ContractVenueKind.TownHideout;
-            if (roll < 0.67f)
-                return ContractVenueKind.WildernessCamp;
-            return ContractVenueKind.Dungeon;
         }
 
         static bool ContainsAny(string haystack, params string[] needles)
@@ -2765,7 +2737,8 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             contract.VenueKind = ContractVenueKind.TownHideout;
-            contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.TownHideout);
+            if (string.IsNullOrEmpty(contract.TargetFoeTheme))
+                contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.TownHideout);
 
             int buildingKey;
             string buildingName;
@@ -2795,7 +2768,8 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             contract.VenueKind = ContractVenueKind.WildernessCamp;
-            contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.WildernessCamp);
+            if (string.IsNullOrEmpty(contract.TargetFoeTheme))
+                contract.TargetFoeTheme = InferFoeTheme(contract, ContractVenueKind.WildernessCamp);
             contract.TargetBuildingKey = 0;
             contract.TargetBuildingName = string.Empty;
 
@@ -2818,8 +2792,8 @@ namespace DaggerfallWorkshop.Game
                 contract.TargetMapPixelY = campPixel.Y;
                 contract.TargetRegionIndex = ResolveRegionIndexNear(contract, campPixel);
                 ApplyDeterministicCampOffset(contract);
-                string town = !string.IsNullOrEmpty(contract.OriginTown) ? contract.OriginTown : "town";
-                string label = BuildCampDisplayName(contract.TargetFoeTheme, cardinal, town);
+                string town = ResolveContractTownLabel(contract);
+                string label = BuildCampDisplayName(contract.TargetFoeTheme, cardinal, town, contract.CampLabel);
                 contract.TargetLocationName = label;
                 if (usedTargets != null)
                     usedTargets.Add("camp:" + campPixel.X + "," + campPixel.Y);
@@ -2839,32 +2813,57 @@ namespace DaggerfallWorkshop.Game
             blob = blob.ToLowerInvariant();
             if (ContainsAny(blob, "undead", "crypt", "lich", "idol"))
                 return "undead";
-            if (ContainsAny(blob, "beast", "claw", "scuttler", "pit", "spider", "creature"))
+            if (ContainsAny(blob, "beast", "claw", "scuttler", "pit", "spider", "creature", "prowler", "pack"))
                 return "beasts";
-            if (ContainsAny(blob, "cult", "whisper", "mage", "storm", "idol"))
+            if (ContainsAny(blob, "cult", "coven", "whisper", "mage", "storm", "saboteur"))
                 return "cultists";
-            if (ContainsAny(blob, "thief", "armorer", "ledger", "forged", "bookseller", "smuggler", "seal"))
+            // Match "thieves" / "thief" explicitly (substring "thief" alone is fine for both).
+            if (ContainsAny(blob, "thieves", "thief", "armorer", "ledger", "forged", "bookseller", "smuggler", "seal", "debtor", "plate"))
                 return "thieves";
-            if (ContainsAny(blob, "highway", "road", "caravan", "bandit", "raider"))
+            if (ContainsAny(blob, "highway", "highwaymen", "road", "caravan", "bandit", "raider"))
                 return "raiders";
             if (venue == ContractVenueKind.WildernessCamp && ContainsAny(blob, "beast", "gate", "tide"))
                 return "beasts";
-            return venue == ContractVenueKind.TownHideout ? "thieves" : "bandits";
+            return venue == ContractVenueKind.TownHideout ? "thieves" : "raiders";
         }
 
-        static string BuildCampDisplayName(string theme, string cardinal, string town)
+        /// <summary>
+        /// Open-camp display name. Prefers the template <paramref name="campLabel"/> when set
+        /// (e.g. "Highwaymen's Camp", "Saboteurs' Camp"); otherwise derives from foe theme.
+        /// Explicitly matches "thieves" so the theme never falls through to "Bandit Camp".
+        /// </summary>
+        static string BuildCampDisplayName(string theme, string cardinal, string town, string campLabel = null)
         {
             string dir = string.IsNullOrEmpty(cardinal) ? "near" : cardinal.ToLowerInvariant() + " of";
-            string t = theme != null ? theme.ToLowerInvariant() : "bandits";
+            string place = string.IsNullOrEmpty(town) ? "town" : town;
+            if (!string.IsNullOrEmpty(campLabel))
+                return campLabel + " " + dir + " " + place;
+
+            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
             if (t.Contains("beast"))
-                return "Beast Lair " + dir + " " + town;
-            if (t.Contains("cult"))
-                return "Cult Camp " + dir + " " + town;
+                return "Beast Lair " + dir + " " + place;
+            if (t.Contains("cult") || t.Contains("saboteur"))
+                return "Cult Camp " + dir + " " + place;
             if (t.Contains("raider"))
-                return "Raider Camp " + dir + " " + town;
-            if (t.Contains("thief"))
-                return "Thieves' Camp " + dir + " " + town;
-            return "Bandit Camp " + dir + " " + town;
+                return "Raider Camp " + dir + " " + place;
+            // "thieves".Contains("thief") is true, but match "thieves" first for clarity / future-proofing.
+            if (t.Contains("thieves") || t.Contains("thief"))
+                return "Thieves' Camp " + dir + " " + place;
+            if (t.Contains("undead"))
+                return "Crypt Camp " + dir + " " + place;
+            return "Bandit Camp " + dir + " " + place;
+        }
+
+        /// <summary>Town label for {town}: OriginTown, else OriginRegion, else "the Bay".</summary>
+        static string ResolveContractTownLabel(ModernContractState contract)
+        {
+            if (contract == null)
+                return "the Bay";
+            if (!string.IsNullOrEmpty(contract.OriginTown))
+                return contract.OriginTown;
+            if (!string.IsNullOrEmpty(contract.OriginRegion))
+                return contract.OriginRegion;
+            return "the Bay";
         }
 
         static void ApplyDeterministicCampOffset(ModernContractState contract)
@@ -2919,6 +2918,7 @@ namespace DaggerfallWorkshop.Game
 
                 MapsFile maps = DaggerfallUnity.Instance.ContentReader.MapFileReader;
                 ContentReader reader = DaggerfallUnity.Instance.ContentReader;
+                WoodsFile woods = DaggerfallUnity.Instance.ContentReader.WoodsFileReader;
                 int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) ^ 0x2c1b3);
                 System.Random rng = new System.Random(seed);
 
@@ -2931,51 +2931,113 @@ namespace DaggerfallWorkshop.Game
                 };
                 string[] dirNames = { "east", "west", "north", "south", "northeast", "northwest", "southeast", "southwest" };
 
+                // Pass 0: inland dry land (no ocean climate / low height / ocean neighbors).
+                // Pass 1: any dry land pixel (still never Ocean / submerged height).
+                DFPosition fallbackPixel = origin;
+                string fallbackCardinal = "east";
+                bool haveFallback = false;
+
                 int startDir = rng.Next(0, dirs.Length);
-                for (int d = 0; d < dists.Length; d++)
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    int dist = dists[d];
-                    for (int i = 0; i < dirs.Length; i++)
+                    for (int d = 0; d < dists.Length; d++)
                     {
-                        int di = (startDir + i) % dirs.Length;
-                        int x = origin.X + dirs[di][0] * dist;
-                        int y = origin.Y + dirs[di][1] * dist;
-                        if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
-                            continue;
-
-                        int climate = maps.GetClimateIndex(x, y);
-                        if (climate == (int)MapsFile.Climates.Ocean)
-                            continue;
-
-                        ContentReader.MapSummary summary;
-                        if (reader.HasLocation(x, y, out summary))
+                        int dist = dists[d];
+                        for (int i = 0; i < dirs.Length; i++)
                         {
-                            DFRegion.LocationTypes lt = summary.LocationType;
-                            if (lt == DFRegion.LocationTypes.DungeonKeep
-                                || lt == DFRegion.LocationTypes.DungeonLabyrinth
-                                || lt == DFRegion.LocationTypes.DungeonRuin
-                                || lt == DFRegion.LocationTypes.Graveyard)
+                            int di = (startDir + i) % dirs.Length;
+                            int x = origin.X + dirs[di][0] * dist;
+                            int y = origin.Y + dirs[di][1] * dist;
+                            if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
                                 continue;
-                            // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
-                            if (lt == DFRegion.LocationTypes.TownCity)
+
+                            if (!IsDryCampMapPixel(maps, woods, x, y))
                                 continue;
+
+                            ContentReader.MapSummary summary;
+                            if (reader.HasLocation(x, y, out summary))
+                            {
+                                DFRegion.LocationTypes lt = summary.LocationType;
+                                if (lt == DFRegion.LocationTypes.DungeonKeep
+                                    || lt == DFRegion.LocationTypes.DungeonLabyrinth
+                                    || lt == DFRegion.LocationTypes.DungeonRuin
+                                    || lt == DFRegion.LocationTypes.Graveyard)
+                                    continue;
+                                // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
+                                if (lt == DFRegion.LocationTypes.TownCity)
+                                    continue;
+                            }
+
+                            string key = "camp:" + x + "," + y;
+                            if (usedTargets != null && usedTargets.Contains(key))
+                                continue;
+
+                            bool inland = IsInlandFromOcean(maps, woods, x, y);
+                            if (pass == 0 && !inland)
+                            {
+                                if (!haveFallback)
+                                {
+                                    fallbackPixel = new DFPosition(x, y);
+                                    fallbackCardinal = dirNames[di];
+                                    haveFallback = true;
+                                }
+                                continue;
+                            }
+
+                            campPixel = new DFPosition(x, y);
+                            cardinal = dirNames[di];
+                            return true;
                         }
+                    }
 
-                        string key = "camp:" + x + "," + y;
-                        if (usedTargets != null && usedTargets.Contains(key))
-                            continue;
-
-                        campPixel = new DFPosition(x, y);
-                        cardinal = dirNames[di];
+                    // After inland pass fails, accept the best dry coastal-adjacent fallback.
+                    if (pass == 0 && haveFallback)
+                    {
+                        campPixel = fallbackPixel;
+                        cardinal = fallbackCardinal;
                         return true;
                     }
                 }
             }
             catch (System.Exception ex)
             {
-                Debug.LogWarning("DynamicQuestDirector: TryPickWildernessCampPixel failed — " + ex.Message);
+                Debug.LogWarning("DynamicQuestDirector: TryPickWildernessCampPixel failed - " + ex.Message);
             }
             return false;
+        }
+
+        /// <summary>
+        /// Reject Ocean climate and low WOODS.WDB height samples that sit at/under sea level.
+        /// Classic ocean cells are height 0; keep a small margin so shoreline flats stay dry.
+        /// </summary>
+        static bool IsDryCampMapPixel(MapsFile maps, WoodsFile woods, int x, int y)
+        {
+            if (maps == null)
+                return false;
+            int climate = maps.GetClimateIndex(x, y);
+            if (climate == (int)MapsFile.Climates.Ocean)
+                return false;
+            if (woods != null)
+            {
+                // Height 0 = ocean; 1-2 is often flooded beach that still puts camps in water.
+                byte height = woods.GetHeightMapValue(x, y);
+                if (height <= 2)
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Prefer pixels whose orthogonal neighbors are also dry land (at least 1 pixel inland).
+        /// </summary>
+        static bool IsInlandFromOcean(MapsFile maps, WoodsFile woods, int x, int y)
+        {
+            if (!IsDryCampMapPixel(maps, woods, x, y))
+                return false;
+            return IsDryCampMapPixel(maps, woods, x + 1, y)
+                && IsDryCampMapPixel(maps, woods, x - 1, y)
+                && IsDryCampMapPixel(maps, woods, x, y + 1)
+                && IsDryCampMapPixel(maps, woods, x, y - 1);
         }
 
         static bool TryPickTownHideoutBuilding(
@@ -3406,11 +3468,14 @@ namespace DaggerfallWorkshop.Game
         {
             if (contract == null)
                 return string.Empty;
-            int target = GetContractKillTarget(contract);
-            string town = !string.IsNullOrEmpty(contract.OriginTown)
-                ? contract.OriginTown
-                : "town";
 
+            string town = ResolveContractTownLabel(contract);
+            string patterned = TryFormatObjectiveFromPattern(contract, town);
+            if (!string.IsNullOrEmpty(patterned))
+                return patterned;
+
+            // Legacy fallback for older saves without ObjectivePattern — keep kill-count phrasing.
+            int target = GetContractKillTarget(contract);
             if (contract.VenueKind == ContractVenueKind.TownHideout)
             {
                 string building = !string.IsNullOrEmpty(contract.TargetBuildingName)
@@ -3434,6 +3499,71 @@ namespace DaggerfallWorkshop.Game
             return string.Format(
                 "Defeat {0} hostile foes inside {1}, then return to {2}",
                 target, dungeon, town);
+        }
+
+        /// <summary>
+        /// Substitute <c>{site}</c> / <c>{town}</c> in <see cref="ModernContractState.ObjectivePattern"/>.
+        /// Adapts "inside"/"at" prepositions when a genuine map fallback changed the venue.
+        /// </summary>
+        static string TryFormatObjectiveFromPattern(ModernContractState contract, string town)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.ObjectivePattern))
+                return null;
+
+            string pattern = AdaptObjectivePatternToVenue(contract.ObjectivePattern, contract.VenueKind);
+            string site = ResolveContractSiteLabel(contract);
+            string result = pattern
+                .Replace("{site}", site)
+                .Replace("{town}", string.IsNullOrEmpty(town) ? "the Bay" : town);
+            return SanitizeContractTemplateText(result);
+        }
+
+        /// <summary>
+        /// When a hideout falls back to Open Camp (or a camp to Dungeon), rewrite venue prepositions
+        /// so the objective still reads cleanly for the actual site.
+        /// </summary>
+        static string AdaptObjectivePatternToVenue(string pattern, ContractVenueKind venue)
+        {
+            if (string.IsNullOrEmpty(pattern))
+                return pattern;
+
+            if (venue == ContractVenueKind.WildernessCamp)
+            {
+                // Hideout copy ("inside {site} in {town}") -> open-camp ("at {site}").
+                pattern = pattern.Replace("inside {site} in {town}", "at {site}");
+                pattern = pattern.Replace("inside {site}", "at {site}");
+            }
+            else if (venue == ContractVenueKind.Dungeon)
+            {
+                // Camp copy ("at {site}") -> dungeon ("inside {site}");
+                // also collapse hideout "inside {site} in {town}" when the board fell through to a delve.
+                pattern = pattern.Replace("inside {site} in {town}", "inside {site}");
+                pattern = pattern.Replace("at {site}", "inside {site}");
+            }
+            return pattern;
+        }
+
+        static string ResolveContractSiteLabel(ModernContractState contract)
+        {
+            if (contract == null)
+                return "the marked site";
+
+            if (contract.VenueKind == ContractVenueKind.TownHideout)
+            {
+                if (!string.IsNullOrEmpty(contract.TargetBuildingName))
+                    return contract.TargetBuildingName;
+                if (!string.IsNullOrEmpty(contract.TargetLocationName))
+                    return contract.TargetLocationName;
+                return "the marked residence";
+            }
+            if (contract.VenueKind == ContractVenueKind.WildernessCamp)
+            {
+                if (!string.IsNullOrEmpty(contract.TargetLocationName))
+                    return contract.TargetLocationName;
+                return "the open camp";
+            }
+
+            return FormatContractSiteWithDirection(contract);
         }
 
         /// <summary>
@@ -4457,78 +4587,122 @@ namespace DaggerfallWorkshop.Game
             public string Type;
             public string Title;
             public string Body;
-            public string Objective;
+            public string ObjectivePattern;
             public int Gold;
             public int Rep;
+            public ContractVenueKind PreferredVenue;
+            public string FoeTheme;
+            public string CampLabel;
         }
 
+        /// <summary>
+        /// Fifteen venue-coherent contract templates. Body / ObjectivePattern use <c>{town}</c>
+        /// (and <c>{site}</c> in objectives); substituted when the posting is built / venue assigned.
+        /// Creative copy is authored verbatim - do not invent replacements.
+        /// </summary>
         List<ContractTemplate> BuildContractPool(string region)
         {
-            string r = string.IsNullOrEmpty(region) ? "the Bay" : region;
+            // region retained for call-site compatibility; {town} is resolved from origin town at MakeContract.
+            _ = region;
             return new List<ContractTemplate>
             {
-                T("hunt", "Beast Beyond the Gate",
-                    "A watchman vanished past the east gate of " + r + ". Track whatever dragged him off and put it down.",
-                    "Slay 6 foes in the wilderness or a nearby dungeon, then return to town", 180, 3),
-                T("investigate", "The Missing Caravan",
-                    "Silk and salt vanished on the " + r + " coast road, and the guards were paid to look away. Flush out the crew behind it.",
-                    "Defeat 2 enemies in the wilds or a nearby dungeon to recover the trail", 220, 4),
-                T("bounty", "The Storm-Selling Mage",
-                    "A hedge wizard is selling storm spells to bandits in " + r + ". The council wants the trade ended quietly.",
-                    "Defeat 4 enemies in a nearby dungeon or lair, then return to claim your coin", 260, 5),
-                T("hunt", "Scuttlers Under the Temple",
-                    "Something with too many legs nested beneath the old crypts in " + r + ". Clear them out before pilgrims return.",
-                    "Slay 6 creatures in a nearby dungeon or crypt, then report back", 200, 4),
-                T("investigate", "Poison in the Market Well",
-                    "Livestock fell ill after drinking from the square cistern in " + r + ". Someone upstream is fouling the water.",
-                    "Defeat 2 culprits in the wilderness or a nearby cave to stop the poison", 190, 5),
+                // --- In-Town Hideout ---
+                T("bounty", "Stolen Plate from the Armorer",
+                    "A crew of local thieves broke into the armorer's cellar in {town} and hauled off five crates of tempered plate. Neighbors traced their boots to a rented house nearby - clear them out and recover the armorer's standing.",
+                    "Deal with the plate thieves inside {site} in {town}, then return to turn in",
+                    185, 3, ContractVenueKind.TownHideout, "thieves"),
                 T("bounty", "The Bleeding Ledger",
-                    "A charming debtor skipped three banks in " + r + " and left a clerk bleeding. Track their hired muscle and settle the score.",
-                    "Defeat 4 foes in the wilds or a nearby dungeon, then return for your bounty", 240, 3),
-                T("hunt", "Claws on the Night Tide",
-                    "Every night tide leaves fresh claw marks on the " + r + " piers. The dockhands want steel between them and the dark.",
-                    "Slay 6 foes in the wilds or a nearby dungeon, then return to town", 210, 4),
+                    "A debtor skipped three banks in {town} and left a clerk bleeding on the steps. Their hired muscle is holed up in town waiting for the heat to die down.",
+                    "Take down the debtor's hired muscle inside {site} in {town}, then return to turn in",
+                    240, 3, ContractVenueKind.TownHideout, "thieves"),
                 T("investigate", "The Forged Guild Seal",
-                    "Apprentices swear a counterfeit seal is buying quiet favors across " + r + ". Break the ring behind it.",
-                    "Defeat 2 conspirators in the wilderness or a nearby dungeon", 230, 5),
-                T("bounty", "The Moonlit Highwayman",
-                    "A masked rider has been taxing the " + r + " roads after dusk. Some whisper werewolf; either way, the coin is real.",
-                    "Defeat 4 foes on the roads or in a nearby dungeon, then claim your bounty", 250, 4),
-                T("investigate", "The Whispering Idol",
-                    "An illicit auction in " + r + " sold a humming relic that gives buyers nightmares of drowning. End the buyers' guards and recover it.",
-                    "Defeat 2 enemies in a nearby dungeon to reclaim the idol", 270, 6),
-                T("hunt", "Thief in the Armorer's Cellar",
-                    "Something clad in brass has been stripping plate from the armorer in " + r + ". Track its nest and scrap it.",
-                    "Slay 6 foes in a nearby dungeon, then return to town", 185, 3),
-                T("bounty", "A Quiet Political Favor",
-                    "A noble in " + r + " wants a rival removed from court. Take down their hired blades and decide how to settle the ledger on turn-in.",
-                    "Defeat 4 foes in the wilds or a nearby dungeon, then return to town", 280, 2),
+                    "Apprentices swear a counterfeit guild seal is buying quiet favors across {town}. The forgers are running their press out of a shuttered house - break the ring.",
+                    "Break up the seal forgers inside {site} in {town}, then return to turn in",
+                    230, 5, ContractVenueKind.TownHideout, "thieves"),
                 T("investigate", "The Bookseller's Lost Hours",
-                    "Shoppers leave the bookseller in " + r + " smiling with whole hours missing from their memory. Break the operation behind it.",
-                    "Defeat 2 foes in the wilderness or a nearby dungeon to end the scheme", 215, 5),
-                T("hunt", "Pit Under the Floorboards",
-                    "Cheers echo from beneath a quiet street in " + r + " where illegal beast fights are spilling outdoors. Put the beasts down.",
-                    "Slay 6 creatures in the wilds or a nearby dungeon, then return to town", 225, 3),
+                    "Shoppers leave the bookseller in {town} smiling with whole hours missing from their memory. A quiet coven has been working out of a nearby house - put an end to their hold.",
+                    "Stop the coven behind the missing hours inside {site} in {town}, then return to turn in",
+                    215, 5, ContractVenueKind.TownHideout, "cultists"),
+                T("bounty", "A Quiet Political Favor",
+                    "A rival's hired blades slipped into {town} ahead of the council vote. Put them out of commission before they reach their mark, then decide how to settle the ledger on turn-in.",
+                    "Eliminate the rival's hired blades inside {site} in {town}, then return to turn in",
+                    280, 2, ContractVenueKind.TownHideout, "thieves"),
+
+                // --- Open Camp ---
+                T("hunt", "Beast Beyond the Gate",
+                    "A watchman vanished past the gate of {town}, leaving only a torn cloak and deep tracks in the mud. Follow the trail to the pack's lair and put the beasts down.",
+                    "Put down the pack stalking {town} at {site}, then return to {town}",
+                    180, 3, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
+                T("investigate", "The Missing Caravan",
+                    "Silk and salt vanished on the {town} road, and the escort guards were paid to look away. The raiders who took the wagons are camped just outside town - flush them out.",
+                    "Rout the caravan raiders at {site}, then return to {town}",
+                    220, 4, ContractVenueKind.WildernessCamp, "raiders", "Raider Camp"),
+                T("bounty", "The Moonlit Highwaymen",
+                    "Masked riders have been taxing travelers along the {town} roads after dusk. They've pitched a camp off the main trail - scatter the crew and make the road safe again.",
+                    "Take down the highwaymen at {site}, then return to {town}",
+                    250, 4, ContractVenueKind.WildernessCamp, "raiders", "Highwaymen's Camp"),
+                T("investigate", "Poison in the Market Well",
+                    "Livestock fell ill after drinking from the square cistern in {town}. Scouts spotted a camp of saboteurs fouling the upstream spring - end them before the blight spreads.",
+                    "Stop the well saboteurs at {site}, then return to {town}",
+                    190, 5, ContractVenueKind.WildernessCamp, "cultists", "Saboteurs' Camp"),
+                T("hunt", "Claws on the Night Tide",
+                    "Every night tide leaves fresh claw marks along the {town} piers. The dockhands traced the prowlers to a coastal den outside town and want steel between them and the dark.",
+                    "Slay the night prowlers at {site}, then return to {town}",
+                    210, 4, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
+
+                // --- Dungeon ---
+                T("bounty", "The Storm-Selling Mage",
+                    "A hedge wizard is selling storm spells to raiders around {town} from a hidden delve. The council wants the mage's circle broken before another caravan burns.",
+                    "Break up the storm-mage's circle inside {site}, then return to {town}",
+                    260, 5, ContractVenueKind.Dungeon, "cultists"),
+                T("hunt", "Scuttlers Under the Crypts",
+                    "Something with too many legs has overrun the old crypts outside {town}. Clear the brood out before pilgrims and mourners wander into the dark.",
+                    "Clear the scuttler brood inside {site}, then return to {town}",
+                    200, 4, ContractVenueKind.Dungeon, "beasts"),
+                T("investigate", "The Whispering Idol",
+                    "An illicit auction in {town} moved a humming relic that gives buyers nightmares of drowning. Its keepers retreated into a nearby ruin - cut through their guards and end the curse.",
+                    "Defeat the idol's keepers inside {site}, then return to {town}",
+                    270, 6, ContractVenueKind.Dungeon, "undead"),
+                T("hunt", "Pit Under the Ruins",
+                    "Illegal fighting beasts escaped an underground ring outside {town} and claimed the lower halls of a nearby ruin. Put the beasts down before they spill onto the road.",
+                    "Put down the escaped pit beasts inside {site}, then return to {town}",
+                    225, 3, ContractVenueKind.Dungeon, "beasts"),
                 T("bounty", "The Two-Faced Magistrate",
-                    "Two warrants name the same magistrate in " + r + ", and only one of them is flesh. Cut through the impostor's guards.",
-                    "Defeat 4 foes in the wilds or a nearby dungeon, then return to claim your bounty", 300, 6),
+                    "Two warrants name the same magistrate in {town}, and only one of them is flesh. The impostor's retinue is hiding out in a nearby delve - cut through them and expose the fraud.",
+                    "Take down the impostor's retinue inside {site}, then return to {town}",
+                    300, 6, ContractVenueKind.Dungeon, "cultists"),
             };
         }
 
-        static ContractTemplate T(string type, string title, string body, string objective, int gold, int rep)
+        static ContractTemplate T(
+            string type,
+            string title,
+            string body,
+            string objectivePattern,
+            int gold,
+            int rep,
+            ContractVenueKind preferredVenue,
+            string foeTheme,
+            string campLabel = null)
         {
             return new ContractTemplate
             {
                 Type = type,
                 Title = title,
                 Body = body,
-                Objective = objective,
+                ObjectivePattern = objectivePattern,
                 Gold = gold,
                 Rep = rep,
+                PreferredVenue = preferredVenue,
+                FoeTheme = foeTheme ?? string.Empty,
+                CampLabel = campLabel ?? string.Empty,
             };
         }
 
-        /// <summary>Never let raw #alias# or {token} placeholders reach the contract board UI.</summary>
+        /// <summary>
+        /// Never let raw #alias# or unresolved {token} placeholders reach the contract board UI.
+        /// Call after <c>{town}</c> / <c>{site}</c> substitution.
+        /// </summary>
         static string SanitizeContractTemplateText(string text)
         {
             if (string.IsNullOrEmpty(text))
@@ -4560,8 +4734,15 @@ namespace DaggerfallWorkshop.Game
             return sb.ToString().Trim();
         }
 
-        ModernContractState MakeContract(string type, string title, string body, string objective, int gold, int rep,
-            string originTown = null, string originRegion = null, int originMapId = 0)
+        static string SubstituteTownToken(string text, string town)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            string t = string.IsNullOrEmpty(town) ? "the Bay" : town;
+            return text.Replace("{town}", t);
+        }
+
+        ModernContractState MakeContract(ContractTemplate template, string originTown = null, string originRegion = null, int originMapId = 0)
         {
             string town = originTown;
             string region = originRegion;
@@ -4581,6 +4762,11 @@ namespace DaggerfallWorkshop.Game
             }
             catch { /* GPS mid-transition */ }
 
+            // {town} = originTown, else region, else "the Bay".
+            string townLabel = !string.IsNullOrEmpty(town)
+                ? town
+                : (!string.IsNullOrEmpty(region) ? region : "the Bay");
+
             double issued = 0;
             try
             {
@@ -4596,15 +4782,21 @@ namespace DaggerfallWorkshop.Game
                 + Random.value * (BoardPostingMaxDays - BoardPostingMinDays);
             double boardExpirySeconds = issued > 0 ? issued + boardDays * 86400.0 : 0;
 
+            string title = SanitizeContractTemplateText(SubstituteTownToken(template.Title, townLabel));
+            string body = SanitizeContractTemplateText(SubstituteTownToken(template.Body, townLabel));
+            // Keep {site}/{town} in the pattern until venue assignment fills ObjectiveHint.
+            string pattern = template.ObjectivePattern ?? string.Empty;
+
             return new ModernContractState
             {
-                ContractId = type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
-                Title = SanitizeContractTemplateText(title),
-                Body = SanitizeContractTemplateText(body),
-                ObjectiveHint = SanitizeContractTemplateText(objective),
-                Type = type,
-                GoldReward = gold + Random.Range(0, 80),
-                RepDelta = rep,
+                ContractId = template.Type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
+                Title = title,
+                Body = body,
+                ObjectiveHint = string.Empty,
+                ObjectivePattern = pattern,
+                Type = template.Type,
+                GoldReward = template.Gold + Random.Range(0, 80),
+                RepDelta = template.Rep,
                 Active = true,
                 Completed = false,
                 Accepted = false,
@@ -4614,12 +4806,13 @@ namespace DaggerfallWorkshop.Game
                 IssuedAtGameSeconds = issued,
                 DeadlineGameSeconds = boardExpirySeconds,
                 IssuedAtRealtime = Time.unscaledTime,
-                VenueKind = ContractVenueKind.Dungeon,
+                VenueKind = template.PreferredVenue,
                 TargetBuildingKey = 0,
                 TargetBuildingName = string.Empty,
                 TargetMapPixelX = -1,
                 TargetMapPixelY = -1,
-                TargetFoeTheme = string.Empty,
+                TargetFoeTheme = template.FoeTheme ?? string.Empty,
+                CampLabel = template.CampLabel ?? string.Empty,
             };
         }
 

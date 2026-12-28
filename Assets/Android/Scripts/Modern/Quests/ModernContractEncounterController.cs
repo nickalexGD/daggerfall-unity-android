@@ -28,9 +28,14 @@ namespace DaggerfallWorkshop.Game
         const float InteriorDoorClearance = 4.0f;
         const float CampPollSeconds = 0.55f;
         const int ClutterArchive = 200;
+        /// <summary>Unified team for all contract camp/hideout foes so mixed careers never infight.</summary>
+        const MobileTeams ContractFoeTeam = MobileTeams.Criminals;
 
-        static readonly int[] LightBrazierRecords = { 1, 3, 5, 8, 11 };
-        static readonly int[] MiscCrateBarrelRecords = { 7, 8, 9, 10 };
+        static readonly int[] LightBrazierRecords = { 0, 1, 3, 5, 8, 11 };
+        // Archive 200 misc flats: crates, barrels, sacks, and common outdoor clutter.
+        static readonly int[] MiscCrateBarrelRecords = { 0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 14, 15 };
+        static readonly int[] NatureRockRecords = { 20, 21, 22, 23 };
+        static readonly int[] NatureShrubRecords = { 10, 11, 12, 13 };
 
         static readonly MobileTypes[] HideoutThiefFoes =
         {
@@ -54,6 +59,21 @@ namespace DaggerfallWorkshop.Game
         {
             MobileTypes.SabertoothTiger, MobileTypes.GrizzlyBear, MobileTypes.Spider,
             MobileTypes.Spriggan, MobileTypes.Orc, MobileTypes.Centaur
+        };
+        static readonly MobileTypes[] CampCultFoes =
+        {
+            MobileTypes.Mage, MobileTypes.Nightblade, MobileTypes.Battlemage,
+            MobileTypes.Healer, MobileTypes.Assassin
+        };
+        static readonly MobileTypes[] CampThiefFoes =
+        {
+            MobileTypes.Thief, MobileTypes.Burglar, MobileTypes.Rogue,
+            MobileTypes.Acrobat, MobileTypes.Assassin, MobileTypes.Archer
+        };
+        static readonly MobileTypes[] CampUndeadFoes =
+        {
+            MobileTypes.SkeletalWarrior, MobileTypes.Zombie, MobileTypes.Ghost,
+            MobileTypes.Wraith, MobileTypes.Vampire
         };
 
         // Reused buffers — never allocate per Update tick.
@@ -268,17 +288,12 @@ namespace DaggerfallWorkshop.Game
                 Vector3 pos;
                 if (!TrySampleInteriorFloor(interior, playerPos, contract.ContractId, i, out pos))
                 {
-                    // Fallback: create a short-range interior foe spawner.
-                    GameObjectHelper.CreateFoeSpawner(
-                        lineOfSightCheck: true,
-                        foeType: foe,
-                        spawnCount: 1,
-                        minDistance: InteriorDoorClearance,
-                        maxDistance: 14f,
-                        parent: interior.transform);
-                    // Tag will be applied when we create direct foes; for spawner fallback,
-                    // also emit one tagged foe near a safe offset so kill tracking still works.
-                    Vector3 fallback = playerPos + interior.transform.forward * (InteriorDoorClearance + 1.5f + i);
+                    // Fallback: ring offsets around the player (still tagged + same team).
+                    // Never use CreateFoeSpawner here — untagged spawners fight each other.
+                    float ang = (i * 90f + HashPick(contract.ContractId, 31)) * Mathf.Deg2Rad;
+                    float rad = InteriorDoorClearance + 1.5f + (i % 3) * 1.2f;
+                    Vector3 fallback = playerPos
+                        + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                     fallback.y = playerPos.y;
                     if (!TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
                         continue;
@@ -290,12 +305,16 @@ namespace DaggerfallWorkshop.Game
                     placed++;
             }
 
-            if (placed == 0)
+            // Last-chance placements if floor sampling failed entirely.
+            for (int i = placed; i < count; i++)
             {
-                MobileTypes foe = pool[0];
-                GameObjectHelper.CreateFoeSpawner(
-                    true, foe, Mathf.Clamp(count, 1, 3),
-                    InteriorDoorClearance, 16f, interior.transform);
+                MobileTypes foe = pool[HashPick(contract.ContractId, 200 + i) % pool.Length];
+                float ang = (i * 72f) * Mathf.Deg2Rad;
+                Vector3 fallback = playerPos
+                    + new Vector3(Mathf.Cos(ang) * (InteriorDoorClearance + 2.5f), 0f, Mathf.Sin(ang) * (InteriorDoorClearance + 2.5f));
+                fallback.y = playerPos.y;
+                if (TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
+                    placed++;
             }
         }
 
@@ -518,7 +537,11 @@ namespace DaggerfallWorkshop.Game
 
             Vector3 firePos;
             if (!TryFindFlatCampGround(approximateWorld, contract, out firePos))
-                firePos = approximateWorld;
+            {
+                // Last resort: still refuse water — search a wider dry ring around the approx.
+                if (!TryFindDryGroundNear(approximateWorld, 48f, 28, out firePos))
+                    return; // Never plant a camp in/on water.
+            }
 
             activeCampRoot = new GameObject("ModernContractCamp_" + (contract.ContractId ?? "x"));
             activeCampRoot.transform.position = firePos;
@@ -526,65 +549,9 @@ namespace DaggerfallWorkshop.Game
             activeCampWorldPos = firePos;
             campSpawned = true;
 
-            // Campfire billboard (native lights archive).
-            int fireRec = LightBrazierRecords[HashPick(contract.ContractId, 3) % LightBrazierRecords.Length];
-            try
-            {
-                GameObject fire = GameObjectHelper.CreateDaggerfallBillboardGameObject(
-                    TextureReader.LightsTextureArchive, fireRec, activeCampRoot.transform);
-                if (fire != null)
-                {
-                    fire.transform.position = firePos;
-                    SnapBillboardToGround(fire);
-                }
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning("ModernContractEncounterController: campfire spawn failed — " + ex.Message);
-            }
+            SpawnCampProps(contract, firePos);
 
-            // Warm point light with gentle flicker driven from Update.
-            GameObject lightGo = new GameObject("CampfireLight");
-            lightGo.transform.SetParent(activeCampRoot.transform, false);
-            lightGo.transform.position = firePos + Vector3.up * 1.1f;
-            campfireLight = lightGo.AddComponent<Light>();
-            campfireLight.type = LightType.Point;
-            campfireLight.range = 10f;
-            campfireLight.intensity = 0.85f;
-            campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
-            campLightPhase = HashPick(contract.ContractId, 9) * 0.17f;
-
-            // Native clutter ring (archive 200 crates/barrels/sacks).
-            int clutterCount = 4 + (HashPick(contract.ContractId, 5) % 3); // 4-6
-            for (int i = 0; i < clutterCount; i++)
-            {
-                float angle = (-40f + i * (160f / Mathf.Max(1, clutterCount - 1))) * Mathf.Deg2Rad;
-                float radius = 2.5f + (HashPick(contract.ContractId, 20 + i) % 31) * 0.1f; // 2.5-5.5
-                Vector3 local = new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
-                Vector3 propPos = firePos + local;
-                RaycastHit hit;
-                if (Physics.Raycast(propPos + Vector3.up * 40f, Vector3.down, out hit, 80f,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                    propPos = hit.point;
-
-                int rec = MiscCrateBarrelRecords[HashPick(contract.ContractId, 40 + i) % MiscCrateBarrelRecords.Length];
-                try
-                {
-                    GameObject prop = GameObjectHelper.CreateDaggerfallBillboardGameObject(
-                        ClutterArchive, rec, activeCampRoot.transform);
-                    if (prop != null)
-                    {
-                        prop.transform.position = propPos;
-                        SnapBillboardToGround(prop);
-                    }
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogWarning("ModernContractEncounterController: clutter spawn failed — " + ex.Message);
-                }
-            }
-
-            // Camp enemies around the fire.
+            // Camp enemies around the fire — same MobileTeams for the whole crew.
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
             int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
             if (remaining > 0)
@@ -594,15 +561,127 @@ namespace DaggerfallWorkshop.Game
                 {
                     float angle = (i * (360f / remaining) + HashPick(contract.ContractId, 70) * 13f) * Mathf.Deg2Rad;
                     float radius = 4f + (HashPick(contract.ContractId, 80 + i) % 51) * 0.1f; // 4-9
-                    Vector3 foePos = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
-                    RaycastHit hit;
-                    if (Physics.Raycast(foePos + Vector3.up * 40f, Vector3.down, out hit, 80f,
-                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                        foePos = hit.point;
+                    Vector3 foeApprox = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                    Vector3 foePos;
+                    if (!TryFindDryGroundNear(foeApprox, 10f, 12, out foePos))
+                        continue;
 
                     MobileTypes foe = pool[HashPick(contract.ContractId, 90 + i) % pool.Length];
                     TryPlaceTaggedFoe(foePos, foe, contract.ContractId);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Authentic DFU billboard camp cluster: campfire/brazier + warm light, crates/barrels/sacks,
+        /// and a few nature rocks/shrubs. Never Unity primitives. Cleaned up via DespawnCamp.
+        /// </summary>
+        void SpawnCampProps(ModernContractState contract, Vector3 firePos)
+        {
+            if (contract == null || activeCampRoot == null)
+                return;
+
+            // Campfire / brazier billboard (TEXTURE.210 lights archive).
+            int fireRec = LightBrazierRecords[HashPick(contract.ContractId, 3) % LightBrazierRecords.Length];
+            TrySpawnGroundedBillboard(
+                TextureReader.LightsTextureArchive, fireRec, firePos, activeCampRoot.transform);
+
+            // Warm point light with gentle flicker driven from Update.
+            GameObject lightGo = new GameObject("CampfireLight");
+            lightGo.transform.SetParent(activeCampRoot.transform, false);
+            lightGo.transform.position = firePos + Vector3.up * 1.15f;
+            campfireLight = lightGo.AddComponent<Light>();
+            campfireLight.type = LightType.Point;
+            campfireLight.range = 12f;
+            campfireLight.intensity = 0.9f;
+            campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
+            campLightPhase = HashPick(contract.ContractId, 9) * 0.17f;
+
+            // Native clutter ring (archive 200 crates/barrels/sacks).
+            int clutterCount = 6 + (HashPick(contract.ContractId, 5) % 4); // 6-9
+            for (int i = 0; i < clutterCount; i++)
+            {
+                float angle = (i * (360f / clutterCount) + HashPick(contract.ContractId, 17) * 7f) * Mathf.Deg2Rad;
+                float radius = 2.2f + (HashPick(contract.ContractId, 20 + i) % 36) * 0.1f; // 2.2-5.7
+                Vector3 approx = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                Vector3 propPos;
+                if (!TryFindDryGroundNear(approx, 6f, 8, out propPos))
+                    continue;
+
+                int rec = MiscCrateBarrelRecords[HashPick(contract.ContractId, 40 + i) % MiscCrateBarrelRecords.Length];
+                TrySpawnGroundedBillboard(ClutterArchive, rec, propPos, activeCampRoot.transform);
+            }
+
+            // Nature rocks / shrubs as a living camp edge (climate nature archive when available).
+            int natureArchive = ResolveNatureArchiveNearPlayer();
+            if (natureArchive > 0)
+            {
+                int natureCount = 3 + (HashPick(contract.ContractId, 11) % 3); // 3-5
+                for (int i = 0; i < natureCount; i++)
+                {
+                    float angle = (55f + i * 70f + HashPick(contract.ContractId, 33) * 5f) * Mathf.Deg2Rad;
+                    float radius = 5.5f + (HashPick(contract.ContractId, 50 + i) % 25) * 0.1f;
+                    Vector3 approx = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                    Vector3 propPos;
+                    if (!TryFindDryGroundNear(approx, 8f, 8, out propPos))
+                        continue;
+
+                    bool rock = (HashPick(contract.ContractId, 60 + i) % 2) == 0;
+                    int[] pool = rock ? NatureRockRecords : NatureShrubRecords;
+                    int rec = pool[HashPick(contract.ContractId, 70 + i) % pool.Length];
+                    TrySpawnGroundedBillboard(natureArchive, rec, propPos, activeCampRoot.transform);
+                }
+            }
+
+            // Extra torch / lantern opposite the fire so the camp reads as occupied at night.
+            float torchAngle = (HashPick(contract.ContractId, 88) % 360) * Mathf.Deg2Rad;
+            Vector3 torchApprox = firePos + new Vector3(Mathf.Cos(torchAngle) * 3.4f, 0f, Mathf.Sin(torchAngle) * 3.4f);
+            Vector3 torchPos;
+            if (TryFindDryGroundNear(torchApprox, 5f, 6, out torchPos))
+            {
+                int torchRec = LightBrazierRecords[HashPick(contract.ContractId, 91) % LightBrazierRecords.Length];
+                TrySpawnGroundedBillboard(
+                    TextureReader.LightsTextureArchive, torchRec, torchPos, activeCampRoot.transform);
+            }
+        }
+
+        static int ResolveNatureArchiveNearPlayer()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return (int)DFLocation.ClimateTextureSet.Nature_TemperateWoodland;
+                int climate = GameManager.Instance.PlayerGPS.CurrentClimateIndex;
+                var settings = MapsFile.GetWorldClimateSettings(climate);
+                return settings.NatureArchive;
+            }
+            catch
+            {
+                return (int)DFLocation.ClimateTextureSet.Nature_TemperateWoodland;
+            }
+        }
+
+        static bool TrySpawnGroundedBillboard(int archive, int record, Vector3 groundPos, Transform parent)
+        {
+            try
+            {
+                GameObject go = GameObjectHelper.CreateDaggerfallBillboardGameObject(archive, record, parent);
+                if (go == null)
+                    return false;
+                go.transform.position = groundPos;
+                // DFU billboards are centered — AlignToBase lifts them so feet sit on terrain.
+                Billboard billboard = go.GetComponent<Billboard>();
+                if (billboard != null)
+                    billboard.AlignToBase();
+                else
+                    SnapBillboardToGround(go);
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernContractEncounterController: billboard " + archive + "/" + record
+                    + " failed - " + ex.Message);
+                return false;
             }
         }
 
@@ -611,45 +690,104 @@ namespace DaggerfallWorkshop.Game
             result = approx;
             int seed = unchecked((contract.ContractId != null ? contract.ContractId.GetHashCode() : 0));
             System.Random rng = new System.Random(seed ^ 0x5f3759df);
-            for (int attempt = 0; attempt < 16; attempt++)
+            for (int attempt = 0; attempt < 24; attempt++)
             {
-                float ox = ((float)rng.NextDouble() - 0.5f) * 24f + contract.TargetWorldOffsetX * 0.15f;
-                float oz = ((float)rng.NextDouble() - 0.5f) * 24f + contract.TargetWorldOffsetZ * 0.15f;
+                float ox = ((float)rng.NextDouble() - 0.5f) * 28f + contract.TargetWorldOffsetX * 0.15f;
+                float oz = ((float)rng.NextDouble() - 0.5f) * 28f + contract.TargetWorldOffsetZ * 0.15f;
                 Vector3 probe = approx + new Vector3(ox, 0f, oz);
-                RaycastHit hit;
-                if (!Physics.Raycast(probe + Vector3.up * 60f, Vector3.down, out hit, 140f,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                Vector3 dry;
+                if (!TrySampleDryGround(probe, out dry))
                     continue;
-                if (hit.normal.y < 0.88f)
-                    continue;
-
-                int overlaps = Physics.OverlapSphereNonAlloc(
-                    hit.point + Vector3.up * 0.6f, 1.1f, overlapScratch,
-                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-                bool blocked = false;
-                for (int i = 0; i < overlaps; i++)
-                {
-                    Collider col = overlapScratch[i];
-                    if (col == null)
-                        continue;
-                    // Allow terrain; reject buildings / dense props with non-terrain colliders above ground.
-                    if (col is TerrainCollider)
-                        continue;
-                    if (col.gameObject == null)
-                        continue;
-                    string n = col.gameObject.name ?? string.Empty;
-                    if (n.IndexOf("Terrain", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                        continue;
-                    blocked = true;
-                    break;
-                }
-                if (blocked)
+                if (!IsClearCampFootprint(dry))
                     continue;
 
-                result = hit.point;
+                result = dry;
                 return true;
             }
             return false;
+        }
+
+        /// <summary>Search nearby samples for dry, walkable ground (never water / ocean elevation).</summary>
+        bool TryFindDryGroundNear(Vector3 approx, float radius, int attempts, out Vector3 result)
+        {
+            result = approx;
+            if (TrySampleDryGround(approx, out result) && IsClearCampFootprint(result))
+                return true;
+
+            int seed = unchecked((approx.GetHashCode() * 397) ^ attempts);
+            System.Random rng = new System.Random(seed);
+            for (int i = 0; i < attempts; i++)
+            {
+                float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float rad = (float)rng.NextDouble() * radius;
+                Vector3 probe = approx + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
+                Vector3 dry;
+                if (!TrySampleDryGround(probe, out dry))
+                    continue;
+                if (!IsClearCampFootprint(dry))
+                    continue;
+                result = dry;
+                return true;
+            }
+            return false;
+        }
+
+        bool TrySampleDryGround(Vector3 probe, out Vector3 result)
+        {
+            result = probe;
+            RaycastHit hit;
+            if (!Physics.Raycast(probe + Vector3.up * 80f, Vector3.down, out hit, 200f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                return false;
+            if (hit.normal.y < 0.86f)
+                return false;
+            if (IsAtOrBelowWater(hit.point))
+                return false;
+            result = hit.point;
+            return true;
+        }
+
+        static bool IsAtOrBelowWater(Vector3 worldPos)
+        {
+            float oceanY = 0f;
+            float beachY = 0f;
+            try
+            {
+                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.TerrainSampler != null)
+                {
+                    oceanY = DaggerfallUnity.Instance.TerrainSampler.OceanElevation;
+                    beachY = DaggerfallUnity.Instance.TerrainSampler.BeachElevation;
+                }
+            }
+            catch { /* sampler unavailable */ }
+
+            // Prefer above the beach line when known; always reject at/under ocean elevation.
+            float minDry = oceanY + 0.4f;
+            if (beachY > oceanY)
+                minDry = Mathf.Max(minDry, oceanY + (beachY - oceanY) * 0.35f);
+            return worldPos.y <= minDry;
+        }
+
+        bool IsClearCampFootprint(Vector3 ground)
+        {
+            int overlaps = Physics.OverlapSphereNonAlloc(
+                ground + Vector3.up * 0.6f, 1.1f, overlapScratch,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < overlaps; i++)
+            {
+                Collider col = overlapScratch[i];
+                if (col == null)
+                    continue;
+                if (col is TerrainCollider)
+                    continue;
+                if (col.gameObject == null)
+                    continue;
+                string n = col.gameObject.name ?? string.Empty;
+                if (n.IndexOf("Terrain", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+                return false;
+            }
+            return true;
         }
 
         void DespawnCamp()
@@ -676,11 +814,21 @@ namespace DaggerfallWorkshop.Game
         {
             try
             {
-                GameObject[] foes = GameObjectHelper.CreateFoeGameObjects(position, foeType, 1);
+                Vector3 spawnPos = position;
+                // Outdoor only: refuse water footing (interior floors can sit below ocean elevation).
+                bool outdoors = GameManager.Instance == null || !GameManager.Instance.IsPlayerInside;
+                if (outdoors && IsAtOrBelowWater(spawnPos))
+                {
+                    if (!TryFindDryGroundNear(position, 12f, 14, out spawnPos))
+                        return false;
+                }
+
+                GameObject[] foes = GameObjectHelper.CreateFoeGameObjects(spawnPos, foeType, 1);
                 if (foes == null || foes.Length == 0 || foes[0] == null)
                     return false;
                 GameObject go = foes[0];
-                go.transform.position = position;
+                go.transform.position = spawnPos;
+                ApplyContractFoeTeam(go);
                 ModernContractTargetTag tag = go.AddComponent<ModernContractTargetTag>();
                 tag.Bind(contractId);
                 go.SetActive(true);
@@ -688,9 +836,27 @@ namespace DaggerfallWorkshop.Game
             }
             catch (System.Exception ex)
             {
-                Debug.LogWarning("ModernContractEncounterController: foe spawn failed — " + ex.Message);
+                Debug.LogWarning("ModernContractEncounterController: foe spawn failed - " + ex.Message);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Force every contract camp/hideout foe onto the same team and suppress infighting so
+        /// Mage/Archer/Warrior/Thief crews fight the player as one group.
+        /// </summary>
+        static void ApplyContractFoeTeam(GameObject go)
+        {
+            if (go == null)
+                return;
+            DaggerfallEntityBehaviour beh = go.GetComponent<DaggerfallEntityBehaviour>();
+            if (beh == null)
+                return;
+            EnemyEntity enemy = beh.Entity as EnemyEntity;
+            if (enemy == null)
+                return;
+            enemy.Team = ContractFoeTeam;
+            enemy.SuppressInfighting = true;
         }
 
         int CountLivingTaggedFoes(string contractId)
@@ -764,10 +930,13 @@ namespace DaggerfallWorkshop.Game
         static MobileTypes[] PickHideoutFoePool(string theme)
         {
             string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
-            if (t.Contains("cult") || t.Contains("undead"))
+            if (t.Contains("cult") || t.Contains("saboteur"))
+                return HideoutCultFoes;
+            if (t.Contains("undead"))
                 return HideoutCultFoes;
             if (t.Contains("beast"))
                 return HideoutBeastFoes;
+            // thieves / raiders / default — humanoid infiltrators fit in-town hideouts.
             return HideoutThiefFoes;
         }
 
@@ -776,6 +945,13 @@ namespace DaggerfallWorkshop.Game
             string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
             if (t.Contains("beast") || t.Contains("creature") || t.Contains("wildlife"))
                 return CampBeastFoes;
+            if (t.Contains("cult") || t.Contains("saboteur"))
+                return CampCultFoes;
+            if (t.Contains("undead"))
+                return CampUndeadFoes;
+            if (t.Contains("thieves") || t.Contains("thief"))
+                return CampThiefFoes;
+            // raiders / bandits / default
             return CampBanditFoes;
         }
 

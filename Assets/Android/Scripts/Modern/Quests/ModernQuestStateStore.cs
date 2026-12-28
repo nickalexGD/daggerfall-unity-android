@@ -121,6 +121,15 @@ namespace DaggerfallWorkshop.Game
         public float TargetWorldOffsetZ;
         /// <summary>Foe theme string: bandits, thieves, cultists, beasts, undead, raiders.</summary>
         public string TargetFoeTheme;
+        /// <summary>
+        /// Template objective with <c>{site}</c> / <c>{town}</c> placeholders. Empty on older saves —
+        /// objective formatting falls back to legacy "defeat N foes" phrasing.
+        /// </summary>
+        public string ObjectivePattern;
+        /// <summary>
+        /// Preferred open-camp display label (e.g. "Highwaymen's Camp"). Empty when unused / older saves.
+        /// </summary>
+        public string CampLabel;
     }
 
     [Serializable]
@@ -222,12 +231,14 @@ namespace DaggerfallWorkshop.Game
                 UseCleanInMemorySlate();
                 BestiaryStore.EnterEphemeralMode();
                 DungeonTrackerStore.EnterEphemeralMode();
+                ModernTravelDestStore.EnterEphemeralMode();
                 return;
             }
 
             // Title menu, death return, or genuine New Game — never stay in preview mode.
             ExitEphemeralPreviewSession();
             UseCleanInMemorySlate();
+            ModernTravelDestStore.ClearRecentForNewGame();
         }
 
         void OnSaveLoad(DaggerfallWorkshop.Game.Serialization.SaveData_v1 saveData)
@@ -250,6 +261,7 @@ namespace DaggerfallWorkshop.Game
                 Instance.UseCleanInMemorySlate();
             BestiaryStore.EnterEphemeralMode();
             DungeonTrackerStore.EnterEphemeralMode();
+            ModernTravelDestStore.EnterEphemeralMode();
         }
 
         /// <summary>Leave Visual Preview and allow normal disk persistence again.</summary>
@@ -263,6 +275,7 @@ namespace DaggerfallWorkshop.Game
             IsEphemeralPreviewSession = false;
             BestiaryStore.ExitEphemeralMode();
             DungeonTrackerStore.ExitEphemeralMode();
+            ModernTravelDestStore.ExitEphemeralMode();
         }
 
         /// <summary>
@@ -273,6 +286,7 @@ namespace DaggerfallWorkshop.Game
         {
             ExitEphemeralPreviewSession();
             UseCleanInMemorySlate();
+            ModernTravelDestStore.ClearRecentForNewGame();
         }
 
         void UseCleanInMemorySlate()

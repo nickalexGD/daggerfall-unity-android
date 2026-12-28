@@ -28,6 +28,29 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Expanded drawer height — clears Focus on Me (y≤17) and filter row (y≥175).</summary>
         const float SideH = 154f;
 
+        // Row-card layout (native 320×200). On Fold (~3.5–4×) these map to the UX screen-px gaps.
+        const float ListPadX = 2f;
+        const float ListTopY = 27f;
+        const float ScrollColW = 12f;
+        const float FavColW = 14f;        // right-side * Fav column on Recent / Favs
+        const float CardGap = 2.4f;       // ~7–9 screen-px between cards
+        const float CardPadX = 2.5f;      // ~8–10 screen-px left/right
+        const float CardPadTop = 1.5f;    // ~5–6 screen-px
+        const float CardPadBottom = 1.5f;
+        const float TitleSubGap = 1.0f;   // ~3–4 screen-px between title and subtitle
+        const float TitleLineH = 6.5f;
+        const float SubLineH = 5.0f;
+        // Card tall enough for pad + title + gap + subtitle + pad; prefer scroll over shrinking text.
+        const float CardH = CardPadTop + TitleLineH + TitleSubGap + SubLineH + CardPadBottom; // ~15.5
+        const int VisibleRows = 5;
+
+        /// <summary>Unselected row card — slightly distinct from SidebarBg.</summary>
+        static readonly Color RowCardFill = new Color(24f / 255f, 27f / 255f, 36f / 255f, 0.96f);
+        /// <summary>Warm muted 1px border for unselected cards (~rgba(180,170,145,0.35) for visibility).</summary>
+        static readonly Color RowCardBorder = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.35f);
+        /// <summary>Soft warm-gray / soft-gold subtitle on unselected cards.</summary>
+        static readonly Color RowSubMuted = new Color(0.72f, 0.68f, 0.58f, 0.92f);
+
         DaggerfallTravelMapWindow bound;
         Panel root;
         Panel sidebar;
@@ -41,13 +64,13 @@ namespace DaggerfallWorkshop.Game
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<Button> rows = new List<Button>();
         readonly List<TextLabel> rowSubtitles = new List<TextLabel>();
+        readonly List<Button> rowFavButtons = new List<Button>();
         readonly List<ModernTravelDestEntry> entries = new List<ModernTravelDestEntry>();
         readonly List<DungeonTrackEntry> dungeonEntries = new List<DungeonTrackEntry>();
         readonly GamepadMenuNavigator navigator = new GamepadMenuNavigator();
         Tab tab = Tab.Quests;
         int focusIndex;
         int scrollOffset;
-        const int VisibleRows = 7;
         bool expanded = true;
         bool sidebarOwnsInput;
         bool hiddenForTravelPopup;
@@ -288,6 +311,8 @@ namespace DaggerfallWorkshop.Game
                     sidebar.Enabled = false;
                 if (collapsedTab != null)
                     collapsedTab.Enabled = false;
+                if (collapseBtn != null)
+                    collapseBtn.Enabled = false;
                 return;
             }
 
@@ -295,6 +320,9 @@ namespace DaggerfallWorkshop.Game
                 sidebar.Enabled = expanded;
             if (collapsedTab != null)
                 collapsedTab.Enabled = !expanded;
+            // Back `<` is touch-only; controller collapses with B.
+            if (collapseBtn != null)
+                collapseBtn.Enabled = expanded && IsTouchChromePreferred();
         }
 
         void Bind(DaggerfallTravelMapWindow map)
@@ -371,20 +399,23 @@ namespace DaggerfallWorkshop.Game
             };
             statusCycleBtn.Enabled = false;
 
+            // Bottom * Fav — touch Recent/Favs only; always hidden on controller (Y toggles).
             favoriteBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(3, 138, 44, 12), "* Fav", Color.clear);
             favoriteBtn.Label.TextScale = 0.55f;
             favoriteBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             favoriteBtn.OnMouseClick += (s, p) => ToggleFavoriteFocused();
             favoriteBtn.Enabled = false;
 
-            // Scroll chips along the right edge of the list area
-            scrollUpBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 13, 27, 11, 11), "^", Color.clear);
+            // Scroll chips along the right edge of the list area (space reserved only while scrolling).
+            float scrollX = SideW - ListPadX - ScrollColW + 0.5f;
+            scrollUpBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(scrollX, ListTopY, 11, 11), "^", Color.clear);
             scrollUpBtn.Label.TextScale = 0.55f;
             scrollUpBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             scrollUpBtn.OnMouseClick += (s, p) => ScrollList(-1);
             scrollUpBtn.Enabled = false;
 
-            scrollDownBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 13, 120, 11, 11), "v", Color.clear);
+            float scrollDownY = ListTopY + (VisibleRows - 1) * (CardH + CardGap) + CardH - 11f;
+            scrollDownBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(scrollX, scrollDownY, 11, 11), "v", Color.clear);
             scrollDownBtn.Label.TextScale = 0.55f;
             scrollDownBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
             scrollDownBtn.OnMouseClick += (s, p) => ScrollList(1);
@@ -401,15 +432,17 @@ namespace DaggerfallWorkshop.Game
             collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
-            // List rows between tabs (y≈27) and action chips (y≈138).
-            // Tall enough for a 2-line quest title + destination subtitle (no ellipsis clipping).
-            const float rowH = 15.5f;
-            const float rowStartY = 27f;
+            // Card-per-row list between tabs (y≈27) and action chips (y≈138).
+            // Title + subtitle grouped tightly inside each card; clear gap between cards.
+            float fullRowW = SideW - ListPadX * 2f;
             for (int i = 0; i < VisibleRows; i++)
             {
-                float y = rowStartY + i * rowH;
-                Button row = DaggerfallUI.AddButton(new Rect(2, y, SideW - 16, rowH - 0.5f), sidebar);
-                row.BackgroundColor = Color.clear;
+                float y = ListTopY + i * (CardH + CardGap);
+                Button row = DaggerfallUI.AddButton(new Rect(ListPadX, y, fullRowW, CardH), sidebar);
+                row.BackgroundColor = RowCardFill;
+                row.Outline.Enabled = true;
+                row.Outline.Thickness = 1;
+                row.Outline.Color = RowCardBorder;
                 int captured = i;
                 row.OnMouseClick += (s, p) =>
                 {
@@ -422,17 +455,47 @@ namespace DaggerfallWorkshop.Game
                     }
                 };
 
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 0.5f), string.Empty, ModernMenuStyle.BodyText, 0.64f);
+                // Title + subtitle sit near the top of the card (Law of Proximity).
+                // MaxCharacters = -1 disables TextLabel's default 80-char truncate (#121).
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(CardPadX, CardPadTop), string.Empty, ModernMenuStyle.BodyText, 0.64f);
                 label.MaxCharacters = -1;
-                label.WrapText = true;
-                label.WrapWords = true;
-                label.MaxWidth = (int)(SideW - 22f);
-                label.Size = new Vector2(SideW - 22f, 10f);
-                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 10.5f), string.Empty, ModernMenuStyle.MutedText, 0.52f);
+                label.WrapText = false;
+                label.WrapWords = false;
+                float textW = fullRowW - CardPadX * 2f;
+                label.MaxWidth = (int)textW;
+                label.Size = new Vector2(textW, TitleLineH);
+                TextLabel sub = ModernMenuStyle.Label(
+                    row,
+                    new Vector2(CardPadX, CardPadTop + TitleLineH + TitleSubGap),
+                    string.Empty,
+                    RowSubMuted,
+                    0.52f);
                 sub.MaxCharacters = -1;
                 row.Tag = label;
                 rows.Add(row);
                 rowSubtitles.Add(sub);
+
+                // Per-row Fav chip (Recent / Favs only) — right-aligned, never overlaps card text.
+                Button rowFav = ModernMenuStyle.MakeButton(
+                    sidebar,
+                    new Rect(SideW - ListPadX - FavColW, y + (CardH - 11f) * 0.5f, FavColW - 1f, 11f),
+                    "*",
+                    Color.clear);
+                rowFav.Label.TextScale = 0.55f;
+                rowFav.Label.TextColor = ModernMenuStyle.GoldSoft;
+                rowFav.Outline.Enabled = false;
+                int favCaptured = i;
+                rowFav.OnMouseClick += (s, p) =>
+                {
+                    int abs = scrollOffset + favCaptured;
+                    if (abs < ActiveListCount())
+                    {
+                        focusIndex = abs;
+                        ToggleFavoriteFocused();
+                    }
+                };
+                rowFav.Enabled = false;
+                rowFavButtons.Add(rowFav);
             }
 
             RebuildList();
@@ -453,11 +516,13 @@ namespace DaggerfallWorkshop.Game
             headerLabel = null;
             statusCycleBtn = null;
             favoriteBtn = null;
+            collapseBtn = null;
             scrollUpBtn = null;
             scrollDownBtn = null;
             tabButtons.Clear();
             rows.Clear();
             rowSubtitles.Clear();
+            rowFavButtons.Clear();
             entries.Clear();
             dungeonEntries.Clear();
             bound = null;
@@ -699,16 +764,37 @@ namespace DaggerfallWorkshop.Game
         void RefreshActionButtons()
         {
             bool dungeons = tab == Tab.Dungeons;
-            bool quests = tab == Tab.Quests;
+            bool touch = IsTouchChromePreferred();
             if (statusCycleBtn != null)
-                statusCycleBtn.Enabled = dungeons;
-            // Fav is clutter on Quests (destinations aren't favorited from this tab).
+                statusCycleBtn.Enabled = dungeons && touch;
+            // Nick: hide *Fav and back < on controller across ALL tabs — full-width list rows.
+            // Bottom *Fav stays off; Recent/Favs use per-row Fav chips on touch only.
             if (favoriteBtn != null)
-                favoriteBtn.Enabled = !dungeons && !quests;
-            // Collapse chip is redundant on Quests — B / gamepad Back already returns to the map.
+                favoriteBtn.Enabled = false;
             if (collapseBtn != null)
-                collapseBtn.Enabled = !quests;
+                collapseBtn.Enabled = touch && expanded && !hiddenForTravelPopup;
             RefreshScrollButtons();
+        }
+
+        /// <summary>True when touch/stylus is preferred over controller for chrome affordances.</summary>
+        static bool IsTouchChromePreferred()
+        {
+            return AndroidXboxGamepadAdapter.IsTouchMode
+                || AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                || (!AndroidXboxGamepadAdapter.IsGamepadMode
+                    && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                    && !GamepadMapInput.IsActive);
+        }
+
+        /// <summary>
+        /// True when Recent / Favs show a right-edge per-row Fav chip (cards shrink to clear it).
+        /// Hidden entirely on controller — list uses full width; gamepad Y still toggles favorite.
+        /// </summary>
+        bool ShowRowFavColumn()
+        {
+            if (!IsTouchChromePreferred())
+                return false;
+            return tab == Tab.Recent || tab == Tab.Favorites;
         }
 
         void RefreshScrollButtons()
@@ -763,6 +849,8 @@ namespace DaggerfallWorkshop.Game
         {
             EnsureVisible();
             RefreshScrollButtons();
+            ApplyRowGeometry();
+
             for (int i = 0; i < rows.Count; i++)
             {
                 Button row = rows[i];
@@ -775,16 +863,18 @@ namespace DaggerfallWorkshop.Game
                     row.Enabled = false;
                     if (sub != null)
                         sub.Text = string.Empty;
+                    if (i < rowFavButtons.Count && rowFavButtons[i] != null)
+                        rowFavButtons[i].Enabled = false;
                     continue;
                 }
 
                 row.Enabled = true;
                 bool focused = idx == focusIndex;
-                row.BackgroundColor = focused ? ModernMenuStyle.FocusFill : Color.clear;
+                ApplyRowCardChrome(row, focused);
 
                 float rowWidth = row.Size.x;
-                float maxPrimaryW = Mathf.Max(8f, rowWidth - 6f);
-                float maxSubW = Mathf.Max(8f, rowWidth - 6f);
+                float maxPrimaryW = Mathf.Max(8f, rowWidth - CardPadX * 2f);
+                float maxSubW = maxPrimaryW;
 
                 if (tab == Tab.Dungeons)
                 {
@@ -799,15 +889,15 @@ namespace DaggerfallWorkshop.Game
                         label.Text = name;
                         FitLabelToWidth(label, maxPrimaryW, 0.64f, 0.50f);
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
-                        // Single-line primary; keep subtitle slot for status.
-                        label.Position = new Vector2(2f, 1f);
-                        label.Size = new Vector2(maxPrimaryW, 7f);
+                        label.Position = new Vector2(CardPadX, CardPadTop);
+                        label.Size = new Vector2(maxPrimaryW, TitleLineH);
                     }
                     if (sub != null)
                     {
                         string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
                         string line = string.Format("{0} - {1}", tag, ready);
-                        sub.Position = new Vector2(2f, 8f);
+                        float subY = CardPadTop + TitleLineH + TitleSubGap;
+                        sub.Position = new Vector2(CardPadX, subY);
                         sub.TextScale = 0.52f;
                         sub.Text = line;
                         FitLabelToWidth(sub, maxSubW, 0.52f, 0.44f);
@@ -824,7 +914,7 @@ namespace DaggerfallWorkshop.Game
 
                     if (tab == Tab.Quests)
                     {
-                        // Full quest title — wrap onto 2 lines instead of TruncateToPixelWidth ellipses.
+                        // Full quest title — single-line with gentle scale (keeps subtitle glued under title).
                         text = string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle;
                         string dest = e.LocationName ?? string.Empty;
                         if (!string.IsNullOrEmpty(e.RegionName))
@@ -857,35 +947,114 @@ namespace DaggerfallWorkshop.Game
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
                         label.TextScale = 0.64f;
                         label.MaxWidth = (int)maxPrimaryW;
-                        if (tab == Tab.Quests)
-                        {
-                            label.WrapText = true;
-                            label.WrapWords = true;
-                            label.Position = new Vector2(2f, 0.4f);
-                            label.Size = new Vector2(maxPrimaryW, 10f);
-                            label.Text = text;
-                            // If wrapping still overflows two lines, gently scale (never ellipsis).
-                            if (label.TextHeight > 10f)
-                                FitLabelToWidth(label, maxPrimaryW * 1.85f, 0.64f, 0.50f);
-                        }
-                        else
-                        {
-                            label.WrapText = false;
-                            label.Position = new Vector2(2f, 1f);
-                            label.Size = new Vector2(maxPrimaryW, 7f);
-                            label.Text = text;
-                            FitLabelToWidth(label, maxPrimaryW, 0.64f, 0.50f);
-                        }
+                        label.WrapText = false;
+                        label.WrapWords = false;
+                        label.Position = new Vector2(CardPadX, CardPadTop);
+                        label.Size = new Vector2(maxPrimaryW, TitleLineH);
+                        label.Text = text;
+                        // Gentle scale to fit — never ellipsis; keep single-line so subtitle stays glued.
+                        FitLabelToWidth(label, maxPrimaryW, 0.64f, 0.50f);
                     }
                     if (sub != null)
                     {
-                        sub.Position = new Vector2(2f, tab == Tab.Quests ? 10.5f : 8f);
+                        // Keep subtitle immediately under the title (fixes broken proximity).
+                        float subY = CardPadTop + TitleLineH + TitleSubGap;
+                        sub.Position = new Vector2(CardPadX, subY);
                         sub.TextScale = 0.52f;
                         sub.Text = subtitle;
                         FitLabelToWidth(sub, maxSubW, 0.52f, 0.44f);
-                        sub.TextColor = focused ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
+                        sub.TextColor = focused ? ModernMenuStyle.GoldSoft : RowSubMuted;
                     }
                 }
+
+                RefreshRowFavButton(i, idx, focused);
+            }
+        }
+
+        void RefreshRowFavButton(int rowSlot, int absoluteIndex, bool focused)
+        {
+            if (rowSlot < 0 || rowSlot >= rowFavButtons.Count)
+                return;
+            Button fav = rowFavButtons[rowSlot];
+            if (fav == null)
+                return;
+
+            bool show = ShowRowFavColumn() && absoluteIndex < ActiveListCount();
+            fav.Enabled = show;
+            if (!show)
+                return;
+
+            ModernTravelDestEntry e = entries[absoluteIndex];
+            bool isFav = e != null && ModernTravelDestStore.IsFavorite(e.RegionName, e.LocationName, e.MapId);
+            fav.Label.Text = isFav ? "*" : "+";
+            fav.Label.TextColor = focused || isFav ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+        }
+
+        /// <summary>
+        /// Size/position row cards. Quests / Dungeons (no per-row Fav): cards span the full list
+        /// width to the tab-bar right edge. Recent / Favs: reserve a right Fav column so the chip
+        /// never collides with card text. Scroll ^/v only reserves a gutter while the list can scroll.
+        /// </summary>
+        void ApplyRowGeometry()
+        {
+            bool showRowFav = ShowRowFavColumn();
+            bool reserveScroll = ActiveListCount() > VisibleRows;
+            float fullW = SideW - ListPadX * 2f;
+            float gutter = 0f;
+            if (showRowFav)
+                gutter += FavColW;
+            if (reserveScroll)
+                gutter += ScrollColW;
+            float rowW = Mathf.Max(40f, fullW - gutter);
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                Button row = rows[i];
+                if (row == null)
+                    continue;
+                float y = ListTopY + i * (CardH + CardGap);
+                row.Position = new Vector2(ListPadX, y);
+                row.Size = new Vector2(rowW, CardH);
+
+                if (i < rowFavButtons.Count && rowFavButtons[i] != null)
+                {
+                    Button fav = rowFavButtons[i];
+                    // Fav sits immediately to the right of the card (never over text).
+                    float favX = ListPadX + rowW + 0.5f;
+                    fav.Position = new Vector2(favX, y + (CardH - 11f) * 0.5f);
+                    fav.Size = new Vector2(Mathf.Max(10f, FavColW - 1f), 11f);
+                    fav.Enabled = showRowFav && (scrollOffset + i) < ActiveListCount();
+                }
+            }
+
+            // Scroll chips trail the Fav column when both gutters are active.
+            float scrollX = ListPadX + rowW + (showRowFav ? FavColW : 0f) + 0.5f;
+            if (scrollX + 11f > SideW - 1f)
+                scrollX = SideW - ListPadX - ScrollColW + 0.5f;
+            if (scrollUpBtn != null)
+                scrollUpBtn.Position = new Vector2(scrollX, ListTopY);
+            if (scrollDownBtn != null)
+            {
+                float scrollDownY = ListTopY + (VisibleRows - 1) * (CardH + CardGap) + CardH - 11f;
+                scrollDownBtn.Position = new Vector2(scrollX, scrollDownY);
+            }
+        }
+
+        static void ApplyRowCardChrome(Button row, bool focused)
+        {
+            if (row == null)
+                return;
+            row.Outline.Enabled = true;
+            row.Outline.Thickness = 1;
+            if (focused)
+            {
+                row.BackgroundColor = ModernMenuStyle.FocusFill;
+                row.Outline.Color = ModernMenuStyle.FocusGold;
+            }
+            else
+            {
+                row.BackgroundColor = RowCardFill;
+                row.Outline.Color = RowCardBorder;
             }
         }
 
