@@ -86,6 +86,14 @@ namespace DaggerfallWorkshop.Game
         Light campfireLight;
         float nextCampPoll;
         float campLightPhase;
+        int campResolveFailStreak;
+        const int CampResolveFailTolerance = 3;
+        // Fast-travel approach: land this far from the camp center, facing inward.
+        public const float CampApproachMetersMin = 45f;
+        public const float CampApproachMetersMax = 55f;
+        /// <summary>Sticky camp world position after a stealth-approach landing (overrides player-relative resolve once).</summary>
+        Vector3 pendingApproachCampWorld;
+        bool hasPendingApproachCamp;
 
         string activeHideoutContractId = string.Empty;
         int activeHideoutBuildingKey;
@@ -127,6 +135,7 @@ namespace DaggerfallWorkshop.Game
             PlayerEnterExit.OnTransitionExterior += OnTransitionExterior;
             PlayerEnterExit.OnTransitionDungeonExterior += OnTransitionExterior;
             SaveLoadManager.OnLoad += OnSaveLoad;
+            DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp.OnPostFastTravel += OnPostFastTravel;
         }
 
         void UnhookEvents()
@@ -138,6 +147,7 @@ namespace DaggerfallWorkshop.Game
             PlayerEnterExit.OnTransitionExterior -= OnTransitionExterior;
             PlayerEnterExit.OnTransitionDungeonExterior -= OnTransitionExterior;
             SaveLoadManager.OnLoad -= OnSaveLoad;
+            DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallTravelPopUp.OnPostFastTravel -= OnPostFastTravel;
         }
 
         void Update()
@@ -167,9 +177,111 @@ namespace DaggerfallWorkshop.Game
         {
             DespawnCamp();
             DespawnHideoutFoes();
+            hasPendingApproachCamp = false;
             // If already inside a hideout target after load, spawn on next interior check.
             nextCampPoll = Time.unscaledTime + 0.4f;
             TrySpawnHideoutIfInsideTarget();
+        }
+
+        /// <summary>
+        /// After fast-travel onto a WildernessCamp pixel, land ~50m out on dry ground facing the camp
+        /// so the blaze/clearing reads from afar and the player can stealth or charge.
+        /// </summary>
+        void OnPostFastTravel()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null
+                    || GameManager.Instance.PlayerGPS == null)
+                    return;
+                if (GameManager.Instance.IsPlayerInside || GameManager.Instance.IsPlayerInsideDungeon)
+                    return;
+                if (ModernQuestStateStore.Instance == null)
+                    return;
+
+                DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                ModernContractState camp = null;
+                var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+                if (accepted == null)
+                    return;
+                for (int i = 0; i < accepted.Count; i++)
+                {
+                    ModernContractState c = accepted[i];
+                    if (c == null || c.VenueKind != ContractVenueKind.WildernessCamp)
+                        continue;
+                    if (DynamicQuestDirector.IsContractObjectiveMet(c))
+                        continue;
+                    if (c.TargetMapPixelX == playerPixel.X && c.TargetMapPixelY == playerPixel.Y)
+                    {
+                        camp = c;
+                        break;
+                    }
+                }
+                if (camp == null)
+                    return;
+
+                Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+                // Camp sits at a deterministic offset from the map-pixel landing.
+                Vector3 campApprox = playerPos + new Vector3(camp.TargetWorldOffsetX, 0f, camp.TargetWorldOffsetZ);
+                Vector3 campWorld;
+                if (!TryFindFlatCampGround(campApprox, camp, out campWorld))
+                {
+                    if (!TryFindDryGroundNear(campApprox, 24f, 16, out campWorld))
+                        campWorld = campApprox;
+                }
+
+                float approach = Mathf.Lerp(
+                    CampApproachMetersMin,
+                    CampApproachMetersMax,
+                    (HashPick(camp.ContractId, 101) % 100) / 99f);
+
+                // Prefer approach from the opposite side of the travel facing when possible.
+                Vector3 away = playerPos - campWorld;
+                away.y = 0f;
+                if (away.sqrMagnitude < 0.25f)
+                {
+                    float ang = (HashPick(camp.ContractId, 102) % 360) * Mathf.Deg2Rad;
+                    away = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                }
+                away.Normalize();
+
+                Vector3 approachApprox = campWorld + away * approach;
+                Vector3 approachPos;
+                if (!TryFindDryGroundNear(approachApprox, 14f, 18, out approachPos))
+                    return;
+
+                CharacterController cc = GameManager.Instance.PlayerObject.GetComponent<CharacterController>();
+                if (cc != null)
+                {
+                    // Lift slightly then snap so the capsule isn't buried.
+                    Vector3 place = approachPos + Vector3.up * 0.15f;
+                    GameManager.Instance.PlayerObject.transform.position = place;
+                    GameObjectHelper.AlignControllerToGround(cc);
+                }
+                else
+                {
+                    GameManager.Instance.PlayerObject.transform.position = approachPos;
+                }
+
+                // Face the camp clearing.
+                Vector3 look = campWorld - GameManager.Instance.PlayerObject.transform.position;
+                look.y = 0f;
+                if (look.sqrMagnitude > 0.01f)
+                {
+                    PlayerMouseLook mouseLook = GameManager.Instance.PlayerMouseLook;
+                    if (mouseLook != null)
+                        mouseLook.SetHorizontalFacing(look.normalized);
+                }
+
+                pendingApproachCampWorld = campWorld;
+                hasPendingApproachCamp = true;
+                // Force a camp maintain poll soon so the clearing appears while still visible from afar.
+                nextCampPoll = Time.unscaledTime + 0.15f;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernContractEncounterController: camp approach failed - " + ex.Message);
+            }
         }
 
         void OnTransitionInterior(PlayerEnterExit.TransitionEventArgs args)
@@ -411,19 +523,43 @@ namespace DaggerfallWorkshop.Game
             ModernContractState camp = FindNearestActiveCampContract();
             if (camp == null)
             {
-                DespawnCamp();
+                // Tolerate a couple of empty polls while GPS settles; don't flicker despawn.
+                if (campSpawned)
+                {
+                    campResolveFailStreak++;
+                    if (campResolveFailStreak >= CampResolveFailTolerance)
+                        DespawnCamp();
+                }
                 return;
             }
 
             Vector3 campWorld;
             if (!TryResolveCampWorldPosition(camp, out campWorld))
             {
+                if (campSpawned && activeCampContractId == camp.ContractId)
+                {
+                    // Keep using the spawned authority position through transient GPS glitches.
+                    campResolveFailStreak++;
+                    if (campResolveFailStreak >= CampResolveFailTolerance)
+                        DespawnCamp();
+                    return;
+                }
                 DespawnCamp();
                 return;
             }
+            campResolveFailStreak = 0;
 
             Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
-            float dist = HorizontalDistance(playerPos, campWorld);
+            // Once spawned, leave-distance uses the live camp root (survives FloatingOrigin rebases).
+            Vector3 leaveOrigin = campWorld;
+            if (campSpawned && activeCampContractId == camp.ContractId)
+            {
+                if (activeCampRoot != null)
+                    leaveOrigin = activeCampRoot.transform.position;
+                else
+                    leaveOrigin = activeCampWorldPos;
+            }
+            float dist = HorizontalDistance(playerPos, leaveOrigin);
 
             if (campSpawned && activeCampContractId == camp.ContractId)
             {
@@ -500,7 +636,7 @@ namespace DaggerfallWorkshop.Game
             return null;
         }
 
-        static bool TryResolveCampWorldPosition(ModernContractState camp, out Vector3 worldPos)
+        bool TryResolveCampWorldPosition(ModernContractState camp, out Vector3 worldPos)
         {
             worldPos = Vector3.zero;
             if (camp == null || camp.TargetMapPixelX < 0 || camp.TargetMapPixelY < 0)
@@ -509,13 +645,30 @@ namespace DaggerfallWorkshop.Game
                 || GameManager.Instance.PlayerGPS == null)
                 return false;
 
-            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            // Sticky approach landing: camp stays put after we offset the player ~50m out.
+            if (hasPendingApproachCamp && !campSpawned)
+            {
+                DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                if (camp.TargetMapPixelX == playerPixel.X && camp.TargetMapPixelY == playerPixel.Y)
+                {
+                    worldPos = pendingApproachCampWorld;
+                    return true;
+                }
+            }
+
+            if (campSpawned && activeCampContractId == camp.ContractId && activeCampRoot != null)
+            {
+                worldPos = activeCampRoot.transform.position;
+                return true;
+            }
+
+            DFPosition px = GameManager.Instance.PlayerGPS.CurrentMapPixel;
             Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
 
             // Approximate: offset from player by map-pixel delta, then apply stored world offsets.
             // When in the same pixel, use player terrain as base + deterministic offset.
-            float east = (camp.TargetMapPixelX - playerPixel.X) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
-            float north = (playerPixel.Y - camp.TargetMapPixelY) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float east = (camp.TargetMapPixelX - px.X) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float north = (px.Y - camp.TargetMapPixelY) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
             worldPos = playerPos + new Vector3(east + camp.TargetWorldOffsetX, 0f, north + camp.TargetWorldOffsetZ);
 
             // Snap Y to terrain when possible.
@@ -535,8 +688,13 @@ namespace DaggerfallWorkshop.Game
             if (contract == null)
                 return;
 
-            Vector3 firePos;
-            if (!TryFindFlatCampGround(approximateWorld, contract, out firePos))
+            Vector3 firePos = approximateWorld;
+            if (hasPendingApproachCamp)
+            {
+                firePos = pendingApproachCampWorld;
+                hasPendingApproachCamp = false;
+            }
+            else if (!TryFindFlatCampGround(approximateWorld, contract, out firePos))
             {
                 // Last resort: still refuse water — search a wider dry ring around the approx.
                 if (!TryFindDryGroundNear(approximateWorld, 48f, 28, out firePos))
@@ -544,10 +702,22 @@ namespace DaggerfallWorkshop.Game
             }
 
             activeCampRoot = new GameObject("ModernContractCamp_" + (contract.ContractId ?? "x"));
+            // Parent under StreamingTarget so FloatingOrigin shifts move camp props with terrain/foes
+            // (orphan scene-root props flicker/disappear when the origin rebases).
+            Transform streamParent = null;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.StreamingTarget != null)
+                    streamParent = GameManager.Instance.StreamingTarget.transform;
+            }
+            catch { /* streaming target mid-transition */ }
+            if (streamParent != null)
+                activeCampRoot.transform.SetParent(streamParent, true);
             activeCampRoot.transform.position = firePos;
             activeCampContractId = contract.ContractId ?? string.Empty;
             activeCampWorldPos = firePos;
             campSpawned = true;
+            campResolveFailStreak = 0;
 
             SpawnCampProps(contract, firePos);
 
@@ -592,13 +762,17 @@ namespace DaggerfallWorkshop.Game
             lightGo.transform.position = firePos + Vector3.up * 1.15f;
             campfireLight = lightGo.AddComponent<Light>();
             campfireLight.type = LightType.Point;
-            campfireLight.range = 12f;
-            campfireLight.intensity = 0.9f;
+            // Long range so the blaze reads from the ~50m stealth approach distance.
+            campfireLight.range = 48f;
+            campfireLight.intensity = 1.15f;
             campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
             campLightPhase = HashPick(contract.ContractId, 9) * 0.17f;
 
-            // Native clutter ring (archive 200 crates/barrels/sacks).
-            int clutterCount = 6 + (HashPick(contract.ContractId, 5) % 4); // 6-9
+            bool beastLair = IsBeastLairTheme(contract.TargetFoeTheme);
+            // Native clutter ring (archive 200 crates/barrels/sacks) — denser for human camps.
+            int clutterCount = beastLair
+                ? (3 + (HashPick(contract.ContractId, 5) % 3))   // 3-5 (sparse loot scraps)
+                : (8 + (HashPick(contract.ContractId, 5) % 4));  // 8-11 (wagon-camp clutter)
             for (int i = 0; i < clutterCount; i++)
             {
                 float angle = (i * (360f / clutterCount) + HashPick(contract.ContractId, 17) * 7f) * Mathf.Deg2Rad;
@@ -613,20 +787,25 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Nature rocks / shrubs as a living camp edge (climate nature archive when available).
+            // Beast lairs lean heavier on rocks/brush so the clearing reads as a den from afar.
             int natureArchive = ResolveNatureArchiveNearPlayer();
             if (natureArchive > 0)
             {
-                int natureCount = 3 + (HashPick(contract.ContractId, 11) % 3); // 3-5
+                int natureCount = beastLair
+                    ? (6 + (HashPick(contract.ContractId, 11) % 4))  // 6-9
+                    : (3 + (HashPick(contract.ContractId, 11) % 3)); // 3-5
                 for (int i = 0; i < natureCount; i++)
                 {
-                    float angle = (55f + i * 70f + HashPick(contract.ContractId, 33) * 5f) * Mathf.Deg2Rad;
+                    float angle = (55f + i * (beastLair ? 42f : 70f) + HashPick(contract.ContractId, 33) * 5f) * Mathf.Deg2Rad;
                     float radius = 5.5f + (HashPick(contract.ContractId, 50 + i) % 25) * 0.1f;
                     Vector3 approx = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
                     Vector3 propPos;
                     if (!TryFindDryGroundNear(approx, 8f, 8, out propPos))
                         continue;
 
-                    bool rock = (HashPick(contract.ContractId, 60 + i) % 2) == 0;
+                    bool rock = beastLair
+                        ? (HashPick(contract.ContractId, 60 + i) % 3) != 0  // mostly rocks
+                        : (HashPick(contract.ContractId, 60 + i) % 2) == 0;
                     int[] pool = rock ? NatureRockRecords : NatureShrubRecords;
                     int rec = pool[HashPick(contract.ContractId, 70 + i) % pool.Length];
                     TrySpawnGroundedBillboard(natureArchive, rec, propPos, activeCampRoot.transform);
@@ -675,6 +854,8 @@ namespace DaggerfallWorkshop.Game
                     billboard.AlignToBase();
                 else
                     SnapBillboardToGround(go);
+                // Inflate renderer bounds so slight camera pans never frustum-cull the prop.
+                ExpandRendererBounds(go, 2.5f);
                 return true;
             }
             catch (System.Exception ex)
@@ -683,6 +864,32 @@ namespace DaggerfallWorkshop.Game
                     + " failed - " + ex.Message);
                 return false;
             }
+        }
+
+        static void ExpandRendererBounds(GameObject go, float pad)
+        {
+            if (go == null || pad <= 0f)
+                return;
+            MeshFilter[] filters = go.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                MeshFilter mf = filters[i];
+                if (mf == null || mf.sharedMesh == null)
+                    continue;
+                // Copy mesh so we don't mutate shared archive assets.
+                Mesh mesh = Object.Instantiate(mf.sharedMesh);
+                Bounds b = mesh.bounds;
+                b.Expand(pad);
+                mesh.bounds = b;
+                mf.sharedMesh = mesh;
+            }
+        }
+
+        static bool IsBeastLairTheme(string theme)
+        {
+            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
+            return t.Contains("beast") || t.Contains("creature") || t.Contains("wildlife")
+                || t.Contains("lair");
         }
 
         bool TryFindFlatCampGround(Vector3 approx, ModernContractState contract, out Vector3 result)
@@ -804,6 +1011,7 @@ namespace DaggerfallWorkshop.Game
             activeCampContractId = string.Empty;
             activeCampWorldPos = Vector3.zero;
             campSpawned = false;
+            campResolveFailStreak = 0;
         }
 
         #endregion

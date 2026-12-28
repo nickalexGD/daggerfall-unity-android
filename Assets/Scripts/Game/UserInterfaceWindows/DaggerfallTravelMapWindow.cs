@@ -171,7 +171,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         // Full-width opaque controller legend in the ParentPanel bottom letterbox (PR #62 style)
         static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
-        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 1f);
         static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
         Panel controllerLegendBar;
         Panel controllerLegendAccent;
@@ -194,13 +194,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel modernHomesSwatch;
         Panel modernTemplesSwatch;
         Panel modernDungeonsSwatch;
-        static readonly Color FilterBarBg = new Color(0.07f, 0.08f, 0.11f, 0.92f);
+        // Fully opaque slate bottom legend bar (playtest: no see-through map bleed).
+        static readonly Color FilterBarBg = new Color(0.07f, 0.08f, 0.11f, 1f);
+        static readonly Color FilterBarTopGold = new Color(0.85f, 0.68f, 0.25f, 1f);
+        Panel modernFilterBarTopAccent;
         static readonly Color SwatchTowns = new Color(227f / 255f, 180f / 255f, 144f / 255f, 1f);
         static readonly Color SwatchHomes = new Color(168f / 255f, 118f / 255f, 148f / 255f, 1f);
         static readonly Color SwatchTemples = new Color(120f / 255f, 168f / 255f, 230f / 255f, 1f);
         static readonly Color SwatchDungeons = new Color(215f / 255f, 119f / 255f, 39f / 255f, 1f);
-        static readonly Color ChipLabelOn = new Color(0.92f, 0.90f, 0.82f, 1f);
-        static readonly Color ChipLabelOff = new Color(0.55f, 0.52f, 0.45f, 0.75f);
+        static readonly Color ChipLabelOn = new Color(0.96f, 0.94f, 0.88f, 1f);
+        static readonly Color ChipLabelOff = new Color(0.55f, 0.52f, 0.45f, 0.85f);
+        const float FilterChipTextScale = 0.78f;
+        const float FilterActionTextScale = 0.78f;
         // Precision gamepad reticle: compact open-center ticks (ivory idle / gold when snapped).
         Panel gamepadReticle;
         Panel reticleArmN;
@@ -551,11 +556,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (IsSetup)
             {
-                StartIdentify();
-                UpdateIdentifyTextureForPlayerRegion();
-                CloseRegionPanel();
+                // Default straight into the player's local region map (not zoomed-out Iliac Bay).
+                // Player can still B-back / zoom out to the continent overworld.
+                int playerRegion = GetPlayerRegion();
+                if (playerRegion >= 0)
+                {
+                    OpenRegionPanel(playerRegion);
+                    FocusOnPlayer();
+                }
+                else
+                {
+                    StartIdentify();
+                    UpdateIdentifyTextureForPlayerRegion();
+                    CloseRegionPanel();
+                }
             }
-
         }
 
         public override void OnPop()
@@ -912,48 +927,76 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void SetupModernFilterBar()
         {
+            // Full-width opaque slate bar; gold divider on the TOP edge (separates map from legend).
             modernFilterBar = DaggerfallUI.AddPanel(new Rect(0, 174, 320, 26), NativePanel);
             modernFilterBar.BackgroundColor = FilterBarBg;
-            modernFilterBar.Outline.Enabled = true;
-            modernFilterBar.Outline.Color = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.28f);
+            modernFilterBar.Outline.Enabled = false;
 
-            // Left/center: color-swatch legend chips (also filter toggles).
-            modernTownsChip = MakeFilterChip(modernFilterBar, 2f, 46f, "Towns", SwatchTowns, out modernTownsSwatch);
+            modernFilterBarTopAccent = DaggerfallUI.AddPanel(new Rect(0, 0, 320, 2), modernFilterBar);
+            modernFilterBarTopAccent.BackgroundColor = FilterBarTopGold;
+
+            // Balanced chips across the bar with readable TextScale and swatch-left / label-right layout.
+            const float chipY = 5f;
+            const float chipH = 18f;
+            const float gap = 2f;
+            const float leftPad = 3f;
+            const float findW = 34f;
+            const float closeW = 34f;
+            float closeX = 320f - 3f - closeW;
+            float findX = closeX - gap - findW;
+            float chipsRight = findX - gap;
+            float chipsWidth = chipsRight - leftPad;
+            float chipW = (chipsWidth - gap * 3f) / 4f;
+
+            modernTownsChip = MakeFilterChip(modernFilterBar, leftPad, chipY, chipW, chipH, "Towns", SwatchTowns, out modernTownsSwatch);
             modernTownsChip.OnMouseClick += (s, p) => ToggleModernFilter("townsFilterButton");
-            modernHomesChip = MakeFilterChip(modernFilterBar, 50f, 46f, "Homes", SwatchHomes, out modernHomesSwatch);
+            modernHomesChip = MakeFilterChip(modernFilterBar, leftPad + (chipW + gap), chipY, chipW, chipH, "Homes", SwatchHomes, out modernHomesSwatch);
             modernHomesChip.OnMouseClick += (s, p) => ToggleModernFilter("homesFilterButton");
-            modernTemplesChip = MakeFilterChip(modernFilterBar, 98f, 52f, "Temples", SwatchTemples, out modernTemplesSwatch);
+            modernTemplesChip = MakeFilterChip(modernFilterBar, leftPad + 2f * (chipW + gap), chipY, chipW, chipH, "Temples", SwatchTemples, out modernTemplesSwatch);
             modernTemplesChip.OnMouseClick += (s, p) => ToggleModernFilter("templesFilterButton");
-            modernDungeonsChip = MakeFilterChip(modernFilterBar, 152f, 56f, "Dungeons", SwatchDungeons, out modernDungeonsSwatch);
+            modernDungeonsChip = MakeFilterChip(modernFilterBar, leftPad + 3f * (chipW + gap), chipY, chipW, chipH, "Dungeons", SwatchDungeons, out modernDungeonsSwatch);
             modernDungeonsChip.OnMouseClick += (s, p) => ToggleModernFilter("dungeonsFilterButton");
 
-            // Right: Find / Close — touch only (controller uses R3 Focus / B in letterbox bar).
-            modernFindPill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(262, 5, 26, 16), "Find", 0.52f);
+            // Right: Find / Close — touch only (controller uses Y Find / B in letterbox bar).
+            modernFindPill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(findX, chipY, findW, chipH), "Find", FilterActionTextScale);
+            modernFindPill.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            modernFindPill.Label.VerticalAlignment = VerticalAlignment.Middle;
             modernFindPill.OnMouseClick += FindlocationButtonClickHandler;
-            modernClosePill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(291, 5, 26, 16), "Close", 0.52f);
-            modernClosePill.BackgroundColor = new Color(0.22f, 0.1f, 0.1f, 0.95f);
+            modernClosePill = ModernMenuStyle.MakeCompactButton(modernFilterBar, new Rect(closeX, chipY, closeW, chipH), "Close", FilterActionTextScale);
+            modernClosePill.BackgroundColor = new Color(0.22f, 0.1f, 0.1f, 1f);
+            modernClosePill.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            modernClosePill.Label.VerticalAlignment = VerticalAlignment.Middle;
             modernClosePill.OnMouseClick += ExitButtonClickHandler;
 
             RefreshModernFilterBar();
         }
 
-        static Button MakeFilterChip(Panel parent, float x, float width, string label, Color swatchColor, out Panel swatch)
+        static Button MakeFilterChip(Panel parent, float x, float y, float width, float height, string label, Color swatchColor, out Panel swatch)
         {
-            Button chip = DaggerfallUI.AddButton(new Rect(x, 4, width, 18), parent);
-            chip.BackgroundColor = new Color(0.12f, 0.13f, 0.17f, 0.9f);
+            Button chip = DaggerfallUI.AddButton(new Rect(x, y, width, height), parent);
+            chip.BackgroundColor = new Color(0.12f, 0.13f, 0.17f, 1f);
             chip.Outline.Enabled = true;
-            chip.Outline.Color = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.3f);
-            chip.Label.Text = label;
-            chip.Label.TextColor = ChipLabelOn;
-            chip.Label.ShadowColor = Color.clear;
-            chip.Label.TextScale = 0.50f;
-            chip.Label.Position = new Vector2(11f, 0f);
-            chip.Label.HorizontalAlignment = HorizontalAlignment.Left;
+            chip.Outline.Color = new Color(180f / 255f, 170f / 255f, 145f / 255f, 0.35f);
 
-            swatch = DaggerfallUI.AddPanel(new Rect(3, 5, 7, 8), chip);
+            const float swatchSize = 8f;
+            const float swatchLeft = 4f;
+            const float gapAfterSwatch = 3f;
+            float swatchY = (height - swatchSize) * 0.5f;
+            swatch = DaggerfallUI.AddPanel(new Rect(swatchLeft, swatchY, swatchSize, swatchSize), chip);
             swatch.BackgroundColor = swatchColor;
             swatch.Outline.Enabled = true;
             swatch.Outline.Color = new Color(0f, 0f, 0f, 0.45f);
+
+            // Explicit label to the RIGHT of the swatch — never snap onto x=0 / center over the swatch.
+            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
+            chip.Label.Text = label;
+            chip.Label.TextColor = ChipLabelOn;
+            chip.Label.ShadowColor = Color.clear;
+            chip.Label.ShadowPosition = Vector2.zero;
+            chip.Label.TextScale = FilterChipTextScale;
+            chip.Label.HorizontalAlignment = HorizontalAlignment.None;
+            chip.Label.VerticalAlignment = VerticalAlignment.None;
+            chip.Label.Position = new Vector2(labelX, (height - 8f * FilterChipTextScale) * 0.5f);
             return chip;
         }
 
@@ -993,9 +1036,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (chip == null)
                 return;
             chip.Label.TextColor = active ? ChipLabelOn : ChipLabelOff;
+            chip.Label.TextScale = FilterChipTextScale;
+            chip.Label.HorizontalAlignment = HorizontalAlignment.None;
+            chip.Label.VerticalAlignment = VerticalAlignment.None;
+            const float swatchSize = 8f;
+            const float swatchLeft = 4f;
+            const float gapAfterSwatch = 3f;
+            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
+            chip.Label.Position = new Vector2(labelX, (chip.Size.y - 8f * FilterChipTextScale) * 0.5f);
             chip.BackgroundColor = active
-                ? new Color(0.12f, 0.13f, 0.17f, 0.9f)
-                : new Color(0.08f, 0.08f, 0.1f, 0.7f);
+                ? new Color(0.12f, 0.13f, 0.17f, 1f)
+                : new Color(0.08f, 0.08f, 0.1f, 1f);
             if (swatch != null)
             {
                 Color c = onColor;
@@ -1298,26 +1349,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// Effective zoomPosition range where ZoomMapTextures crop still moves.
-        /// Clamping stick pan to this range prevents the invisible perimeter hug at min zoom.
+        /// Effective zoomPosition range matching <see cref="ComputeZoomCrop"/> half-crop math.
+        /// Clamping stick pan here prevents the invisible perimeter hug at min zoom.
         /// </summary>
-        static void GetZoomPanLimits(float z, int width, int height, out float minX, out float maxX, out float minY, out float maxY)
+        void GetZoomPanLimits(float z, int width, int height, out float minX, out float maxX, out float minY, out float maxY)
         {
             z = Mathf.Max(1.25f, z);
-            int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
-            int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
-            int cropW = Mathf.Max(1, (int)(width / z));
-            int cropH = Mathf.Max(1, (int)(height / z));
+            float cropW = Mathf.Max(1f, width / z);
+            float cropH = Mathf.Max(1f, height / z);
+            float halfW = cropW * 0.5f;
+            float halfH = cropH * 0.5f;
 
-            // startX = zoomPosition.x - zoomWidth, clamped to [0, width - cropW]
-            minX = zoomWidth;
-            maxX = width - cropW + zoomWidth;
+            // startX = zoomPosition.x - cropW/2, clamped to [0, width - cropW]
+            minX = halfW;
+            maxX = width - halfW;
             if (maxX < minX)
                 minX = maxX = width * 0.5f;
 
-            // startY = height - zoomPosition.y - zoomHeight + regionPanelOffset, clamped to [0, height - cropH]
-            float yAtStart0 = height - zoomHeight + regionPanelOffset;
-            float yAtStartMax = cropH - zoomHeight + regionPanelOffset;
+            // startY = (height - zoomPosition.y + regionPanelOffset) - cropH/2
+            // ⇒ zoomPosition.y = height + regionPanelOffset - startY - cropH/2
+            float yAtStart0 = height + regionPanelOffset - halfH;
+            float yAtStartMax = height + regionPanelOffset - (height - cropH) - halfH;
             minY = Mathf.Min(yAtStart0, yAtStartMax);
             maxY = Mathf.Max(yAtStart0, yAtStartMax);
             if (maxY < minY)
@@ -1414,10 +1466,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int height = (int)regionTextureOverlayPanelRect.height;
 
             // Thin open-center ticks + 1px dark outline. Gold when a destination is selected.
+            // Scale arm/gap by 1/zoom so Focus-on-Me flash stays compact when zoomed in
+            // (identify overlay is cropped with the map — unscaled ticks look huge).
             bool gold = locationSelected || campPixelSelected || FindingLocation;
             Color32 fill = gold ? IdentifyReticleGold : IdentifyReticleIvory;
-            const int arm = 4;
-            const int gap = 2;
+            float zoomScale = (zoom && smoothZoomFactor > 1.01f) ? smoothZoomFactor : 1f;
+            int arm = Mathf.Max(2, Mathf.RoundToInt(4f / zoomScale));
+            int gap = Mathf.Max(1, Mathf.RoundToInt(2f / zoomScale));
             int cx = scaledX;
             int cy = scaledY - regionPanelOffset;
 
@@ -1869,7 +1924,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool showYou = false;
             bool showContract = false;
 
-            if (RegionSelected && !ModernWorldMapSidebar.IsExpanded)
+            // Keep You + destination markers visible even while the sidebar is expanded
+            // so LB/RB selection can show where the target sits relative to the player.
+            if (RegionSelected)
             {
                 int playerRegion = GetPlayerRegion();
                 if (playerRegion == selectedRegion)
@@ -1917,11 +1974,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         if (TryMapPixelToPanel(targetPixel, selectedRegion, out cPos))
                         {
                             showContract = true;
-                            // Open camps get a larger gold diamond so they read clearly vs dungeon dots.
-                            float cSize = isCampMarker ? 9f : 6f;
+                            // Compact gold diamond — never huge when zoomed (panel-space size).
+                            float cSize = isCampMarker ? 7f : 6f;
                             if (isCampMarker)
                             {
-                                float pulse = 0.9f + 0.1f * Mathf.Sin(Time.unscaledTime * 3.5f);
+                                float pulse = 0.92f + 0.08f * Mathf.Sin(Time.unscaledTime * 3.5f);
                                 cSize *= pulse;
                             }
                             contractMarkerDiamond.Size = new Vector2(cSize, cSize);
@@ -1933,30 +1990,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             {
                                 if (drawFromPin && showTurnInMarker)
                                 {
-                                    // ASCII-only turn-in legend (no Unicode arrows / ellipses).
+                                    // ASCII-only turn-in legend — full town name, no ellipsis truncation.
                                     string town = cachedTravelContractLocation;
-                                    nextLabel = town.Length <= 12 ? ("Turn in " + town) : ("Turn in");
+                                    nextLabel = string.IsNullOrEmpty(town) ? "Turn in" : ("Turn in " + town);
                                 }
                                 else if (isCampMarker)
                                 {
-                                    // ASCII hover for open wilderness camps (no Unicode / ellipsis).
+                                    // Full Open Camp title — never truncate with ellipses.
                                     string title = drawFromFocusCamp
                                         ? focusCampLabel
                                         : (!string.IsNullOrEmpty(cachedTravelContractTitle)
                                             ? cachedTravelContractTitle
                                             : cachedTravelContractLocation);
-                                    if (!string.IsNullOrEmpty(title) && title.Length > 18)
-                                        title = title.Substring(0, 18);
-                                    nextLabel = "Open Camp: " + title;
+                                    nextLabel = string.IsNullOrEmpty(title) ? "Open Camp" : ("Open Camp: " + title);
                                 }
                                 else
                                 {
-                                    string name = cachedTravelContractLocation;
-                                    if (name.Length > 14)
-                                        name = name.Substring(0, 14);
-                                    nextLabel = name;
+                                    nextLabel = cachedTravelContractLocation ?? string.Empty;
                                 }
-                                contractMarkerLabel.Position = new Vector2(cPos.x - 10f, cPos.y + cSize * 0.55f + 1f);
+                                // Offset label away from the You marker so they never overlap.
+                                Vector2 labelPos = PlaceMarkerLabelAwayFromYou(cPos, cSize, nextLabel);
+                                contractMarkerLabel.Position = labelPos;
                             }
                             if (!string.Equals(lastContractMarkerText, nextLabel, StringComparison.Ordinal))
                             {
@@ -2215,8 +2269,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!show)
                 return;
 
+            // Full name — never truncate with ellipses. Anchor near reticle, offset away from You.
             reticleHoverLabel.Text = locationName;
-            reticleHoverLabel.Position = new Vector2(0f, 2f);
+            reticleHoverLabel.HorizontalAlignment = HorizontalAlignment.None;
+            Vector2 tip = PlaceMarkerLabelAwayFromYou(lastMousePos, 8f, locationName);
+            // Prefer above the reticle when near the bottom chrome.
+            if (lastMousePos.y > 150f)
+                tip.y = Mathf.Max(2f, lastMousePos.y - 14f);
+            reticleHoverLabel.Position = tip;
+        }
+
+        /// <summary>
+        /// Place a marker tooltip so it does not sit on top of the You diamond/label.
+        /// Prefers below the marker; flips above or sideways when that would collide with You.
+        /// </summary>
+        Vector2 PlaceMarkerLabelAwayFromYou(Vector2 markerPanelPos, float markerSize, string labelText)
+        {
+            float approxW = string.IsNullOrEmpty(labelText) ? 40f : Mathf.Min(160f, labelText.Length * 4.2f);
+            float labelX = markerPanelPos.x - Mathf.Min(10f, approxW * 0.25f);
+            float labelY = markerPanelPos.y + markerSize * 0.55f + 1f;
+
+            if (youMarkerDiamond != null && youMarkerDiamond.Enabled)
+            {
+                Vector2 youCenter = youMarkerDiamond.Position + youMarkerDiamond.Size * 0.5f;
+                float youLabelY = youMarkerLabel != null && youMarkerLabel.Enabled
+                    ? youMarkerLabel.Position.y
+                    : youCenter.y + 6f;
+                // If the default below-label would overlap You, flip above the marker.
+                bool overlapsYou = Mathf.Abs(markerPanelPos.x - youCenter.x) < 36f
+                    && labelY < youLabelY + 12f
+                    && labelY + 10f > youCenter.y - 8f;
+                if (overlapsYou)
+                {
+                    labelY = markerPanelPos.y - markerSize * 0.55f - 10f;
+                    // Still overlapping horizontally — nudge sideways away from You.
+                    if (markerPanelPos.x >= youCenter.x)
+                        labelX = markerPanelPos.x + markerSize * 0.5f + 2f;
+                    else
+                        labelX = markerPanelPos.x - approxW - 2f;
+                }
+            }
+
+            // Keep inside the native map panel (leave room above the opaque filter bar at y=174).
+            labelX = Mathf.Clamp(labelX, 2f, 320f - Mathf.Max(24f, approxW));
+            labelY = Mathf.Clamp(labelY, 2f, 168f);
+            return new Vector2(labelX, labelY);
         }
 
         string GetLocationNameForSummary(ContentReader.MapSummary summary)
@@ -2368,7 +2465,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float barY = nativeR.yMax - parentR.yMin;
             float barH = letterboxBelow;
             float sx = Mathf.Max(1f, nativeScale.x);
-            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            // Thin gold divider along the TOP edge of the opaque letterbox legend.
+            const float accentH = 2f;
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = ControllerLegendBg;

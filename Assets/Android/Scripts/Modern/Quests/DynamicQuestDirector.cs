@@ -2465,11 +2465,16 @@ namespace DaggerfallWorkshop.Game
 
         #region Contracts
 
-        const double BoardRefreshIntervalSeconds = 3 * 86400.0; // 3 in-game days
+        const int BoardTargetPostings = 3;
+        const double BoardPostingMinDays = 2.0;
+        const double BoardPostingMaxDays = 5.0;
 
         void MaybeRefreshContractBoard()
         {
-            // Pass 2: contracts are posted only via the town-gated Local Board in Quest Journal.
+            // Poll / time-advance: purge expired unaccepted postings and top up the current town board.
+            if (!TryGetCurrentTownScope(out string town, out string region, out int mapId))
+                return;
+            RefreshBoardContractsForTown(town, region, mapId, force: false);
         }
 
         public void RefreshTavernContracts()
@@ -2481,7 +2486,8 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Ensures up to three open (unaccepted) notices exist for a town board.
-        /// Refreshes at most every 3 in-game days unless forced; never touches accepted contracts.
+        /// Purges unaccepted postings whose in-game board expiry has passed, then tops up
+        /// with fresh random templates. Never touches accepted contracts.
         /// </summary>
         public void RefreshBoardContractsForTown(string townName, string regionName, int mapId, bool force = false)
         {
@@ -2489,31 +2495,41 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             double now = GetWorldSeconds();
-            bool skippedFreshUpsert = false;
-            if (!force)
-            {
-                double last = ModernQuestStateStore.Instance.GetBoardLastRefreshSeconds(mapId);
-                int open = CountOpenPostedForTown(mapId);
-                if (open >= 3 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
-                    skippedFreshUpsert = true;
-                else if (open > 0 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
-                    skippedFreshUpsert = true;
-            }
+            bool purged = PurgeExpiredUnacceptedPostingsForTown(mapId, now);
+            int open = CountOpenPostedForTown(mapId);
+            int needed = BoardTargetPostings - open;
 
-            if (!skippedFreshUpsert)
-            {
-                UpsertFreshContractsForScope(townName, regionName, mapId, 3);
-                if (now > 0)
-                {
-                    ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
-                    ModernQuestStateStore.Instance.Save();
-                }
-            }
-            else
+            // Always refill missing slots (expiry / accept / complete). Full rebuild only when forced
+            // or the board is empty after a long stale interval.
+            bool fullRebuild = force && open == 0;
+            if (!fullRebuild && needed <= 0 && !purged)
             {
                 // Older saves / prior board posts may lack TargetLocationName — backfill in place.
                 BackfillMissingContractTargetsForTown(mapId);
+                return;
             }
+
+            if (fullRebuild)
+                UpsertFreshContractsForScope(townName, regionName, mapId, BoardTargetPostings);
+            else if (needed > 0)
+                TopUpBoardContractsForScope(townName, regionName, mapId, needed);
+
+            if (now > 0)
+            {
+                ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                ModernQuestStateStore.Instance.Save();
+            }
+        }
+
+        /// <summary>
+        /// Removes unaccepted board postings whose board-expiry clock has elapsed.
+        /// Accepted contracts keep their own 7-day completion deadline and are never purged here.
+        /// </summary>
+        bool PurgeExpiredUnacceptedPostingsForTown(int mapId, double nowSeconds)
+        {
+            if (ModernQuestStateStore.Instance == null || nowSeconds <= 0 || mapId <= 0)
+                return false;
+            return ModernQuestStateStore.Instance.RemoveExpiredUnacceptedForTown(mapId, nowSeconds) > 0;
         }
 
         void BackfillMissingContractTargetsForTown(int mapId)
@@ -2562,91 +2578,102 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null || count <= 0)
                 return;
 
+            var list = BuildRandomBoardContracts(townName, regionName, mapId, count, null);
+            ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        /// <summary>
+        /// Appends fresh random postings until the board reaches its target open count.
+        /// Skips templates already shown on this town's board (by title).
+        /// </summary>
+        void TopUpBoardContractsForScope(string townName, string regionName, int mapId, int count)
+        {
+            if (ModernQuestStateStore.Instance == null || count <= 0)
+                return;
+
+            var usedTitles = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            var existing = ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId);
+            for (int i = 0; i < existing.Count; i++)
+            {
+                ModernContractState c = existing[i];
+                if (c == null)
+                    continue;
+                if (!string.IsNullOrEmpty(c.Title))
+                    usedTitles.Add(c.Title);
+                if (!string.IsNullOrEmpty(c.TargetLocationName))
+                    usedTargets.Add(c.TargetLocationName);
+                if (c.VenueKind == ContractVenueKind.TownHideout && c.TargetBuildingKey != 0)
+                    usedTargets.Add("hideout:" + c.TargetBuildingKey);
+                if (c.VenueKind == ContractVenueKind.WildernessCamp
+                    && c.TargetMapPixelX >= 0 && c.TargetMapPixelY >= 0)
+                    usedTargets.Add("camp:" + c.TargetMapPixelX + "," + c.TargetMapPixelY);
+            }
+
+            var list = BuildRandomBoardContracts(townName, regionName, mapId, count, usedTitles, usedTargets);
+            if (list.Count > 0)
+                ModernQuestStateStore.Instance.AppendContractsForTown(mapId, list);
+        }
+
+        /// <summary>
+        /// Picks <paramref name="count"/> contracts completely at random from the 15-template pool
+        /// (no forced venue split). Each template keeps its own PreferredVenue.
+        /// Never duplicates the same template title on one board.
+        /// </summary>
+        List<ModernContractState> BuildRandomBoardContracts(
+            string townName,
+            string regionName,
+            int mapId,
+            int count,
+            HashSet<string> excludeTitles,
+            HashSet<string> seedUsedTargets = null)
+        {
+            var list = new List<ModernContractState>(Mathf.Max(0, count));
+            if (count <= 0)
+                return list;
+
             string region = string.IsNullOrEmpty(regionName) ? "the Bay" : regionName;
             var pool = BuildContractPool(region);
-            var list = new List<ModernContractState>(count);
             var used = new HashSet<int>();
-            // Prefer distinct target sites across the same board refresh.
-            var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-            // Guarantee venue variety: pick templates whose PreferredVenue matches the desired mix.
-            ContractVenueKind[] desiredVenues = BuildDesiredVenueMix(count);
+            var usedTargets = seedUsedTargets
+                ?? new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+
+            // Pre-mark excluded titles so top-ups never reshuffle the same story onto the board.
+            if (excludeTitles != null)
+            {
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    if (excludeTitles.Contains(pool[i].Title))
+                        used.Add(i);
+                }
+            }
+
             for (int n = 0; n < count && used.Count < pool.Count; n++)
             {
-                ContractVenueKind want = desiredVenues[n % desiredVenues.Length];
-                int idx = PickTemplateIndexForVenue(pool, used, want);
-                if (idx < 0)
+                int idx = Random.Range(0, pool.Count);
+                int guard = 0;
+                while (used.Contains(idx) && guard++ < 48)
+                    idx = Random.Range(0, pool.Count);
+                if (used.Contains(idx))
                     break;
                 used.Add(idx);
+
                 ContractTemplate t = pool[idx];
                 ModernContractState contract = MakeContract(t, townName, regionName, mapId);
-                // Honor the template's natural venue — only genuine map fallbacks may rematch later.
-                ContractVenueKind preferred = t.PreferredVenue;
-                AssignContractVenueTarget(contract, preferred, usedTargets);
+                // Honor the template's natural PreferredVenue — no forced 1/1/1 venue split.
+                AssignContractVenueTarget(contract, t.PreferredVenue, usedTargets);
                 list.Add(contract);
             }
 
-            int armored = list.Count > 0 ? Random.Range(0, list.Count) : 0;
             if (UniqueLootManager.Instance != null && list.Count > 0)
             {
+                int armored = Random.Range(0, list.Count);
                 string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
                 if (!string.IsNullOrEmpty(aid))
                     list[armored].ArmorRewardId = aid;
             }
 
-            ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
-        }
-
-        /// <summary>
-        /// Build a shuffled venue mix that prefers one In-Town Hideout, one Open Camp, and one Dungeon
-        /// on a standard 3-post board (repeating the cycle for larger boards).
-        /// </summary>
-        static ContractVenueKind[] BuildDesiredVenueMix(int count)
-        {
-            var cycle = new List<ContractVenueKind>(3)
-            {
-                ContractVenueKind.TownHideout,
-                ContractVenueKind.WildernessCamp,
-                ContractVenueKind.Dungeon,
-            };
-            // Fisher-Yates shuffle so board order varies without breaking the variety guarantee.
-            for (int i = cycle.Count - 1; i > 0; i--)
-            {
-                int j = Random.Range(0, i + 1);
-                ContractVenueKind tmp = cycle[i];
-                cycle[i] = cycle[j];
-                cycle[j] = tmp;
-            }
-
-            var result = new ContractVenueKind[Mathf.Max(1, count)];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = cycle[i % cycle.Count];
-            return result;
-        }
-
-        /// <summary>
-        /// Pick an unused template whose <see cref="ContractTemplate.PreferredVenue"/> matches
-        /// <paramref name="want"/>. Falls back to any unused template only when that venue's pool is exhausted.
-        /// </summary>
-        static int PickTemplateIndexForVenue(List<ContractTemplate> pool, HashSet<int> used, ContractVenueKind want)
-        {
-            if (pool == null || pool.Count == 0)
-                return -1;
-
-            var matching = new List<int>(pool.Count);
-            var any = new List<int>(pool.Count);
-            for (int i = 0; i < pool.Count; i++)
-            {
-                if (used != null && used.Contains(i))
-                    continue;
-                any.Add(i);
-                if (pool[i].PreferredVenue == want)
-                    matching.Add(i);
-            }
-
-            List<int> pickFrom = matching.Count > 0 ? matching : any;
-            if (pickFrom.Count == 0)
-                return -1;
-            return pickFrom[Random.Range(0, pickFrom.Count)];
+            return list;
         }
 
         /// <summary>
@@ -4748,7 +4775,12 @@ namespace DaggerfallWorkshop.Game
             }
             catch { /* world clock unavailable */ }
 
-            const double weekSeconds = 7 * 86400.0;
+            // Unaccepted board postings expire on a staggered 2–5 in-game day clock so the
+            // board rotates naturally. Acceptance resets DeadlineGameSeconds to a fresh 7-day
+            // completion window (see ModernQuestStateStore.TryAcceptContract).
+            double boardDays = BoardPostingMinDays
+                + Random.value * (BoardPostingMaxDays - BoardPostingMinDays);
+            double boardExpirySeconds = issued > 0 ? issued + boardDays * 86400.0 : 0;
 
             string title = SanitizeContractTemplateText(SubstituteTownToken(template.Title, townLabel));
             string body = SanitizeContractTemplateText(SubstituteTownToken(template.Body, townLabel));
@@ -4772,7 +4804,7 @@ namespace DaggerfallWorkshop.Game
                 OriginRegion = region ?? string.Empty,
                 OriginMapId = mapId,
                 IssuedAtGameSeconds = issued,
-                DeadlineGameSeconds = issued + weekSeconds,
+                DeadlineGameSeconds = boardExpirySeconds,
                 IssuedAtRealtime = Time.unscaledTime,
                 VenueKind = template.PreferredVenue,
                 TargetBuildingKey = 0,

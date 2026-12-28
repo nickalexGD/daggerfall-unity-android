@@ -448,18 +448,20 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             float line2W = string.IsNullOrEmpty(line2) ? 0f : font.CalculateTextWidth(line2, textScale);
             float textW = Mathf.Max(line1W, line2W);
-            float padX = 3f * Scale.x;
-            float padY = 1.5f * Scale.y;
+            float padX = 4f * Scale.x;
+            float padY = 2.5f * Scale.y;
             float lineH = font.GlyphHeight * textScale.y;
             int lineCount = string.IsNullOrEmpty(line2) ? 1 : 2;
             float labelW = Mathf.Min(maxW, textW + padX * 2f);
             float labelH = lineH * lineCount + padY * 2f + (lineCount > 1 ? 1f * Scale.y : 0f);
             float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
-            // Keep the pill on-screen if it grew wider than the compass.
-            if (labelX + labelW > AScreen.width)
-                labelX = Mathf.Max(0f, AScreen.width - labelW);
-            if (labelX < 0f)
-                labelX = 0f;
+            // Keep the pill inside the right screen margin (compass sits top-right).
+            float rightMargin = 4f * Scale.x;
+            float maxRight = AScreen.width - rightMargin;
+            if (labelX + labelW > maxRight)
+                labelX = Mathf.Max(rightMargin, maxRight - labelW);
+            if (labelX < rightMargin)
+                labelX = rightMargin;
 
             float labelY = isTopAligned
                 ? compassBoxRect.yMax + 2f * Scale.y

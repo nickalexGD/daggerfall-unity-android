@@ -259,6 +259,7 @@ namespace DaggerfallWorkshop.Game
                 focusIndex = (focusIndex + dy + listCount) % listCount;
                 EnsureVisible();
                 RefreshFocus();
+                PanMapToFocused();
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && listCount > 0)
@@ -451,6 +452,7 @@ namespace DaggerfallWorkshop.Game
                     {
                         focusIndex = abs;
                         RefreshFocus();
+                        PanMapToFocused();
                         ActivateFocused();
                     }
                 };
@@ -1133,6 +1135,110 @@ namespace DaggerfallWorkshop.Game
                 if (focusIndex < 0 || focusIndex >= entries.Count)
                     return;
                 TravelTo(entries[focusIndex]);
+            }
+        }
+
+        /// <summary>
+        /// Pan/center the travel map on the focused sidebar destination and highlight it,
+        /// so the player can see where the target sits relative to the You marker.
+        /// </summary>
+        void PanMapToFocused()
+        {
+            if (bound == null)
+                return;
+
+            ModernTravelDestEntry e = null;
+            if (tab == Tab.Dungeons)
+            {
+                if (focusIndex < 0 || focusIndex >= dungeonEntries.Count)
+                    return;
+                DungeonTrackEntry d = dungeonEntries[focusIndex];
+                e = new ModernTravelDestEntry
+                {
+                    RegionName = d.RegionName ?? string.Empty,
+                    LocationName = d.LocationName,
+                    MapId = d.MapId
+                };
+            }
+            else
+            {
+                if (focusIndex < 0 || focusIndex >= entries.Count)
+                    return;
+                e = entries[focusIndex];
+            }
+            if (e == null)
+                return;
+
+            try
+            {
+                if (e.IsCampPixel && e.MapPixelX >= 0 && e.MapPixelY >= 0)
+                {
+                    int regionIndex = -1;
+                    try
+                    {
+                        int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(
+                            e.MapPixelX, e.MapPixelY);
+                        regionIndex = politic - 128;
+                    }
+                    catch { /* politic unavailable */ }
+                    if (regionIndex < 0 && !string.IsNullOrEmpty(e.RegionName))
+                    {
+                        // Fall back to named region lookup.
+                        for (int i = 0; i < DaggerfallUnity.Instance.ContentReader.MapFileReader.RegionCount; i++)
+                        {
+                            if (string.Equals(DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegionName(i),
+                                    e.RegionName, System.StringComparison.OrdinalIgnoreCase))
+                            {
+                                regionIndex = i;
+                                break;
+                            }
+                        }
+                    }
+                    bound.GotoMapPixel(regionIndex, e.RegionName, new DFPosition(e.MapPixelX, e.MapPixelY),
+                        e.LocationName ?? "Open Camp");
+                    return;
+                }
+
+                int mapId = e.MapId;
+                string locName = e.LocationName ?? string.Empty;
+                string regionName = e.RegionName ?? string.Empty;
+                int regionIdx = -1;
+                if (!string.IsNullOrEmpty(regionName))
+                {
+                    for (int i = 0; i < DaggerfallUnity.Instance.ContentReader.MapFileReader.RegionCount; i++)
+                    {
+                        if (string.Equals(DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegionName(i),
+                                regionName, System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            regionIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(locName) && mapId != 0)
+                {
+                    // Resolve name from map id when possible.
+                    DFPosition pixel = MapsFile.GetPixelFromPixelID(mapId & 0x000fffff);
+                    ContentReader.MapSummary summary;
+                    if (DaggerfallUnity.Instance.ContentReader.HasLocation(pixel.X, pixel.Y, out summary))
+                    {
+                        regionIdx = summary.RegionIndex;
+                        try
+                        {
+                            DFLocation loc = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetLocation(
+                                summary.RegionIndex, summary.MapIndex);
+                            locName = loc.Name;
+                            regionName = loc.RegionName;
+                        }
+                        catch { /* location unavailable */ }
+                    }
+                }
+                if (!string.IsNullOrEmpty(locName))
+                    bound.GotoLocation(regionIdx, regionName, mapId, locName);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernWorldMapSidebar.PanMapToFocused failed: " + ex.Message);
             }
         }
 

@@ -656,6 +656,66 @@ namespace DaggerfallWorkshop.Game
             return list;
         }
 
+        /// <summary>
+        /// Removes unaccepted, incomplete board postings for a town that have expired on the in-game clock.
+        /// Never removes accepted contracts (they keep their own completion deadline).
+        /// </summary>
+        public int RemoveExpiredUnacceptedForTown(int mapId, double nowGameSeconds)
+        {
+            if (blob.Contracts == null || mapId <= 0 || nowGameSeconds <= 0)
+                return 0;
+            int before = blob.Contracts.Count;
+            blob.Contracts.RemoveAll(c =>
+                c != null
+                && c.OriginMapId == mapId
+                && c.Active
+                && !c.Completed
+                && !c.Accepted
+                && c.DeadlineGameSeconds > 0
+                && nowGameSeconds >= c.DeadlineGameSeconds);
+            int removed = before - blob.Contracts.Count;
+            if (removed > 0)
+                Save();
+            return removed;
+        }
+
+        /// <summary>
+        /// Append open (unaccepted) notices for a town without clearing existing open postings.
+        /// Skips any incoming id that matches an already-accepted contract.
+        /// </summary>
+        public void AppendContractsForTown(int mapId, List<ModernContractState> fresh)
+        {
+            if (blob.Contracts == null)
+                blob.Contracts = new List<ModernContractState>();
+            if (fresh == null || fresh.Count == 0)
+                return;
+
+            for (int i = 0; i < fresh.Count; i++)
+            {
+                ModernContractState incoming = fresh[i];
+                if (incoming == null)
+                    continue;
+                if (mapId > 0)
+                    incoming.OriginMapId = mapId;
+
+                bool keepAccepted = false;
+                for (int j = 0; j < blob.Contracts.Count; j++)
+                {
+                    ModernContractState existing = blob.Contracts[j];
+                    if (existing == null || !existing.Accepted)
+                        continue;
+                    if (existing.ContractId == incoming.ContractId)
+                    {
+                        keepAccepted = true;
+                        break;
+                    }
+                }
+                if (!keepAccepted)
+                    blob.Contracts.Add(incoming);
+            }
+            Save();
+        }
+
         public double GetBoardLastRefreshSeconds(int mapId)
         {
             if (blob.BoardStamps == null)
