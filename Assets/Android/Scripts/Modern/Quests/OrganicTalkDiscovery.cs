@@ -25,7 +25,8 @@ namespace DaggerfallWorkshop.Game
 
     /// <summary>
     /// Conversation-first organic quest discovery inside vanilla Talk.
-    /// Weaves natural rumor lines into answers, injects follow-up topics, and only
+    /// Weaves natural rumor lines into answers, queues follow-up replies for the
+    /// right-hand conversation pane only (never the left-hand topic list), and only
     /// starts arcs when the player explicitly accepts — never on Talk-open alone.
     /// </summary>
     public static class OrganicTalkDiscovery
@@ -51,6 +52,11 @@ namespace DaggerfallWorkshop.Game
         static int engagementMapId = int.MinValue;
         static int townEngagementCount;
         static string lastEngagementConversationKey = string.Empty;
+        /// <summary>
+        /// Pending lead / accept / decline choices for the right-hand conversation pane only.
+        /// Never injected into TalkManager's left-hand topic list.
+        /// </summary>
+        static readonly List<TalkManager.ListItem> activeFollowUpTopics = new List<TalkManager.ListItem>(4);
 
         public static bool HasPendingFollowUp
         {
@@ -69,6 +75,7 @@ namespace DaggerfallWorkshop.Game
             pendingFollowUpArcId = string.Empty;
             choiceTopicsActive = false;
             leadWovenThisConversation = false;
+            activeFollowUpTopics.Clear();
         }
 
         /// <summary>
@@ -100,17 +107,20 @@ namespace DaggerfallWorkshop.Game
             return null;
         }
 
-        /// <summary>Active modern follow-up / choice topics for the right-hand conversation panel.</summary>
+        /// <summary>
+        /// Active modern follow-up / choice topics for the right-hand conversation panel.
+        /// Reads OrganicTalkDiscovery pending state directly — does not require entries in
+        /// TalkManager.ListTopicTellMeAbout (left-hand topic list stays free of reply options).
+        /// </summary>
         public static List<TalkManager.ListItem> GetActiveFollowUpTopics()
         {
-            List<TalkManager.ListItem> result = new List<TalkManager.ListItem>(4);
-            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
+            List<TalkManager.ListItem> result = new List<TalkManager.ListItem>(activeFollowUpTopics.Count);
+            if (string.IsNullOrEmpty(pendingFollowUpArcId) || activeFollowUpTopics.Count == 0)
                 return result;
 
-            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
-            for (int i = 0; i < list.Count; i++)
+            for (int i = 0; i < activeFollowUpTopics.Count; i++)
             {
-                TalkManager.ListItem item = list[i];
+                TalkManager.ListItem item = activeFollowUpTopics[i];
                 if (item == null || string.IsNullOrEmpty(item.key))
                     continue;
                 if (item.key.StartsWith(LeadKeyPrefix)
@@ -167,6 +177,7 @@ namespace DaggerfallWorkshop.Game
                 pendingFollowUpArcId = string.Empty;
                 choiceTopicsActive = false;
                 leadWovenThisConversation = false;
+                activeFollowUpTopics.Clear();
                 NoteTownEngagement(key);
             }
         }
@@ -277,6 +288,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Intercept custom modern_lead / modern_accept / modern_decline topics before GetAnswerText.
+        /// Consumes the pending follow-up so the same rumor/choice cannot be looped in this conversation.
         /// </summary>
         public static bool TryHandleCustomTopic(TalkManager.ListItem listItem, out string answer)
         {
@@ -289,6 +301,10 @@ namespace DaggerfallWorkshop.Game
             if (listItem.key.StartsWith(LeadKeyPrefix))
             {
                 string arcId = listItem.key.Substring(LeadKeyPrefix.Length);
+                // Lead already consumed (advanced to accept/decline) or stale after clear.
+                if (choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                    return false;
+
                 ModernQuestArc arc;
                 if (!TryResolveTalkScript(arcId, out arc))
                     return false;
@@ -302,6 +318,9 @@ namespace DaggerfallWorkshop.Game
             if (listItem.key.StartsWith(AcceptKeyPrefix))
             {
                 string arcId = listItem.key.Substring(AcceptKeyPrefix.Length);
+                if (!choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                    return false;
+
                 ModernQuestArc arc;
                 TryResolveTalkScript(arcId, out arc);
                 answer = GetAcceptReply(arc);
@@ -316,6 +335,9 @@ namespace DaggerfallWorkshop.Game
             if (listItem.key.StartsWith(DeclineKeyPrefix))
             {
                 string arcId = listItem.key.Substring(DeclineKeyPrefix.Length);
+                if (!choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                    return false;
+
                 ModernQuestArc arc;
                 TryResolveTalkScript(arcId, out arc);
                 answer = GetDeclineReply(arc);
@@ -339,8 +361,21 @@ namespace DaggerfallWorkshop.Game
             return false;
         }
 
+        static bool IsActiveFollowUpKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return false;
+            for (int i = 0; i < activeFollowUpTopics.Count; i++)
+            {
+                TalkManager.ListItem item = activeFollowUpTopics[i];
+                if (item != null && item.key == key)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>
-        /// After a normal answer, maybe append a rumor paragraph and inject a follow-up topic.
+        /// After a normal answer, maybe append a rumor paragraph and queue a right-pane follow-up.
         /// </summary>
         public static string MaybeWeaveRumor(TalkManager.ListItem listItem, string answer)
         {
@@ -376,38 +411,63 @@ namespace DaggerfallWorkshop.Game
             return answer.TrimEnd() + "\n\n" + rumor;
         }
 
-        /// <summary>Re-inject pending follow-up / choice topics after AssembleTopicLists rebuilds.</summary>
+        /// <summary>
+        /// Keep normal conversation starters (HowKnowMe) on the left-hand topic list after
+        /// AssembleTopicLists rebuilds, and scrub any leftover lead/accept/decline options so
+        /// follow-up replies stay strictly in the right-hand conversation pane.
+        /// </summary>
         public static void EnsureFollowUpTopicsInjected()
+        {
+            EnsureHowKnowMeTopicInjected();
+            ScrubFollowUpsFromTopicList();
+            EnsurePendingFollowUpsMaterialized();
+        }
+
+        /// <summary>
+        /// Rebuild in-memory follow-up ListItems from pending state when the list was cleared
+        /// but the lead/choices are still active (e.g. after Talk list rebuilds).
+        /// Does not touch TalkManager.ListTopicTellMeAbout.
+        /// </summary>
+        static void EnsurePendingFollowUpsMaterialized()
+        {
+            if (string.IsNullOrEmpty(pendingFollowUpArcId))
+            {
+                activeFollowUpTopics.Clear();
+                return;
+            }
+
+            if (activeFollowUpTopics.Count > 0)
+                return;
+
+            ModernQuestArc arc;
+            if (!TryResolveTalkScript(pendingFollowUpArcId, out arc))
+                return;
+
+            if (choiceTopicsActive)
+                ReplaceLeadWithChoices(pendingFollowUpArcId, arc);
+            else
+                InjectFollowUpTopic(pendingFollowUpArcId, GetTopicCaption(arc));
+        }
+
+        /// <summary>Remove modern lead/accept/decline entries from the left-hand Tell Me About list.</summary>
+        static void ScrubFollowUpsFromTopicList()
         {
             if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
                 return;
 
-            EnsureHowKnowMeTopicInjected();
-
-            if (choiceTopicsActive && !string.IsNullOrEmpty(pendingFollowUpArcId))
-            {
-                ModernQuestArc arc;
-                if (TryResolveTalkScript(pendingFollowUpArcId, out arc))
-                    ReplaceLeadWithChoices(pendingFollowUpArcId, arc);
-                return;
-            }
-
-            if (string.IsNullOrEmpty(pendingFollowUpArcId))
-                return;
-
-            ModernQuestArc script;
-            if (!TryResolveTalkScript(pendingFollowUpArcId, out script))
-                return;
-
-            string key = LeadKeyPrefix + pendingFollowUpArcId;
             List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
-            for (int i = 0; i < list.Count; i++)
+            for (int i = list.Count - 1; i >= 0; i--)
             {
-                if (list[i] != null && list[i].key == key)
-                    return;
+                TalkManager.ListItem item = list[i];
+                if (item == null || string.IsNullOrEmpty(item.key))
+                    continue;
+                if (item.key.StartsWith(LeadKeyPrefix)
+                    || item.key.StartsWith(AcceptKeyPrefix)
+                    || item.key.StartsWith(DeclineKeyPrefix))
+                {
+                    list.RemoveAt(i);
+                }
             }
-
-            InjectFollowUpTopic(pendingFollowUpArcId, GetTopicCaption(script));
         }
 
         /// <summary>Keep the "How do you know me?" / "Have we met?" topic present after list rebuilds.</summary>
@@ -931,39 +991,29 @@ namespace DaggerfallWorkshop.Game
             return s;
         }
 
+        /// <summary>
+        /// Store a pending lead follow-up for the right-hand conversation pane only.
+        /// Does not inject into TalkManager.ListTopicTellMeAbout.
+        /// </summary>
         static void InjectFollowUpTopic(string arcId, string caption)
         {
-            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
-                return;
-
-            string key = LeadKeyPrefix + arcId;
-            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                if (list[i] != null && !string.IsNullOrEmpty(list[i].key)
-                    && (list[i].key.StartsWith(LeadKeyPrefix)
-                        || list[i].key.StartsWith(AcceptKeyPrefix)
-                        || list[i].key.StartsWith(DeclineKeyPrefix)))
-                {
-                    list.RemoveAt(i);
-                }
-            }
+            activeFollowUpTopics.Clear();
+            ScrubFollowUpsFromTopicList();
 
             TalkManager.ListItem item = new TalkManager.ListItem();
             item.type = TalkManager.ListItemType.Item;
             item.questionType = TalkManager.QuestionType.News;
-            item.key = key;
+            item.key = LeadKeyPrefix + arcId;
             item.caption = caption;
-            // Insert after Any News / Where Am I when present.
-            int insertAt = Mathf.Min(2, list.Count);
-            list.Insert(insertAt, item);
+            activeFollowUpTopics.Add(item);
         }
 
+        /// <summary>
+        /// After the player picks a lead, replace it with accept/decline choices in the
+        /// right-hand conversation pane only (not the left-hand topic list).
+        /// </summary>
         static void ReplaceLeadWithChoices(string arcId, ModernQuestArc arc)
         {
-            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
-                return;
-
             ClearCustomTopics();
 
             TalkManager.ListItem accept = new TalkManager.ListItem();
@@ -978,30 +1028,20 @@ namespace DaggerfallWorkshop.Game
             decline.key = DeclineKeyPrefix + arcId;
             decline.caption = GetDeclineOption(arc);
 
-            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
-            int insertAt = Mathf.Min(2, list.Count);
-            list.Insert(insertAt, accept);
-            list.Insert(insertAt + 1, decline);
+            activeFollowUpTopics.Add(accept);
+            activeFollowUpTopics.Add(decline);
             pendingFollowUpArcId = arcId;
             choiceTopicsActive = true;
         }
 
+        /// <summary>
+        /// Clear pending follow-up / choice topics so the same rumor cannot be chosen twice
+        /// in this conversation. Also scrubs any leftovers from the left-hand topic list.
+        /// </summary>
         static void ClearCustomTopics()
         {
-            if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
-                return;
-            List<TalkManager.ListItem> list = TalkManager.Instance.ListTopicTellMeAbout;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                if (list[i] == null || string.IsNullOrEmpty(list[i].key))
-                    continue;
-                if (list[i].key.StartsWith(LeadKeyPrefix)
-                    || list[i].key.StartsWith(AcceptKeyPrefix)
-                    || list[i].key.StartsWith(DeclineKeyPrefix))
-                {
-                    list.RemoveAt(i);
-                }
-            }
+            activeFollowUpTopics.Clear();
+            ScrubFollowUpsFromTopicList();
         }
 
         static int CurrentMapId()
