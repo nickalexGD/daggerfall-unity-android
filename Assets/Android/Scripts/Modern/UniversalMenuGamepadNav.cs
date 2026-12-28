@@ -174,6 +174,9 @@ namespace DaggerfallWorkshop.Game
             // Dedicated navigators
             if (top is DaggerfallInventoryWindow)
                 return false;
+            // Name-entry owns A/Start confirm, Y keyboard, B cancel (Wave 1)
+            if (top is DaggerfallInputMessageBox)
+                return false;
             if (top is DaggerfallExteriorAutomapWindow)
                 return false;
             if (top is DaggerfallTravelMapWindow)

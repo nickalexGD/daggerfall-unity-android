@@ -44,7 +44,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         private bool showAtTopOfScreen = false;
         private bool allowIME = true;
 
+        // Android Wave 1: opaque controller hint strip on the letterbox ParentPanel.
+        private Panel controllerHintBar;
+        private Panel controllerHintAccent;
+        private TextLabel controllerHintLabel;
+        private bool autoOpenedKeyboard;
+
         IMECompositionMode prevIME;
+
+        static readonly Color HintBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
+        static readonly Color HintGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
+        static readonly Color HintText = new Color(0.95f, 0.92f, 0.78f, 1f);
 
         public bool ClickAnywhereToClose
         {
@@ -163,8 +173,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             messagePanel.Components.Add(textPanel);
             textPanel.Components.Add(textBoxLabel);
             textPanel.Components.Add(textBox);
+            // Tap the text field / prompt area to open the Android touch keyboard even with a pad attached.
+            textBox.OnMouseClick += TextBox_OnMouseClick;
+            textPanel.OnMouseClick += TextBox_OnMouseClick;
             ParentPanel.BackgroundColor = ParentPanelColor;
             UpdatePanelSizes();
+            EnsureControllerHint();
         }
 
         public override void OnPush()
@@ -177,6 +191,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 prevIME = Input.imeCompositionMode;
                 Input.imeCompositionMode = IMECompositionMode.On;
             }
+
+            autoOpenedKeyboard = false;
+#if UNITY_ANDROID || UNITY_EDITOR
+            // Auto-open the Android touch keyboard when touch/mobile input is available,
+            // without blocking later controller A/Start confirm.
+            TryAutoOpenTouchKeyboard();
+#endif
+            EnsureControllerHint();
+            RefreshControllerHint();
         }
 
         public override void OnPop()
@@ -188,6 +211,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Restore previous IME composition mode
                 Input.imeCompositionMode = prevIME;
             }
+
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (TouchscreenKeyboardManager.Instance != null)
+                TouchscreenKeyboardManager.Instance.ToggleKeyboardOff();
+#endif
+            if (controllerHintBar != null)
+                controllerHintBar.Enabled = false;
         }
 
         public void Show()
@@ -201,12 +231,188 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || TouchscreenKeyboardManager.SubmittedInput)
             {
-                ReturnPlayerInputEvent(this, textBox.Text);
+                ConfirmInput();
+                return;
             }
-            //else if (Input.GetKeyDown(exitKey))
-            // {
-            //  ReturnPlayerInputEvent(this, string.Empty);
-            //}
+
+#if UNITY_ANDROID || UNITY_EDITOR
+            HandleAndroidController();
+            RefreshControllerHint();
+#endif
+        }
+
+        void HandleAndroidController()
+        {
+            bool padActive = AndroidXboxGamepadAdapter.IsGamepadConnected
+                || AndroidXboxGamepadAdapter.HasRecentGamepadActivity;
+            if (!padActive)
+                return;
+
+            // Do not fight the on-screen keyboard while it is actively editing.
+            if (TouchscreenKeyboardManager.Instance != null && TouchscreenKeyboardManager.Instance.IsKeyboardActive)
+                return;
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
+                || AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxStart))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxStart);
+                ConfirmInput();
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                CancelInput();
+                return;
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
+                OpenTouchKeyboard();
+            }
+        }
+
+        void ConfirmInput()
+        {
+            ReturnPlayerInputEvent(this, textBox.Text);
+        }
+
+        void CancelInput()
+        {
+            // Close without raising OnGotUserInput so rename/craft callers keep the prior name.
+            CloseWindow();
+            DaggerfallUI.Instance.timeClosedInputMessageBox = Time.realtimeSinceStartup;
+        }
+
+        void TryAutoOpenTouchKeyboard()
+        {
+            if (autoOpenedKeyboard)
+                return;
+            // Open when touch is the active mode OR a touchscreen keyboard manager exists on device.
+            bool touchAvailable = AndroidXboxGamepadAdapter.IsTouchMode
+                || AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                || Application.isMobilePlatform;
+            if (!touchAvailable)
+                return;
+            OpenTouchKeyboard();
+            autoOpenedKeyboard = true;
+        }
+
+        void OpenTouchKeyboard()
+        {
+            if (textBox == null)
+                return;
+            textBox.SetFocus();
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (TouchscreenKeyboardManager.Instance != null)
+                TouchscreenKeyboardManager.Instance.ToggleKeyboardOn(textBox);
+#endif
+        }
+
+        void EnsureControllerHint()
+        {
+            if (ParentPanel == null)
+                return;
+
+            if (controllerHintBar != null && controllerHintBar.Parent == ParentPanel)
+                return;
+
+            if (controllerHintBar != null && controllerHintBar.Parent != null)
+            {
+                Panel oldParent = controllerHintBar.Parent as Panel;
+                if (oldParent != null)
+                    oldParent.Components.Remove(controllerHintBar);
+            }
+
+            controllerHintBar = new Panel
+            {
+                BackgroundColor = HintBg,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero,
+                Enabled = false
+            };
+            controllerHintAccent = new Panel
+            {
+                BackgroundColor = HintGold,
+                Position = Vector2.zero
+            };
+            controllerHintBar.Components.Add(controllerHintAccent);
+            controllerHintLabel = new TextLabel
+            {
+                TextColor = HintText,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Text = "A / Start Confirm   Y Keyboard   B Cancel"
+            };
+            controllerHintBar.Components.Add(controllerHintLabel);
+            ParentPanel.Components.Add(controllerHintBar);
+        }
+
+        void RefreshControllerHint()
+        {
+            EnsureControllerHint();
+            if (controllerHintBar == null || controllerHintLabel == null || ParentPanel == null)
+                return;
+
+            bool controllerUi = (AndroidXboxGamepadAdapter.IsGamepadConnected
+                    || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
+                && !AndroidXboxGamepadAdapter.IsTouchMode
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity;
+
+            if (!controllerUi)
+            {
+                controllerHintBar.Enabled = false;
+                return;
+            }
+
+            float parentW = ParentPanel.Size.x;
+            float parentH = ParentPanel.Size.y;
+            if (parentW < 8f || parentH < 8f)
+            {
+                Rect r = ParentPanel.Rectangle;
+                parentW = r.width;
+                parentH = r.height;
+            }
+
+            float barH = Mathf.Clamp(parentH * 0.09f, 16f, 28f);
+            float barY = parentH - barH;
+            controllerHintBar.Enabled = true;
+            controllerHintBar.BackgroundColor = HintBg;
+            controllerHintBar.Position = new Vector2(0f, barY);
+            controllerHintBar.Size = new Vector2(parentW, barH);
+
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            if (controllerHintAccent != null)
+            {
+                controllerHintAccent.Position = new Vector2(0f, 0f);
+                controllerHintAccent.Size = new Vector2(parentW, accentH);
+            }
+
+            const string hint = "A / Start Confirm   Y Keyboard   B Cancel";
+            float textScale = Mathf.Max(0.75f, 0.75f);
+            float maxScaleForHeight = Mathf.Max(0.75f, ((barH - accentH) * 0.42f) / 7f);
+            textScale = Mathf.Clamp(textScale, 0.75f, Mathf.Min(3.5f, maxScaleForHeight));
+
+            controllerHintLabel.Text = hint;
+            controllerHintLabel.TextScale = textScale;
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerHintLabel.TextWidth > 0
+                ? controllerHintLabel.TextWidth
+                : hint.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale = Mathf.Max(0.75f, textScale * (maxW / textW));
+                controllerHintLabel.TextScale = textScale;
+                controllerHintLabel.Text = hint;
+            }
+            controllerHintLabel.Position = new Vector2(0f, accentH * 0.5f);
         }
 
         private void SetupBox(int textId)
@@ -271,6 +477,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 ReturnPlayerInputEvent(this, textBox.Text);
             }
+        }
+
+        private void TextBox_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            OpenTouchKeyboard();
         }
 
         /// <summary>

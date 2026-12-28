@@ -147,6 +147,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected WindowModes WindowMode { get; private set; }
         protected IGuild Guild { get; private set; }
 
+        /// <summary>Android gamepad: current trade mode (Buy/Sell/Repair/Identify).</summary>
+        public WindowModes ModernTradeMode { get { return WindowMode; } }
+
+        /// <summary>Android gamepad: raw basket/offer cost shown on the Cost readout.</summary>
+        public int ModernTradeCost { get { return cost; } }
+
+        /// <summary>Android gamepad: whether the mode action button is live (basket has billable items).</summary>
+        public bool ModernCanConfirmTrade
+        {
+            get { return modeActionButton != null && modeActionButton.Enabled; }
+        }
+
         protected List<ItemGroups> ItemTypesAccepted
         {
             get { return itemTypesAccepted; }
@@ -293,6 +305,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             costPanel.BackgroundTexture = costPanelTexture;
             costLabel = DaggerfallUI.AddDefaultShadowedTextLabel(new Vector2(28, 2), costPanel);
             goldLabel = DaggerfallUI.AddDefaultShadowedTextLabel(new Vector2(68, 2), costPanel);
+            // Classic SHOP00I0 strip is only 9px tall -- Android trade readout lives on the
+            // letterbox overlay (InventoryGamepadNav) at arm's-length scale instead.
+        }
+
+        /// <summary>
+        /// Android gamepad: fire the same Buy/Sell/Repair/Identify path as clicking the mode action button.
+        /// </summary>
+        public void ModernConfirmTrade()
+        {
+            if (!ModernCanConfirmTrade)
+                return;
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            DoModeAction();
+        }
+
+        /// <summary>Android controller-bar verb for the active trade mode (Buy/Sell/Repair/Identify).</summary>
+        public string ModernTradeConfirmVerb()
+        {
+            switch (WindowMode)
+            {
+                case WindowModes.Buy: return "Buy";
+                case WindowModes.Identify: return "Identify";
+                case WindowModes.Repair: return "Repair";
+                case WindowModes.Sell:
+                case WindowModes.SellMagic: return "Sell";
+                default: return "Confirm";
+            }
         }
 
         protected override void SetupActionButtons()
