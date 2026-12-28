@@ -958,19 +958,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 GamepadMapInput.SuppressVirtualCursor();
 
-                // Pan with right stick (quadratic curve, reduced for smooth control).
+                // Pan with right stick (quadratic curve). Normalize against a reference ortho
+                // size so zoomed-out views don't scale pan speed into an uncontrollable fly-by.
                 // Left stick / D-Pad drive the town directory when the overlay is active.
                 Vector2 pan = GamepadMapInput.GetLocalMapPanStick();
                 if (pan.sqrMagnitude > 0.0001f)
                 {
-                    float speed = cameraExteriorAutomap.orthographicSize * 0.85f * Time.unscaledDeltaTime;
-                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed * 28f, 0f, pan.y * speed * 28f);
+                    const float refOrtho = 80f;
+                    float ortho = Mathf.Max(1f, cameraExteriorAutomap.orthographicSize);
+                    // Mild ortho influence keeps motion readable without exploding when zoomed out.
+                    float orthoFactor = Mathf.Sqrt(ortho / refOrtho);
+                    float speed = 18f * orthoFactor * Time.unscaledDeltaTime;
+                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed, 0f, pan.y * speed);
                     UpdateAutomapView();
                 }
 
                 float zoomDelta = GamepadMapInput.GetZoomDelta();
                 if (Mathf.Abs(zoomDelta) > 0.0001f)
-                    ActionZoom(-zoomDelta * 70f); // RT zoom in (smaller ortho size); faster response
+                    ActionZoom(-zoomDelta * 55f); // RT zoom in (smaller ortho size); damped in GamepadMapInput
 
                 if (GamepadMapInput.RecenterPressed)
                 {
@@ -1770,6 +1775,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (cameraExteriorAutomap == null || exteriorAutomap == null)
                 return;
             ActionFocusPlayerPosition();
+            // Zoom to a comfortable close-up so the player marker is immediately readable.
+            // maxZoom (25) = closest, minZoom (250) = farthest.
+            const float focusOrtho = 55f;
+            float layout = exteriorAutomap != null ? exteriorAutomap.LayoutMultiplier : 1f;
+            if (layout <= 0f)
+                layout = 1f;
+            cameraExteriorAutomap.orthographicSize = Mathf.Clamp(
+                focusOrtho * layout,
+                maxZoom * layout,
+                minZoom * layout);
+            zoomLevel = cameraExteriorAutomap.orthographicSize;
+            UpdateAutomapView();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 

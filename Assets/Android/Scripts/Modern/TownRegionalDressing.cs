@@ -83,6 +83,11 @@ namespace DaggerfallWorkshop.Game
         const float MinLateralClear = 4.5f;
         /// <summary>Doorway keep-clear half-width (lateral −1.1..+1.1). Nothing solid may enter.</summary>
         const float DoorCorridorHalfWidth = 1.1f;
+        /// <summary>Cached world AABB of vanilla exterior meshes (excludes terrain + dressing root).</summary>
+        Bounds vanillaExteriorBounds;
+        bool hasVanillaExteriorBounds;
+        /// <summary>Push direction for resolving prop ↔ vanilla exterior overlaps (door right axis).</summary>
+        Vector3 dressingPushRight = Vector3.right;
         /// <summary>World-space meters per UV repeat for walls / rocks / enclosures.</summary>
         const float UvWalls = 2.2f;
         /// <summary>World-space meters per UV repeat for pillars, arches, and trim.</summary>
@@ -720,8 +725,13 @@ namespace DaggerfallWorkshop.Game
 
             doorNormal = EnsureOutwardDoorNormal(doorPos, doorNormal, locationTransform);
             Vector3 right = Vector3.Cross(Vector3.up, doorNormal).normalized;
+            dressingPushRight = right;
             float doorRefY = doorPos.y;
             float groundY = ResolveEntranceGroundY(doorPos, doorRefY);
+
+            // Cache vanilla exterior mesh bounds so Watchtower/walls/rocks never clip through
+            // wide tree/grove exteriors (e.g. The Gathering of Evelyna).
+            CacheVanillaExteriorBounds(locationTransform);
 
             EnsureEntranceMaterials();
             LoadClimateEntranceMaterials(location);
@@ -1638,7 +1648,152 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Collect world AABB of vanilla location exterior MeshRenderers / Colliders,
+        /// excluding Terrain, ground planes, and the dressing root itself.
+        /// </summary>
+        void CacheVanillaExteriorBounds(Transform locationTransform)
+        {
+            hasVanillaExteriorBounds = false;
+            if (locationTransform == null)
+                return;
+
+            bool any = false;
+            Bounds combined = new Bounds(locationTransform.position, Vector3.zero);
+
+            var renderers = locationTransform.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null || !mr.enabled)
+                    continue;
+                if (activeDressingRoot != null && mr.transform.IsChildOf(activeDressingRoot.transform))
+                    continue;
+                if (IsGroundOrTerrainObject(mr.gameObject))
+                    continue;
+                // Tiny billboards / particles are not solid exterior volume.
+                Vector3 e = mr.bounds.extents;
+                if (e.x + e.z < 0.4f && e.y < 0.6f)
+                    continue;
+
+                if (!any)
+                {
+                    combined = mr.bounds;
+                    any = true;
+                }
+                else
+                {
+                    combined.Encapsulate(mr.bounds);
+                }
+            }
+
+            var colliders = locationTransform.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                Collider col = colliders[i];
+                if (col == null || !col.enabled)
+                    continue;
+                if (activeDressingRoot != null && col.transform.IsChildOf(activeDressingRoot.transform))
+                    continue;
+                if (IsGroundOrTerrainObject(col.gameObject))
+                    continue;
+                Vector3 e = col.bounds.extents;
+                if (e.x + e.z < 0.4f && e.y < 0.6f)
+                    continue;
+
+                if (!any)
+                {
+                    combined = col.bounds;
+                    any = true;
+                }
+                else
+                {
+                    combined.Encapsulate(col.bounds);
+                }
+            }
+
+            if (!any)
+                return;
+
+            // Slightly expand so we clear bark/branch volume that sits outside the AABB.
+            combined.Expand(0.35f);
+            vanillaExteriorBounds = combined;
+            hasVanillaExteriorBounds = true;
+        }
+
+        static bool IsGroundOrTerrainObject(GameObject go)
+        {
+            if (go == null)
+                return true;
+            if (go.GetComponent<Terrain>() != null)
+                return true;
+            string n = go.name;
+            if (string.IsNullOrEmpty(n))
+                return false;
+            // Common DFU outdoor ground / tile names — never treat as solid exterior volume.
+            if (n.IndexOf("Terrain", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (n.IndexOf("Ground", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (n.IndexOf("Tilemap", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (n.IndexOf("Climate", System.StringComparison.OrdinalIgnoreCase) >= 0
+                && n.IndexOf("Terrain", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return false;
+        }
+
+        /// <summary>
+        /// If the proposed prop AABB intersects vanilla exterior volume, push it laterally
+        /// outside (preserving Y / ground contact) or return false to skip spawning.
+        /// </summary>
+        bool ResolvePropAgainstVanillaExterior(ref Vector3 worldPos, Vector3 approxExtents)
+        {
+            if (!hasVanillaExteriorBounds)
+                return true;
+
+            Bounds prop = new Bounds(worldPos + Vector3.up * approxExtents.y * 0.5f, approxExtents * 2f);
+            if (!prop.Intersects(vanillaExteriorBounds))
+                return true;
+
+            // Push along door-right, away from the exterior center, up to 4 attempts.
+            Vector3 away = worldPos - vanillaExteriorBounds.center;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.0001f)
+                away = dressingPushRight;
+            away.Normalize();
+
+            // Prefer the door lateral axis so props stay in the yard composition.
+            float side = Vector3.Dot(away, dressingPushRight);
+            Vector3 pushDir = (Mathf.Abs(side) > 0.2f)
+                ? (side >= 0f ? dressingPushRight : -dressingPushRight)
+                : away;
+
+            const float step = 0.85f;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                worldPos += pushDir * step;
+                // Preserve ground contact — keep original Y (caller already resolved ground).
+                prop = new Bounds(worldPos + Vector3.up * approxExtents.y * 0.5f, approxExtents * 2f);
+                if (!prop.Intersects(vanillaExteriorBounds))
+                    return true;
+            }
+
+            // Still intersecting after push — skip this conflicting prop.
+            return false;
+        }
+
+        static Vector3 ApproxExtentsForMesh(Mesh mesh)
+        {
+            if (mesh == null)
+                return new Vector3(0.6f, 0.6f, 0.6f);
+            Vector3 e = mesh.bounds.extents;
+            // Floor tiny extents so flat lintels still collide sanely in XZ.
+            return new Vector3(Mathf.Max(0.35f, e.x), Mathf.Max(0.35f, e.y), Mathf.Max(0.35f, e.z));
+        }
+
+        /// <summary>
         /// Spawns a collider-free procedural mesh part. Meshes are tracked for CleanupDressing disposal.
+        /// Skips or laterally pushes props that would clip through vanilla exterior volume.
         /// </summary>
         void SpawnProceduralMesh(Transform parent, string name, Vector3 worldPos, Vector3 faceDir, Mesh mesh,
             Material mat, float yawOffsetDeg = 0f)
@@ -1649,6 +1804,16 @@ namespace DaggerfallWorkshop.Game
                     Object.Destroy(mesh);
                 return;
             }
+
+            Vector3 extents = ApproxExtentsForMesh(mesh);
+            float groundY = worldPos.y;
+            if (!ResolvePropAgainstVanillaExterior(ref worldPos, extents))
+            {
+                Object.Destroy(mesh);
+                return;
+            }
+            // Keep ground contact after any lateral push.
+            worldPos.y = groundY;
 
             generatedMeshes.Add(mesh);
 

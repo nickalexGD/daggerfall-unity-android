@@ -4,12 +4,14 @@
 
 using UnityEngine;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Soft lock-on via LB: gently steers camera toward nearest living enemy in forward cone.
-    /// (R3 is Sneak in the Fold 8 Xbox layout; LB was freed when Sprint moved to L3.)
+    /// Soft lock-on via short LB tap: gently steers camera toward nearest living enemy in forward cone.
+    /// Hold LB (>= HoldToggleSeconds) toggles HUDQuestTracker visibility without untracking.
+    /// Menu LB bindings (previous tab/filter) are untouched — this only runs when HUD is top window.
     /// </summary>
     public class SoftLockOnController : MonoBehaviour
     {
@@ -17,10 +19,16 @@ namespace DaggerfallWorkshop.Game
         public const float ConeDot = 0.35f; // ~70° half-angle-ish
         public const float YawLerp = 6.5f;
         public const float PitchLerp = 4.5f;
+        /// <summary>Hold LB this long to toggle quest tracker instead of soft lock-on.</summary>
+        public const float HoldToggleSeconds = 0.35f;
 
         public static SoftLockOnController Instance { get; private set; }
         public static DaggerfallEntityBehaviour LockedTarget { get; private set; }
         public static bool IsLocked { get { return LockedTarget != null; } }
+
+        bool lbHeld;
+        float lbHeldFor;
+        bool holdToggleFired;
 
         void Awake()
         {
@@ -33,51 +41,47 @@ namespace DaggerfallWorkshop.Game
                 Instance = null;
         }
 
-        /// <summary>True when soft-lock owns LB and Run should not fire from that button.</summary>
+        /// <summary>
+        /// True when this controller owns gameplay LB (quest-tracker hold + optional soft-lock)
+        /// and Run should not fire from that button.
+        /// </summary>
         public static bool SuppressCenterView
         {
-            get
-            {
-                return DaggerfallUnity.Settings != null
-                    && DaggerfallUnity.Settings.EnableSoftLockOn
-                    && AndroidXboxGamepadAdapter.IsGamepadConnected;
-            }
+            get { return AndroidXboxGamepadAdapter.IsGamepadConnected; }
         }
 
         void Update()
         {
-            if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableSoftLockOn)
-            {
+            bool softLockEnabled = DaggerfallUnity.Settings != null
+                && DaggerfallUnity.Settings.EnableSoftLockOn;
+
+            if (!softLockEnabled)
                 LockedTarget = null;
-                return;
-            }
 
             if (GameManager.IsGamePaused || GameManager.Instance == null)
             {
                 LockedTarget = null;
+                ResetLbHold();
                 return;
             }
 
-            // Release when any non-HUD window is open
+            // Release when any non-HUD window is open (menus keep their own LB bindings).
             if (DaggerfallUI.UIManager != null)
             {
                 var top = DaggerfallUI.UIManager.TopWindow;
                 if (top != null && !(top is UserInterfaceWindows.DaggerfallHUD))
                 {
                     LockedTarget = null;
+                    ResetLbHold();
                     return;
                 }
             }
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
-            {
-                if (LockedTarget != null)
-                    LockedTarget = null;
-                else
-                    LockedTarget = FindBestTarget();
-            }
+            // Always own gameplay LB for tracker hold-toggle; soft-lock only on short tap when enabled.
+            if (AndroidXboxGamepadAdapter.IsGamepadConnected)
+                UpdateLbTapVsHold(softLockEnabled);
 
-            if (LockedTarget == null)
+            if (!softLockEnabled || LockedTarget == null)
                 return;
 
             if (!IsValidTarget(LockedTarget))
@@ -87,6 +91,68 @@ namespace DaggerfallWorkshop.Game
             }
 
             SteerCamera(LockedTarget);
+        }
+
+        void UpdateLbTapVsHold(bool softLockEnabled)
+        {
+            bool held = AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxLB);
+
+            if (held)
+            {
+                if (!lbHeld)
+                {
+                    lbHeld = true;
+                    lbHeldFor = 0f;
+                    holdToggleFired = false;
+                }
+                else
+                {
+                    lbHeldFor += Time.unscaledDeltaTime;
+                }
+
+                // Fire once per hold when the threshold is crossed.
+                if (!holdToggleFired && lbHeldFor >= HoldToggleSeconds)
+                {
+                    holdToggleFired = true;
+                    ToggleQuestTrackerVisibility();
+                }
+                return;
+            }
+
+            // Released.
+            if (lbHeld)
+            {
+                // Short tap (< hold threshold, and hold-toggle did not fire) → soft lock-on.
+                if (softLockEnabled && !holdToggleFired && lbHeldFor < HoldToggleSeconds)
+                {
+                    if (LockedTarget != null)
+                        LockedTarget = null;
+                    else
+                        LockedTarget = FindBestTarget();
+                }
+            }
+
+            ResetLbHold();
+        }
+
+        void ResetLbHold()
+        {
+            lbHeld = false;
+            lbHeldFor = 0f;
+            holdToggleFired = false;
+        }
+
+        static void ToggleQuestTrackerVisibility()
+        {
+            if (DaggerfallUI.Instance == null || DaggerfallUI.Instance.DaggerfallHUD == null)
+                return;
+            HUDQuestTracker tracker = DaggerfallUI.Instance.DaggerfallHUD.QuestTracker;
+            if (tracker == null)
+                return;
+
+            bool nowHidden = tracker.ToggleUserHidden();
+            DaggerfallUI.AddHUDText(nowHidden ? "Quest Tracker Hidden" : "Quest Tracker Shown", 1.6f);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         static bool IsValidTarget(DaggerfallEntityBehaviour behaviour)

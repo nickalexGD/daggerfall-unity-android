@@ -144,7 +144,11 @@ namespace DaggerfallWorkshop.Game
             Layout(hud.BossHealthBanner, new Vector2(0, targetY), new Vector2(116f, 12f), HorizontalAlignment.Center);
 
             Layout(hud.QuickLoot, new Vector2(175f - inset.x * 0.25f, 70f), new Vector2(130f * sx, 90f * sx), HorizontalAlignment.None);
-            Layout(hud.QuestTracker, new Vector2(inset.x + 4f, inset.y + 28f), new Vector2(120f * sx, 42f * sx), HorizontalAlignment.None);
+            // Quest tracker owns its own 69-wide right-aligned layout under the compass.
+            // Do NOT force a left/oversized slot — that fought LayoutContent and caused
+            // faint offset ghosting of wrapped quest body text on bright outdoor backgrounds.
+            if (hud.QuestTracker != null)
+                hud.QuestTracker.HorizontalAlignment = HorizontalAlignment.Right;
 
             if (hud.RadialWheel != null)
             {

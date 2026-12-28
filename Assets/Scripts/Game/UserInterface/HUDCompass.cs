@@ -407,8 +407,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             bool isTopAligned = Position.y < AScreen.height * 0.5f;
 
             float lerp = GetCompassLerp(targetWorldPos);
-            float iconW = townWaypointDiamond.width * Scale.x * 1.2f;
-            float iconH = townWaypointDiamond.height * Scale.y * 1.2f;
+            // Subtler guide: ~0.85x scale with softened gold alpha (not overpowering the strip).
+            float iconW = townWaypointDiamond.width * Scale.x * 0.85f;
+            float iconH = townWaypointDiamond.height * Scale.y * 0.85f;
             float boxLeft = compassBoxRect.x;
             float boxRight = Mathf.Max(boxLeft, compassBoxRect.xMax - iconW);
             float markerX = Mathf.Lerp(boxLeft, boxRight, Mathf.Clamp01(lerp));
@@ -420,7 +421,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 width = iconW,
                 height = iconH,
             };
-            DaggerfallUI.DrawTexture(markerRect, townWaypointDiamond, ScaleMode.StretchToFill, true);
+            Color softGold = new Color(1f, 1f, 1f, 180f / 255f);
+            DaggerfallUI.DrawTexture(markerRect, townWaypointDiamond, ScaleMode.StretchToFill, true, softGold);
 
             if (string.IsNullOrEmpty(label))
                 return;
@@ -464,9 +466,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 text,
                 new Vector2(labelX + padX, labelY + padY),
                 textScale,
-                new Color(1f, 0.9f, 0.45f, 0.96f),
-                new Color(0f, 0f, 0f, 0.65f),
-                new Vector2(0.6f * Scale.x, 0.6f * Scale.y));
+                new Color(1f, 0.9f, 0.45f, 0.78f),
+                new Color(0f, 0f, 0f, 0.45f),
+                new Vector2(0.5f * Scale.x, 0.5f * Scale.y));
         }
 
         /// <summary>

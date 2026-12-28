@@ -17,6 +17,10 @@ namespace DaggerfallWorkshop.Game
         public const float LocalMapPanSpeedScale = 0.42f;
         /// <summary>~45% slower than prior 2.4 so dungeon 3D zoom stays smooth on Fold 8.</summary>
         public const float ZoomSpeed = 1.3f;
+        /// <summary>Light trigger touches below this deadzone are ignored (stops micro-jitter).</summary>
+        public const float ZoomTriggerDeadzone = 0.12f;
+        /// <summary>Exponential smoothing factor for zoom velocity (higher = snappier).</summary>
+        public const float ZoomSmoothHz = 9f;
         /// <summary>
         /// Degrees/sec at full right-stick tilt. Callers (ActionRotateCamera etc.) multiply by
         /// unscaledDeltaTime — do not pre-scale here or orbit becomes framerate-squared slow.
@@ -27,6 +31,7 @@ namespace DaggerfallWorkshop.Game
 
         static float nextRepeatTime;
         static int lastCycleDir;
+        static float smoothedZoomAxis;
 
         public static bool IsActive
         {
@@ -125,15 +130,36 @@ namespace DaggerfallWorkshop.Game
             return (stick / mag * curved) * OrbitSpeed;
         }
 
-        /// <summary>Positive = zoom in, negative = zoom out.</summary>
+        /// <summary>
+        /// Positive = zoom in, negative = zoom out.
+        /// Larger trigger deadzone + exponential damping keep micro-touches from jittering
+        /// integer crop / ortho-size steps on the Fold 8.
+        /// </summary>
         public static float GetZoomDelta()
         {
             float lt = AndroidXboxGamepadAdapter.LeftTrigger;
             float rt = AndroidXboxGamepadAdapter.RightTrigger;
             float axis = rt - lt;
-            if (Mathf.Abs(axis) < 0.05f)
+            if (Mathf.Abs(axis) < ZoomTriggerDeadzone)
+                axis = 0f;
+            else
+            {
+                // Renormalize past deadzone so full pull still reaches 1.0.
+                float sign = Mathf.Sign(axis);
+                float mag = Mathf.Clamp01((Mathf.Abs(axis) - ZoomTriggerDeadzone) / Mathf.Max(0.0001f, 1f - ZoomTriggerDeadzone));
+                // Gentle exponential response: small nudges precise, full pull brisk.
+                axis = sign * Mathf.Pow(mag, 1.35f);
+            }
+
+            float dt = Mathf.Max(0.0001f, Time.unscaledDeltaTime);
+            float blend = 1f - Mathf.Exp(-ZoomSmoothHz * dt);
+            smoothedZoomAxis = Mathf.Lerp(smoothedZoomAxis, axis, blend);
+            if (Mathf.Abs(smoothedZoomAxis) < 0.01f && axis == 0f)
+                smoothedZoomAxis = 0f;
+
+            if (Mathf.Abs(smoothedZoomAxis) < 0.01f)
                 return 0f;
-            return axis * ZoomSpeed * Time.unscaledDeltaTime;
+            return smoothedZoomAxis * ZoomSpeed * dt;
         }
 
         public static bool SelectPressed

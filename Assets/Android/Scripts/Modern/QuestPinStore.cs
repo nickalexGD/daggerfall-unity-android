@@ -662,9 +662,15 @@ namespace DaggerfallWorkshop.Game
                 return false;
 
             string bearing = DynamicQuestDirector.FormatContractBearingFromPlayer(match);
-            label = string.IsNullOrEmpty(bearing)
-                ? match.TargetLocationName
-                : (match.TargetLocationName + " (" + bearing + ")");
+            string travel = DynamicQuestDirector.FormatContractTravelTimeFromPlayer(match);
+            if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
+                label = match.TargetLocationName + " (" + bearing + ", " + travel + ")";
+            else if (!string.IsNullOrEmpty(bearing))
+                label = match.TargetLocationName + " (" + bearing + ")";
+            else if (!string.IsNullOrEmpty(travel))
+                label = match.TargetLocationName + " (" + travel + ")";
+            else
+                label = match.TargetLocationName;
             return true;
         }
 

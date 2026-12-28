@@ -11,19 +11,30 @@ namespace DaggerfallWorkshop.Game.UserInterface
     /// <summary>
     /// Compact pinned quest objective box (top-right) with remaining-time badge for timed quests.
     /// Matches compass width (69 native px) and right-alignment under the compass.
+    /// Hold LB (>= 0.35s) toggles visibility without untracking the quest.
     /// </summary>
     public class HUDQuestTracker : Panel
     {
         const float TrackerWidth = 69f;
-        const float MaxTrackerHeight = 64f;
+        const float MaxTrackerHeight = 136f;
         const float TitleMaxChars = 80f;
         const float BodyMaxChars = 160f;
+        const float TitleScale = 0.78f;
+        const float BodyScale = 0.72f;
+        const float TimerScale = 0.64f;
 
         readonly Panel bg = new Panel();
         readonly Panel topAccent = new Panel();
         readonly TextLabel titleLabel = new TextLabel();
         readonly TextLabel bodyLabel = new TextLabel();
         readonly TextLabel timerBadge = new TextLabel();
+
+        /// <summary>Player hide via hold-LB. Tracked quest stays pinned; content stays hidden until shown again.</summary>
+        bool userHidden;
+        string lastTitle = string.Empty;
+        string lastBody = string.Empty;
+
+        public bool IsUserHidden { get { return userHidden; } }
 
         public HUDQuestTracker()
         {
@@ -44,11 +55,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
             topAccent.BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.35f);
             Components.Add(topAccent);
 
+            // ShadowPosition must be zero in addition to clear ShadowColor — MultiCall fallback
+            // otherwise draws a gold (1,1) offset ghost of the same glyphs.
             titleLabel.Position = new Vector2(3, 3);
             titleLabel.Size = new Vector2(63, 10);
-            titleLabel.TextScale = 0.60f;
+            titleLabel.TextScale = TitleScale;
             titleLabel.TextColor = new Color(0.95f, 0.88f, 0.68f, 0.95f);
             titleLabel.ShadowColor = Color.clear;
+            titleLabel.ShadowPosition = Vector2.zero;
             titleLabel.WrapText = true;
             titleLabel.WrapWords = true;
             titleLabel.MaxWidth = 63;
@@ -57,9 +71,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             bodyLabel.Position = new Vector2(3, 14);
             bodyLabel.Size = new Vector2(63, 20);
-            bodyLabel.TextScale = 0.55f;
+            bodyLabel.TextScale = BodyScale;
             bodyLabel.TextColor = new Color(0.88f, 0.90f, 0.92f, 0.92f);
             bodyLabel.ShadowColor = Color.clear;
+            bodyLabel.ShadowPosition = Vector2.zero;
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
             bodyLabel.MaxWidth = 63;
@@ -67,15 +82,32 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             timerBadge.Position = new Vector2(3, 30);
             timerBadge.Size = new Vector2(63, 8);
-            timerBadge.TextScale = 0.52f;
+            timerBadge.TextScale = TimerScale;
             timerBadge.TextColor = QuestTimerSafetyHelper.GoldWarm;
             timerBadge.ShadowColor = Color.clear;
+            timerBadge.ShadowPosition = Vector2.zero;
             timerBadge.Text = string.Empty;
             Components.Add(timerBadge);
 
             // Outer panel stays Enabled so Update() always runs; hide via children.
             Enabled = true;
             SetContentVisible(false);
+        }
+
+        /// <summary>Toggle player-driven hide/show. Does not untrack the active quest.</summary>
+        public bool ToggleUserHidden()
+        {
+            userHidden = !userHidden;
+            if (userHidden)
+                SetContentVisible(false);
+            return userHidden;
+        }
+
+        public void SetUserHidden(bool hidden)
+        {
+            userHidden = hidden;
+            if (userHidden)
+                SetContentVisible(false);
         }
 
         void SetContentVisible(bool show)
@@ -91,6 +123,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
+            // Own layout: always right-aligned under the compass (FoldableLayoutAdapter must not
+            // force a left/oversized slot — that caused offset ghosting of wrapped text).
+            HorizontalAlignment = HorizontalAlignment.Right;
+
             // Keep clear of the town-waypoint / quest-contract name pill when the compass is top-aligned.
             float trackerY = 20f;
             bool topCompass = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop;
@@ -104,8 +140,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             }
             if (topCompass && (hasTownWaypoint || hasContractBearing))
                 trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
-            if (Mathf.Abs(Position.y - trackerY) > 0.1f)
-                Position = new Vector2(Position.x, trackerY);
+            if (Mathf.Abs(Position.y - trackerY) > 0.1f || Position.x != 0f)
+                Position = new Vector2(0, trackerY);
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuestTracker)
             {
@@ -136,9 +172,28 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
+            if (userHidden)
+            {
+                SetContentVisible(false);
+                return;
+            }
+
             SetContentVisible(true);
-            titleLabel.Text = Truncate(StripTierPrefix(title), (int)TitleMaxChars);
-            bodyLabel.Text = Truncate(body, (int)BodyMaxChars);
+
+            string nextTitle = Truncate(StripTierPrefix(title), (int)TitleMaxChars);
+            string nextBody = Truncate(body, (int)BodyMaxChars);
+            // Only assign Text when content changes — TextLabel.RefreshLayout rebuilds glyph
+            // layout every set, and redundant sets can leave a faint offset ghost on bright BG.
+            if (!string.Equals(nextTitle, lastTitle, StringComparison.Ordinal))
+            {
+                titleLabel.Text = nextTitle;
+                lastTitle = nextTitle;
+            }
+            if (!string.Equals(nextBody, lastBody, StringComparison.Ordinal))
+            {
+                bodyLabel.Text = nextBody;
+                lastBody = nextBody;
+            }
 
             LayoutContent();
         }
@@ -150,12 +205,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
             const float contentWidth = 63f;
             const float bottomPad = 4f;
 
-            float titleHeight = Mathf.Max(7f, titleLabel.TextHeight);
+            float titleHeight = Mathf.Max(8f, titleLabel.TextHeight);
             titleLabel.Position = new Vector2(titleX, titleY);
             titleLabel.Size = new Vector2(contentWidth, titleHeight);
 
             float bodyY = titleY + titleHeight + 2f;
-            float bodyHeight = Mathf.Max(7f, bodyLabel.TextHeight);
+            float bodyHeight = Mathf.Max(8f, bodyLabel.TextHeight);
             bodyLabel.Position = new Vector2(titleX, bodyY);
             bodyLabel.Size = new Vector2(contentWidth, bodyHeight);
 
@@ -163,7 +218,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             bool hasTimer = RefreshTimerBadge(nextY + 2f);
             if (hasTimer)
-                nextY = timerBadge.Position.y + Mathf.Max(7f, timerBadge.TextHeight);
+                nextY = timerBadge.Position.y + Mathf.Max(8f, timerBadge.TextHeight);
 
             float height = Mathf.Min(MaxTrackerHeight, nextY + bottomPad);
             Size = new Vector2(TrackerWidth, height);
@@ -180,9 +235,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 timerBadge.Enabled = true;
                 timerBadge.Text = QuestTimerSafetyHelper.FormatCompactRemaining(info.RemainingSeconds);
                 timerBadge.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
-                timerBadge.TextScale = 0.52f;
+                timerBadge.TextScale = TimerScale;
+                timerBadge.ShadowColor = Color.clear;
+                timerBadge.ShadowPosition = Vector2.zero;
                 timerBadge.Position = new Vector2(3f, y);
-                timerBadge.Size = new Vector2(63f, Mathf.Max(7f, timerBadge.TextHeight));
+                timerBadge.Size = new Vector2(63f, Mathf.Max(8f, timerBadge.TextHeight));
                 return true;
             }
 
