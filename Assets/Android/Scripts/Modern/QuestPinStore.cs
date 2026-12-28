@@ -59,9 +59,16 @@ namespace DaggerfallWorkshop.Game
         int cachedPlayerMapX = int.MinValue;
         int cachedPlayerMapY = int.MinValue;
         bool cachedObjectiveMet;
+        bool cachedAtOrigin;
         DFPosition cachedTargetMapPixel;
         bool hasCachedTargetMapPixel;
         string cachedBearingLabel = string.Empty;
+
+        // ---- Vanilla pin dirty keys (avoid rebuilding log text every HUD frame) ----
+        ulong cachedVanillaQuestUid;
+        int cachedVanillaLogCount = -1;
+        int cachedVanillaLatestStepId = int.MinValue;
+        int cachedVanillaLatestMessageId = int.MinValue;
 
         void Awake()
         {
@@ -163,6 +170,10 @@ namespace DaggerfallWorkshop.Game
             pinnedBody = string.Empty;
             destLocationName = string.Empty;
             destRegionName = string.Empty;
+            cachedVanillaQuestUid = 0;
+            cachedVanillaLogCount = -1;
+            cachedVanillaLatestStepId = int.MinValue;
+            cachedVanillaLatestMessageId = int.MinValue;
             ClearLiveContractCache();
         }
 
@@ -319,6 +330,8 @@ namespace DaggerfallWorkshop.Game
             bool outdoors = GameManager.Instance != null
                 && !GameManager.Instance.IsPlayerInside
                 && !GameManager.Instance.IsPlayerInsideDungeon;
+            bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(match);
+            bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
 
             int mapX = int.MinValue;
             int mapY = int.MinValue;
@@ -330,23 +343,29 @@ namespace DaggerfallWorkshop.Game
             }
 
             string contractId = match.ContractId ?? string.Empty;
-            string targetName = match.TargetLocationName ?? string.Empty;
+            // Destination shown on compass/map flips to origin after the kill goal -- compare the
+            // resolved guidance name, not the raw dungeon field (avoids perpetual dirty).
+            string guidanceName = objectiveMet
+                ? (match.OriginTown ?? string.Empty)
+                : (match.TargetLocationName ?? string.Empty);
 
             bool hudRelevant = IsHudRelevantForLivePin();
             bool dirty = liveContractDirty
                 || killProgress != cachedKillProgress
                 || killTarget != cachedKillTarget
                 || outdoors != cachedOutdoors
+                || atOrigin != cachedAtOrigin
+                || objectiveMet != cachedObjectiveMet
                 || mapX != cachedPlayerMapX
                 || mapY != cachedPlayerMapY
                 || !string.Equals(contractId, cachedContractId, System.StringComparison.Ordinal)
-                || !string.Equals(targetName, contractTargetLocationName, System.StringComparison.Ordinal)
+                || !string.Equals(guidanceName, contractTargetLocationName, System.StringComparison.Ordinal)
                 || (hudRelevant && Time.unscaledTime >= nextLiveContractRefresh);
 
             if (!dirty)
                 return;
 
-            ApplyLiveContractState(match, killProgress, killTarget, outdoors, mapX, mapY);
+            ApplyLiveContractState(match, killProgress, killTarget, outdoors, atOrigin, mapX, mapY);
         }
 
         static bool IsHudRelevantForLivePin()
@@ -377,6 +396,7 @@ namespace DaggerfallWorkshop.Game
             int killProgress,
             int killTarget,
             bool outdoors,
+            bool atOrigin,
             int mapX,
             int mapY)
         {
@@ -385,8 +405,31 @@ namespace DaggerfallWorkshop.Game
             pinnedTitle = modernPinTitle;
             pinnedBody = modernPinBody;
 
-            // Point Travel Map / compass destination at the assigned dungeon when known.
-            if (!string.IsNullOrEmpty(match.TargetLocationName))
+            cachedObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+            cachedAtOrigin = atOrigin;
+
+            // After the kill goal: guide back to origin town. Otherwise: target dungeon.
+            if (cachedObjectiveMet)
+            {
+                string originName = match.OriginTown ?? string.Empty;
+                if (!string.IsNullOrEmpty(originName))
+                {
+                    destLocationName = originName;
+                    destRegionName = match.OriginRegion ?? string.Empty;
+                    contractTargetLocationName = originName;
+                    contractTargetRegionName = destRegionName;
+                    contractTargetRegionIndex = -1;
+                    contractTargetMapId = match.OriginMapId;
+                    hasContractMapTarget = true;
+                    hasCachedTargetMapPixel = DynamicQuestDirector.TryGetContractOriginMapPixel(
+                        match, out cachedTargetMapPixel);
+                }
+                else
+                {
+                    ClearContractMapTarget();
+                }
+            }
+            else if (!string.IsNullOrEmpty(match.TargetLocationName))
             {
                 destLocationName = match.TargetLocationName;
                 destRegionName = match.OriginRegion ?? string.Empty;
@@ -397,11 +440,16 @@ namespace DaggerfallWorkshop.Game
                 contractTargetRegionIndex = match.TargetRegionIndex;
                 contractTargetMapId = match.TargetMapId;
                 hasContractMapTarget = true;
+                hasCachedTargetMapPixel = DynamicQuestDirector.TryGetContractTargetMapPixel(
+                    match, out cachedTargetMapPixel);
             }
             else
             {
                 ClearContractMapTarget();
             }
+
+            if (!hasCachedTargetMapPixel)
+                cachedTargetMapPixel = new DFPosition(0, 0);
 
             cachedContractId = match.ContractId ?? string.Empty;
             cachedKillProgress = killProgress;
@@ -409,11 +457,6 @@ namespace DaggerfallWorkshop.Game
             cachedOutdoors = outdoors;
             cachedPlayerMapX = mapX;
             cachedPlayerMapY = mapY;
-            cachedObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
-            hasCachedTargetMapPixel = hasContractMapTarget
-                && DynamicQuestDirector.TryGetContractTargetMapPixel(match, out cachedTargetMapPixel);
-            if (!hasCachedTargetMapPixel)
-                cachedTargetMapPixel = new DFPosition(0, 0);
 
             RebuildCachedBearingLabel(match, outdoors);
             liveContractDirty = false;
@@ -422,35 +465,75 @@ namespace DaggerfallWorkshop.Game
 
         void RebuildCachedBearingLabel(ModernContractState match, bool outdoors)
         {
-            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
+            if (match == null)
             {
                 cachedBearingLabel = string.Empty;
                 return;
             }
 
-            if (cachedObjectiveMet || !outdoors || !hasCachedTargetMapPixel)
+            // Turn-in guidance: label the origin town once the kill goal is met.
+            if (cachedObjectiveMet)
+            {
+                string origin = !string.IsNullOrEmpty(match.OriginTown)
+                    ? match.OriginTown
+                    : "town";
+                if (cachedAtOrigin || !outdoors || !hasCachedTargetMapPixel)
+                {
+                    cachedBearingLabel = origin;
+                    return;
+                }
+
+                string bearing = string.Empty;
+                string travel = string.Empty;
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                {
+                    DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                    bearing = DynamicQuestDirector.CardinalFromMapDelta(
+                        cachedTargetMapPixel.X - playerPixel.X,
+                        playerPixel.Y - cachedTargetMapPixel.Y);
+                    travel = DynamicQuestDirector.FormatTravelTimeHint(playerPixel, cachedTargetMapPixel);
+                }
+
+                if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
+                    cachedBearingLabel = origin + " (" + bearing + ", " + travel + ")";
+                else if (!string.IsNullOrEmpty(bearing))
+                    cachedBearingLabel = origin + " (" + bearing + ")";
+                else if (!string.IsNullOrEmpty(travel))
+                    cachedBearingLabel = origin + " (" + travel + ")";
+                else
+                    cachedBearingLabel = origin;
+                return;
+            }
+
+            if (string.IsNullOrEmpty(match.TargetLocationName))
+            {
+                cachedBearingLabel = string.Empty;
+                return;
+            }
+
+            if (!outdoors || !hasCachedTargetMapPixel)
             {
                 cachedBearingLabel = match.TargetLocationName;
                 return;
             }
 
-            string bearing = string.Empty;
-            string travel = string.Empty;
+            string killBearing = string.Empty;
+            string killTravel = string.Empty;
             if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
             {
                 DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
-                bearing = DynamicQuestDirector.CardinalFromMapDelta(
+                killBearing = DynamicQuestDirector.CardinalFromMapDelta(
                     cachedTargetMapPixel.X - playerPixel.X,
                     playerPixel.Y - cachedTargetMapPixel.Y);
-                travel = DynamicQuestDirector.FormatTravelTimeHint(playerPixel, cachedTargetMapPixel);
+                killTravel = DynamicQuestDirector.FormatTravelTimeHint(playerPixel, cachedTargetMapPixel);
             }
 
-            if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
-                cachedBearingLabel = match.TargetLocationName + " (" + bearing + ", " + travel + ")";
-            else if (!string.IsNullOrEmpty(bearing))
-                cachedBearingLabel = match.TargetLocationName + " (" + bearing + ")";
-            else if (!string.IsNullOrEmpty(travel))
-                cachedBearingLabel = match.TargetLocationName + " (" + travel + ")";
+            if (!string.IsNullOrEmpty(killBearing) && !string.IsNullOrEmpty(killTravel))
+                cachedBearingLabel = match.TargetLocationName + " (" + killBearing + ", " + killTravel + ")";
+            else if (!string.IsNullOrEmpty(killBearing))
+                cachedBearingLabel = match.TargetLocationName + " (" + killBearing + ")";
+            else if (!string.IsNullOrEmpty(killTravel))
+                cachedBearingLabel = match.TargetLocationName + " (" + killTravel + ")";
             else
                 cachedBearingLabel = match.TargetLocationName;
         }
@@ -466,6 +549,7 @@ namespace DaggerfallWorkshop.Game
             cachedTargetMapPixel = new DFPosition(0, 0);
             cachedBearingLabel = string.Empty;
             cachedObjectiveMet = false;
+            cachedAtOrigin = false;
         }
 
         void ClearLiveContractCache()
@@ -476,6 +560,7 @@ namespace DaggerfallWorkshop.Game
             cachedKillProgress = int.MinValue;
             cachedKillTarget = int.MinValue;
             cachedOutdoors = false;
+            cachedAtOrigin = false;
             cachedPlayerMapX = int.MinValue;
             cachedPlayerMapY = int.MinValue;
             ClearContractMapTarget();
@@ -640,6 +725,9 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
+        /// <summary>
+        /// Full message text with internal whitespace collapsed. Never truncates mid-sentence.
+        /// </summary>
         static string ExtractMessageText(Message message)
         {
             if (message == null)
@@ -648,36 +736,97 @@ namespace DaggerfallWorkshop.Game
             if (tokens == null || tokens.Length == 0)
                 return string.Empty;
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            for (int i = 0; i < tokens.Length && i < 8; i++)
+            for (int i = 0; i < tokens.Length; i++)
             {
-                if (!string.IsNullOrEmpty(tokens[i].text))
+                if (string.IsNullOrEmpty(tokens[i].text))
+                    continue;
+                if (sb.Length > 0)
+                    sb.Append(' ');
+                sb.Append(tokens[i].text);
+            }
+            return CollapseWhitespace(sb.ToString());
+        }
+
+        static string CollapseWhitespace(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
+            bool prevSpace = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '\r' || ch == '\n' || ch == '\t')
+                    ch = ' ';
+                if (ch == ' ')
                 {
-                    if (sb.Length > 0) sb.Append(' ');
-                    sb.Append(tokens[i].text);
+                    if (prevSpace)
+                        continue;
+                    prevSpace = true;
+                    sb.Append(' ');
+                    continue;
                 }
+                prevSpace = false;
+                sb.Append(ch);
             }
             return sb.ToString().Trim();
         }
 
+        static string NormalizeObjectiveKey(string text)
+        {
+            return CollapseWhitespace(text ?? string.Empty).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Collect active log entries. With 2+ distinct entries, format as "- obj\n- obj".
+        /// Single entry / rumor fallback stays a clean paragraph (no leading "- ").
+        /// </summary>
         static string ExtractBestQuestSummary(Quest quest)
         {
             if (quest == null)
                 return string.Empty;
 
-            // Prefer any remaining non-empty log entry (newest first).
             Quest.LogEntry[] logs = quest.GetLogMessages();
             if (logs != null && logs.Length > 0)
             {
-                for (int i = logs.Length - 1; i >= 0; i--)
+                // Chronological by stepID; dedupe identical normalized strings.
+                var ordered = new System.Collections.Generic.List<Quest.LogEntry>(logs.Length);
+                for (int i = 0; i < logs.Length; i++)
+                    ordered.Add(logs[i]);
+                ordered.Sort((a, b) => a.stepID.CompareTo(b.stepID));
+
+                var lines = new System.Collections.Generic.List<string>(ordered.Count);
+                var seen = new System.Collections.Generic.HashSet<string>();
+                for (int i = 0; i < ordered.Count; i++)
                 {
-                    Message msg = quest.GetMessage(logs[i].messageID);
+                    Message msg = quest.GetMessage(ordered[i].messageID);
                     string text = ExtractMessageText(msg);
-                    if (!string.IsNullOrEmpty(text))
-                        return text;
+                    if (string.IsNullOrEmpty(text))
+                        continue;
+                    string key = NormalizeObjectiveKey(text);
+                    if (string.IsNullOrEmpty(key) || seen.Contains(key))
+                        continue;
+                    seen.Add(key);
+                    lines.Add(text);
                 }
+
+                if (lines.Count >= 2)
+                {
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        if (i > 0)
+                            sb.Append('\n');
+                        sb.Append("- ");
+                        sb.Append(lines[i]);
+                    }
+                    return sb.ToString();
+                }
+                if (lines.Count == 1)
+                    return lines[0];
             }
 
-            // Fall back to offer / during-quest rumor when step 0 was removed.
+            // Fall back to offer / during-quest rumor when step 0 was removed (single paragraph).
             string offer = ExtractMessageText(quest.GetMessage((int)QuestMachine.QuestMessages.QuestorOffer));
             if (!string.IsNullOrEmpty(offer))
                 return offer;
@@ -698,9 +847,39 @@ namespace DaggerfallWorkshop.Game
             if (quest == null || modernPinActive)
                 return;
 
-            string next = ExtractBestQuestSummary(quest);
-            if (!string.IsNullOrEmpty(next) && next != "Active objective")
-                pinnedBody = next;
+            Quest.LogEntry[] logs = quest.GetLogMessages();
+            int logCount = logs != null ? logs.Length : 0;
+            int latestStep = int.MinValue;
+            int latestMsg = int.MinValue;
+            if (logs != null)
+            {
+                for (int i = 0; i < logs.Length; i++)
+                {
+                    if (logs[i].stepID >= latestStep)
+                    {
+                        latestStep = logs[i].stepID;
+                        latestMsg = logs[i].messageID;
+                    }
+                }
+            }
+
+            bool dirty = pinnedQuestUid != cachedVanillaQuestUid
+                || logCount != cachedVanillaLogCount
+                || latestStep != cachedVanillaLatestStepId
+                || latestMsg != cachedVanillaLatestMessageId
+                || string.IsNullOrEmpty(pinnedBody);
+
+            if (dirty)
+            {
+                cachedVanillaQuestUid = pinnedQuestUid;
+                cachedVanillaLogCount = logCount;
+                cachedVanillaLatestStepId = latestStep;
+                cachedVanillaLatestMessageId = latestMsg;
+
+                string next = ExtractBestQuestSummary(quest);
+                if (!string.IsNullOrEmpty(next) && next != "Active objective")
+                    pinnedBody = next;
+            }
 
             if (string.IsNullOrEmpty(pinnedTitle))
             {
@@ -761,6 +940,8 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Cheap outdoor-marker presence check for HUD layout (no allocations, no MAPS.BSA).
+        /// Active while guiding to the target dungeon, or back to origin town after the kill goal.
+        /// Clears once the player is already at the origin town ready to turn in.
         /// </summary>
         public bool HasActiveOutdoorContractMarker
         {
@@ -778,10 +959,19 @@ namespace DaggerfallWorkshop.Game
                     return false;
                 if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
                     return false;
-                if (cachedObjectiveMet)
+                // At origin with objective met: no outdoor pin -- turn in via Journal / Board.
+                if (cachedObjectiveMet && cachedAtOrigin)
                     return false;
                 return true;
             }
+        }
+
+        /// <summary>Cached objective-met / at-origin flags for Travel Map session cache (zero alloc).</summary>
+        public bool TryGetCachedContractTurnInState(out bool objectiveMet, out bool atOrigin)
+        {
+            objectiveMet = cachedObjectiveMet;
+            atOrigin = cachedAtOrigin;
+            return modernPinActive && string.IsNullOrEmpty(modernArcId);
         }
 
         /// <summary>

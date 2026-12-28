@@ -34,13 +34,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly List<Button> listButtons = new List<Button>();
         readonly List<Button> actionButtons = new List<Button>();
         readonly List<ModernContractState> contracts = new List<ModernContractState>();
+        readonly GamepadMenuNavigator listNav = new GamepadMenuNavigator();
         int focusIndex;
         int selected = -1;
         int detailWrapWidth;
+        int scrollOffset;
+        int visibleRows = 7;
+        float cachedListW;
+        float cachedBodyH;
+        float cachedRowH = 16f;
 
         Button acceptBtn;
         Button trackBtn;
         Button turnInBtn;
+        Button scrollUpBtn;
+        Button scrollDownBtn;
+        TextLabel boardStatusLabel;
 
         Panel controllerLegendBar;
         Panel controllerLegendAccent;
@@ -186,6 +195,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             turnInBtn.OnMouseClick += (s, p) => DoTurnIn();
             actionButtons.Add(turnInBtn);
 
+            boardStatusLabel = DaggerfallUI.AddTextLabel(
+                DaggerfallUI.DefaultFont,
+                new Vector2(10f + listW, actionY - 10f),
+                string.Empty,
+                panel);
+            boardStatusLabel.TextColor = new Color(0.98f, 0.86f, 0.45f);
+            boardStatusLabel.ShadowColor = Color.clear;
+            boardStatusLabel.TextScale = 0.62f;
+            boardStatusLabel.MaxWidth = (int)detailW;
+
+            scrollUpBtn = ModernMenuStyle.MakeButton(panel,
+                new Rect(listW - 2f, bodyTop + 1f, 10f, 10f),
+                "^", Color.clear);
+            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            scrollUpBtn.OnMouseClick += (s, p) => ScrollList(-1);
+            scrollUpBtn.Enabled = false;
+
+            scrollDownBtn = ModernMenuStyle.MakeButton(panel,
+                new Rect(listW - 2f, bodyTop + bodyH - 12f, 10f, 10f),
+                "v", Color.clear);
+            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
+            scrollDownBtn.OnMouseClick += (s, p) => ScrollList(1);
+            scrollDownBtn.Enabled = false;
+
             RebuildContractList(listW, bodyH);
             EnsureControllerLegend();
         }
@@ -213,6 +248,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RebuildContractList(float listW, float bodyH)
         {
+            cachedListW = listW;
+            cachedBodyH = bodyH;
+            cachedRowH = 16f;
+            visibleRows = Mathf.Max(1, (int)((bodyH - 4f) / cachedRowH));
+
             for (int i = 0; i < listButtons.Count; i++)
                 listPanel.Components.Remove(listButtons[i]);
             listButtons.Clear();
@@ -222,16 +262,48 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (ModernQuestStateStore.Instance != null)
                 contracts.AddRange(ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId));
 
+            scrollOffset = Mathf.Clamp(scrollOffset, 0, Mathf.Max(0, contracts.Count - visibleRows));
+            RebuildVisibleRows();
+
+            if (contracts.Count == 0)
+            {
+                selected = -1;
+                focusIndex = 0;
+                RenderEmptyDetail();
+                RefreshActionButtons();
+            }
+            else
+            {
+                if (selected < 0 || selected >= contracts.Count)
+                    selected = 0;
+                EnsureVisibleSelection();
+                SelectContract(selected);
+                focusIndex = selected - scrollOffset;
+            }
+            RefreshFocus();
+            RefreshScrollButtons();
+        }
+
+        void RebuildVisibleRows()
+        {
+            for (int i = 0; i < listButtons.Count; i++)
+                listPanel.Components.Remove(listButtons[i]);
+            listButtons.Clear();
+
             float y = 2f;
-            float rowH = 16f;
-            int maxRows = Mathf.Max(1, (int)((bodyH - 4f) / rowH));
-            for (int i = 0; i < contracts.Count && i < maxRows; i++)
+            int end = Mathf.Min(contracts.Count, scrollOffset + visibleRows);
+            for (int i = scrollOffset; i < end; i++)
             {
                 ModernContractState c = contracts[i];
                 string suffix = c.Accepted ? "  [Accepted]" : string.Empty;
+                if (c.Accepted && DynamicQuestDirector.CanTurnInContract(c))
+                    suffix = "  [Ready]";
                 string label = string.Format("{0}  ({1}g){2}", c.Title, c.GoldReward, suffix);
-                int idx = i;
-                Button b = DaggerfallUI.AddButton(new Vector2(2, y), new Vector2(listW - 6f, rowH - 1f), listPanel);
+                int absIdx = i;
+                Button b = DaggerfallUI.AddButton(
+                    new Vector2(2, y),
+                    new Vector2(Mathf.Max(8f, cachedListW - 14f), cachedRowH - 1f),
+                    listPanel);
                 b.Label.Text = label;
                 b.Label.TextScale = 0.7f;
                 b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
@@ -241,26 +313,56 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
                 b.OnMouseClick += (s, p) =>
                 {
-                    SelectContract(idx);
-                    focusIndex = idx;
+                    SelectContract(absIdx);
+                    focusIndex = absIdx - scrollOffset;
                     RefreshFocus();
                 };
                 listButtons.Add(b);
-                y += rowH;
+                y += cachedRowH;
             }
+        }
 
-            if (contracts.Count == 0)
+        void ScrollList(int delta)
+        {
+            int maxOffset = Mathf.Max(0, contracts.Count - visibleRows);
+            int next = Mathf.Clamp(scrollOffset + delta, 0, maxOffset);
+            if (next == scrollOffset)
+                return;
+            scrollOffset = next;
+            if (selected < scrollOffset)
+                selected = scrollOffset;
+            if (selected >= scrollOffset + visibleRows)
+                selected = scrollOffset + visibleRows - 1;
+            RebuildVisibleRows();
+            if (selected >= 0 && selected < contracts.Count)
             {
-                selected = -1;
-                RenderEmptyDetail();
+                focusIndex = selected - scrollOffset;
+                RenderContractDetail(contracts[selected]);
                 RefreshActionButtons();
             }
-            else
-            {
-                SelectContract(0);
-                focusIndex = 0;
-            }
             RefreshFocus();
+            RefreshScrollButtons();
+        }
+
+        void EnsureVisibleSelection()
+        {
+            if (selected < 0)
+                return;
+            if (selected < scrollOffset)
+                scrollOffset = selected;
+            if (selected >= scrollOffset + visibleRows)
+                scrollOffset = selected - visibleRows + 1;
+            scrollOffset = Mathf.Clamp(scrollOffset, 0, Mathf.Max(0, contracts.Count - visibleRows));
+            RebuildVisibleRows();
+        }
+
+        void RefreshScrollButtons()
+        {
+            bool canScroll = contracts.Count > visibleRows;
+            if (scrollUpBtn != null)
+                scrollUpBtn.Enabled = canScroll && scrollOffset > 0;
+            if (scrollDownBtn != null)
+                scrollDownBtn.Enabled = canScroll && scrollOffset + visibleRows < contracts.Count;
         }
 
         void SelectContract(int idx)
@@ -268,9 +370,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (idx < 0 || idx >= contracts.Count)
                 return;
             selected = idx;
-            focusIndex = idx;
+            EnsureVisibleSelection();
+            focusIndex = selected - scrollOffset;
             RenderContractDetail(contracts[idx]);
             RefreshActionButtons();
+            RefreshScrollButtons();
+        }
+
+        void SetBoardStatus(string msg)
+        {
+            if (boardStatusLabel != null)
+                boardStatusLabel.Text = msg ?? string.Empty;
         }
 
         void RenderEmptyDetail()
@@ -468,6 +578,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (selected < 0 || selected >= contracts.Count || ModernQuestStateStore.Instance == null)
                 return;
             ModernContractState c = contracts[selected];
+            // Ready contracts turn in via A (same as Y) instead of "Already accepted."
+            if (c.Accepted && DynamicQuestDirector.CanTurnInContract(c))
+            {
+                DoTurnIn();
+                return;
+            }
             if (c.Accepted)
             {
                 ShowStatus("Already accepted.");
@@ -476,13 +592,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!ModernQuestStateStore.Instance.TryAcceptContract(c.ContractId))
                 return;
             c.Accepted = true;
-            if (listButtons.Count > selected && listButtons[selected] != null)
-            {
-                listButtons[selected].Label.Text = string.Format("{0}  ({1}g)  [Accepted]",
-                    c.Title, c.GoldReward);
-            }
+            RebuildVisibleRows();
+            focusIndex = selected - scrollOffset;
             RenderContractDetail(c);
             RefreshActionButtons();
+            RefreshFocus();
+            RefreshScrollButtons();
             ShowStatus("Accepted: " + c.Title);
         }
 
@@ -518,12 +633,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShowStatus("Not ready to turn in.");
                 return;
             }
-            DynamicQuestDirector.Instance.TurnInContract(c, false);
-            CloseWindow();
+
+            DynamicQuestDirector.ContractTurnInPayout payout;
+            if (!DynamicQuestDirector.Instance.TurnInContract(c, false, out payout))
+            {
+                ShowStatus("Not ready to turn in.");
+                return;
+            }
+
+            // Banner in the open board; HUD toast already fired from TurnInContract.
+            string confirm = payout.Confirmation;
+            int keepFocus = Mathf.Clamp(selected, 0, Mathf.Max(0, contracts.Count - 2));
+            selected = keepFocus;
+            RebuildContractList(cachedListW, cachedBodyH);
+            SetBoardStatus(confirm);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
         void ShowStatus(string msg)
         {
+            SetBoardStatus(msg);
             if (ModernQuestToast.Instance != null)
                 ModernQuestToast.Show(msg, 3f);
             else
@@ -542,64 +671,103 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void HandleGamepad()
         {
-            int totalFocus = listButtons.Count + actionButtons.Count;
+            int listCount = listButtons.Count;
+            int totalFocus = listCount + actionButtons.Count;
             if (totalFocus == 0)
                 return;
 
-            int dy = 0;
             int dx = 0;
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp))
-                dy = -1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown))
-                dy = 1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadRight))
-                dx = 1;
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadLeft))
-                dx = -1;
-
-            if (dy != 0)
+            int dy = 0;
+            if (listNav.TryGetNavigationStep(out dx, out dy))
             {
-                focusIndex = (focusIndex + dy + totalFocus) % totalFocus;
-                if (focusIndex < listButtons.Count)
-                    SelectContract(focusIndex);
-                // Always refresh list/action chrome so the highlight tracks Up/Down.
-                RefreshFocus();
-            }
-            else if (dx != 0)
-            {
-                // From list → Accept; from actions → back to selected list row.
-                if (dx > 0 && focusIndex < listButtons.Count && acceptBtn != null && acceptBtn.Enabled)
-                    focusIndex = listButtons.Count + ActionAccept;
-                else if (dx < 0 && focusIndex >= listButtons.Count && selected >= 0)
-                    focusIndex = selected;
-                else
-                    focusIndex = (focusIndex + dx + totalFocus) % totalFocus;
-                RefreshFocus();
+                if (dy != 0 && focusIndex < listCount)
+                {
+                    // Move absolute selection through the full contract list (scroll as needed).
+                    int nextAbs = Mathf.Clamp(selected + dy, 0, contracts.Count - 1);
+                    if (nextAbs != selected)
+                    {
+                        SelectContract(nextAbs);
+                        focusIndex = selected - scrollOffset;
+                        RefreshFocus();
+                    }
+                    else if (dy < 0 && scrollOffset > 0)
+                    {
+                        ScrollList(-1);
+                    }
+                    else if (dy > 0 && scrollOffset + visibleRows < contracts.Count)
+                    {
+                        ScrollList(1);
+                    }
+                }
+                else if (dy != 0)
+                {
+                    // On action row: Up returns to list, Down cycles actions.
+                    if (dy < 0 && selected >= 0)
+                    {
+                        focusIndex = selected - scrollOffset;
+                        RefreshFocus();
+                    }
+                    else
+                    {
+                        focusIndex = (focusIndex + dy + totalFocus) % totalFocus;
+                        RefreshFocus();
+                    }
+                }
+                else if (dx != 0)
+                {
+                    if (dx > 0 && focusIndex < listCount)
+                    {
+                        ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
+                        if (c != null && DynamicQuestDirector.CanTurnInContract(c))
+                            focusIndex = listCount + ActionTurnIn;
+                        else if (acceptBtn != null && acceptBtn.Enabled)
+                            focusIndex = listCount + ActionAccept;
+                        else
+                            focusIndex = listCount + ActionTrack;
+                    }
+                    else if (dx < 0 && focusIndex >= listCount && selected >= 0)
+                        focusIndex = selected - scrollOffset;
+                    else
+                        focusIndex = (focusIndex + dx + totalFocus) % totalFocus;
+                    RefreshFocus();
+                }
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
-                // A accepts the highlighted contract from the list OR when Accept is focused.
-                if (focusIndex < listButtons.Count)
-                    DoAccept();
-                else if (focusIndex == listButtons.Count + ActionAccept)
-                    DoAccept();
-                else if (focusIndex == listButtons.Count + ActionTrack)
+                ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
+                bool canTurnIn = c != null && DynamicQuestDirector.CanTurnInContract(c);
+                // A on a ready row (or Turn In) turns in; otherwise Accept / focused action.
+                if (focusIndex < listCount)
+                {
+                    if (canTurnIn)
+                        DoTurnIn();
+                    else
+                        DoAccept();
+                }
+                else if (focusIndex == listCount + ActionAccept)
+                {
+                    if (canTurnIn)
+                        DoTurnIn();
+                    else
+                        DoAccept();
+                }
+                else if (focusIndex == listCount + ActionTrack)
                     DoTrack();
-                else if (focusIndex == listButtons.Count + ActionTurnIn)
+                else if (focusIndex == listCount + ActionTurnIn)
                     DoTurnIn();
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
-                if (focusIndex == listButtons.Count + ActionTrack || focusIndex < listButtons.Count)
+                if (focusIndex == listCount + ActionTrack || focusIndex < listCount)
                     DoTrack();
             }
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY))
             {
-                if (focusIndex == listButtons.Count + ActionTurnIn || focusIndex < listButtons.Count)
+                if (focusIndex == listCount + ActionTurnIn || focusIndex < listCount)
                     DoTurnIn();
             }
 
@@ -613,9 +781,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshFocus()
         {
-            for (int i = 0; i < listButtons.Count; i++)
+            int listCount = listButtons.Count;
+            for (int i = 0; i < listCount; i++)
             {
-                bool on = i == focusIndex;
+                bool on = focusIndex < listCount && i == focusIndex;
                 // High-contrast selected row: dark-amber fill + bright gold border + warm off-white text.
                 listButtons[i].Outline.Color = on
                     ? new Color(0.88f, 0.72f, 0.34f, 1.0f)
@@ -629,7 +798,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             for (int i = 0; i < actionButtons.Count; i++)
             {
-                bool on = focusIndex == listButtons.Count + i;
+                bool on = focusIndex == listCount + i;
                 actionButtons[i].Outline.Enabled = true;
                 actionButtons[i].Outline.Color = on
                     ? new Color(1f, 0.82f, 0.28f, 0.95f)
@@ -641,13 +810,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
             bool has = c != null;
+            bool canTurnIn = has && DynamicQuestDirector.CanTurnInContract(c);
             if (acceptBtn != null)
-                acceptBtn.Enabled = has && !c.Accepted;
+            {
+                // When ready to turn in, Accept becomes a Turn In shortcut (A matches Y).
+                acceptBtn.Enabled = has && (!c.Accepted || canTurnIn);
+                acceptBtn.Label.Text = canTurnIn ? "Turn In" : "Accept";
+            }
             if (trackBtn != null)
                 trackBtn.Enabled = has;
             if (turnInBtn != null)
             {
-                bool canTurnIn = has && DynamicQuestDirector.CanTurnInContract(c);
                 turnInBtn.Enabled = canTurnIn;
                 if (has && DynamicQuestDirector.IsContractObjectiveMet(c)
                     && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
@@ -805,6 +978,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         string GetContractBoardControllerPrompt()
         {
+            ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
+            bool canTurnIn = c != null && DynamicQuestDirector.CanTurnInContract(c);
+            if (canTurnIn)
+            {
+                return ModernMenuStyle.GamepadPrompt(
+                    "D-Pad Select | A/Y Turn In | X Track | B Close",
+                    "Tap row / Turn In / Track   Close");
+            }
             return ModernMenuStyle.GamepadPrompt(
                 "D-Pad Select | A Accept | X Track | Y Turn In | B Close",
                 "Tap row / Accept / Track / Turn In   Close");

@@ -2706,7 +2706,7 @@ namespace DaggerfallWorkshop.Game
                 ? contract.OriginTown
                 : "town";
             return string.Format(
-                "Defeat {0} hostile foes at {1} (or in the wilds outside {2})",
+                "Defeat {0} hostile foes inside {1}, then return to {2}",
                 target, site, town);
         }
 
@@ -3049,14 +3049,32 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Session-cached origin-town map pixel for turn-in navigation.
+        /// Prefer OriginMapId (zero MAPS.BSA); else OriginTown in OriginRegion / current region.
+        /// Same cache as <see cref="TryGetContractTargetMapPixel"/>.
+        /// </summary>
         public static bool TryGetContractOriginMapPixel(ModernContractState contract, out DFPosition mapPixel)
         {
             mapPixel = new DFPosition(0, 0);
-            if (contract == null || string.IsNullOrEmpty(contract.OriginTown))
+            if (contract == null)
                 return false;
 
             try
             {
+                // OriginMapId encodes world pixel in the low 20 bits -- no MAPS.BSA needed.
+                if (contract.OriginMapId != 0)
+                {
+                    string idKey = "mapid|" + contract.OriginMapId;
+                    if (TryGetCachedMapPixel(idKey, out mapPixel))
+                        return true;
+                    mapPixel = MapsFile.GetPixelFromPixelID(contract.OriginMapId & 0x000fffff);
+                    CacheMapPixel(idKey, mapPixel);
+                    return true;
+                }
+
+                if (string.IsNullOrEmpty(contract.OriginTown))
+                    return false;
                 if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
                     return false;
 
@@ -3065,7 +3083,16 @@ namespace DaggerfallWorkshop.Game
                     && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                     regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
 
-                int regionIndex = contract.TargetRegionIndex;
+                int regionIndex = -1;
+                if (!string.IsNullOrEmpty(regionName)
+                    && DaggerfallUnity.Instance.ContentReader.MapFileReader != null)
+                {
+                    try
+                    {
+                        regionIndex = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegionIndex(regionName);
+                    }
+                    catch { /* region name unknown */ }
+                }
                 if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                     regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
 
@@ -3243,13 +3270,47 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 PlayerGPS gps = GameManager.Instance.PlayerGPS;
-                if (c.OriginMapId != 0 && gps.CurrentMapID == c.OriginMapId)
-                    return true;
+                // Exact MapId match when known -- never fall through to a same-name town elsewhere.
+                if (c.OriginMapId != 0)
+                    return gps.CurrentMapID == c.OriginMapId;
                 if (!string.IsNullOrEmpty(c.OriginTown)
                     && string.Equals(c.OriginTown, gps.CurrentLocation.Name, System.StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             catch { /* GPS mid-transition */ }
+            return false;
+        }
+
+        /// <summary>
+        /// True when the player is inside a dungeon that matches this contract's target location.
+        /// Wilderness / town / unrelated-dungeon kills must not count.
+        /// </summary>
+        public static bool IsPlayerInContractTargetDungeon(ModernContractState c)
+        {
+            if (c == null || GameManager.Instance == null)
+                return false;
+            if (GameManager.Instance.PlayerEnterExit == null
+                || !GameManager.Instance.PlayerEnterExit.IsPlayerInsideDungeon)
+                return false;
+            if (GameManager.Instance.PlayerGPS == null || !GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                return false;
+
+            try
+            {
+                DFLocation loc = GameManager.Instance.PlayerGPS.CurrentLocation;
+                if (!loc.Loaded)
+                    return false;
+                if (c.TargetMapId != 0)
+                    return loc.MapTableData.MapId == c.TargetMapId;
+                if (!string.IsNullOrEmpty(c.TargetLocationName))
+                {
+                    return string.Equals(
+                        c.TargetLocationName,
+                        loc.Name,
+                        System.StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { /* GPS / interior mid-transition */ }
             return false;
         }
 
@@ -3268,13 +3329,10 @@ namespace DaggerfallWorkshop.Game
 
         public static int GetContractKillProgress(ModernContractState c)
         {
-            if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
+            if (c == null || !c.Accepted || c.Completed)
                 return 0;
-            int baseline = Mathf.RoundToInt(c.IssuedAtRealtime);
-            int kills = ModernQuestStateStore.Instance.Data.EnemiesSlain - baseline;
-            if (kills < 0)
-                kills = 0;
-            return kills;
+            // Per-contract dungeon kills only (never global EnemiesSlain / wilderness).
+            return c.KillsCompleted < 0 ? 0 : c.KillsCompleted;
         }
 
         public static bool IsContractObjectiveMet(ModernContractState c)
@@ -3323,7 +3381,7 @@ namespace DaggerfallWorkshop.Game
             if (c.Accepted && IsContractObjectiveMet(c))
             {
                 if (IsPlayerAtContractOrigin(c))
-                    return "Objective complete. Turn in here.";
+                    return "Ready to turn in here. Open Journal or Board.";
                 return "Objective complete. Return to " + origin + " to turn in.";
             }
 
@@ -3346,6 +3404,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Compact HUD / pin body for a tracked contract — live progress + direction, never stale.
         /// Outdoors: "The Gathering of Evelyna (NW, ~2h on foot) (0/4)". Otherwise includes "NW of Town".
+        /// When the kill goal is met: return-to-origin guidance, or ready-to-turn-in instructions at origin.
         /// </summary>
         public static string FormatContractLivePin(ModernContractState c)
         {
@@ -3354,7 +3413,21 @@ namespace DaggerfallWorkshop.Game
 
             string origin = string.IsNullOrEmpty(c.OriginTown) ? "town" : c.OriginTown;
             if (IsContractObjectiveMet(c))
+            {
+                if (IsPlayerAtContractOrigin(c))
+                    return "Ready to turn in here\nOpen Journal or Board";
+
+                bool outdoors = GameManager.Instance != null
+                    && !GameManager.Instance.IsPlayerInside
+                    && !GameManager.Instance.IsPlayerInsideDungeon;
+                if (outdoors)
+                {
+                    string travel = FormatContractOriginTravelTimeFromPlayer(c);
+                    if (!string.IsNullOrEmpty(travel))
+                        return "Return to " + origin + " to turn in (" + travel + ")";
+                }
                 return "Return to " + origin + " to turn in";
+            }
 
             int target = GetContractKillTarget(c);
             int current = Mathf.Min(GetContractKillProgress(c), target);
@@ -3363,10 +3436,10 @@ namespace DaggerfallWorkshop.Game
                 : (!string.IsNullOrEmpty(c.Title) ? c.Title : "Contract");
 
             string dirTag = string.Empty;
-            bool outdoors = GameManager.Instance != null
+            bool outdoorsKill = GameManager.Instance != null
                 && !GameManager.Instance.IsPlayerInside
                 && !GameManager.Instance.IsPlayerInsideDungeon;
-            if (outdoors)
+            if (outdoorsKill)
             {
                 string bearing = FormatContractBearingFromPlayer(c);
                 string travel = FormatContractTravelTimeFromPlayer(c);
@@ -3388,6 +3461,55 @@ namespace DaggerfallWorkshop.Game
             return site + dirTag + " (" + current + "/" + target + ")";
         }
 
+        /// <summary>Travel-time hint from the player to the contract origin town (on foot).</summary>
+        public static string FormatContractOriginTravelTimeFromPlayer(ModernContractState contract)
+        {
+            if (contract == null)
+                return string.Empty;
+            DFPosition originPixel;
+            if (!TryGetContractOriginMapPixel(contract, out originPixel))
+                return string.Empty;
+            DFPosition playerPixel = TravelTimeCalculator.GetPlayerTravelPosition();
+            return FormatTravelTimeHint(playerPixel, originPixel);
+        }
+
+        /// <summary>Short 8-way bearing from the player toward the contract origin town ("NW").</summary>
+        public static string FormatContractOriginBearingFromPlayer(ModernContractState contract)
+        {
+            if (contract == null)
+                return string.Empty;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                return string.Empty;
+
+            DFPosition originPixel;
+            if (!TryGetContractOriginMapPixel(contract, out originPixel))
+                return string.Empty;
+
+            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            return CardinalFromMapDelta(
+                originPixel.X - playerPixel.X,
+                playerPixel.Y - originPixel.Y);
+        }
+
+        /// <summary>ASCII confirmation after a successful contract turn-in.</summary>
+        public static string FormatContractTurnInConfirmation(int gold, string bonusArmorName)
+        {
+            if (gold < 0)
+                gold = 0;
+            if (!string.IsNullOrEmpty(bonusArmorName))
+                return "Turned in! +" + gold + " gold & " + bonusArmorName;
+            return "Turned in! +" + gold + " gold";
+        }
+
+        /// <summary>Structured payout details from <see cref="TurnInContract"/>.</summary>
+        public struct ContractTurnInPayout
+        {
+            public int Gold;
+            public int Rep;
+            public string BonusArmorName;
+            public string Confirmation;
+        }
+
         public static string FormatContractDueShort(ModernContractState c)
         {
             if (c == null || c.DeadlineGameSeconds <= 0)
@@ -3400,7 +3522,10 @@ namespace DaggerfallWorkshop.Game
             return "Due: " + days + "d left";
         }
 
-        /// <summary>Toast + pin refresh after a kill that advances accepted contracts.</summary>
+        /// <summary>
+        /// Credit dungeon kills to matching accepted contracts and refresh HUD.
+        /// Only kills inside each contract's own target dungeon increment progress.
+        /// </summary>
         void NotifyContractKillProgress()
         {
             if (ModernQuestStateStore.Instance == null)
@@ -3426,25 +3551,34 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
+            bool anyCredited = false;
             ModernContractState toastContract = null;
             for (int i = 0; i < accepted.Count; i++)
             {
                 ModernContractState c = accepted[i];
-                if (c == null || c.Completed)
+                if (c == null || c.Completed || !c.Accepted)
                     continue;
+                if (!IsPlayerInContractTargetDungeon(c))
+                    continue;
+
+                c.KillsCompleted++;
+                anyCredited = true;
+
                 if (!string.IsNullOrEmpty(trackedTitle))
                 {
                     if (string.Equals(c.Title, trackedTitle, System.StringComparison.Ordinal))
-                    {
                         toastContract = c;
-                        break;
-                    }
-                    continue;
                 }
-                // No tracked contract — toast the first active accepted one.
-                toastContract = c;
-                break;
+                else if (toastContract == null)
+                {
+                    toastContract = c;
+                }
             }
+
+            if (!anyCredited)
+                return;
+
+            ModernQuestStateStore.Instance.Save();
 
             if (toastContract != null)
             {
@@ -3639,10 +3773,13 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
-        public void TurnInContract(ModernContractState contract, bool spareTwist)
+        public bool TurnInContract(ModernContractState contract, bool spareTwist, out ContractTurnInPayout payout)
         {
+            payout = new ContractTurnInPayout();
             if (contract == null || ModernQuestStateStore.Instance == null)
-                return;
+                return false;
+            if (!CanTurnInContract(contract))
+                return false;
 
             PlayerEntity pe = GameManager.Instance.PlayerEntity;
             int gold = spareTwist ? contract.GoldReward / 2 : contract.GoldReward;
@@ -3651,22 +3788,49 @@ namespace DaggerfallWorkshop.Game
             ApplyRep(rep);
 
             string twist = spareTwist ? "spare_tip" : "full_bounty";
-            if (spareTwist)
-                ModernQuestToast.Show("You take the quieter path - a tip for later, less coin now.");
-            else
-                ModernQuestToast.Show("Bounty claimed in full. Word travels.");
-
+            string bonusArmorName = string.Empty;
             if (!string.IsNullOrEmpty(contract.ArmorRewardId) && UniqueLootManager.Instance != null
                 && Random.value < (spareTwist ? 0.55f : 0.35f))
             {
-                UniqueLootManager.Instance.GrantArmorToPlayer(contract.ArmorRewardId);
+                if (UniqueLootManager.Instance.GrantArmorToPlayer(contract.ArmorRewardId))
+                {
+                    UniqueArmorDef def;
+                    if (UniqueLootCatalog.TryGetArmor(contract.ArmorRewardId, out def)
+                        && !string.IsNullOrEmpty(def.DisplayName))
+                        bonusArmorName = def.DisplayName;
+                    else
+                        bonusArmorName = contract.ArmorRewardId;
+                }
             }
 
-            ModernQuestStateStore.Instance.CompleteContract(contract.ContractId, twist);
-            if (QuestPinStore.Instance != null)
-                QuestPinStore.Instance.ClearModernPin();
+            string confirmation = spareTwist
+                ? ("Quieter path - +" + gold + " gold" + (!string.IsNullOrEmpty(bonusArmorName) ? (" & " + bonusArmorName) : string.Empty))
+                : FormatContractTurnInConfirmation(gold, bonusArmorName);
 
+            ModernQuestStateStore.Instance.CompleteContract(contract.ContractId, twist);
+
+            // Only clear the tracked pin when it matches THIS contract (never a different track).
+            if (QuestPinStore.Instance != null
+                && QuestPinStore.Instance.IsModernObjectivePinned(contract.Title))
+            {
+                QuestPinStore.Instance.ClearModernPin();
+            }
+
+            payout.Gold = gold;
+            payout.Rep = rep;
+            payout.BonusArmorName = bonusArmorName;
+            payout.Confirmation = confirmation;
+
+            ModernQuestToast.Show(confirmation, 3.2f);
             nextPoll = Time.unscaledTime + 0.4f;
+            return true;
+        }
+
+        /// <summary>Convenience overload when callers ignore payout details.</summary>
+        public bool TurnInContract(ModernContractState contract, bool spareTwist)
+        {
+            ContractTurnInPayout unused;
+            return TurnInContract(contract, spareTwist, out unused);
         }
 
         #endregion

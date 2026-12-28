@@ -58,7 +58,8 @@ namespace DaggerfallWorkshop.Game
         public bool Completed;
         public string TwistChoice;
         /// <summary>
-        /// After accept: EnemiesSlain baseline for kill progress. Before accept: unscaled time at issue.
+        /// After accept: legacy EnemiesSlain baseline (kept for older saves). Before accept: unscaled time at issue.
+        /// Kill progress now uses <see cref="KillsCompleted"/> (dungeon-scoped).
         /// </summary>
         public float IssuedAtRealtime;
         public bool Accepted;
@@ -76,6 +77,11 @@ namespace DaggerfallWorkshop.Game
         public int TargetRegionIndex;
         /// <summary>DFU map id for the target dungeon (0 when unset on older saves).</summary>
         public int TargetMapId;
+        /// <summary>
+        /// Kills credited only inside this contract's target dungeon.
+        /// 0 on older saves — progress initializes cleanly (no credit until new matching dungeon kills).
+        /// </summary>
+        public int KillsCompleted;
     }
 
     [Serializable]
@@ -637,8 +643,9 @@ namespace DaggerfallWorkshop.Game
                 if (blob.Contracts[i].ContractId != contractId || blob.Contracts[i].Completed)
                     continue;
                 blob.Contracts[i].Accepted = true;
-                // Kill baseline: every foe slain after accept counts toward the contract.
+                // Legacy baseline retained for older tooling; live progress uses KillsCompleted.
                 blob.Contracts[i].IssuedAtRealtime = blob.EnemiesSlain;
+                blob.Contracts[i].KillsCompleted = 0;
                 LastAcceptedContractId = contractId;
 
                 // Assign + discover a real nearby target for older saves / fresh accepts.
