@@ -55,10 +55,11 @@ namespace DaggerfallWorkshop.Game
         };
 
         // Compact left panel — max ~26% of the 320-wide NativePanel so the map stays visible on Fold 8.
+        // PanelY + PanelH = 168 ends cleanly above nativeY=169 (bottom controller bar).
         const float PanelW = 82f;
         const float PanelX = 2f;
         const float PanelY = 16f;
-        const float PanelH = 154f;
+        const float PanelH = 152f;
         const float HeaderH = 12f;
         const float ListTop = 14f;
         const float ListBottomReserve = 52f; // hint + legend + status
@@ -67,7 +68,7 @@ namespace DaggerfallWorkshop.Game
         const float CubeSize = 5f;
         const int MaxVisibleRows = 8;
 
-        static readonly Color DirectoryBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+        static readonly Color DirectoryBg = new Color(0.03f, 0.05f, 0.10f, 1f);
         static readonly Color DirectoryOutline = new Color(0.95f, 0.78f, 0.35f, 1f);
         static readonly Color ChipActiveBg = new Color(0.55f, 0.42f, 0.12f, 0.95f);
         static readonly Color ChipActiveBorder = new Color(0.98f, 0.82f, 0.35f, 1f);
@@ -254,7 +255,7 @@ namespace DaggerfallWorkshop.Game
             {
                 Position = new Vector2(2f, afterList + 10f),
                 Size = new Vector2(PanelW - 4f, 22f),
-                BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
+                BackgroundColor = new Color(0.05f, 0.07f, 0.13f, 1f)
             };
             directoryPanel.Components.Add(legendPanel);
             BuildLegend();
@@ -273,7 +274,7 @@ namespace DaggerfallWorkshop.Game
         static void BuildFilterChips()
         {
             filterChips.Clear();
-            // Top strip to the right of Focus on Me (x≈3..75) + "R3 Focus" (x≈78..110).
+            // Top strip to the right of Focus on Me (x≈3..75).
             const float barX = 118f;
             const float barY = 2f;
             const float barH = 14f;
@@ -728,14 +729,56 @@ namespace DaggerfallWorkshop.Game
                 string line = e.Name;
                 if (string.IsNullOrEmpty(line))
                     line = e.TypeLabel;
-                if (line.Length > 14)
-                    line = line.Substring(0, 13) + "..";
+                float maxLabelW = Mathf.Max(4f, listViewport.Size.x - (CubeSize + 7f));
+                line = TruncateToPixelWidth(line, maxLabelW, TextScale);
 
                 rw.Label.Text = line;
                 rw.Label.TextScale = TextScale;
                 float textH = DaggerfallUI.DefaultFont.GlyphHeight * TextScale;
                 rw.Label.Position = new Vector2(CubeSize + 5f, (cachedRowH - textH) * 0.5f);
             }
+        }
+
+        /// <summary>
+        /// Pixel-width-aware truncation matching ModernWorldMapSidebar — use full row width
+        /// instead of a hardcoded character cutoff that left half the sidebar empty.
+        /// </summary>
+        static string TruncateToPixelWidth(string text, float maxWidth, float textScale)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text ?? string.Empty;
+            if (maxWidth < 4f)
+                return string.Empty;
+
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            if (font == null)
+                return text;
+
+            Vector2 scale = new Vector2(textScale, textScale);
+            if (font.CalculateTextWidth(text, scale) <= maxWidth)
+                return text;
+
+            const string ellipsis = "..";
+            float ellipsisW = font.CalculateTextWidth(ellipsis, scale);
+            if (ellipsisW >= maxWidth)
+                return ellipsis;
+
+            float budget = maxWidth - ellipsisW;
+            int lo = 0;
+            int hi = text.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                float w = font.CalculateTextWidth(text.Substring(0, mid), scale);
+                if (w <= budget)
+                    lo = mid;
+                else
+                    hi = mid - 1;
+            }
+
+            if (lo <= 0)
+                return ellipsis;
+            return text.Substring(0, lo) + ellipsis;
         }
 
         static void PinSelected()
