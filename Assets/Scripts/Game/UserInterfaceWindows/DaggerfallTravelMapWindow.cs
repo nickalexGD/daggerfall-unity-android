@@ -193,6 +193,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Local aim offset inside the zoomed viewport (native panel units)
         Vector2 zoomedAimOffset = Vector2.zero;
 
+        // Persistent "You" player marker + tracked-contract gold marker (ASCII labels only).
+        Panel youMarkerDiamond;
+        TextLabel youMarkerLabel;
+        Panel contractMarkerDiamond;
+        TextLabel contractMarkerLabel;
+        Texture2D youMarkerTex;
+        Texture2D contractMarkerTex;
+
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
 
@@ -422,6 +430,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             reticleHoverLabel.TextScale = 0.78f;
             reticleHoverLabel.Enabled = false;
 
+            BuildYouAndContractMarkers();
+
             // Load map names for player region
             selectedRegionMapNames = GetRegionMapNames(GetPlayerRegion());
 
@@ -632,6 +642,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool softContinentHover = gamepadCursorActive && !RegionSelected && lastHoveredIdentifyRegion >= 0;
             identifyOverlayPanel.Enabled = (identifying && identifyState) || softContinentHover;
             AnimateIdentify();
+            UpdateYouAndContractMarkers();
 
             // If a goto location specified, find it and ask if player wants to travel.
             if (gotoPlace != null || hasGotoLocation)
@@ -1286,27 +1297,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 // Zoomed region: stick pans the crop so the map scrolls under a centered reticle.
                 // A small aim offset (panel space) lets the player fine-pick between packed dots.
+                // Aim offset is sticky — never lerp/rubber-band back to center while panning.
                 const float aimMax = 14f;
                 if (pan.sqrMagnitude > 0.0001f)
                 {
                     float z = Mathf.Max(1.25f, smoothZoomFactor);
                     float mag = pan.magnitude;
+                    // Gentle exponential response on top of GamepadMapInput's precision curve:
+                    // small nudges precise, full deflection brisk without flying across the map.
+                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.38f), 1.25f);
 
-                    // Always scroll the underlying map (stronger at full tilt).
-                    float panSpeed = (36f + 28f * mag) / z * Time.unscaledDeltaTime;
+                    float panSpeed = (14f + 12f * response) / z * Time.unscaledDeltaTime;
                     zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, 0f, mapW - 1f);
                     zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, regionPanelOffset, mapH - 1f);
 
-                    // Near-center stick also nudges the reticle inside the viewport for single-dot aim.
-                    if (mag < 0.65f)
-                    {
-                        zoomedAimOffset.x = Mathf.Clamp(zoomedAimOffset.x + pan.x * 26f * Time.unscaledDeltaTime, -aimMax, aimMax);
-                        zoomedAimOffset.y = Mathf.Clamp(zoomedAimOffset.y - pan.y * 26f * Time.unscaledDeltaTime, -aimMax, aimMax);
-                    }
-                    else
-                    {
-                        zoomedAimOffset = Vector2.Lerp(zoomedAimOffset, Vector2.zero, 3.5f * Time.unscaledDeltaTime);
-                    }
+                    // Always allow fine reticle nudge; never snap aim offset back to zero.
+                    zoomedAimOffset.x = Mathf.Clamp(zoomedAimOffset.x + pan.x * 14f * Time.unscaledDeltaTime, -aimMax, aimMax);
+                    zoomedAimOffset.y = Mathf.Clamp(zoomedAimOffset.y - pan.y * 14f * Time.unscaledDeltaTime, -aimMax, aimMax);
 
                     ZoomMapTextures();
                 }
@@ -1318,8 +1325,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (pan.sqrMagnitude > 0.0001f)
             {
-                // Unzoomed: free reticle movement across the map.
-                float speed = (RegionSelected ? 52f : 68f) * Time.unscaledDeltaTime;
+                // Unzoomed: free reticle movement across the map (calmed for Fold 8 readability).
+                float mag = pan.magnitude;
+                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.38f), 1.25f);
+                float baseSpeed = RegionSelected ? 22f : 28f;
+                float speed = (baseSpeed + baseSpeed * 0.55f * response) * Time.unscaledDeltaTime;
                 lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
                 lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
                 zoomedAimOffset = Vector2.zero;
@@ -1418,6 +1428,208 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 lastMousePos = new Vector2(mapW * 0.5f, mapH * 0.5f);
             }
+        }
+
+        void BuildYouAndContractMarkers()
+        {
+            youMarkerTex = CreateDiamondTexture(9, new Color32(80, 230, 255, 235), new Color32(10, 40, 55, 255));
+            contractMarkerTex = CreateDiamondTexture(9, new Color32(255, 210, 70, 200), new Color32(40, 28, 8, 220));
+
+            youMarkerDiamond = new Panel
+            {
+                Size = new Vector2(7f, 7f),
+                BackgroundColor = Color.clear,
+                Enabled = false
+            };
+            youMarkerDiamond.BackgroundTexture = youMarkerTex;
+            youMarkerDiamond.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
+            NativePanel.Components.Add(youMarkerDiamond);
+
+            youMarkerLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, "You", NativePanel);
+            youMarkerLabel.TextColor = new Color(0.55f, 0.95f, 1f, 0.95f);
+            youMarkerLabel.ShadowColor = Color.clear;
+            youMarkerLabel.ShadowPosition = Vector2.zero;
+            youMarkerLabel.TextScale = 0.62f;
+            youMarkerLabel.Enabled = false;
+
+            contractMarkerDiamond = new Panel
+            {
+                Size = new Vector2(6f, 6f),
+                BackgroundColor = Color.clear,
+                Enabled = false
+            };
+            contractMarkerDiamond.BackgroundTexture = contractMarkerTex;
+            contractMarkerDiamond.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
+            NativePanel.Components.Add(contractMarkerDiamond);
+
+            contractMarkerLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, string.Empty, NativePanel);
+            contractMarkerLabel.TextColor = new Color(1f, 0.88f, 0.45f, 0.88f);
+            contractMarkerLabel.ShadowColor = Color.clear;
+            contractMarkerLabel.ShadowPosition = Vector2.zero;
+            contractMarkerLabel.TextScale = 0.58f;
+            contractMarkerLabel.Enabled = false;
+        }
+
+        static Texture2D CreateDiamondTexture(int size, Color32 fill, Color32 outline)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+            tex.filterMode = FilterMode.Point;
+            float mid = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float manh = Mathf.Abs(x - mid) + Mathf.Abs(y - mid);
+                    if (manh <= mid - 0.6f)
+                        tex.SetPixel(x, y, fill);
+                    else if (manh <= mid + 0.2f)
+                        tex.SetPixel(x, y, outline);
+                    else
+                        tex.SetPixel(x, y, Color.clear);
+                }
+            }
+            tex.Apply();
+            return tex;
+        }
+
+        /// <summary>
+        /// Convert a world map-pixel into NativePanel coords for the current region view
+        /// (handles Betony scale, zoom crop, and aim offset).
+        /// </summary>
+        bool TryMapPixelToPanel(DFPosition mapPixel, int region, out Vector2 panelPos)
+        {
+            panelPos = Vector2.zero;
+            if (!RegionSelected || selectedRegionMapNames == null || selectedRegionMapNames.Length == 0
+                || mapIndex < 0 || mapIndex >= selectedRegionMapNames.Length)
+                return false;
+
+            string mapName = selectedRegionMapNames[mapIndex];
+            if (!offsetLookup.ContainsKey(mapName))
+                return false;
+
+            Vector2 origin = offsetLookup[mapName];
+            float scale = GetRegionMapScale(region);
+            int yAdjust = (region == betonyIndex) ? -477 : 0;
+            float scaledX = (mapPixel.X - origin.x) * scale;
+            float scaledY = (mapPixel.Y - origin.y) * scale + regionPanelOffset + yAdjust;
+
+            if (!zoom)
+            {
+                panelPos = new Vector2(scaledX, scaledY);
+            }
+            else
+            {
+                float z = Mathf.Max(1.25f, smoothZoomFactor);
+                Vector2 viewCenter = new Vector2(
+                    regionTextureOverlayPanelRect.width * 0.5f,
+                    regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
+                panelPos = new Vector2(
+                    viewCenter.x + (scaledX - zoomPosition.x) * z,
+                    viewCenter.y + (scaledY - zoomPosition.y) * z);
+            }
+
+            // Keep markers inside the region map panel.
+            if (panelPos.x < 2f || panelPos.x > regionTextureOverlayPanelRect.width - 2f)
+                return false;
+            if (panelPos.y < regionPanelOffset + 2f
+                || panelPos.y > regionPanelOffset + regionTextureOverlayPanelRect.height - 2f)
+                return false;
+            return true;
+        }
+
+        void UpdateYouAndContractMarkers()
+        {
+            bool showYou = false;
+            bool showContract = false;
+
+            if (RegionSelected && !ModernWorldMapSidebar.IsExpanded)
+            {
+                int playerRegion = GetPlayerRegion();
+                if (playerRegion == selectedRegion)
+                {
+                    DFPosition playerPos = TravelTimeCalculator.GetPlayerTravelPosition();
+                    Vector2 panelPos;
+                    if (TryMapPixelToPanel(playerPos, playerRegion, out panelPos))
+                    {
+                        showYou = true;
+                        float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 3.2f);
+                        float size = 6.5f + 1.2f * pulse;
+                        youMarkerDiamond.Size = new Vector2(size, size);
+                        youMarkerDiamond.Position = new Vector2(panelPos.x - size * 0.5f, panelPos.y - size * 0.5f);
+                        youMarkerDiamond.BackgroundColor = Color.clear;
+                        youMarkerLabel.Text = "You";
+                        youMarkerLabel.Position = new Vector2(panelPos.x - 6f, panelPos.y + size * 0.55f + 1f);
+                    }
+                }
+
+                // Tracked contract gold marker in the same region.
+                if (QuestPinStore.Instance != null && ModernQuestStateStore.Instance != null)
+                {
+                    ModernContractState tracked = null;
+                    string pinTitle, pinBody;
+                    if (QuestPinStore.Instance.TryGetPinnedText(out pinTitle, out pinBody))
+                    {
+                        var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+                        if (accepted != null)
+                        {
+                            for (int i = 0; i < accepted.Count; i++)
+                            {
+                                if (accepted[i] != null && accepted[i].Title == pinTitle)
+                                {
+                                    tracked = accepted[i];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (tracked != null && !string.IsNullOrEmpty(tracked.TargetLocationName)
+                        && !DynamicQuestDirector.IsContractObjectiveMet(tracked))
+                    {
+                        DFPosition targetPixel;
+                        if (DynamicQuestDirector.TryGetContractTargetMapPixel(tracked, out targetPixel))
+                        {
+                            // Only draw when the target sits in the open region (map-pixel politic).
+                            int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(targetPixel.X, targetPixel.Y);
+                            int targetRegion = politic - 128;
+                            if (targetRegion == selectedRegion || tracked.TargetRegionIndex == selectedRegion)
+                            {
+                                Vector2 cPos;
+                                if (TryMapPixelToPanel(targetPixel, selectedRegion, out cPos))
+                                {
+                                    showContract = true;
+                                    const float cSize = 6f;
+                                    contractMarkerDiamond.Size = new Vector2(cSize, cSize);
+                                    contractMarkerDiamond.Position = new Vector2(cPos.x - cSize * 0.5f, cPos.y - cSize * 0.5f);
+                                    // Short label when zoomed in or close to the crop center.
+                                    bool labelOk = zoom && smoothZoomFactor >= 2.5f;
+                                    if (labelOk)
+                                    {
+                                        string name = tracked.TargetLocationName;
+                                        if (name.Length > 14)
+                                            name = name.Substring(0, 12) + "..";
+                                        contractMarkerLabel.Text = name;
+                                        contractMarkerLabel.Position = new Vector2(cPos.x - 10f, cPos.y + cSize * 0.55f + 1f);
+                                    }
+                                    else
+                                    {
+                                        contractMarkerLabel.Text = string.Empty;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (youMarkerDiamond != null)
+                youMarkerDiamond.Enabled = showYou;
+            if (youMarkerLabel != null)
+                youMarkerLabel.Enabled = showYou;
+            if (contractMarkerDiamond != null)
+                contractMarkerDiamond.Enabled = showContract;
+            if (contractMarkerLabel != null)
+                contractMarkerLabel.Enabled = showContract && !string.IsNullOrEmpty(contractMarkerLabel.Text);
         }
 
         void BuildPrecisionReticle()
@@ -1794,11 +2006,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             zoomPosition = new Vector2(scaledX, scaledY);
             zoom = true;
             zoomedAimOffset = Vector2.zero;
-            if (zoomfactor < 2)
-            {
-                smoothZoomFactor = 3.5f;
-                zoomfactor = 3;
-            }
+            // Always pull in to a clear close-up. zoomfactor defaults to 2, so the old
+            // `if (zoomfactor < 2)` branch never fired and Focus on Me stayed zoomed out.
+            smoothZoomFactor = Mathf.Max(smoothZoomFactor, 4f);
+            zoomfactor = Mathf.Max(zoomfactor, 4);
             // Reticle sits at view center while zoomed; hit-test follows crop center.
             float mapW = regionTextureOverlayPanelRect.width;
             lastMousePos = new Vector2(

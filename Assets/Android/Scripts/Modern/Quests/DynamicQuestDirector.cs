@@ -12,6 +12,7 @@ using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Serialization;
+using DaggerfallWorkshop.Game.Utility;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -2689,7 +2690,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// "NW of Daggerfall" from MapTable coords of OriginTown -> TargetLocationName. ASCII-only.
+        /// "NW of Daggerfall, ~2h on foot" from MapTable coords of OriginTown -> TargetLocationName. ASCII-only.
         /// </summary>
         public static string FormatContractCardinalFromOrigin(ModernContractState contract)
         {
@@ -2708,7 +2709,149 @@ namespace DaggerfallWorkshop.Game
                 originPixel.Y - targetPixel.Y);
             if (string.IsNullOrEmpty(cardinal))
                 return string.Empty;
-            return cardinal + " of " + contract.OriginTown;
+
+            string baseTag = cardinal + " of " + contract.OriginTown;
+            string travel = FormatTravelTimeHint(originPixel, targetPixel);
+            if (string.IsNullOrEmpty(travel))
+                return baseTag;
+            return baseTag + ", " + travel;
+        }
+
+        /// <summary>
+        /// Concise on-foot travel-scale hint using DFU TravelTimeCalculator (ASCII-only),
+        /// e.g. "~2h on foot" or "~1d travel". Empty when pixels coincide.
+        /// </summary>
+        public static string FormatTravelTimeHint(DFPosition fromPixel, DFPosition toPixel)
+        {
+            if (fromPixel.X == toPixel.X && fromPixel.Y == toPixel.Y)
+                return string.Empty;
+
+            try
+            {
+                // TravelTimeCalculator always starts from the player. When fromPixel is the
+                // player, use it directly; otherwise walk the classic Bresenham foot path.
+                int minutes;
+                DFPosition playerPos = TravelTimeCalculator.GetPlayerTravelPosition();
+                if (fromPixel.X == playerPos.X && fromPixel.Y == playerPos.Y)
+                {
+                    var calc = new TravelTimeCalculator();
+                    minutes = calc.CalculateTravelTime(
+                        toPixel,
+                        speedCautious: false,
+                        sleepModeInn: false,
+                        travelShip: false,
+                        hasHorse: false,
+                        hasCart: false);
+                }
+                else
+                {
+                    minutes = EstimateTravelMinutesBetween(fromPixel, toPixel);
+                }
+
+                if (minutes <= 0)
+                    return string.Empty;
+
+                if (minutes < 60)
+                    return "~1h on foot";
+
+                int hours = (minutes + 30) / 60; // round to nearest hour
+                if (hours < 24)
+                    return "~" + hours + "h on foot";
+
+                int days = Mathf.Max(1, (hours + 12) / 24);
+                return "~" + days + "d travel";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Foot / reckless / camping travel minutes between two map pixels (classic terrain scale).
+        /// Mirrors TravelTimeCalculator.CalculateTravelTime without requiring the player to be at fromPixel.
+        /// </summary>
+        static int EstimateTravelMinutesBetween(DFPosition fromPixel, DFPosition toPixel)
+        {
+            const int transportModifier = 256; // on foot
+            int dx = toPixel.X - fromPixel.X;
+            int dy = toPixel.Y - fromPixel.Y;
+            int absX = Mathf.Abs(dx);
+            int absY = Mathf.Abs(dy);
+            int furthest = absX >= absY ? absX : absY;
+            if (furthest <= 0)
+                return 0;
+
+            int xDir = dx >= 0 ? 1 : -1;
+            int yDir = dy >= 0 ? 1 : -1;
+            int x = fromPixel.X;
+            int y = fromPixel.Y;
+            int shorterInc = 0;
+            int total = 0;
+            byte[] terrainMods = { 240, 220, 200, 200, 230, 250 };
+            MapsFile mapsFile = DaggerfallUnity.Instance.ContentReader.MapFileReader;
+
+            for (int n = 0; n < furthest; n++)
+            {
+                if (furthest == absX)
+                {
+                    x += xDir;
+                    shorterInc += absY;
+                    if (shorterInc > absX)
+                    {
+                        shorterInc -= absX;
+                        y += yDir;
+                    }
+                }
+                else
+                {
+                    y += yDir;
+                    shorterInc += absX;
+                    if (shorterInc > absY)
+                    {
+                        shorterInc -= absY;
+                        x += xDir;
+                    }
+                }
+
+                int terrain = mapsFile.GetClimateIndex(x, y);
+                int minutesThis;
+                if (terrain == (int)MapsFile.Climates.Ocean)
+                {
+                    minutesThis = 255; // swimming / no ship
+                }
+                else
+                {
+                    int climateOffset = terrain - (int)MapsFile.Climates.Ocean;
+                    if (climateOffset < 0)
+                        climateOffset = 0;
+                    if (climateOffset >= TravelTimeCalculator.climateIndices.Length)
+                        climateOffset = TravelTimeCalculator.climateIndices.Length - 1;
+                    int idx = TravelTimeCalculator.climateIndices[climateOffset];
+                    if (idx < 0) idx = 0;
+                    if (idx >= terrainMods.Length) idx = terrainMods.Length - 1;
+                    minutesThis = (((102 * transportModifier) >> 8)
+                        * (256 - terrainMods[idx] + 256)) >> 8;
+                }
+                // Camping (not inn): classic 300/256 scale-up
+                minutesThis = (300 * minutesThis) >> 8;
+                total += minutesThis;
+            }
+
+            // Reckless = half time
+            return total >> 1;
+        }
+
+        /// <summary>Travel-time hint from the player to a contract target (on foot).</summary>
+        public static string FormatContractTravelTimeFromPlayer(ModernContractState contract)
+        {
+            if (contract == null)
+                return string.Empty;
+            DFPosition targetPixel;
+            if (!TryGetContractTargetMapPixel(contract, out targetPixel))
+                return string.Empty;
+            DFPosition playerPixel = TravelTimeCalculator.GetPlayerTravelPosition();
+            return FormatTravelTimeHint(playerPixel, targetPixel);
         }
 
         /// <summary>
@@ -3051,12 +3194,13 @@ namespace DaggerfallWorkshop.Game
 
             int target = GetContractKillTarget(c);
             int current = Mathf.Min(GetContractKillProgress(c), target);
-            return "Objective: " + hint + " - " + current + " / " + target;
+            // Parentheses keep "1/6" glued so the hyphen never wraps alone onto a new line.
+            return "Objective: " + hint + " (" + current + "/" + target + ")";
         }
 
         /// <summary>
         /// Compact HUD / pin body for a tracked contract — live progress + direction, never stale.
-        /// Outdoors: "The Gathering of Evelyna (NW) - 0 / 4". Otherwise includes "NW of Town".
+        /// Outdoors: "The Gathering of Evelyna (NW, ~2h on foot) (0/4)". Otherwise includes "NW of Town".
         /// </summary>
         public static string FormatContractLivePin(ModernContractState c)
         {
@@ -3080,8 +3224,13 @@ namespace DaggerfallWorkshop.Game
             if (outdoors)
             {
                 string bearing = FormatContractBearingFromPlayer(c);
-                if (!string.IsNullOrEmpty(bearing))
+                string travel = FormatContractTravelTimeFromPlayer(c);
+                if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
+                    dirTag = " (" + bearing + ", " + travel + ")";
+                else if (!string.IsNullOrEmpty(bearing))
                     dirTag = " (" + bearing + ")";
+                else if (!string.IsNullOrEmpty(travel))
+                    dirTag = " (" + travel + ")";
             }
             if (string.IsNullOrEmpty(dirTag))
             {
@@ -3090,7 +3239,8 @@ namespace DaggerfallWorkshop.Game
                     dirTag = " (" + relative + ")";
             }
 
-            return site + dirTag + " - " + current + " / " + target;
+            // No leading hyphen — wraps cleanly as "Site (NW) (1/6)" instead of "- 1 / 6".
+            return site + dirTag + " (" + current + "/" + target + ")";
         }
 
         public static string FormatContractDueShort(ModernContractState c)
@@ -3164,7 +3314,7 @@ namespace DaggerfallWorkshop.Game
                     string origin = string.IsNullOrEmpty(toastContract.OriginTown) ? "town" : toastContract.OriginTown;
                     string msg = ready
                         ? (title + ": Ready to turn in at " + origin)
-                        : (title + ": " + progress + " / " + target);
+                        : (title + ": (" + progress + "/" + target + ")");
                     ModernQuestToast.Show(msg, 2.4f);
                 }
             }
@@ -3428,6 +3578,16 @@ namespace DaggerfallWorkshop.Game
         {
             if (ModernQuestStateStore.Instance == null)
                 return;
+
+            // Player-caused kills only — traps, falls, and spell infighting must not
+            // advance EnemiesSlain / contract kill progress (same gate as BestiaryCombatHooks).
+            EnemyDeath death = sender as EnemyDeath;
+            DaggerfallEntityBehaviour beh = death != null
+                ? death.GetComponent<DaggerfallEntityBehaviour>()
+                : null;
+            if (beh == null || !BestiaryCombatHooks.WasPlayerAttacked(beh.GetInstanceID()))
+                return;
+
             ModernQuestStateStore.Instance.Data.EnemiesSlain++;
 
             TryRelicDropDiscovery();
@@ -3441,7 +3601,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             EvaluateStageObjectives();
-            // Contract kill progress (any dungeon / wilderness foe counts) + live HUD refresh.
+            // Contract kill progress (player-attributed only) + live HUD refresh.
             NotifyContractKillProgress();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();

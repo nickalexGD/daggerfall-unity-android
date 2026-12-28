@@ -65,6 +65,7 @@ namespace DaggerfallWorkshop.Game
         const float FlushIntervalSeconds = 1f;
         const float StickThrottleSeconds = 0.2f; // ~5/sec
         const float SnapshotIntervalSeconds = 5f;
+        const float HitchThresholdMs = 50f;
         const float StickSignificantDelta = 0.18f;
         const int MaxUnityLogDupesTracked = 64;
         const int MaxUnityLogRepeatsBeforeSkip = 3;
@@ -120,6 +121,14 @@ namespace DaggerfallWorkshop.Game
         float touchBeganTime;
 
         FieldInfo windowsField;
+
+        // Lightweight hitch / frame-time window (reset every 5s snapshot). Zero alloc on hot path.
+        int windowFrameCount;
+        float windowFrameMsSum;
+        float windowWorstFrameMs;
+        float windowFpsMin;
+        int windowHitchCount;
+        int windowGcGen0AtStart = -1;
 
         void Awake()
         {
@@ -203,6 +212,7 @@ namespace DaggerfallWorkshop.Game
             if (writer == null)
                 TryResumePersistedSession();
 
+            SampleFrameTiming();
             SnapshotButtonEdges();
             SampleButtons();
             SampleTriggers();
@@ -214,6 +224,48 @@ namespace DaggerfallWorkshop.Game
 
             if (Time.unscaledTime >= nextFlushAt)
                 Flush();
+        }
+
+        /// <summary>
+        /// Accumulate min/avg FPS, worst frame ms, and hitch count for the current 5s window.
+        /// Intentionally allocation-free (no strings, no LINQ, no boxing).
+        /// </summary>
+        void SampleFrameTiming()
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (dt <= 0f)
+                return;
+
+            float frameMs = dt * 1000f;
+            float fps = 1f / dt;
+
+            if (windowFrameCount == 0)
+            {
+                windowFpsMin = fps;
+                windowWorstFrameMs = frameMs;
+                windowFrameMsSum = 0f;
+                windowHitchCount = 0;
+                windowGcGen0AtStart = System.GC.CollectionCount(0);
+            }
+
+            windowFrameCount++;
+            windowFrameMsSum += frameMs;
+            if (frameMs > windowWorstFrameMs)
+                windowWorstFrameMs = frameMs;
+            if (fps < windowFpsMin)
+                windowFpsMin = fps;
+            if (frameMs > HitchThresholdMs)
+                windowHitchCount++;
+        }
+
+        void ResetFrameTimingWindow()
+        {
+            windowFrameCount = 0;
+            windowFrameMsSum = 0f;
+            windowWorstFrameMs = 0f;
+            windowFpsMin = 0f;
+            windowHitchCount = 0;
+            windowGcGen0AtStart = System.GC.CollectionCount(0);
         }
 
         public static void EnsureInstance()
@@ -867,6 +919,17 @@ namespace DaggerfallWorkshop.Game
 
         void WriteSnapshot(string reason)
         {
+            // Capture window stats before the lambda so Reset can run after write.
+            int frames = windowFrameCount;
+            float fpsMin = windowFpsMin;
+            float fpsAvg = frames > 0 ? (1000f / (windowFrameMsSum / frames)) : 0f;
+            float worstMs = windowWorstFrameMs;
+            int hitches = windowHitchCount;
+            int gc0Start = windowGcGen0AtStart;
+            int gc0Now = System.GC.CollectionCount(0);
+            int gc0Delta = gc0Start >= 0 ? Mathf.Max(0, gc0Now - gc0Start) : 0;
+            float heapMB = System.GC.GetTotalMemory(false) / (1024f * 1024f);
+
             WriteEvent("snapshot", sb =>
             {
                 AppendField(sb, "reason", reason);
@@ -880,7 +943,90 @@ namespace DaggerfallWorkshop.Game
                     AppendNumber(sb, "z", p.z, 2);
                 }
                 AppendNumber(sb, "fps", 1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime), 1);
+
+                // Hitch / frame-time diagnostics over the prior 5s window.
+                if (frames > 0)
+                {
+                    AppendNumber(sb, "fpsMin", fpsMin, 1);
+                    AppendNumber(sb, "fpsAvg", fpsAvg, 1);
+                    AppendNumber(sb, "worstFrameMs", worstMs, 1);
+                    AppendNumber(sb, "hitchCount", hitches, 0);
+                }
+                AppendNumber(sb, "gcGen0Delta", gc0Delta, 0);
+                AppendNumber(sb, "gcHeapMB", heapMB, 2);
+                AppendHitchContextFields(sb);
             });
+
+            ResetFrameTimingWindow();
+        }
+
+        /// <summary>
+        /// Cheap outdoor hitch context: weather, exterior/town flags, active enemy count.
+        /// Avoids allocating — uses existing GameManager queries only.
+        /// </summary>
+        static void AppendHitchContextFields(StringBuilder sb)
+        {
+            string weather = "Unknown";
+            bool isExterior = true;
+            bool isInTown = false;
+            int activeEnemies = 0;
+
+            if (GameManager.Instance != null)
+            {
+                var pee = GameManager.Instance.PlayerEnterExit;
+                if (pee != null)
+                    isExterior = !pee.IsPlayerInside && !pee.IsPlayerInsideDungeon;
+
+                var gps = GameManager.Instance.PlayerGPS;
+                if (gps != null)
+                    isInTown = gps.IsPlayerInTown();
+
+                var wm = GameManager.Instance.WeatherManager;
+                if (wm != null)
+                {
+                    if (wm.IsSnowing)
+                        weather = "Snow";
+                    else if (wm.IsStorming)
+                        weather = "Thunder";
+                    else if (wm.IsRaining)
+                        weather = "Rain";
+                    else if (wm.IsOvercast)
+                        weather = "Overcast";
+                    else if (wm.PlayerWeather != null)
+                        weather = wm.PlayerWeather.WeatherType.ToString();
+                    else
+                        weather = "Sunny";
+                }
+
+                // StreamingTarget child count ≈ active streaming tiles / location roots (cheap).
+                if (GameManager.Instance.StreamingTarget != null)
+                    AppendNumber(sb, "activeStreamingTiles", GameManager.Instance.StreamingTarget.transform.childCount, 0);
+
+                activeEnemies = CountActiveEnemiesCheap();
+            }
+
+            AppendField(sb, "weather", weather);
+            AppendBool(sb, "isExterior", isExterior);
+            AppendBool(sb, "isInTown", isInTown);
+            AppendNumber(sb, "activeEnemies", activeEnemies, 0);
+        }
+
+        /// <summary>
+        /// Living enemy census via ActiveGameObjectDatabase (no FindObjectsOfType alloc).
+        /// </summary>
+        static int CountActiveEnemiesCheap()
+        {
+            int living = 0;
+            foreach (DaggerfallEntityBehaviour beh in ActiveGameObjectDatabase.GetActiveEnemyBehaviours())
+            {
+                if (beh == null || beh.Entity == null)
+                    continue;
+                if (beh.EntityType != EntityTypes.EnemyMonster && beh.EntityType != EntityTypes.EnemyClass)
+                    continue;
+                if (beh.Entity.CurrentHealth > 0)
+                    living++;
+            }
+            return living;
         }
 
         void OnPopupText(string text)
