@@ -35,6 +35,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         float eulerAngle;
 
         Texture2D defaultTrackingIcon;
+        Texture2D townWaypointDiamond;
+        Texture2D townWaypointLabelBg;
         List<DetectEffect> registeredDetectors = new List<DetectEffect>();
         List<DetectEffect> expiredDetectors = new List<DetectEffect>();
 
@@ -91,6 +93,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 base.Draw();
                 DrawCompass();
                 DrawTrackedObjects();
+                DrawTownWaypoint();
                 ClearExpiredDetectors();
             }
         }
@@ -113,6 +116,34 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             defaultTrackingIcon = Resources.Load<Texture2D>(trackingIconFilename);
             defaultTrackingIcon.filterMode = (FilterMode)DaggerfallUnity.Settings.GUIFilterMode;
+
+            townWaypointDiamond = CreateDiamondTexture(10, new Color32(255, 220, 72, 255), new Color32(255, 250, 230, 255));
+            townWaypointLabelBg = new Texture2D(1, 1, TextureFormat.ARGB32, false);
+            townWaypointLabelBg.SetPixel(0, 0, new Color(0.05f, 0.05f, 0.08f, 0.55f));
+            townWaypointLabelBg.Apply();
+            townWaypointLabelBg.filterMode = FilterMode.Point;
+        }
+
+        static Texture2D CreateDiamondTexture(int size, Color32 fill, Color32 edge)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+            tex.filterMode = FilterMode.Point;
+            float mid = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float manh = Mathf.Abs(x - mid) + Mathf.Abs(y - mid);
+                    if (manh <= mid - 0.5f)
+                        tex.SetPixel(x, y, fill);
+                    else if (manh <= mid + 0.5f)
+                        tex.SetPixel(x, y, edge);
+                    else
+                        tex.SetPixel(x, y, Color.clear);
+                }
+            }
+            tex.Apply();
+            return tex;
         }
 
         void DrawCompass()
@@ -227,37 +258,154 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void DrawMarker(Vector3 targetPosition)
         {
-            // Get normal to target in horizontal plane
-            Vector3 targetXZ = new Vector3(targetPosition.x, 0, targetPosition.z);
-            Vector3 playerXZ = new Vector3(GameManager.Instance.PlayerObject.transform.position.x, 0, GameManager.Instance.PlayerObject.transform.position.z);
-            Vector3 targetDirection = Vector3.Normalize(playerXZ - targetXZ);
+            if (defaultTrackingIcon == null)
+                return;
 
-            // Get angle to target
-            Vector3 facingXZ = new Vector3(compassCamera.transform.forward.x, 0, compassCamera.transform.forward.z);
-            float angle = (180f - Vector3.SignedAngle(targetDirection, facingXZ, Vector3.up)) / 360f;
-
-            // Get left and right positions of compass box container - this can change with mods
+            float lerp = GetCompassLerp(targetPosition);
+            float iconW = defaultTrackingIcon.width * Scale.x;
+            float iconH = defaultTrackingIcon.height * Scale.y;
             float boxLeft = Position.x;
-            float boxRight = boxLeft + Size.x - defaultTrackingIcon.width * Scale.x;
+            float boxRight = boxLeft + Size.x - iconW;
 
-            // Convert angle into lerp from left to right
-            float lerp;
-            if (angle >= 0 && angle < 0.5f)
-                lerp = ChangeRange(angle, 0.25f, 0.0f, 1.0f, 0.5f);     // Object is to right of player
-            else
-                lerp = ChangeRange(angle, 1.0f, 0.75f, 0.5f, 0.0f);     // Object is to left of player
-
-            // Set marker on compass box
             Rect markerRect = new Rect()
             {
                 x = Mathf.Lerp(boxLeft, boxRight, lerp),
-                y = Position.y - defaultTrackingIcon.height * Scale.y,
-                width = defaultTrackingIcon.width * Scale.x,
-                height = defaultTrackingIcon.height * Scale.y,
+                y = Position.y - iconH,
+                width = iconW,
+                height = iconH,
             };
 
-            // Draw marker
             DaggerfallUI.DrawTexture(markerRect, defaultTrackingIcon, ScaleMode.StretchToFill, true);
+        }
+
+        /// <summary>
+        /// Gold diamond + compact label for the active TownWaypointStore pin.
+        /// Clamps to compass edges when the target is behind / off-strip.
+        /// </summary>
+        void DrawTownWaypoint()
+        {
+            if (townWaypointDiamond == null)
+                return;
+
+            TownWaypointStore store = TownWaypointStore.Instance;
+            Vector3 targetWorldPos;
+            string label;
+            float distanceMeters;
+            if (store == null || !store.TryGetWaypoint(out targetWorldPos, out label, out distanceMeters))
+                return;
+
+            float lerp = GetCompassLerp(targetWorldPos);
+            float iconW = townWaypointDiamond.width * Scale.x * 1.15f;
+            float iconH = townWaypointDiamond.height * Scale.y * 1.15f;
+            float boxLeft = Position.x;
+            float boxRight = Mathf.Max(boxLeft, boxLeft + Size.x - iconW);
+            float markerX = Mathf.Lerp(boxLeft, boxRight, Mathf.Clamp01(lerp));
+
+            Rect markerRect = new Rect()
+            {
+                x = markerX,
+                y = Position.y - iconH - 1f * Scale.y,
+                width = iconW,
+                height = iconH,
+            };
+            DaggerfallUI.DrawTexture(markerRect, townWaypointDiamond, ScaleMode.StretchToFill, true);
+
+            string distText = string.Format("{0:0}", Mathf.Round(distanceMeters));
+            string text = string.IsNullOrEmpty(label)
+                ? string.Format("{0}m", distText)
+                : string.Format("{0} ({1}m)", label, distText);
+
+            // Compact label beneath the compass, capped to compass width.
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            if (font == null)
+                return;
+
+            Vector2 textScale = new Vector2(0.65f * Scale.x, 0.65f * Scale.y);
+            float textW = font.CalculateTextWidth(text, textScale);
+            float maxW = Size.x;
+            if (textW > maxW && text.Length > 8)
+            {
+                // Truncate name to fit: "The Odd..(42m)"
+                string suffix = string.Format(" ({0}m)", distText);
+                float suffixW = font.CalculateTextWidth(suffix, textScale);
+                float budget = Mathf.Max(8f, maxW - suffixW);
+                string name = label ?? string.Empty;
+                while (name.Length > 1 && font.CalculateTextWidth(name + "..", textScale) > budget)
+                    name = name.Substring(0, name.Length - 1);
+                text = name + ".." + suffix;
+                textW = font.CalculateTextWidth(text, textScale);
+            }
+
+            float padX = 3f * Scale.x;
+            float padY = 1.5f * Scale.y;
+            float labelW = Mathf.Min(maxW, textW + padX * 2f);
+            float labelH = font.GlyphHeight * textScale.y + padY * 2f;
+            float labelX = Position.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
+            // Compass is bottom-aligned on HUD — place label just above the box (under the diamond)
+            // so it stays on-screen while remaining adjacent to the compass.
+            float labelY = Position.y - iconH - labelH - 1f * Scale.y;
+
+            if (townWaypointLabelBg != null)
+            {
+                DaggerfallUI.DrawTexture(
+                    new Rect(labelX, labelY, labelW, labelH),
+                    townWaypointLabelBg,
+                    ScaleMode.StretchToFill,
+                    true);
+            }
+
+            font.DrawText(
+                text,
+                new Vector2(labelX + padX, labelY + padY),
+                textScale,
+                new Color(1f, 0.94f, 0.7f, 0.95f),
+                new Color(0f, 0f, 0f, 0.65f),
+                new Vector2(0.6f * Scale.x, 0.6f * Scale.y));
+        }
+
+        /// <summary>
+        /// 0 = left edge of compass, 1 = right edge. Behind-the-player targets clamp to edges
+        /// so the player always knows which way to turn.
+        /// </summary>
+        float GetCompassLerp(Vector3 targetPosition)
+        {
+            Transform facingSource = null;
+            if (compassCamera != null)
+                facingSource = compassCamera.transform;
+            else if (GameManager.Instance != null && GameManager.Instance.PlayerObject != null)
+                facingSource = GameManager.Instance.PlayerObject.transform;
+
+            Vector3 playerPos = (GameManager.Instance != null && GameManager.Instance.PlayerObject != null)
+                ? GameManager.Instance.PlayerObject.transform.position
+                : Vector3.zero;
+
+            Vector3 targetXZ = new Vector3(targetPosition.x, 0, targetPosition.z);
+            Vector3 playerXZ = new Vector3(playerPos.x, 0, playerPos.z);
+            Vector3 toTarget = targetXZ - playerXZ;
+            if (toTarget.sqrMagnitude < 0.0001f)
+                return 0.5f;
+
+            Vector3 targetDirection = toTarget.normalized;
+            // Match classic Detect marker convention (player→target inverted in SignedAngle setup).
+            Vector3 markerDirection = -targetDirection;
+
+            Vector3 facingXZ = facingSource != null
+                ? new Vector3(facingSource.forward.x, 0, facingSource.forward.z)
+                : Vector3.forward;
+            if (facingXZ.sqrMagnitude < 0.0001f)
+                facingXZ = Vector3.forward;
+            facingXZ.Normalize();
+
+            float angle = (180f - Vector3.SignedAngle(markerDirection, facingXZ, Vector3.up)) / 360f;
+
+            float lerp;
+            if (angle >= 0f && angle < 0.5f)
+                lerp = ChangeRange(angle, 0.25f, 0.0f, 1.0f, 0.5f);     // to the right
+            else
+                lerp = ChangeRange(angle, 1.0f, 0.75f, 0.5f, 0.0f);     // to the left
+
+            // Clamp hard so behind/off-strip markers sit on an edge instead of vanishing.
+            return Mathf.Clamp01(lerp);
         }
 
         float ChangeRange(float value, float oldMin, float oldMax, float newMin, float newMax)

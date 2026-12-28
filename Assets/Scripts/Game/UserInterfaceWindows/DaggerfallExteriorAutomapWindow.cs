@@ -657,15 +657,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 controllerLegendBar.Enabled = false;
         }
 
-        /// <summary>Center exterior automap camera over a world-space building position.</summary>
+        /// <summary>
+        /// Center exterior automap camera over a Daggerfall world-space position,
+        /// converted into automap-plane coords and offset so the target sits in the
+        /// visible map area (right of the sidebar / below the filter bar).
+        /// </summary>
         public void ModernCenterOnWorldPosition(Vector3 worldPos)
         {
-            if (cameraExteriorAutomap == null)
+            ModernCenterOnBuilding(-1, worldPos);
+        }
+
+        /// <summary>
+        /// Center on a building footprint (preferred) or world-position fallback, offset into the visible map area.
+        /// </summary>
+        public void ModernCenterOnBuilding(int buildingKey, Vector3 worldPos)
+        {
+            if (cameraExteriorAutomap == null || exteriorAutomap == null)
                 return;
+
+            Vector3 automapPos;
+            if (buildingKey > 0 && exteriorAutomap.TryGetBuildingAutomapPosition(buildingKey, out automapPos))
+            {
+                // Exact footprint center from CreateExteriorLayoutTexture.
+            }
+            else
+            {
+                automapPos = exteriorAutomap.WorldToAutomapPosition(worldPos);
+            }
+
+            // Visible map area in native 320x200 coords:
+            // map render x=1..319, y=1..169; sidebar x=2..106; filter bar y=2..16.
+            // Visible center = (212.5, 92.5) vs full map center (160, 85) → +52.5x / +7.5y.
+            const float dxFrac = 52.5f / 318f;
+            const float dyFrac = 7.5f / 169f;
+            float halfH = cameraExteriorAutomap.orthographicSize;
+            float halfW = halfH * cameraExteriorAutomap.aspect;
+            float worldDx = dxFrac * (2f * halfW);
+            float worldDy = dyFrac * (2f * halfH);
+
+            // Shift camera left (negative right) and up so the building appears in the visible center.
+            Vector3 camPos = automapPos
+                - cameraExteriorAutomap.transform.right * worldDx
+                + cameraExteriorAutomap.transform.up * worldDy;
             cameraExteriorAutomap.transform.position = new Vector3(
-                worldPos.x,
+                camPos.x,
                 cameraExteriorAutomap.transform.position.y,
-                worldPos.z);
+                camPos.z);
             UpdateAutomapView();
         }
 
