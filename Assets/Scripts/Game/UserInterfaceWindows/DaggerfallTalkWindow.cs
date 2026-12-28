@@ -58,6 +58,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         protected const float textScaleModernConversationStyle = 0.8f;
         protected const float textBlockSizeModernConversationStyle = 0.75f;
+        /// <summary>Top/bottom inset inside yellow/blue Talk speech bubbles so text never clips the edge.</summary>
+        protected const float conversationBubbleVerticalPadding = 2f;
 
         protected enum TalkOption {
             None,
@@ -831,7 +833,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 listboxConversation.ClearItems();
 
                 ListBox.ListItem textLabelNPCGreeting;
-                listboxConversation.AddItem(TalkManager.Instance.NPCGreetingText, out textLabelNPCGreeting);
+                listboxConversation.AddItem(NormalizeTalkMessage(TalkManager.Instance.NPCGreetingText), out textLabelNPCGreeting);
                 textLabelNPCGreeting.selectedTextColor = textcolorHighlighted;
                 textLabelNPCGreeting.textLabel.HorizontalAlignment = HorizontalAlignment.Left;
                 textLabelNPCGreeting.textLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Left;
@@ -840,6 +842,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     textLabelNPCGreeting.textLabel.TextScale = textScaleModernConversationStyle;
                     textLabelNPCGreeting.textLabel.MaxWidth = (int)(textLabelNPCGreeting.textLabel.MaxWidth * textBlockSizeModernConversationStyle);
                     textLabelNPCGreeting.textLabel.BackgroundColor = textcolorAnswerBackgroundModernConversationStyle;
+                    textLabelNPCGreeting.textLabel.VerticalPadding = conversationBubbleVerticalPadding;
                 }
             }
 
@@ -1474,7 +1477,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             ListBox.ListItem textLabelQuestion;
             ListBox.ListItem textLabelAnswer;
-            listboxConversation.AddItem(question, out textLabelQuestion);
+            listboxConversation.AddItem(NormalizeTalkMessage(question), out textLabelQuestion);
             textLabelQuestion.textColor = DaggerfallUI.DaggerfallQuestionTextColor;
             textLabelQuestion.selectedTextColor = textcolorHighlighted; // textcolorQuestionHighlighted            
             textLabelQuestion.textLabel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -1485,8 +1488,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 textLabelQuestion.textLabel.TextScale = textScaleModernConversationStyle;
                 textLabelQuestion.textLabel.MaxWidth = (int)(textLabelQuestion.textLabel.MaxWidth * textBlockSizeModernConversationStyle);
                 textLabelQuestion.textLabel.BackgroundColor = textcolorQuestionBackgroundModernConversationStyle;
+                textLabelQuestion.textLabel.VerticalPadding = conversationBubbleVerticalPadding;
             }
-            listboxConversation.AddItem(answer, out textLabelAnswer);
+            listboxConversation.AddItem(NormalizeTalkMessage(answer), out textLabelAnswer);
             textLabelAnswer.selectedTextColor = textcolorHighlighted;            
             textLabelAnswer.textLabel.HorizontalAlignment = HorizontalAlignment.Left;
             textLabelAnswer.textLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Left;
@@ -1496,12 +1500,51 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 textLabelAnswer.textLabel.TextScale = textScaleModernConversationStyle;
                 textLabelAnswer.textLabel.MaxWidth = (int)(textLabelAnswer.textLabel.MaxWidth * textBlockSizeModernConversationStyle);
                 textLabelAnswer.textLabel.BackgroundColor = textcolorAnswerBackgroundModernConversationStyle;
+                textLabelAnswer.textLabel.VerticalPadding = conversationBubbleVerticalPadding;
             }
 
             listboxConversation.SelectedIndex = listboxConversation.Count - 1; // always highlight the new answer
 
             UpdateScrollBarConversation();
             UpdateScrollButtonsConversation();
+        }
+
+        /// <summary>
+        /// Talk TextLabels treat newlines as ordinary glyphs / strip them into run-ons.
+        /// Normalize to single-line ASCII-safe whitespace so bubbles never mash topics or clip.
+        /// </summary>
+        static string NormalizeTalkMessage(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
+            bool pendingSpace = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\r' || c == '\n' || c == '\t')
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                if (c == ' ')
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                // DaggerfallFont renders non-ASCII as '?'; keep letters/punctuation ASCII-only.
+                if (c > 127)
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                if (pendingSpace && sb.Length > 0)
+                    sb.Append(' ');
+                pendingSpace = false;
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         protected virtual void SelectTopicFromTopicList(int index, bool forceExecution = false)

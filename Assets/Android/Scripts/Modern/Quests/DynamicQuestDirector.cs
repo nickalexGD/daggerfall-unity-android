@@ -1696,6 +1696,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Called when the player presses A on a spawned physical quest clue.
+        /// If the arc is still only a Heard Rumor, organically begins it first.
         /// Advances investigation branches or marks building/talk gates as met.
         /// </summary>
         public void NotifyPhysicalClueInspected(string arcId, string stageId)
@@ -1707,11 +1708,27 @@ namespace DaggerfallWorkshop.Game
             ModernQuestStage stage;
             if (!ModernQuestCatalog.TryGetArc(arcId, out def))
                 return;
-            if (!ModernQuestCatalog.TryGetStage(def, stageId, out stage))
-                return;
+
+            // World discovery: reading a clue while the rumor is only "heard" starts the Journal entry.
+            bool startedFromHeard = false;
+            if (ModernQuestStateStore.Instance.HasHeardRumor(arcId))
+            {
+                startedFromHeard = BeginArcFromWorldDiscovery(arcId);
+            }
+            else
+            {
+                ModernQuestArcState earlyState = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                if (!earlyState.Completed
+                    && (string.IsNullOrEmpty(earlyState.StageId) || earlyState.StageId == "locked"))
+                {
+                    startedFromHeard = BeginArcFromWorldDiscovery(arcId);
+                }
+            }
 
             var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
             if (state.Completed || state.StageId != stageId)
+                return;
+            if (!ModernQuestCatalog.TryGetStage(def, stageId, out stage))
                 return;
 
             if (StageUsesPhysicalActionBranching(stage, def))
@@ -1725,10 +1742,158 @@ namespace DaggerfallWorkshop.Game
             if (!state.StageTalkMet)
                 state.StageTalkMet = true;
             ModernQuestStateStore.Instance.Save();
-            ShowJournalUpdatedToast(def.Title);
+            if (!startedFromHeard)
+                ShowJournalUpdatedToast(def.Title);
             EvaluateStageObjectives();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        /// <summary>
+        /// Quietly assign a Travel Map dungeon for a Heard Rumor when its intro stage is dungeon-led.
+        /// Does not BeginArc or touch the Quest Journal.
+        /// </summary>
+        public void QuietlyPrepareHeardRumor(string arcId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+            if (IsArcStartedOrDone(arcId))
+                return;
+
+            ModernQuestArc def;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return;
+            ModernQuestStage stage;
+            if (!ModernQuestCatalog.TryGetStage(def, def.IntroStageId, out stage))
+                return;
+
+            int foes;
+            bool needsDungeon;
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            GetEffectiveRequirements(stage, def, out foes, out needsDungeon,
+                out needBuilding, out needHouse, out _, out _);
+
+            // Only pre-discover when the rumor points straight at a dungeon (no building clue first).
+            bool dungeonFirst = needsDungeon
+                || (stage.IsDungeonHint && needBuilding == DFLocation.BuildingTypes.None && !needHouse);
+            if (!dungeonFirst)
+                return;
+
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            EnsureAssignedDungeon(state, stage, def);
+        }
+
+        /// <summary>
+        /// Begin an arc from in-world discovery (clue read / matching dungeon entry).
+        /// Clears the Heard Rumor flag and shows a Journal Updated toast.
+        /// </summary>
+        /// <returns>True if the arc was newly begun.</returns>
+        public bool BeginArcFromWorldDiscovery(string arcId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return false;
+
+            ModernQuestStateStore.Instance.ClearHeardRumor(arcId);
+
+            bool began = BeginArc(arcId, respectHookCooldown: false);
+            if (!began)
+                return false;
+
+            ModernQuestArc def;
+            if (ModernQuestCatalog.TryGetArc(arcId, out def))
+                ShowJournalUpdatedToast(def.Title);
+            // BeginArc already tries to spawn a matching physical clue for the new stage.
+            return true;
+        }
+
+        /// <summary>
+        /// If the player enters a dungeon matching a Heard Rumor whose first stage is dungeon-led,
+        /// organically start that arc in the Journal.
+        /// </summary>
+        void TryBeginHeardRumorsForCurrentDungeon()
+        {
+            if (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.Data == null)
+                return;
+            List<string> heard = ModernQuestStateStore.Instance.Data.HeardRumorArcIds;
+            if (heard == null || heard.Count == 0)
+                return;
+
+            // Copy — BeginArcFromWorldDiscovery mutates the list.
+            string[] snapshot = heard.ToArray();
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                string arcId = snapshot[i];
+                if (string.IsNullOrEmpty(arcId) || IsArcStartedOrDone(arcId))
+                    continue;
+
+                ModernQuestArc def;
+                ModernQuestStage stage;
+                if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(def, def.IntroStageId, out stage))
+                    continue;
+
+                int foes;
+                bool needsDungeon;
+                DFLocation.BuildingTypes needBuilding;
+                bool needHouse;
+                GetEffectiveRequirements(stage, def, out foes, out needsDungeon,
+                    out needBuilding, out needHouse, out _, out _);
+
+                bool dungeonFirst = needsDungeon
+                    || stage.IsDungeonHint
+                    || StageUsesPhysicalActionBranching(stage, def);
+                // Prefer building-first leads: don't auto-start library/temple rumors on any dungeon.
+                if (needBuilding != DFLocation.BuildingTypes.None || needHouse)
+                    dungeonFirst = needsDungeon && needBuilding == DFLocation.BuildingTypes.None && !needHouse;
+                if (!dungeonFirst)
+                    continue;
+
+                var provisional = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                if (!DungeonMatchesStage(stage, def, provisional))
+                    continue;
+
+                if (BeginArcFromWorldDiscovery(arcId))
+                {
+                    var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                    state.StageDungeonMet = true;
+                    ModernQuestStateStore.Instance.Save();
+                }
+            }
+        }
+
+        static bool DungeonMatchesStage(ModernQuestStage stage, ModernQuestArc arc, ModernQuestArcState state)
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return true;
+                if (!GameManager.Instance.PlayerGPS.HasCurrentLocation)
+                    return true;
+
+                DFLocation location = GameManager.Instance.PlayerGPS.CurrentLocation;
+                if (state != null
+                    && !string.IsNullOrEmpty(state.AssignedDungeonName)
+                    && !string.IsNullOrEmpty(location.Name)
+                    && string.Equals(location.Name, state.AssignedDungeonName, System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                var theme = QuestEntranceAlignment.InferThemeFromStage(stage);
+                if (theme == QuestEntranceAlignment.EntranceTheme.None
+                    && (!string.IsNullOrEmpty(arc.Title) || !string.IsNullOrEmpty(arc.HookToast)))
+                {
+                    theme = QuestEntranceAlignment.InferThemeFromText(
+                        (arc.Title ?? string.Empty) + " " + (arc.HookToast ?? string.Empty));
+                }
+                if (theme == QuestEntranceAlignment.EntranceTheme.None)
+                    return true;
+                return QuestEntranceAlignment.LocationMatchesQuestTheme(location, theme);
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         bool TryApplyInvestigationBranch(string arcId, ModernQuestStage stage, ModernQuestArc def)
@@ -2460,6 +2625,7 @@ namespace DaggerfallWorkshop.Game
 
         void PlayerEnterExit_OnTransitionDungeonInterior(PlayerEnterExit.TransitionEventArgs args)
         {
+            TryBeginHeardRumorsForCurrentDungeon();
             EvaluateStageObjectives();
             nextPoll = Time.unscaledTime + 0.3f;
         }

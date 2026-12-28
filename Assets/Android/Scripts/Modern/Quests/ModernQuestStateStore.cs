@@ -83,6 +83,12 @@ namespace DaggerfallWorkshop.Game
         public List<string> DiscoveredLootIds = new List<string>();
         public List<string> WorldTitles = new List<string>();
         public List<string> TriggeredHooks = new List<string>();
+        /// <summary>
+        /// Arc ids the player heard about in Talk (follow-up details) but has not yet
+        /// begun via in-world discovery. Older saves omit this list — treat as empty.
+        /// Does not appear in the Quest Journal until BeginArcFromWorldDiscovery.
+        /// </summary>
+        public List<string> HeardRumorArcIds = new List<string>();
         public float PlaySeconds;
         public int ContractsCompleted;
         public int EnemiesSlain;
@@ -369,6 +375,30 @@ namespace DaggerfallWorkshop.Game
                 blob.TriggeredHooks = new List<string>();
             if (!blob.TriggeredHooks.Contains(hookId))
                 blob.TriggeredHooks.Add(hookId);
+        }
+
+        public bool HasHeardRumor(string arcId)
+        {
+            return !string.IsNullOrEmpty(arcId)
+                && blob.HeardRumorArcIds != null
+                && blob.HeardRumorArcIds.Contains(arcId);
+        }
+
+        public void MarkHeardRumor(string arcId)
+        {
+            if (string.IsNullOrEmpty(arcId))
+                return;
+            if (blob.HeardRumorArcIds == null)
+                blob.HeardRumorArcIds = new List<string>();
+            if (!blob.HeardRumorArcIds.Contains(arcId))
+                blob.HeardRumorArcIds.Add(arcId);
+        }
+
+        public void ClearHeardRumor(string arcId)
+        {
+            if (string.IsNullOrEmpty(arcId) || blob.HeardRumorArcIds == null)
+                return;
+            blob.HeardRumorArcIds.Remove(arcId);
         }
 
         public bool HasDiscoveredLoot(string id)
