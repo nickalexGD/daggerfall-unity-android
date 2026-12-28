@@ -65,6 +65,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             public string StatusBadge;
             public Color? LabelColor;
             public System.Action OnSelect;
+            /// <summary>Vanilla quest UID to match against QuestPinStore, or 0.</summary>
+            public ulong TrackVanillaUid;
+            /// <summary>Living Iliac Bay arc id for modern pin matching.</summary>
+            public string TrackArcId;
+            /// <summary>Contract / freeform modern objective title for pin matching.</summary>
+            public string TrackObjectiveTitle;
         }
 
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.97f);
@@ -87,6 +93,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
         static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
         static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+
+        // Tracked-quest chrome: distinct from selected-row amber fill.
+        static readonly Color TrackedGold = new Color(0.92f, 0.74f, 0.28f, 1f);
+        static readonly Color TrackedTitleGold = new Color(0.95f, 0.82f, 0.42f, 1f);
+        static readonly Color TrackedBadgeBg = new Color(0.28f, 0.22f, 0.08f, 0.96f);
+        static readonly Color TrackedBadgeText = new Color(0.98f, 0.90f, 0.55f, 1f);
 
         Panel panel;
         TextLabel titleLabel;
@@ -143,6 +155,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         System.Action secondaryAction;
         bool secondaryIsTrackAction;
         bool primaryIsLocalBoardAction;
+        Panel detailTrackedBadge;
+        TextLabel detailTrackedBadgeLabel;
+        bool detailTrackedVisible;
+        // Identity of the quest currently shown in the detail pane (for Track/Untrack refresh).
+        ulong detailTrackVanillaUid;
+        string detailTrackArcId;
+        string detailTrackObjectiveTitle;
         float detailScrollY;
         float detailContentHeight;
         float detailViewportTop;
@@ -476,6 +495,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             finishedToggleBtn.Enabled = false;
 
+            // Compact TRACKED pill in the pinned detail header (meta line, right-aligned).
+            detailTrackedBadge = new Panel
+            {
+                Position = new Vector2(rightW - DetailPadX - 48f, 18f),
+                Size = new Vector2(48f, 9f),
+                BackgroundColor = TrackedBadgeBg,
+                Enabled = false,
+            };
+            detailTrackedBadge.Outline.Enabled = true;
+            detailTrackedBadge.Outline.Color = TrackedGold;
+            detailPanel.Components.Add(detailTrackedBadge);
+            detailTrackedBadgeLabel = new TextLabel
+            {
+                Text = "TRACKED",
+                TextColor = TrackedBadgeText,
+                ShadowColor = Color.clear,
+                TextScale = 0.58f,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
+            };
+            detailTrackedBadge.Components.Add(detailTrackedBadgeLabel);
+
             LayoutDetailLabels(rightW, panelH);
         }
 
@@ -539,13 +581,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailMetaLabel != null)
             {
+                const float trackedBadgeW = 48f;
+                const float trackedBadgeH = 9f;
+                const float trackedBadgeGap = 4f;
+                bool showTracked = detailTrackedVisible && detailTrackedBadge != null;
+                float metaAvailW = showTracked
+                    ? Mathf.Max(24f, fullContentW - trackedBadgeW - trackedBadgeGap)
+                    : fullContentW;
+
                 detailMetaLabel.Position = new Vector2(DetailPadX, headerCursorY);
                 detailMetaLabel.TextScale = 0.78f;
-                detailMetaLabel.MaxWidth = wrapW;
+                detailMetaLabel.MaxWidth = Mathf.Max(20, (int)metaAvailW);
                 detailMetaLabel.RefreshLayout();
                 float metaH = Mathf.Max(9f, detailMetaLabel.TextHeight);
-                detailMetaLabel.Size = new Vector2(fullContentW, metaH);
+                if (showTracked)
+                    metaH = Mathf.Max(metaH, trackedBadgeH);
+                detailMetaLabel.Size = new Vector2(metaAvailW, metaH);
+
+                if (detailTrackedBadge != null)
+                {
+                    detailTrackedBadge.Enabled = showTracked;
+                    if (showTracked)
+                    {
+                        detailTrackedBadge.Position = new Vector2(
+                            rightW - DetailPadX - trackedBadgeW,
+                            headerCursorY + Mathf.Max(0f, (metaH - trackedBadgeH) * 0.5f));
+                        detailTrackedBadge.Size = new Vector2(trackedBadgeW, trackedBadgeH);
+                        detailTrackedBadge.BackgroundColor = TrackedBadgeBg;
+                        if (detailTrackedBadge.Outline != null)
+                            detailTrackedBadge.Outline.Color = TrackedGold;
+                        if (detailTrackedBadgeLabel != null)
+                        {
+                            detailTrackedBadgeLabel.Text = "TRACKED";
+                            detailTrackedBadgeLabel.TextColor = TrackedBadgeText;
+                            detailTrackedBadgeLabel.TextScale = 0.58f;
+                        }
+                    }
+                }
+
                 headerCursorY += metaH + 3f;
+            }
+            else if (detailTrackedBadge != null)
+            {
+                detailTrackedBadge.Enabled = false;
             }
             if (detailStageLabel != null)
             {
@@ -1194,7 +1272,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
-                if (secondaryActionBtn != null && secondaryActionBtn.Enabled && secondaryAction != null)
+                // Track/Untrack stays on X even when the touch secondary button is hidden in
+                // controller mode (prompt lives on the bottom bar).
+                if (secondaryAction != null
+                    && (secondaryIsTrackAction
+                        || (secondaryActionBtn != null && secondaryActionBtn.Enabled)))
                     secondaryAction();
             }
 
@@ -1362,12 +1444,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else if (row.ObjectiveBlocked || row.Kind == UnifiedKind.VanillaActive || row.Kind == UnifiedKind.CustomActive)
                     color = ActiveBlue;
 
+                ulong trackUid = 0;
+                string trackArc = null;
+                if (row.Kind == UnifiedKind.VanillaActive)
+                    trackUid = row.VanillaUid;
+                else if (row.Kind == UnifiedKind.CustomActive
+                    && row.StoryIndex >= 0 && row.StoryIndex < storyRows.Count)
+                    trackArc = storyRows[row.StoryIndex].ArcId;
+
                 listEntries.Add(new ListEntry
                 {
                     Id = row.Kind + "_" + i,
                     Label = row.Title,
                     StatusBadge = row.StatusBadge,
                     LabelColor = color,
+                    TrackVanillaUid = trackUid,
+                    TrackArcId = trackArc,
                     OnSelect = () =>
                     {
                         selectedUnifiedIndex = captured;
@@ -1659,8 +1751,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             Message pinMessage = GetLatestLogMessage(quest);
             ulong uid = quest.UID;
+            SetDetailTrackIdentity(uid, null, null);
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsPinnedQuest(uid);
-            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track  [X]", () => ToggleVanillaPin(quest, pinMessage));
+            SetSecondaryAction(TrackActionLabel(pinned), () => ToggleVanillaPin(quest, pinMessage));
+            SetDetailTrackedBadge(pinned);
             RelayoutDetailContent();
         }
 
@@ -1679,10 +1773,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 QuestPinStore.Instance.PinQuest(quest, pinMessage, place);
                 inlineStatus = "Pinned to compass.";
             }
-            detailStatusLine.Text = inlineStatus;
-            bool pinned = QuestPinStore.Instance.IsPinnedQuest(quest.UID);
-            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track  [X]";
-            secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+            if (detailStatusLine != null)
+                detailStatusLine.Text = inlineStatus;
+            RefreshAfterTrackToggle();
         }
 
         void AppendVanillaQuestMeta(Quest quest, StringBuilder sb)
@@ -2070,8 +2163,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 });
             }
 
+            SetDetailTrackIdentity(0, row.ArcId, null);
             bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(row.ArcId);
-            SetSecondaryAction(pinned ? "Tracking  [X]" : "Track  [X]", () =>
+            SetSecondaryAction(TrackActionLabel(pinned), () =>
             {
                 if (QuestPinStore.Instance == null)
                     return;
@@ -2085,21 +2179,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     QuestPinStore.Instance.PinModernArc(row.ArcId);
                     inlineStatus = "Pinned to compass.";
                 }
-                detailStatusLine.Text = inlineStatus;
-                RefreshSecondaryTrackLabel(row.ArcId);
+                if (detailStatusLine != null)
+                    detailStatusLine.Text = inlineStatus;
+                RefreshAfterTrackToggle();
             });
+            SetDetailTrackedBadge(pinned);
             RelayoutDetailContent();
-        }
-
-        void RefreshSecondaryTrackLabel(string arcId)
-        {
-            if (secondaryActionBtn == null || secondaryAction == null)
-                return;
-            bool pinned = QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId);
-            secondaryIsTrackAction = true;
-            secondaryActionBtn.Label.Text = pinned ? "Tracking  [X]" : "Track  [X]";
-            secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
-            ApplyInlineActionVisibility();
         }
 
         #endregion
@@ -2560,6 +2645,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     Label = c.Title,
                     StatusBadge = badge,
                     LabelColor = ready && atOrigin ? ReadyGold : ActiveBlue,
+                    TrackObjectiveTitle = c.Title,
                     OnSelect = () => ShowContractDetail(captured)
                 });
             }
@@ -2655,15 +2741,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 primaryActionBtn.BackgroundColor = ChipIdle;
             }
 
-            SetSecondaryAction("Track  [X]", () =>
+            SetDetailTrackIdentity(0, null, c.Title);
+            bool pinned = QuestPinStore.Instance != null
+                && QuestPinStore.Instance.IsModernObjectivePinned(c.Title);
+            SetSecondaryAction(TrackActionLabel(pinned), () =>
             {
-                if (QuestPinStore.Instance != null)
+                if (QuestPinStore.Instance == null)
+                    return;
+                if (QuestPinStore.Instance.IsModernObjectivePinned(c.Title))
+                {
+                    QuestPinStore.Instance.ClearModernPin();
+                    inlineStatus = "Removed from compass.";
+                }
+                else
+                {
                     QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
-                inlineStatus = "Tracking: " + c.Title;
-                detailStatusLine.Text = inlineStatus;
+                    inlineStatus = "Tracking: " + c.Title;
+                }
+                if (detailStatusLine != null)
+                    detailStatusLine.Text = inlineStatus;
                 if (ModernQuestToast.Instance != null)
                     ModernQuestToast.Show(inlineStatus, 2.8f);
+                RefreshAfterTrackToggle();
             });
+            SetDetailTrackedBadge(pinned);
             RelayoutDetailContent();
         }
 
@@ -2738,6 +2839,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             const float RowLeftPad = 6f;
             const float RowRightPad = 6f;
             const float Border = 1f;
+            const float TrackBarW = 2.5f;
+            const float TrackPipSize = 4f;
             float rowY = 2f;
             float rowW = Mathf.Max(20f, listHost.Size.x - RowLeftPad - RowRightPad);
             int shown = 0;
@@ -2745,6 +2848,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 ListEntry entry = listEntries[i];
                 int capturedIndex = i;
+                bool tracked = IsListEntryTracked(entry);
 
                 Panel shell = new Panel
                 {
@@ -2762,12 +2866,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
                 b.Label.Text = entry.Label + badge;
                 b.Label.TextScale = 0.78f;
-                b.Label.TextColor = entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText;
+                b.Label.TextColor = tracked
+                    ? TrackedTitleGold
+                    : (entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText);
                 b.Label.ShadowColor = Color.clear;
                 b.Label.HorizontalAlignment = HorizontalAlignment.Left;
-                b.LeftMargin = 5;
+                // Leave room for the gold track bar + pip when this row is tracked.
+                b.LeftMargin = tracked ? 12 : 5;
                 b.BackgroundColor = RowBg;
                 b.Outline.Enabled = false;
+
+                if (tracked)
+                {
+                    float innerH = ListRowHeight - Border * 2f;
+                    Panel trackBar = new Panel
+                    {
+                        Position = new Vector2(0f, 0f),
+                        Size = new Vector2(TrackBarW, innerH),
+                        BackgroundColor = TrackedGold,
+                    };
+                    b.Components.Add(trackBar);
+
+                    Panel trackPip = new Panel
+                    {
+                        Position = new Vector2(TrackBarW + 2f, (innerH - TrackPipSize) * 0.5f),
+                        Size = new Vector2(TrackPipSize, TrackPipSize),
+                        BackgroundColor = TrackedGold,
+                    };
+                    b.Components.Add(trackPip);
+                }
+
                 b.OnMouseClick += (s, p) =>
                 {
                     focusIndex = capturedIndex;
@@ -2837,12 +2965,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 int absolute = listOffset + i;
                 bool on = absolute == focusIndex;
+                bool tracked = absolute >= 0 && absolute < listEntries.Count
+                    && IsListEntryTracked(listEntries[absolute]);
                 if (rowButtons[i] != null)
                 {
                     rowButtons[i].BackgroundColor = on ? RowFocus : RowBg;
                     Color idleText = ModernMenuStyle.BodyText;
-                    if (absolute >= 0 && absolute < listEntries.Count && listEntries[absolute].LabelColor.HasValue)
-                        idleText = listEntries[absolute].LabelColor.Value;
+                    if (absolute >= 0 && absolute < listEntries.Count)
+                    {
+                        if (tracked)
+                            idleText = TrackedTitleGold;
+                        else if (listEntries[absolute].LabelColor.HasValue)
+                            idleText = listEntries[absolute].LabelColor.Value;
+                    }
+                    // Selected row keeps focus text; tracked gold only on idle rows so selection stays clear.
                     rowButtons[i].Label.TextColor = on ? RowFocusText : idleText;
                 }
                 if (i < rowShells.Count && rowShells[i] != null)
@@ -2878,6 +3014,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             secondaryAction = null;
             secondaryIsTrackAction = false;
             primaryIsLocalBoardAction = false;
+            SetDetailTrackIdentity(0, null, null);
+            SetDetailTrackedBadge(false);
             ResetDetailScroll();
             ClearStatusStatLabels();
             ClearDetailBodyParagraphs();
@@ -3028,10 +3166,79 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             secondaryAction = action;
             secondaryIsTrackAction = !string.IsNullOrEmpty(label)
                 && (label.IndexOf("Track", System.StringComparison.OrdinalIgnoreCase) >= 0
-                    || label.IndexOf("Tracking", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                    || label.IndexOf("Tracking", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || label.IndexOf("Untrack", System.StringComparison.OrdinalIgnoreCase) >= 0);
             secondaryActionBtn.Enabled = true;
             secondaryActionBtn.Label.Text = label;
+            secondaryActionBtn.BackgroundColor = secondaryIsTrackAction && IsDetailCurrentlyTracked()
+                ? ChipActive
+                : ChipIdle;
             ApplyInlineActionVisibility();
+        }
+
+        static string TrackActionLabel(bool pinned)
+        {
+            return pinned ? "Untrack  [X]" : "Track  [X]";
+        }
+
+        void SetDetailTrackIdentity(ulong vanillaUid, string arcId, string objectiveTitle)
+        {
+            detailTrackVanillaUid = vanillaUid;
+            detailTrackArcId = arcId;
+            detailTrackObjectiveTitle = objectiveTitle;
+        }
+
+        void SetDetailTrackedBadge(bool tracked)
+        {
+            detailTrackedVisible = tracked;
+            if (detailTrackedBadge != null)
+                detailTrackedBadge.Enabled = tracked;
+        }
+
+        bool IsDetailCurrentlyTracked()
+        {
+            if (QuestPinStore.Instance == null)
+                return false;
+            if (detailTrackVanillaUid != 0)
+                return QuestPinStore.Instance.IsPinnedQuest(detailTrackVanillaUid);
+            if (!string.IsNullOrEmpty(detailTrackArcId))
+                return QuestPinStore.Instance.IsModernArcPinned(detailTrackArcId);
+            if (!string.IsNullOrEmpty(detailTrackObjectiveTitle))
+                return QuestPinStore.Instance.IsModernObjectivePinned(detailTrackObjectiveTitle);
+            return false;
+        }
+
+        static bool IsListEntryTracked(ListEntry entry)
+        {
+            if (QuestPinStore.Instance == null)
+                return false;
+            if (entry.TrackVanillaUid != 0)
+                return QuestPinStore.Instance.IsPinnedQuest(entry.TrackVanillaUid);
+            if (!string.IsNullOrEmpty(entry.TrackArcId))
+                return QuestPinStore.Instance.IsModernArcPinned(entry.TrackArcId);
+            if (!string.IsNullOrEmpty(entry.TrackObjectiveTitle))
+                return QuestPinStore.Instance.IsModernObjectivePinned(entry.TrackObjectiveTitle);
+            return false;
+        }
+
+        /// <summary>
+        /// After Track/Untrack: refresh list chrome, detail TRACKED badge, secondary label, and bottom bar.
+        /// </summary>
+        void RefreshAfterTrackToggle()
+        {
+            bool pinned = IsDetailCurrentlyTracked();
+            SetDetailTrackedBadge(pinned);
+            if (secondaryAction != null && secondaryIsTrackAction && secondaryActionBtn != null)
+            {
+                secondaryActionBtn.Label.Text = TrackActionLabel(pinned);
+                secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+                ApplyInlineActionVisibility();
+            }
+            RebuildListRows();
+            lastLegendPromptText = null;
+            EnsureControllerLegend();
+            ApplyControllerLegendLayout();
+            RelayoutDetailContent();
         }
 
         #endregion
@@ -3201,14 +3408,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         string GetJournalControllerPrompt()
         {
+            string trackBit = secondaryIsTrackAction
+                ? (IsDetailCurrentlyTracked() ? " | X Untrack" : " | X Track")
+                : string.Empty;
             switch (tab)
             {
                 case Tab.Quests:
                 {
                     string doneLabel = showFinishedQuests ? "RT Hide Done" : "RT Show Done";
                     string scrollBit = detailCanScroll ? " | R-Stick Scroll" : string.Empty;
+                    // Keep Track/Untrack near the middle of the prompt when a quest can be pinned.
+                    string trackInline = secondaryIsTrackAction
+                        ? (IsDetailCurrentlyTracked() ? "X Untrack" : "X Track")
+                        : "X Track";
                     return ModernMenuStyle.GamepadPrompt(
-                        "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Notebook | " + doneLabel + scrollBit + " | B Close",
+                        "D-Pad Select | LB/RB Tabs | A Action | " + trackInline + " | Y Notebook | " + doneLabel + scrollBit + " | B Close",
                         "Tap row   Finished   Close");
                 }
                 case Tab.Town:
@@ -3217,7 +3431,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         "Tap row / tabs   Close");
                 case Tab.Contracts:
                     return ModernMenuStyle.GamepadPrompt(
-                        "D-Pad Select | LB/RB Tabs | Y Local Board" + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",
+                        "D-Pad Select | LB/RB Tabs" + trackBit + " | Y Local Board"
+                            + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",
                         "Tap row   Local Board   Close");
                 case Tab.Status:
                     return ModernMenuStyle.GamepadPrompt(
