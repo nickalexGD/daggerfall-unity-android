@@ -31,12 +31,18 @@ namespace DaggerfallWorkshop.Game
     /// Conversation-first organic quest discovery inside vanilla Talk.
     /// Custom leads cluster at interior hubs (taverns, guilds, temples, courts, shops)
     /// and never on random exterior street pedestrians. Follow-up replies stay in the
-    /// right-hand conversation pane only (never the left-hand topic list). Arcs start
-    /// only when the player explicitly accepts — never on Talk-open alone.
+    /// right-hand conversation pane only (never the left-hand topic list).
+    /// Asking about a rumor arms a Heard Rumor in the world; the Quest Journal stays
+    /// clean until the player discovers a physical clue or matching dungeon. Optional
+    /// Witcher-style personality replies are pure roleplay and never accept/decline.
     /// </summary>
     public static class OrganicTalkDiscovery
     {
         public const string LeadKeyPrefix = "modern_lead:";
+        public const string ReplyCuriousKeyPrefix = "modern_reply_curious:";
+        public const string ReplyWryKeyPrefix = "modern_reply_wry:";
+        public const string ReplyKindKeyPrefix = "modern_reply_kind:";
+        // Legacy prefixes kept for scrubbing mid-conversation leftovers from older builds.
         public const string AcceptKeyPrefix = "modern_accept:";
         public const string DeclineKeyPrefix = "modern_decline:";
         public const string HowKnowMeKey = "modern_how_know_me";
@@ -45,12 +51,12 @@ namespace DaggerfallWorkshop.Game
 
         static string conversationKey = string.Empty;
         static string pendingFollowUpArcId = string.Empty;
-        static bool choiceTopicsActive;
+        static bool personalityRepliesActive;
         static bool leadWovenThisConversation;
         static float lastWeaveRealtime = -999f;
         static int lastWeaveMapId = int.MinValue;
         /// <summary>
-        /// Pending lead / accept / decline choices for the right-hand conversation pane only.
+        /// Pending lead / personality-reply topics for the right-hand conversation pane only.
         /// Never injected into TalkManager's left-hand topic list.
         /// </summary>
         static readonly List<TalkManager.ListItem> activeFollowUpTopics = new List<TalkManager.ListItem>(4);
@@ -60,24 +66,24 @@ namespace DaggerfallWorkshop.Game
             get { return !string.IsNullOrEmpty(pendingFollowUpArcId); }
         }
 
-        /// <summary>True when accept/decline choice topics are active after a lead.</summary>
+        /// <summary>True when optional personality replies are active after a lead follow-up.</summary>
         public static bool HasActiveChoices
         {
-            get { return choiceTopicsActive && !string.IsNullOrEmpty(pendingFollowUpArcId); }
+            get { return personalityRepliesActive && !string.IsNullOrEmpty(pendingFollowUpArcId); }
         }
 
         public static void OnTalkClosed()
         {
             conversationKey = string.Empty;
             pendingFollowUpArcId = string.Empty;
-            choiceTopicsActive = false;
+            personalityRepliesActive = false;
             leadWovenThisConversation = false;
             activeFollowUpTopics.Clear();
         }
 
         /// <summary>
         /// Exact Grok Bot player spoken lines for "Have we met?" / "How do you know me?" and "Any news?".
-        /// Also returns the topic caption for modern lead/accept/decline follow-ups.
+        /// Also returns the topic caption for modern lead / personality-reply follow-ups.
         /// Returns null when the topic should use vanilla question text.
         /// </summary>
         public static string TryGetModernQuestionText(TalkManager.ListItem listItem, DaggerfallTalkWindow.TalkTone talkTone)
@@ -90,12 +96,8 @@ namespace DaggerfallWorkshop.Game
                 if (listItem.key == HowKnowMeKey)
                     return GetHowKnowMeQuestion(talkTone, listItem.caption);
 
-                if (listItem.key.StartsWith(LeadKeyPrefix)
-                    || listItem.key.StartsWith(AcceptKeyPrefix)
-                    || listItem.key.StartsWith(DeclineKeyPrefix))
-                {
+                if (IsModernFollowUpKey(listItem.key))
                     return string.IsNullOrEmpty(listItem.caption) ? null : listItem.caption;
-                }
             }
 
             if (listItem.questionType == TalkManager.QuestionType.News)
@@ -105,7 +107,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Active modern follow-up / choice topics for the right-hand conversation panel.
+        /// Active modern follow-up / personality topics for the right-hand conversation panel.
         /// Reads OrganicTalkDiscovery pending state directly — does not require entries in
         /// TalkManager.ListTopicTellMeAbout (left-hand topic list stays free of reply options).
         /// </summary>
@@ -120,14 +122,22 @@ namespace DaggerfallWorkshop.Game
                 TalkManager.ListItem item = activeFollowUpTopics[i];
                 if (item == null || string.IsNullOrEmpty(item.key))
                     continue;
-                if (item.key.StartsWith(LeadKeyPrefix)
-                    || item.key.StartsWith(AcceptKeyPrefix)
-                    || item.key.StartsWith(DeclineKeyPrefix))
-                {
+                if (IsModernFollowUpKey(item.key))
                     result.Add(item);
-                }
             }
             return result;
+        }
+
+        static bool IsModernFollowUpKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return false;
+            return key.StartsWith(LeadKeyPrefix)
+                || key.StartsWith(ReplyCuriousKeyPrefix)
+                || key.StartsWith(ReplyWryKeyPrefix)
+                || key.StartsWith(ReplyKindKeyPrefix)
+                || key.StartsWith(AcceptKeyPrefix)
+                || key.StartsWith(DeclineKeyPrefix);
         }
 
         static string GetHowKnowMeQuestion(DaggerfallTalkWindow.TalkTone talkTone, string caption)
@@ -172,7 +182,7 @@ namespace DaggerfallWorkshop.Game
             {
                 conversationKey = key;
                 pendingFollowUpArcId = string.Empty;
-                choiceTopicsActive = false;
+                personalityRepliesActive = false;
                 leadWovenThisConversation = false;
                 activeFollowUpTopics.Clear();
             }
@@ -293,8 +303,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Intercept custom modern_lead / modern_accept / modern_decline topics before GetAnswerText.
-        /// Consumes the pending follow-up so the same rumor/choice cannot be looped in this conversation.
+        /// Intercept custom modern_lead / personality-reply topics before GetAnswerText.
+        /// Asking the lead arms a Heard Rumor (no Journal entry). Personality replies are
+        /// optional roleplay only and never start or reject the quest.
         /// </summary>
         public static bool TryHandleCustomTopic(TalkManager.ListItem listItem, out string answer)
         {
@@ -307,64 +318,91 @@ namespace DaggerfallWorkshop.Game
             if (listItem.key.StartsWith(LeadKeyPrefix))
             {
                 string arcId = listItem.key.Substring(LeadKeyPrefix.Length);
-                // Lead already consumed (advanced to accept/decline) or stale after clear.
-                if (choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                // Lead already consumed (advanced to personality replies) or stale after clear.
+                if (personalityRepliesActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
                     return false;
 
                 ModernQuestArc arc;
                 if (!TryResolveTalkScript(arcId, out arc))
                     return false;
 
-                answer = GetFollowUpReply(arc);
-                ReplaceLeadWithChoices(arcId, arc);
-                choiceTopicsActive = true;
+                answer = NormalizeAsciiTalk(GetFollowUpReply(arc));
+                ArmHeardRumor(arcId, arc);
+                ReplaceLeadWithPersonalityReplies(arcId, arc);
+                personalityRepliesActive = true;
                 return true;
             }
 
-            if (listItem.key.StartsWith(AcceptKeyPrefix))
+            if (listItem.key.StartsWith(ReplyCuriousKeyPrefix))
             {
-                string arcId = listItem.key.Substring(AcceptKeyPrefix.Length);
-                if (!choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                string arcId = listItem.key.Substring(ReplyCuriousKeyPrefix.Length);
+                if (!personalityRepliesActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
                     return false;
 
                 ModernQuestArc arc;
                 TryResolveTalkScript(arcId, out arc);
-                answer = GetAcceptReply(arc);
-                if (DynamicQuestDirector.Instance != null)
-                    DynamicQuestDirector.Instance.BeginArc(arcId, respectHookCooldown: false);
-                ClearCustomTopics();
-                pendingFollowUpArcId = string.Empty;
-                choiceTopicsActive = false;
+                answer = NormalizeAsciiTalk(GetCuriousNpcReply(arc));
+                ClearPersonalityReplies();
                 return true;
             }
 
-            if (listItem.key.StartsWith(DeclineKeyPrefix))
+            if (listItem.key.StartsWith(ReplyWryKeyPrefix))
             {
-                string arcId = listItem.key.Substring(DeclineKeyPrefix.Length);
-                if (!choiceTopicsActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                string arcId = listItem.key.Substring(ReplyWryKeyPrefix.Length);
+                if (!personalityRepliesActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
                     return false;
 
                 ModernQuestArc arc;
                 TryResolveTalkScript(arcId, out arc);
-                answer = GetDeclineReply(arc);
-                if (ModernQuestStateStore.Instance != null)
-                {
-                    ModernQuestStateStore.Instance.MarkHook("declined_" + arcId);
-                    ModernQuestStateStore.Instance.Save();
-                }
-                ClearCustomTopics();
-                pendingFollowUpArcId = string.Empty;
-                choiceTopicsActive = false;
+                answer = NormalizeAsciiTalk(GetWryNpcReply(arc));
+                ClearPersonalityReplies();
+                return true;
+            }
+
+            if (listItem.key.StartsWith(ReplyKindKeyPrefix))
+            {
+                string arcId = listItem.key.Substring(ReplyKindKeyPrefix.Length);
+                if (!personalityRepliesActive || pendingFollowUpArcId != arcId || !IsActiveFollowUpKey(listItem.key))
+                    return false;
+
+                ModernQuestArc arc;
+                TryResolveTalkScript(arcId, out arc);
+                answer = NormalizeAsciiTalk(GetKindNpcReply(arc));
+                ClearPersonalityReplies();
                 return true;
             }
 
             if (listItem.key == HowKnowMeKey)
             {
-                answer = BuildHowKnowMeReply();
+                answer = NormalizeAsciiTalk(BuildHowKnowMeReply());
                 return true;
             }
 
             return false;
+        }
+
+        static void ClearPersonalityReplies()
+        {
+            ClearCustomTopics();
+            pendingFollowUpArcId = string.Empty;
+            personalityRepliesActive = false;
+        }
+
+        /// <summary>
+        /// Record the rumor as heard-in-world without opening a Journal entry.
+        /// Optionally discovers the assigned dungeon when the intro stage is dungeon-led.
+        /// </summary>
+        static void ArmHeardRumor(string arcId, ModernQuestArc arc)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+
+            ModernQuestStateStore.Instance.MarkHeardRumor(arcId);
+            ModernQuestStateStore.Instance.MarkHook("lead_" + arcId);
+            ModernQuestStateStore.Instance.Save();
+
+            if (DynamicQuestDirector.Instance != null)
+                DynamicQuestDirector.Instance.QuietlyPrepareHeardRumor(arcId);
         }
 
         static bool IsActiveFollowUpKey(string key)
@@ -381,35 +419,37 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// After a normal answer, maybe append a rumor paragraph and queue a right-pane follow-up.
+        /// After a normal answer, maybe surface a standalone custom rumor and queue a right-pane follow-up.
         /// Street / exterior pedestrians never receive custom quest leads — only purposeful hubs.
+        /// When a custom hub rumor fires, return ONLY the rumor (never mash onto the vanilla answer):
+        /// Talk TextLabels strip newlines and would otherwise glue unrelated topics into one paragraph.
         /// </summary>
         public static string MaybeWeaveRumor(TalkManager.ListItem listItem, string answer)
         {
             EnsureConversationBound();
-            if (leadWovenThisConversation || choiceTopicsActive || HasPendingFollowUp)
-                return answer;
+            if (leadWovenThisConversation || personalityRepliesActive || HasPendingFollowUp)
+                return NormalizeAsciiTalk(answer);
             if (!IsEligibleQuestion(listItem))
-                return answer;
+                return NormalizeAsciiTalk(answer);
             if (!CanWeaveNow())
-                return answer;
+                return NormalizeAsciiTalk(answer);
 
             OrganicTalkBucket bucket = ResolveContextBucket();
             // Keep exterior street talk (and ordinary houses) vanilla — no custom leads.
             if (!IsPurposefulHubBucket(bucket))
-                return answer;
+                return NormalizeAsciiTalk(answer);
 
             string arcId;
             if (!TryPickArcForBucket(bucket, out arcId))
-                return answer;
+                return NormalizeAsciiTalk(answer);
 
             ModernQuestArc arc;
             if (!TryResolveTalkScript(arcId, out arc))
-                return answer;
+                return NormalizeAsciiTalk(answer);
 
-            string rumor = GetRumorLine(arc);
+            string rumor = NormalizeAsciiTalk(GetRumorLine(arc));
             if (string.IsNullOrEmpty(rumor))
-                return answer;
+                return NormalizeAsciiTalk(answer);
 
             pendingFollowUpArcId = arcId;
             leadWovenThisConversation = true;
@@ -417,9 +457,8 @@ namespace DaggerfallWorkshop.Game
             lastWeaveMapId = CurrentMapId();
             InjectFollowUpTopic(arcId, GetTopicCaption(arc));
 
-            if (string.IsNullOrEmpty(answer))
-                return rumor;
-            return answer.TrimEnd() + "\n\n" + rumor;
+            // Standalone NPC response — do not concatenate onto the unrelated vanilla answer.
+            return rumor;
         }
 
         /// <summary>
@@ -454,13 +493,13 @@ namespace DaggerfallWorkshop.Game
             if (!TryResolveTalkScript(pendingFollowUpArcId, out arc))
                 return;
 
-            if (choiceTopicsActive)
-                ReplaceLeadWithChoices(pendingFollowUpArcId, arc);
+            if (personalityRepliesActive)
+                ReplaceLeadWithPersonalityReplies(pendingFollowUpArcId, arc);
             else
                 InjectFollowUpTopic(pendingFollowUpArcId, GetTopicCaption(arc));
         }
 
-        /// <summary>Remove modern lead/accept/decline entries from the left-hand Tell Me About list.</summary>
+        /// <summary>Remove modern lead/personality/legacy accept-decline entries from the left-hand Tell Me About list.</summary>
         static void ScrubFollowUpsFromTopicList()
         {
             if (TalkManager.Instance == null || TalkManager.Instance.ListTopicTellMeAbout == null)
@@ -472,12 +511,8 @@ namespace DaggerfallWorkshop.Game
                 TalkManager.ListItem item = list[i];
                 if (item == null || string.IsNullOrEmpty(item.key))
                     continue;
-                if (item.key.StartsWith(LeadKeyPrefix)
-                    || item.key.StartsWith(AcceptKeyPrefix)
-                    || item.key.StartsWith(DeclineKeyPrefix))
-                {
+                if (IsModernFollowUpKey(item.key))
                     list.RemoveAt(i);
-                }
             }
         }
 
@@ -823,6 +858,8 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 if (DynamicQuestDirector.Instance.IsArcStartedOrDone(arc.Id))
                     continue;
+                if (ModernQuestStateStore.Instance.HasHeardRumor(arc.Id))
+                    continue;
                 if (ModernQuestStateStore.Instance.HasTriggeredHook("declined_" + arc.Id))
                     continue;
                 if (ModernQuestStateStore.Instance.HasTriggeredHook("offered_" + arc.Id)
@@ -957,32 +994,74 @@ namespace DaggerfallWorkshop.Game
             return "There's more to it than tavern talk. Someone ought to look into it.";
         }
 
-        static string GetAcceptOption(ModernQuestArc arc)
+        static string GetCuriousOption(ModernQuestArc arc, int seed)
         {
-            if (!string.IsNullOrEmpty(arc.TalkAcceptOption))
-                return arc.TalkAcceptOption;
-            return "I'll look into it.";
+            string[] lines =
+            {
+                "What spooked them so badly?",
+                "You sound like you've seen this before.",
+                "Any detail folks are leaving out?",
+            };
+            return PickDeterministic(lines, seed ^ 0x11);
         }
 
-        static string GetAcceptReply(ModernQuestArc arc)
+        static string GetCuriousNpcReply(ModernQuestArc arc)
         {
-            if (!string.IsNullOrEmpty(arc.TalkAcceptReply))
-                return arc.TalkAcceptReply;
-            return "Good luck, then.";
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+            string topic = !string.IsNullOrEmpty(arc.TalkTopicCaption) ? arc.TalkTopicCaption : "it";
+            string[] lines =
+            {
+                "Enough to keep quiet folk glancing over their shoulders. Ask around carefully - the wrong ears make this worse.",
+                "I've heard worse, and that still chilled me. Watch the alleys after dark if you chase " + topic + ".",
+                "They wouldn't say it outright, but something about it smelled wrong. Trust your gut if you poke further.",
+            };
+            return PickDeterministic(lines, seed ^ 0x21);
         }
 
-        static string GetDeclineOption(ModernQuestArc arc)
+        static string GetWryOption(ModernQuestArc arc, int seed)
         {
-            if (!string.IsNullOrEmpty(arc.TalkDeclineOption))
-                return arc.TalkDeclineOption;
-            return "Not my concern.";
+            string[] lines =
+            {
+                "Sounds like trouble I'd rather not buy.",
+                "People always leave out the ugly part.",
+                "Every town has a story like that.",
+            };
+            return PickDeterministic(lines, seed ^ 0x31);
         }
 
-        static string GetDeclineReply(ModernQuestArc arc)
+        static string GetWryNpcReply(ModernQuestArc arc)
         {
-            if (!string.IsNullOrEmpty(arc.TalkDeclineReply))
-                return arc.TalkDeclineReply;
-            return "Fair enough.";
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+            string[] lines =
+            {
+                "Ha. Maybe so. Still, the notes and footprints don't care if you believe them.",
+                "Suit yourself. I'm just the messenger - the mess stays whether you buy it or not.",
+                "Fair. Keep walking if you like. Just don't say nobody warned you.",
+            };
+            return PickDeterministic(lines, seed ^ 0x41);
+        }
+
+        static string GetKindOption(ModernQuestArc arc, int seed)
+        {
+            string[] lines =
+            {
+                "Someone ought to look after them.",
+                "Keep your head down, then.",
+                "Thanks for the warning.",
+            };
+            return PickDeterministic(lines, seed ^ 0x51);
+        }
+
+        static string GetKindNpcReply(ModernQuestArc arc)
+        {
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+            string[] lines =
+            {
+                "Aye. Kind words travel farther than gold around here. Watch yourself out there.",
+                "I will. And if you do look into it, start quiet - loud heroes make short graves.",
+                "You're welcome. May the road be kinder to you than it was to them.",
+            };
+            return PickDeterministic(lines, seed ^ 0x61);
         }
 
         static string CleanFallback(string text)
@@ -999,6 +1078,37 @@ namespace DaggerfallWorkshop.Game
             if (s.StartsWith("Start Quest:", System.StringComparison.OrdinalIgnoreCase))
                 s = s.Substring("Start Quest:".Length).TrimStart();
             return s;
+        }
+
+        /// <summary>
+        /// Collapse newlines/whitespace and drop non-ASCII so DaggerfallFont never shows '?'.
+        /// </summary>
+        static string NormalizeAsciiTalk(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(text.Length);
+            bool pendingSpace = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\r' || c == '\n' || c == '\t' || c == ' ')
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                if (c > 127)
+                {
+                    pendingSpace = true;
+                    continue;
+                }
+                if (pendingSpace && sb.Length > 0)
+                    sb.Append(' ');
+                pendingSpace = false;
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -1019,33 +1129,42 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// After the player picks a lead, replace it with accept/decline choices in the
-        /// right-hand conversation pane only (not the left-hand topic list).
+        /// After the player hears lead details, replace the lead with optional Witcher-style
+        /// personality replies in the right-hand pane only. None of these start or reject the quest.
         /// </summary>
-        static void ReplaceLeadWithChoices(string arcId, ModernQuestArc arc)
+        static void ReplaceLeadWithPersonalityReplies(string arcId, ModernQuestArc arc)
         {
             ClearCustomTopics();
 
-            TalkManager.ListItem accept = new TalkManager.ListItem();
-            accept.type = TalkManager.ListItemType.Item;
-            accept.questionType = TalkManager.QuestionType.News;
-            accept.key = AcceptKeyPrefix + arcId;
-            accept.caption = GetAcceptOption(arc);
+            int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
 
-            TalkManager.ListItem decline = new TalkManager.ListItem();
-            decline.type = TalkManager.ListItemType.Item;
-            decline.questionType = TalkManager.QuestionType.News;
-            decline.key = DeclineKeyPrefix + arcId;
-            decline.caption = GetDeclineOption(arc);
+            TalkManager.ListItem curious = new TalkManager.ListItem();
+            curious.type = TalkManager.ListItemType.Item;
+            curious.questionType = TalkManager.QuestionType.News;
+            curious.key = ReplyCuriousKeyPrefix + arcId;
+            curious.caption = GetCuriousOption(arc, seed);
 
-            activeFollowUpTopics.Add(accept);
-            activeFollowUpTopics.Add(decline);
+            TalkManager.ListItem wry = new TalkManager.ListItem();
+            wry.type = TalkManager.ListItemType.Item;
+            wry.questionType = TalkManager.QuestionType.News;
+            wry.key = ReplyWryKeyPrefix + arcId;
+            wry.caption = GetWryOption(arc, seed);
+
+            TalkManager.ListItem kind = new TalkManager.ListItem();
+            kind.type = TalkManager.ListItemType.Item;
+            kind.questionType = TalkManager.QuestionType.News;
+            kind.key = ReplyKindKeyPrefix + arcId;
+            kind.caption = GetKindOption(arc, seed);
+
+            activeFollowUpTopics.Add(curious);
+            activeFollowUpTopics.Add(wry);
+            activeFollowUpTopics.Add(kind);
             pendingFollowUpArcId = arcId;
-            choiceTopicsActive = true;
+            personalityRepliesActive = true;
         }
 
         /// <summary>
-        /// Clear pending follow-up / choice topics so the same rumor cannot be chosen twice
+        /// Clear pending follow-up / personality topics so the same rumor cannot be chosen twice
         /// in this conversation. Also scrubs any leftovers from the left-hand topic list.
         /// </summary>
         static void ClearCustomTopics()

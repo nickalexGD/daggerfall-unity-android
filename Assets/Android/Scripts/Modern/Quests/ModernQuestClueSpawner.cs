@@ -11,8 +11,10 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Spawns physical, interactable quest clues (parchment notes) inside matching buildings
-    /// and dungeons for active Chronicle stages. Reuses the DungeonAdventurerNote visual /
-    /// IPlayerActivable pattern so pressing A opens a readable parchment and advances the quest.
+    /// and dungeons for active Chronicle stages AND Heard Rumors (Talk follow-ups not yet
+    /// accepted into the Journal). Reuses the DungeonAdventurerNote visual / IPlayerActivable
+    /// pattern so pressing A opens a readable parchment and organically starts / advances
+    /// the quest via DynamicQuestDirector.BeginArcFromWorldDiscovery.
     /// </summary>
     public class ModernQuestClueSpawner : MonoBehaviour
     {
@@ -180,70 +182,18 @@ namespace DaggerfallWorkshop.Game
             try { here = pee.BuildingType; }
             catch { return false; }
 
-            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
-            if (arcs == null)
-                return false;
-
-            for (int i = 0; i < arcs.Count; i++)
-            {
-                ModernQuestArcState state = arcs[i];
-                if (state == null || state.Completed)
-                    continue;
-                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
-                    continue;
-
-                ModernQuestArc arcDef;
-                ModernQuestStage arcStage;
-                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out arcDef))
-                    continue;
-                if (!ModernQuestCatalog.TryGetStage(arcDef, state.StageId, out arcStage))
-                    continue;
-                if (!DynamicQuestDirector.StageRequiresWorldAction(arcStage, arcDef))
-                    continue;
-                if (DynamicQuestDirector.IsStageObjectiveMet(state, arcStage, arcDef)
-                    && !DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef))
-                    continue;
-
-                int foes;
-                bool needsDungeon;
-                DFLocation.BuildingTypes needBuilding;
-                bool needHouse;
-                bool needTalk;
-                bool needRest;
-                DynamicQuestDirector.GetEffectiveRequirements(arcStage, arcDef, out foes, out needsDungeon,
-                    out needBuilding, out needHouse, out needTalk, out needRest);
-
-                bool match = false;
-                if (needHouse && (DynamicQuestDirector.IsHouseBuilding(here) || pee.IsPlayerInsideResidence))
-                    match = true;
-                else if (needBuilding != DFLocation.BuildingTypes.None
-                    && DynamicQuestDirector.BuildingsSoftMatch(needBuilding, here))
-                    match = true;
-                else if (DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef)
-                    && arcStage.RequiredBuilding != DFLocation.BuildingTypes.None
-                    && DynamicQuestDirector.BuildingsSoftMatch(arcStage.RequiredBuilding, here))
-                    match = true;
-                // Implicit talk/building stages also spawn a clue inside matching inferred buildings.
-                else if (needTalk && needBuilding == DFLocation.BuildingTypes.None && !needHouse
-                    && !needsDungeon)
-                {
-                    DFLocation.BuildingTypes inferred = DynamicQuestDirector.InferBuildingFromArc(arcDef);
-                    if (DynamicQuestDirector.BuildingsSoftMatch(inferred, here))
-                        match = true;
-                }
-
-                if (!match)
-                    continue;
-
-                arcState = state;
-                def = arcDef;
-                stage = arcStage;
+            // Prefer already-active journal arcs, then Heard Rumors from Talk.
+            if (TryFindBuildingStageInActiveArcs(here, pee, out arcState, out def, out stage))
                 return true;
-            }
-            return false;
+            return TryFindBuildingStageInHeardRumors(here, pee, out arcState, out def, out stage);
         }
 
-        bool TryFindActiveDungeonStage(out ModernQuestArcState arcState, out ModernQuestArc def, out ModernQuestStage stage)
+        bool TryFindBuildingStageInActiveArcs(
+            DFLocation.BuildingTypes here,
+            PlayerEnterExit pee,
+            out ModernQuestArcState arcState,
+            out ModernQuestArc def,
+            out ModernQuestStage stage)
         {
             arcState = null;
             def = default(ModernQuestArc);
@@ -267,24 +217,7 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 if (!ModernQuestCatalog.TryGetStage(arcDef, state.StageId, out arcStage))
                     continue;
-
-                int foes;
-                bool needsDungeon;
-                DynamicQuestDirector.GetEffectiveRequirements(arcStage, arcDef, out foes, out needsDungeon,
-                    out _, out _, out _, out _);
-                bool wantsDungeon = needsDungeon
-                    || arcStage.IsDungeonHint
-                    || DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef);
-                if (!wantsDungeon)
-                    continue;
-
-                // Theme / assigned match — fail-open inside any dungeon when theme is unknown.
-                if (!DungeonMatches(arcStage, arcDef, state))
-                    continue;
-
-                if (DynamicQuestDirector.IsStageObjectiveMet(state, arcStage, arcDef)
-                    && !DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef)
-                    && foes <= 0)
+                if (!BuildingStageMatchesInterior(state, arcDef, arcStage, here, pee))
                     continue;
 
                 arcState = state;
@@ -293,6 +226,225 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
             return false;
+        }
+
+        bool TryFindBuildingStageInHeardRumors(
+            DFLocation.BuildingTypes here,
+            PlayerEnterExit pee,
+            out ModernQuestArcState arcState,
+            out ModernQuestArc def,
+            out ModernQuestStage stage)
+        {
+            arcState = null;
+            def = default(ModernQuestArc);
+            stage = default(ModernQuestStage);
+
+            List<string> heard = ModernQuestStateStore.Instance.Data.HeardRumorArcIds;
+            if (heard == null || heard.Count == 0)
+                return false;
+
+            for (int i = 0; i < heard.Count; i++)
+            {
+                string arcId = heard[i];
+                if (string.IsNullOrEmpty(arcId))
+                    continue;
+                if (DynamicQuestDirector.Instance != null
+                    && DynamicQuestDirector.Instance.IsArcStartedOrDone(arcId))
+                    continue;
+
+                ModernQuestArc arcDef;
+                if (!ModernQuestCatalog.TryGetArc(arcId, out arcDef))
+                    continue;
+                ModernQuestStage arcStage;
+                if (!ModernQuestCatalog.TryGetStage(arcDef, arcDef.IntroStageId, out arcStage))
+                    continue;
+
+                // Provisional locked state — clue read will BeginArcFromWorldDiscovery.
+                ModernQuestArcState state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                if (state.Completed || (state.StageId != "locked" && !string.IsNullOrEmpty(state.StageId)
+                    && state.StageId != "done" && state.StageId != arcDef.IntroStageId))
+                {
+                    // Already past intro somehow — skip.
+                    if (state.StageId != "locked" && state.StageId != arcDef.IntroStageId)
+                        continue;
+                }
+
+                if (!BuildingStageMatchesInterior(state, arcDef, arcStage, here, pee, ignoreObjectiveMet: true))
+                    continue;
+
+                // Leave StageId locked — BeginArcFromWorldDiscovery owns the Journal start.
+                // SpawnClue records IntroStageId on the physical note itself.
+                arcState = state;
+                def = arcDef;
+                stage = arcStage;
+                return true;
+            }
+            return false;
+        }
+
+        static bool BuildingStageMatchesInterior(
+            ModernQuestArcState state,
+            ModernQuestArc arcDef,
+            ModernQuestStage arcStage,
+            DFLocation.BuildingTypes here,
+            PlayerEnterExit pee,
+            bool ignoreObjectiveMet = false)
+        {
+            if (!DynamicQuestDirector.StageRequiresWorldAction(arcStage, arcDef))
+                return false;
+            if (!ignoreObjectiveMet
+                && DynamicQuestDirector.IsStageObjectiveMet(state, arcStage, arcDef)
+                && !DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef))
+                return false;
+
+            int foes;
+            bool needsDungeon;
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            bool needTalk;
+            bool needRest;
+            DynamicQuestDirector.GetEffectiveRequirements(arcStage, arcDef, out foes, out needsDungeon,
+                out needBuilding, out needHouse, out needTalk, out needRest);
+
+            if (needHouse && (DynamicQuestDirector.IsHouseBuilding(here) || pee.IsPlayerInsideResidence))
+                return true;
+            if (needBuilding != DFLocation.BuildingTypes.None
+                && DynamicQuestDirector.BuildingsSoftMatch(needBuilding, here))
+                return true;
+            if (DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef)
+                && arcStage.RequiredBuilding != DFLocation.BuildingTypes.None
+                && DynamicQuestDirector.BuildingsSoftMatch(arcStage.RequiredBuilding, here))
+                return true;
+            // Implicit talk/building stages also spawn a clue inside matching inferred buildings.
+            if (needTalk && needBuilding == DFLocation.BuildingTypes.None && !needHouse && !needsDungeon)
+            {
+                DFLocation.BuildingTypes inferred = DynamicQuestDirector.InferBuildingFromArc(arcDef);
+                if (DynamicQuestDirector.BuildingsSoftMatch(inferred, here))
+                    return true;
+            }
+            return false;
+        }
+
+        bool TryFindActiveDungeonStage(out ModernQuestArcState arcState, out ModernQuestArc def, out ModernQuestStage stage)
+        {
+            arcState = null;
+            def = default(ModernQuestArc);
+            stage = default(ModernQuestStage);
+
+            if (TryFindDungeonStageInActiveArcs(out arcState, out def, out stage))
+                return true;
+            return TryFindDungeonStageInHeardRumors(out arcState, out def, out stage);
+        }
+
+        bool TryFindDungeonStageInActiveArcs(out ModernQuestArcState arcState, out ModernQuestArc def, out ModernQuestStage stage)
+        {
+            arcState = null;
+            def = default(ModernQuestArc);
+            stage = default(ModernQuestStage);
+
+            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
+            if (arcs == null)
+                return false;
+
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                ModernQuestArcState state = arcs[i];
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+
+                ModernQuestArc arcDef;
+                ModernQuestStage arcStage;
+                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out arcDef))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(arcDef, state.StageId, out arcStage))
+                    continue;
+                if (!DungeonStageMatches(state, arcDef, arcStage, ignoreObjectiveMet: false))
+                    continue;
+
+                arcState = state;
+                def = arcDef;
+                stage = arcStage;
+                return true;
+            }
+            return false;
+        }
+
+        bool TryFindDungeonStageInHeardRumors(out ModernQuestArcState arcState, out ModernQuestArc def, out ModernQuestStage stage)
+        {
+            arcState = null;
+            def = default(ModernQuestArc);
+            stage = default(ModernQuestStage);
+
+            List<string> heard = ModernQuestStateStore.Instance.Data.HeardRumorArcIds;
+            if (heard == null || heard.Count == 0)
+                return false;
+
+            for (int i = 0; i < heard.Count; i++)
+            {
+                string arcId = heard[i];
+                if (string.IsNullOrEmpty(arcId))
+                    continue;
+                if (DynamicQuestDirector.Instance != null
+                    && DynamicQuestDirector.Instance.IsArcStartedOrDone(arcId))
+                    continue;
+
+                ModernQuestArc arcDef;
+                if (!ModernQuestCatalog.TryGetArc(arcId, out arcDef))
+                    continue;
+                ModernQuestStage arcStage;
+                if (!ModernQuestCatalog.TryGetStage(arcDef, arcDef.IntroStageId, out arcStage))
+                    continue;
+
+                ModernQuestArcState state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                if (!DungeonStageMatches(state, arcDef, arcStage, ignoreObjectiveMet: true))
+                    continue;
+
+                // Building-first rumors should not drop a dungeon clue before the local building lead.
+                int foes;
+                bool needsDungeon;
+                DFLocation.BuildingTypes needBuilding;
+                bool needHouse;
+                DynamicQuestDirector.GetEffectiveRequirements(arcStage, arcDef, out foes, out needsDungeon,
+                    out needBuilding, out needHouse, out _, out _);
+                if (needBuilding != DFLocation.BuildingTypes.None || needHouse)
+                    continue;
+
+                arcState = state;
+                def = arcDef;
+                stage = arcStage;
+                return true;
+            }
+            return false;
+        }
+
+        static bool DungeonStageMatches(
+            ModernQuestArcState state,
+            ModernQuestArc arcDef,
+            ModernQuestStage arcStage,
+            bool ignoreObjectiveMet)
+        {
+            int foes;
+            bool needsDungeon;
+            DynamicQuestDirector.GetEffectiveRequirements(arcStage, arcDef, out foes, out needsDungeon,
+                out _, out _, out _, out _);
+            bool wantsDungeon = needsDungeon
+                || arcStage.IsDungeonHint
+                || DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef);
+            if (!wantsDungeon)
+                return false;
+
+            if (!DungeonMatches(arcStage, arcDef, state))
+                return false;
+
+            if (!ignoreObjectiveMet
+                && DynamicQuestDirector.IsStageObjectiveMet(state, arcStage, arcDef)
+                && !DynamicQuestDirector.StageUsesPhysicalActionBranching(arcStage, arcDef)
+                && foes <= 0)
+                return false;
+
+            return true;
         }
 
         static bool DungeonMatches(ModernQuestStage stage, ModernQuestArc arc, ModernQuestArcState state)

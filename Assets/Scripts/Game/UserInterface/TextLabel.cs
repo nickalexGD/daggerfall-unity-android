@@ -45,6 +45,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         bool wrapText = false; // wrap text - but will tear words that are reaching
         bool wrapWords = false; // wrap words - no word tearing
         float textScale = 1.0f; // scale text
+        float verticalPadding = 0f; // top+bottom inset inside BackgroundColor bubbles (Talk panes)
         List<GlyphLayoutData> glyphLayout = new List<GlyphLayoutData>();
         bool previousSDFState;
         Vector2 previousLocalScale;
@@ -145,7 +146,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public int TextHeight
         {
-            get { return (int)(totalHeight * textScale); }
+            get { return (int)((totalHeight + verticalPadding * 2f) * textScale); }
+        }
+
+        /// <summary>
+        /// Extra pixels of empty space above and below glyph layout inside the label Size.
+        /// Used by Talk conversation bubbles so text never clips the BackgroundColor edge.
+        /// </summary>
+        public float VerticalPadding
+        {
+            get { return verticalPadding; }
+            set
+            {
+                float next = Mathf.Max(0f, value);
+                if (Mathf.Approximately(next, verticalPadding))
+                    return;
+                verticalPadding = next;
+                RefreshLayout();
+            }
         }
 
         public int NumTextLines
@@ -256,6 +274,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             float glyphH   = font.GlyphHeight * scaleY;
             // restore that little “-2 px” lift
             float baseline = font.SDFInfo.baseline - 2 * scaleY;
+            float padY = verticalPadding * scaleY;
 
             // 4) One GL.Begin/End for everything
             GL.Begin(GL.QUADS);
@@ -280,7 +299,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                         + g.x * scaleX 
                         + info.offset.x * sdfScale;
 
-                float rawDestY = (glyphH + baseline) // Base position relative to TextLabel top
+                float rawDestY = padY                    // Top content padding (Talk bubbles)
+                                + (glyphH + baseline) // Base position relative to TextLabel top
                                 + g.y * scaleY        // Vertical offset from top of TextLabel
                                 - info.offset.y * sdfScale; // Glyph-specific vertical adjustment
                 float y = Rectangle.y + rawDestY;
@@ -330,6 +350,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             float scaleY = LocalScale.y * textScale;
             // For classic fonts, height is usually uniform based on font.GlyphHeight
             float h = Mathf.Round(font.GlyphHeight * scaleY); // Rounded height for all glyphs
+            float padY = verticalPadding * scaleY;
 
             // 4) One GL.Begin/End for everything
             GL.Begin(GL.QUADS);
@@ -358,6 +379,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                         + (g.x + HorzPixelScrollOffset) * scaleX; // Include horizontal scroll
 
                 float y = Rectangle.y
+                        + padY
                         + g.y * scaleY; // g.y seems to be the top offset already
 
                 // Pixel-perfect rounding for position
@@ -406,6 +428,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Vector4 scissorRect = (UseRestrictedRenderArea) ? GetRestrictedRenderScissorRect() : new Vector4(0, 1, 0, 1);
             material.SetVector("_ScissorRect", scissorRect);
 
+            float padY = verticalPadding * LocalScale.y * textScale;
+
             // Draw glyphs with classic layout
             if (!font.IsSDFCapable)
             {
@@ -416,7 +440,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
                     Rect targetRect = new Rect(
                         (int)(totalRect.x + glyph.x * LocalScale.x * textScale + HorzPixelScrollOffset * LocalScale.x * textScale),
-                        (int)(totalRect.y + glyph.y * LocalScale.y * textScale),
+                        (int)(totalRect.y + padY + glyph.y * LocalScale.y * textScale),
                         (int)(glyph.width * LocalScale.x * textScale),
                         (int)(font.GlyphHeight * LocalScale.y * textScale));
 
@@ -432,7 +456,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
                     Vector2 position = new Vector2(
                         (int)(totalRect.x + glyph.x * LocalScale.x * textScale + HorzPixelScrollOffset * LocalScale.x * textScale),
-                        (int)(totalRect.y + glyph.y * LocalScale.y * textScale));
+                        (int)(totalRect.y + padY + glyph.y * LocalScale.y * textScale));
 
                     font.DrawSDFGlyph(glyph.code, position, LocalScale * textScale, textColor, shadowPosition * LocalScale, shadowColor);
                 }
@@ -612,7 +636,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 xpos += glyphWidth + spacing;
             }
 
-            Size = new Vector2(totalWidth * textScale, totalHeight * textScale);
+            Size = new Vector2(totalWidth * textScale, (totalHeight + verticalPadding * 2f) * textScale);
         }
 
         void CreateNewLabelLayoutWrapped()
@@ -813,7 +837,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 ypos -= font.GlyphHeight;
             }
 
-            Size = new Vector2(totalWidth * textScale, totalHeight * textScale);
+            Size = new Vector2(totalWidth * textScale, (totalHeight + verticalPadding * 2f) * textScale);
         }
 
         #endregion
