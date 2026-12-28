@@ -884,33 +884,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool bookKnowledge = BestiaryStore.HasBookKnowledge(type);
 
             float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
-            int maxChars = Mathf.Max(8, Mathf.FloorToInt(nameWidth / 5.0f));
-            string title = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), mastered ? maxChars - 4 : maxChars);
+            int wrapW = Mathf.Max(40, (int)nameWidth);
+            string title = BestiaryData.GetDisplayName(type) ?? string.Empty;
             if (mastered)
-                title = BestiaryData.Truncate(title, maxChars - 10) + "  MASTERED";
+                title = string.IsNullOrEmpty(title) ? "MASTERED" : (title + "  MASTERED");
             detailNameLabel.Text = title;
             detailNameLabel.TextColor = ModernMenuStyle.GoldSoft;
-            detailNameLabel.TextScale = DetailTitleScale;
+            detailNameLabel.TextScale = Mathf.Max(0.75f, DetailTitleScale);
+            detailNameLabel.WrapText = true;
+            detailNameLabel.WrapWords = true;
+            detailNameLabel.MaxWidth = wrapW;
+            detailNameLabel.RefreshLayout();
+            float titleH = Mathf.Max(12f, detailNameLabel.TextHeight);
+            detailNameLabel.Size = new Vector2(nameWidth, titleH);
 
             if (immunityPillLabel != null)
             {
                 // Exact immunity pill only once field combat reaches Tier 3+.
                 // Book Knowledge shows a softer weapon warning on the status line instead.
+                // Wrap cleanly -- never truncate with "...".
                 if (fieldStudied && BestiaryEnemyData.HasTrueImmunity(type))
                 {
-                    immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), maxChars);
+                    immunityPillLabel.Text = BestiaryData.BuildImmunityPill(type) ?? string.Empty;
                     immunityPillLabel.TextColor = ImmunePillColor;
                 }
                 else if (bookKnowledge)
                 {
-                    immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.GetWeaponMaterialWarning(type), maxChars);
+                    immunityPillLabel.Text = BestiaryData.GetWeaponMaterialWarning(type) ?? string.Empty;
                     immunityPillLabel.TextColor = AmberText;
                 }
                 else
                 {
                     immunityPillLabel.Text = string.Empty;
                 }
-                immunityPillLabel.TextScale = DetailStatusScale;
+                immunityPillLabel.TextScale = Mathf.Max(0.75f, DetailStatusScale);
+                immunityPillLabel.WrapText = true;
+                immunityPillLabel.WrapWords = true;
+                immunityPillLabel.MaxWidth = wrapW;
+                immunityPillLabel.RefreshLayout();
+                float pillH = string.IsNullOrEmpty(immunityPillLabel.Text)
+                    ? 0f
+                    : Mathf.Max(10f, immunityPillLabel.TextHeight);
+                immunityPillLabel.Size = new Vector2(nameWidth, Mathf.Max(1f, pillH));
+                immunityPillLabel.Position = new Vector2(DetailPadX, detailNameLabel.Position.y + titleH + 2f);
             }
 
             if (mastered)
@@ -933,10 +949,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBadgeLabel.Text = "UNSTUDIED";
                 detailBadgeLabel.TextColor = AmberText;
             }
-            detailBadgeLabel.TextScale = DetailStatusScale;
+            // Stack badge + field notes under the wrapped title / immunity pill.
+            float headerCursorY = detailNameLabel.Position.y + detailNameLabel.Size.y + 2f;
+            if (immunityPillLabel != null && !string.IsNullOrEmpty(immunityPillLabel.Text))
+                headerCursorY = immunityPillLabel.Position.y + immunityPillLabel.Size.y + 2f;
+
+            float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
+            detailBadgeLabel.TextScale = Mathf.Max(0.75f, DetailStatusScale);
+            detailBadgeLabel.Position = new Vector2(DetailPadX, headerCursorY);
+            detailBadgeLabel.Size = new Vector2(nameWidth, 10f);
+            headerCursorY += 11f;
 
             detailTallyLabel.Text = BestiaryStore.GetFieldNotesLabel(type);
-            detailTallyLabel.TextScale = DetailFieldNotesScale;
+            detailTallyLabel.TextScale = Mathf.Max(0.75f, DetailFieldNotesScale);
+            detailTallyLabel.WrapText = true;
+            detailTallyLabel.WrapWords = true;
+            detailTallyLabel.MaxWidth = Mathf.Max(40, (int)nameWidth);
+            detailTallyLabel.Position = new Vector2(DetailPadX, headerCursorY);
+            detailTallyLabel.RefreshLayout();
+            float tallyH = Mathf.Max(10f, detailTallyLabel.TextHeight);
+            detailTallyLabel.Size = new Vector2(nameWidth, tallyH);
+            headerCursorY += tallyH + 4f;
+
+            // Keep the clipped scroll viewport below the pinned wrapped header + portrait.
+            float headerBottom = Mathf.Max(PortraitFrameSize + 6f, headerCursorY);
+            detailViewportTop = headerBottom;
+            if (detailViewport != null)
+            {
+                float chromeH = 12f;
+                detailViewportBottom = detailPanel.Size.y - chromeH - 2f;
+                float viewportH = Mathf.Max(16f, detailViewportBottom - detailViewportTop);
+                detailViewport.Position = new Vector2(DetailPadX, detailViewportTop);
+                detailViewport.Size = new Vector2(detailViewport.Size.x, viewportH);
+                if (detailScrollTrack != null)
+                {
+                    detailScrollTrack.Position = new Vector2(detailScrollTrack.Position.x, detailViewportTop);
+                    detailScrollTrack.Size = new Vector2(detailScrollTrack.Size.x, viewportH);
+                }
+            }
 
             SetPortrait(BestiaryEnemyData.GetPortrait(type));
             BuildDetailScrollItems(type, intelTier, mastered, fieldStudied, bookKnowledge);

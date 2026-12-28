@@ -545,38 +545,70 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Full-width opaque top letterbox header: [LT] · item readout · [RT].
-        /// Only shown when letterboxAbove >= 14 (unfolded 4:3 Fold 8).
+        /// Full-width opaque item readout: [LT] · item · [RT].
+        /// Unfolded 4:3 uses the top letterbox. Folded 16:10 docks a compact opaque strip
+        /// above the bottom controller legend so the readable (>= 0.75) readout never falls
+        /// back to the tiny vanilla 0.43 itemInfoPanel.
         /// </summary>
         static void ApplyTopHeaderLayout(DaggerfallInventoryWindow window, DaggerfallUnityItem item)
         {
             if (headerBar == null || window == null || window.ParentPanel == null)
                 return;
 
-            float letterboxAbove = GetLetterboxAboveNative(window);
-            const float minTopLetterbox = 14f;
-            if (letterboxAbove < minTopLetterbox)
-            {
-                headerBar.Enabled = false;
-                return;
-            }
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel != null
+                ? window.ModernNativePanel.Rectangle
+                : parentR;
 
             float parentW = window.ParentPanel.Size.x;
             if (parentW < 8f)
-                parentW = window.ParentPanel.Rectangle.width;
+                parentW = parentR.width;
+            float parentH = window.ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            float letterboxAbove = GetLetterboxAboveNative(window);
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float minTopLetterbox = 14f;
+
+            float barY;
+            float barH;
+            if (letterboxAbove >= minTopLetterbox)
+            {
+                // Unfolded: fill the top letterbox.
+                barY = 0f;
+                barH = letterboxAbove;
+            }
+            else if (letterboxBelow >= 18f)
+            {
+                // Folded: dock above the bottom controller legend inside the lower letterbox.
+                barH = Mathf.Clamp(letterboxBelow * 0.40f, 16f, 26f);
+                float legendY = nativeR.yMax - parentR.yMin;
+                barY = Mathf.Max(0f, legendY - barH);
+            }
+            else
+            {
+                // Ultra-tight fallback: compact strip at the very top of ParentPanel.
+                barH = Mathf.Clamp(parentH * 0.07f, 14f, 22f);
+                barY = 0f;
+            }
 
             headerBar.Enabled = true;
             headerBar.HorizontalAlignment = HorizontalAlignment.None;
             headerBar.VerticalAlignment = VerticalAlignment.None;
-            headerBar.Position = new Vector2(0f, 0f);
-            headerBar.Size = new Vector2(parentW, letterboxAbove);
+            headerBar.Position = new Vector2(0f, barY);
+            headerBar.Size = new Vector2(parentW, barH);
             headerBar.BackgroundColor = LegendBg;
 
+            // Prefer the arm's-length letterbox / dock strip over the tiny classic info panel.
+            if (window.ModernItemInfoPanel != null)
+                window.ModernItemInfoPanel.Enabled = false;
+
             // Subtle 2px warm gold bottom border.
-            float accentH = Mathf.Clamp(letterboxAbove * 0.08f, 1.5f, 2f);
+            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
             if (headerAccent != null)
             {
-                headerAccent.Position = new Vector2(0f, letterboxAbove - accentH);
+                headerAccent.Position = new Vector2(0f, barH - accentH);
                 headerAccent.Size = new Vector2(parentW, accentH);
                 headerAccent.BackgroundColor = LegendGold;
             }
@@ -584,17 +616,18 @@ namespace DaggerfallWorkshop.Game
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
 
-            // ParentPanel is raw screen pixels — size badges/text from NativePanel scale.
+            // ParentPanel is raw screen pixels -- size badges/text from NativePanel scale.
             float badgeW = Mathf.Clamp(22f * sx, 64f, 130f);
-            float badgeH = Mathf.Clamp(letterboxAbove * 0.56f, 24f, 56f);
-            if (badgeH + 4f > letterboxAbove)
-                badgeH = Mathf.Max(16f, letterboxAbove - 4f);
-            float badgeY = Mathf.Max(2f, (letterboxAbove - badgeH) * 0.5f);
+            float badgeH = Mathf.Clamp(barH * 0.56f, 24f, 56f);
+            if (badgeH + 4f > barH)
+                badgeH = Mathf.Max(16f, barH - 4f);
+            float badgeY = Mathf.Max(2f, (barH - badgeH) * 0.5f);
             float badgePad = Mathf.Max(8f, 10f * sx * 0.2f);
 
-            float headerMaxScale = Mathf.Max(1.0f, ((letterboxAbove - accentH) * 0.40f) / 7f);
-            float badgeTextScale = Mathf.Clamp(0.55f * sx, 1.1f, Mathf.Min(3.6f, headerMaxScale));
-            float itemTextScale = Mathf.Clamp(0.58f * sx, 1.1f, Mathf.Min(3.8f, headerMaxScale));
+            // Arm's-length: keep item readout >= 0.75 even when folded.
+            float headerMaxScale = Mathf.Max(0.75f, ((barH - accentH) * 0.42f) / 7f);
+            float badgeTextScale = Mathf.Clamp(0.55f * sx, 0.75f, Mathf.Min(3.6f, headerMaxScale));
+            float itemTextScale = Mathf.Clamp(0.75f * sx, 0.75f, Mathf.Min(3.8f, headerMaxScale));
 
             if (ltBadge != null && ltBadgeLabel != null)
             {
@@ -728,6 +761,9 @@ namespace DaggerfallWorkshop.Game
             if (headerBar != null) headerBar.Enabled = false;
             if (legendBar != null) legendBar.Enabled = false;
             if (tradeReadoutBar != null) tradeReadoutBar.Enabled = false;
+            // Touch mode: restore the (Android-enlarged) classic info panel.
+            if (boundWindow != null && boundWindow.ModernItemInfoPanel != null)
+                boundWindow.ModernItemInfoPanel.Enabled = true;
         }
 
         static void UpdateLegend(DaggerfallInventoryWindow window, bool localFocused)
