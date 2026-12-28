@@ -989,9 +989,56 @@ namespace DaggerfallWorkshop.Game
             if (!string.IsNullOrEmpty(arc.TalkFollowUpReply))
                 return arc.TalkFollowUpReply;
             string hook = CleanFallback(arc.HookToast);
+            string placeHint = AtmosphericPlaceHintForArc(arc);
+            if (!string.IsNullOrEmpty(hook) && !string.IsNullOrEmpty(placeHint))
+                return hook + " " + placeHint;
             if (!string.IsNullOrEmpty(hook))
                 return hook;
+            if (!string.IsNullOrEmpty(placeHint))
+                return "There's more to it than tavern talk. " + placeHint;
             return "There's more to it than tavern talk. Someone ought to look into it.";
+        }
+
+        /// <summary>
+        /// Vague-but-useful lead about the kind of place or crowd worth checking — never a marker spoiler.
+        /// </summary>
+        static string AtmosphericPlaceHintForArc(ModernQuestArc arc)
+        {
+            ModernQuestStage stage;
+            if (!string.IsNullOrEmpty(arc.IntroStageId)
+                && ModernQuestCatalog.TryGetStage(arc, arc.IntroStageId, out stage))
+            {
+                if (stage.RequiresDungeon || stage.IsDungeonHint)
+                {
+                    var theme = QuestEntranceAlignment.InferThemeFromStage(stage);
+                    if (theme == QuestEntranceAlignment.EntranceTheme.None)
+                        theme = QuestEntranceAlignment.InferThemeFromText(
+                            (arc.Title ?? string.Empty) + " " + (arc.HookToast ?? string.Empty));
+                    string themeBit = QuestEntranceAlignment.ThemeObjectiveLabel(theme);
+                    return "If you chase it, " + themeBit + ".";
+                }
+
+                if (stage.RequireAnyHouse)
+                    return "If you chase it, a quiet town house may hold what the street will not say.";
+
+                DFLocation.BuildingTypes building = stage.RequiredBuilding;
+                if (building == DFLocation.BuildingTypes.None)
+                    building = DynamicQuestDirector.InferBuildingFromArc(arc);
+                return "If you chase it, " + LowerFirstAscii(DynamicQuestDirector.AtmosphericBuildingSeek(building, false)) + ".";
+            }
+
+            DFLocation.BuildingTypes inferred = DynamicQuestDirector.InferBuildingFromArc(arc);
+            return "If you chase it, " + LowerFirstAscii(DynamicQuestDirector.AtmosphericBuildingSeek(inferred, false)) + ".";
+        }
+
+        static string LowerFirstAscii(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            char c = text[0];
+            if (c >= 'A' && c <= 'Z')
+                return (char)(c + 32) + text.Substring(1);
+            return text;
         }
 
         static string GetCuriousOption(ModernQuestArc arc, int seed)
@@ -1009,11 +1056,12 @@ namespace DaggerfallWorkshop.Game
         {
             int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
             string topic = !string.IsNullOrEmpty(arc.TalkTopicCaption) ? arc.TalkTopicCaption : "it";
+            string placeHint = AtmosphericPlaceHintForArc(arc);
             string[] lines =
             {
-                "Enough to keep quiet folk glancing over their shoulders. Ask around carefully - the wrong ears make this worse.",
-                "I've heard worse, and that still chilled me. Watch the alleys after dark if you chase " + topic + ".",
-                "They wouldn't say it outright, but something about it smelled wrong. Trust your gut if you poke further.",
+                "Enough to keep quiet folk glancing over their shoulders. Ask around carefully - the wrong ears make this worse. " + placeHint,
+                "I've heard worse, and that still chilled me. Watch the alleys after dark if you chase " + topic + ". " + placeHint,
+                "They wouldn't say it outright, but something about it smelled wrong. " + placeHint,
             };
             return PickDeterministic(lines, seed ^ 0x21);
         }

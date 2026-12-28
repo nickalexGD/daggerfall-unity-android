@@ -1489,7 +1489,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         StageBody = string.IsNullOrEmpty(arc.HookToast)
                             ? "A lead waits for your word. Take it up, or leave it for now."
                             : arc.HookToast,
-                        PinText = "Accept this matter to add it to your quest log.",
+                        PinText = "Take this matter up when you are ready, or leave it for another day.",
                     });
                     continue;
                 }
@@ -2036,8 +2036,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 string obj = !string.IsNullOrEmpty(row.Progress)
                     ? row.Progress
-                    : (!string.IsNullOrEmpty(row.PinText) ? row.PinText : "Finish the current objective first.");
-                detailObjectiveLabel.Text = "Objective: " + obj;
+                    : (!string.IsNullOrEmpty(row.PinText) ? row.PinText : "Follow the next thread of this matter.");
+                detailObjectiveLabel.Text = obj;
             }
             else if (row.ObjectiveReady && haveStage
                 && (DynamicQuestDirector.StageIsMoralDilemma(stageDef, arcDef)
@@ -2054,8 +2054,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else
             {
                 detailObjectiveLabel.Text = string.IsNullOrEmpty(row.PinText)
-                    ? "Continue this storyline."
-                    : ("Objective: " + row.PinText);
+                    ? "Follow the next thread of this matter."
+                    : row.PinText;
             }
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;

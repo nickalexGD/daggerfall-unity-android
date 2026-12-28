@@ -540,12 +540,12 @@ namespace DaggerfallWorkshop.Game
                 parts.Add("Wait until night");
 
             if (needHouse && !arcState.StageBuildingMet)
-                parts.Add("Enter a Town House");
+                parts.Add("A quiet town house may hold the next thread");
             else if (needBuilding != DFLocation.BuildingTypes.None && !arcState.StageBuildingMet)
                 parts.Add(GetContextAwareObjectiveText(arc, stage, arcState));
 
             if (needTalk && !arcState.StageTalkMet)
-                parts.Add("Speak with someone relevant here");
+                parts.Add("Ask someone who might know more");
             if ((needRest || stage.RequireRest) && !arcState.StageRestMet)
                 parts.Add("Rest");
 
@@ -575,13 +575,14 @@ namespace DaggerfallWorkshop.Game
             {
                 if (!string.IsNullOrEmpty(context))
                     return context;
-                return "Continue this objective";
+                return "Follow the next thread of this matter";
             }
             return string.Join("  ", parts.ToArray());
         }
 
         /// <summary>
         /// World-aware objective copy for the journal and HUD tracker.
+        /// Vague-but-actionable atmosphere: kind of place / crowd / lead, never meta markers or spoilers.
         /// Never tells the player to "Visit a Temple" while already standing in one.
         /// </summary>
         public static string GetContextAwareObjectiveText(ModernQuestArc arc, ModernQuestStage stage, ModernQuestArcState arcState = null)
@@ -599,24 +600,38 @@ namespace DaggerfallWorkshop.Game
             GetEffectiveRequirements(stage, arc, out foesNeeded, out needsDungeon,
                 out needBuilding, out needHouse, out needTalk, out needRest);
 
+            bool branching = StageUsesPhysicalActionBranching(stage, arc) && HasDungeonBranchChoice(stage, arc);
+            string dungeonName = arcState != null ? arcState.AssignedDungeonName : null;
+
             // Assigned / theme dungeon targeting.
             if (needsDungeon || stage.IsDungeonHint || StageUsesPhysicalActionBranching(stage, arc))
             {
-                string dungeonName = arcState != null ? arcState.AssignedDungeonName : null;
                 if (insideDungeon)
                 {
                     bool match = CurrentDungeonMatchesStage(stage, arc, arcState);
                     if (match || needsDungeon || stage.IsDungeonHint)
                     {
                         if (!string.IsNullOrEmpty(dungeonName))
-                            return "Explore " + dungeonName + " and uncover the clue";
-                        return "Explore this dungeon and uncover the clue";
+                            return "A quieter alcove in " + dungeonName + " may hold what was left behind.";
+                        return "A quieter corridor or alcove here may hold what was left behind.";
                     }
                 }
-                else if (needsDungeon || (StageUsesPhysicalActionBranching(stage, arc) && HasDungeonBranchChoice(stage, arc)))
+                else if (branching)
+                {
+                    // Weave both town investigation and the darker road so the player knows either path exists.
+                    DFLocation.BuildingTypes seek = needBuilding;
+                    if (seek == DFLocation.BuildingTypes.None && !needHouse)
+                        seek = InferBuildingFromArc(arc);
+                    string townBit = AtmosphericBuildingSeek(seek, needHouse);
+                    string roadBit = !string.IsNullOrEmpty(dungeonName)
+                        ? "the road toward " + dungeonName
+                        : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage, arc));
+                    return townBit + ", or " + roadBit + ".";
+                }
+                else if (needsDungeon || stage.IsDungeonHint)
                 {
                     if (!string.IsNullOrEmpty(dungeonName))
-                        return "Travel to " + dungeonName + " (marked on your Travel Map)";
+                        return "Word and road alike lean toward " + dungeonName + ".";
                     return GetAssignedOrThemeDungeonLabel(arcState, stage, arc, outside: true);
                 }
             }
@@ -642,33 +657,91 @@ namespace DaggerfallWorkshop.Game
 
                 if (matchingHere)
                 {
-                    string place = needHouse ? "house" : FriendlyBuildingName(here != DFLocation.BuildingTypes.None ? here : needBuilding);
-                    if (StageUsesPhysicalActionBranching(stage, arc) && HasDungeonBranchChoice(stage, arc))
+                    DFLocation.BuildingTypes placeType = needHouse
+                        ? DFLocation.BuildingTypes.None
+                        : (here != DFLocation.BuildingTypes.None ? here : needBuilding);
+                    if (branching)
                     {
-                        string dungeonName = arcState != null ? arcState.AssignedDungeonName : null;
-                        string dungeonBit = !string.IsNullOrEmpty(dungeonName)
-                            ? dungeonName
-                            : "the marked dungeon";
-                        return "Search this " + place + " for a clue, speak with someone here, or head straight to " + dungeonBit;
+                        string roadBit = !string.IsNullOrEmpty(dungeonName)
+                            ? "the road toward " + dungeonName
+                            : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage, arc));
+                        return AtmosphericBuildingInside(placeType, needHouse)
+                            + " Someone here may also know more, or " + roadBit + ".";
                     }
-                    if (ModernQuestClueSpawner.HasActiveClueForStage(arc.Id, stage.Id))
-                        return "Search this " + place + " for the quest note";
-                    return "Search this " + place + " for a clue, or speak with someone here";
+                    if (needTalk)
+                        return AtmosphericBuildingInside(placeType, needHouse) + " Someone here may also know more.";
+                    return AtmosphericBuildingInside(placeType, needHouse);
                 }
 
-                if (needHouse)
-                    return "Find a town house and search inside";
-                return "Find a " + FriendlyBuildingName(needBuilding) + " in town";
+                return AtmosphericBuildingSeek(needBuilding, needHouse) + ".";
             }
 
             if (needTalk)
                 return insideBuilding
-                    ? "Speak with someone here about this matter"
-                    : "Speak with someone relevant in town";
+                    ? "Quiet questions here may loosen what the street keeps closed."
+                    : "Ask around town - someone close to this matter may tip a hand.";
 
             if (!string.IsNullOrEmpty(stage.PinText))
                 return stage.PinText;
-            return stage.Title ?? "Continue this objective";
+            return stage.Title ?? "Follow the next thread of this matter";
+        }
+
+        /// <summary>Atmospheric lead for seeking a building type in town (no meta tutorial language).</summary>
+        public static string AtmosphericBuildingSeek(DFLocation.BuildingTypes type, bool house)
+        {
+            if (house)
+                return "A quiet town house may hold what the street will not say";
+            switch (type)
+            {
+                case DFLocation.BuildingTypes.Tavern:
+                    return "A quiet tavern corner or inn common-room may repay a careful look";
+                case DFLocation.BuildingTypes.Temple:
+                    return "A temple shrine or chapel alcove may hold the next thread";
+                case DFLocation.BuildingTypes.GuildHall:
+                    return "A guild study or hall desk may repay a careful look";
+                case DFLocation.BuildingTypes.Library:
+                case DFLocation.BuildingTypes.Bookseller:
+                    return "A library shelf or scholar's desk may hold the next thread";
+                case DFLocation.BuildingTypes.Palace:
+                case DFLocation.BuildingTypes.Bank:
+                    return "A quieter corner of the palace or counting-house may repay a careful look";
+                case DFLocation.BuildingTypes.Alchemist:
+                    return "An alchemist's workbench may hold the next thread";
+                case DFLocation.BuildingTypes.PawnShop:
+                case DFLocation.BuildingTypes.GeneralStore:
+                    return "A pawn counter or shop back-room may repay a careful look";
+                case DFLocation.BuildingTypes.Armorer:
+                case DFLocation.BuildingTypes.WeaponSmith:
+                    return "A smith's forge or armory bench may hold the next thread";
+                default:
+                    return "Somewhere fitting in town may hold the next thread";
+            }
+        }
+
+        /// <summary>Atmospheric lead once the player is already inside the matching place.</summary>
+        public static string AtmosphericBuildingInside(DFLocation.BuildingTypes type, bool house)
+        {
+            if (house)
+                return "Something left in a quiet room of this house may repay a closer look.";
+            switch (type)
+            {
+                case DFLocation.BuildingTypes.Tavern:
+                    return "Something left on a quiet table or corner here may repay a closer look.";
+                case DFLocation.BuildingTypes.Temple:
+                    return "Something left near a shrine or alcove here may repay a closer look.";
+                case DFLocation.BuildingTypes.GuildHall:
+                    return "Something left on a study desk or hall table here may repay a closer look.";
+                case DFLocation.BuildingTypes.Library:
+                case DFLocation.BuildingTypes.Bookseller:
+                    return "Something left among the shelves or desks here may repay a closer look.";
+                case DFLocation.BuildingTypes.Palace:
+                case DFLocation.BuildingTypes.Bank:
+                    return "Something left in a quieter corner here may repay a closer look.";
+                case DFLocation.BuildingTypes.Alchemist:
+                    return "Something left near the workbench here may repay a closer look.";
+                default:
+                    return "Something left in a quieter spot here may repay a closer look.";
+            }
         }
 
         static string GetAssignedOrThemeDungeonLabel(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc, bool outside)
@@ -676,10 +749,21 @@ namespace DaggerfallWorkshop.Game
             if (arcState != null && !string.IsNullOrEmpty(arcState.AssignedDungeonName))
             {
                 return outside
-                    ? "Travel to " + arcState.AssignedDungeonName + " (marked on your Travel Map)"
-                    : "Explore " + arcState.AssignedDungeonName + " and uncover the clue";
+                    ? "Word and road alike lean toward " + arcState.AssignedDungeonName + "."
+                    : "A quieter alcove in " + arcState.AssignedDungeonName + " may hold what was left behind.";
             }
-            return QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage, arc));
+            // ThemeObjectiveLabel is a mid-sentence phrase; capitalize for standalone journal/HUD use.
+            return CapitalizeAscii(QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage, arc))) + ".";
+        }
+
+        static string CapitalizeAscii(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            char c = text[0];
+            if (c >= 'a' && c <= 'z')
+                return (char)(c - 32) + text.Substring(1);
+            return text;
         }
 
         public static string FriendlyBuildingName(DFLocation.BuildingTypes type)
