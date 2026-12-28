@@ -58,6 +58,7 @@ namespace DaggerfallWorkshop.Game
         TextLabel headerLabel;
         Button statusCycleBtn;
         Button favoriteBtn;
+        Button collapseBtn;
         Button scrollUpBtn;
         Button scrollDownBtn;
         readonly List<Button> tabButtons = new List<Button>();
@@ -307,6 +308,8 @@ namespace DaggerfallWorkshop.Game
                     sidebar.Enabled = false;
                 if (collapsedTab != null)
                     collapsedTab.Enabled = false;
+                if (collapseBtn != null)
+                    collapseBtn.Enabled = false;
                 return;
             }
 
@@ -314,6 +317,9 @@ namespace DaggerfallWorkshop.Game
                 sidebar.Enabled = expanded;
             if (collapsedTab != null)
                 collapsedTab.Enabled = !expanded;
+            // Back `<` is touch-only; controller collapses with B.
+            if (collapseBtn != null)
+                collapseBtn.Enabled = expanded && IsTouchChromePreferred();
         }
 
         void Bind(DaggerfallTravelMapWindow map)
@@ -390,9 +396,7 @@ namespace DaggerfallWorkshop.Game
             };
             statusCycleBtn.Enabled = false;
 
-            // Bottom * Fav kept for teardown/null safety but left disabled.
-            // Quests: no Fav chrome (full-width cards; gamepad Y still toggles favorite).
-            // Recent / Favs: per-row Fav chips on the right edge.
+            // Bottom * Fav — touch Recent/Favs only; always hidden on controller (Y toggles).
             favoriteBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(3, 138, 44, 12), "* Fav", Color.clear);
             favoriteBtn.Label.TextScale = 0.55f;
             favoriteBtn.Label.TextColor = ModernMenuStyle.GoldSoft;
@@ -422,7 +426,7 @@ namespace DaggerfallWorkshop.Game
             };
             collapsedTab.Enabled = false;
 
-            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
+            collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
             // Card-per-row list between tabs (y≈27) and action chips (y≈138).
@@ -508,6 +512,7 @@ namespace DaggerfallWorkshop.Game
             headerLabel = null;
             statusCycleBtn = null;
             favoriteBtn = null;
+            collapseBtn = null;
             scrollUpBtn = null;
             scrollDownBtn = null;
             tabButtons.Clear();
@@ -642,17 +647,35 @@ namespace DaggerfallWorkshop.Game
         void RefreshActionButtons()
         {
             bool dungeons = tab == Tab.Dungeons;
+            bool touch = IsTouchChromePreferred();
             if (statusCycleBtn != null)
-                statusCycleBtn.Enabled = dungeons;
-            // Quests/Dungeons: no Fav chrome (full-width cards). Recent/Favs: per-row Fav column.
+                statusCycleBtn.Enabled = dungeons && touch;
+            // Nick: hide *Fav and back < on controller across ALL tabs — full-width list rows.
             if (favoriteBtn != null)
                 favoriteBtn.Enabled = false;
+            if (collapseBtn != null)
+                collapseBtn.Enabled = touch && expanded && !hiddenForTravelPopup;
             RefreshScrollButtons();
         }
 
-        /// <summary>True when Recent / Favs show a right-edge per-row Fav chip (cards shrink to clear it).</summary>
+        /// <summary>True when touch/stylus is preferred over controller for chrome affordances.</summary>
+        static bool IsTouchChromePreferred()
+        {
+            return AndroidXboxGamepadAdapter.IsTouchMode
+                || AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                || (!AndroidXboxGamepadAdapter.IsGamepadMode
+                    && !AndroidXboxGamepadAdapter.HasRecentGamepadActivity
+                    && !GamepadMapInput.IsActive);
+        }
+
+        /// <summary>
+        /// True when Recent / Favs show a right-edge per-row Fav chip (cards shrink to clear it).
+        /// Hidden entirely on controller — list uses full width; gamepad Y still toggles favorite.
+        /// </summary>
         bool ShowRowFavColumn()
         {
+            if (!IsTouchChromePreferred())
+                return false;
             return tab == Tab.Recent || tab == Tab.Favorites;
         }
 

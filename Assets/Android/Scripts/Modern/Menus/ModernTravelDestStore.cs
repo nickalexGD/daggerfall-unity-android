@@ -24,16 +24,59 @@ namespace DaggerfallWorkshop.Game
         public List<ModernTravelDestEntry> Items = new List<ModernTravelDestEntry>();
     }
 
-    /// <summary>PlayerPrefs persistence for travel Recent / Favorites lists.</summary>
+    /// <summary>
+    /// PlayerPrefs persistence for travel Recent / Favorites lists.
+    /// Recent is scoped per character so Playtest Lab / other saves never leak unvisited locations.
+    /// </summary>
     public static class ModernTravelDestStore
     {
-        const string RecentKey = "dfu_android_travel_recent_v1";
+        const string LegacyRecentKey = "dfu_android_travel_recent_v1";
+        const string RecentKeyPrefix = "dfu_android_travel_recent_v2_";
         const string FavoritesKey = "dfu_android_travel_favorites_v1";
         const int RecentMax = 8;
 
+        static List<ModernTravelDestEntry> ephemeralRecent;
+        static bool ephemeralMode;
+        static bool clearedLegacy;
+
+        /// <summary>Visual Preview / Playtest Lab: clean in-memory Recent, no PlayerPrefs I/O.</summary>
+        public static void EnterEphemeralMode()
+        {
+            ephemeralMode = true;
+            ephemeralRecent = new List<ModernTravelDestEntry>();
+        }
+
+        public static void ExitEphemeralMode()
+        {
+            if (!ephemeralMode)
+                return;
+            ephemeralMode = false;
+            ephemeralRecent = null;
+        }
+
+        /// <summary>Wipe Recent for a fresh New Game / character switch into empty slate.</summary>
+        public static void ClearRecentForNewGame()
+        {
+            if (ephemeralMode)
+            {
+                ephemeralRecent = new List<ModernTravelDestEntry>();
+                return;
+            }
+            ClearLegacyGlobalRecent();
+            string key = RecentPrefsKey();
+            if (!string.IsNullOrEmpty(key))
+            {
+                PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+            }
+        }
+
         public static List<ModernTravelDestEntry> LoadRecent()
         {
-            return Load(RecentKey);
+            ClearLegacyGlobalRecent();
+            if (ephemeralMode)
+                return new List<ModernTravelDestEntry>(ephemeralRecent ?? new List<ModernTravelDestEntry>());
+            return Load(RecentPrefsKey());
         }
 
         public static List<ModernTravelDestEntry> LoadFavorites()
@@ -45,7 +88,28 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(location))
                 return;
-            List<ModernTravelDestEntry> list = LoadRecent();
+
+            if (ephemeralMode)
+            {
+                if (ephemeralRecent == null)
+                    ephemeralRecent = new List<ModernTravelDestEntry>();
+                RemoveMatch(ephemeralRecent, region, location, mapId);
+                ephemeralRecent.Insert(0, new ModernTravelDestEntry
+                {
+                    RegionName = region ?? string.Empty,
+                    LocationName = location,
+                    MapId = mapId
+                });
+                while (ephemeralRecent.Count > RecentMax)
+                    ephemeralRecent.RemoveAt(ephemeralRecent.Count - 1);
+                return;
+            }
+
+            string key = RecentPrefsKey();
+            if (string.IsNullOrEmpty(key))
+                return;
+
+            List<ModernTravelDestEntry> list = Load(key);
             RemoveMatch(list, region, location, mapId);
             list.Insert(0, new ModernTravelDestEntry
             {
@@ -55,7 +119,7 @@ namespace DaggerfallWorkshop.Game
             });
             while (list.Count > RecentMax)
                 list.RemoveAt(list.Count - 1);
-            Save(RecentKey, list);
+            Save(key, list);
         }
 
         public static bool IsFavorite(string region, string location, int mapId)
@@ -84,8 +148,44 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
+        static string RecentPrefsKey()
+        {
+            string name = null;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                    name = GameManager.Instance.PlayerEntity.Name;
+            }
+            catch { /* entity unavailable */ }
+            if (string.IsNullOrEmpty(name) || name == "Unknown")
+                return null;
+            // Sanitize so PlayerPrefs key stays stable/safe.
+            char[] chars = name.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                char c = chars[i];
+                if (!(char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == ' '))
+                    chars[i] = '_';
+            }
+            return RecentKeyPrefix + new string(chars).Replace(' ', '_');
+        }
+
+        static void ClearLegacyGlobalRecent()
+        {
+            if (clearedLegacy)
+                return;
+            clearedLegacy = true;
+            if (PlayerPrefs.HasKey(LegacyRecentKey))
+            {
+                PlayerPrefs.DeleteKey(LegacyRecentKey);
+                PlayerPrefs.Save();
+            }
+        }
+
         static List<ModernTravelDestEntry> Load(string key)
         {
+            if (string.IsNullOrEmpty(key))
+                return new List<ModernTravelDestEntry>();
             try
             {
                 string json = PlayerPrefs.GetString(key, string.Empty);
@@ -104,6 +204,8 @@ namespace DaggerfallWorkshop.Game
 
         static void Save(string key, List<ModernTravelDestEntry> items)
         {
+            if (string.IsNullOrEmpty(key))
+                return;
             var blob = new ModernTravelDestList { Items = items ?? new List<ModernTravelDestEntry>() };
             PlayerPrefs.SetString(key, JsonUtility.ToJson(blob));
             PlayerPrefs.Save();
