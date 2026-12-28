@@ -91,6 +91,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (Enabled)
             {
                 base.Draw();
+                // Reset each frame; DrawTownWaypoint / DrawQuestContractMarker set it when a pill is drawn.
+                LastSubtitleNativeHeight = 0f;
                 DrawCompass();
                 DrawTrackedObjects();
                 DrawTownWaypoint();
@@ -338,13 +340,20 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         /// <summary>
         /// Native-pixel height reserved below a top-aligned compass when a town waypoint / contract
-        /// name pill is shown. Tall enough for a wrapped 2-line subtitle.
-        /// Used by HUDQuestTracker so it sits cleanly under the waypoint label.
+        /// name pill is shown. Fallback when <see cref="LastSubtitleNativeHeight"/> is unset.
+        /// Tall enough for a wrapped 2-line subtitle.
         /// </summary>
         public static float TownWaypointLabelNativeReserve
         {
             get { return 22f; }
         }
+
+        /// <summary>
+        /// Actual native-pixel height of the most recently drawn compass subtitle pill
+        /// (including a small gap below it). 0 when no pill was drawn this frame.
+        /// HUDQuestTracker uses this so it sits cleanly under a 1-, 2-, or 3-line subtitle.
+        /// </summary>
+        public static float LastSubtitleNativeHeight { get; private set; }
 
         /// <summary>
         /// Gold quest/contract marker pointing toward a tracked TargetLocationName when outdoors.
@@ -399,8 +408,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
         }
 
         /// <summary>
-        /// Draw a compass subtitle pill under/above the strip. Widens past compass width and wraps
-        /// to a second line at a word boundary when needed — never truncates with ellipses.
+        /// Draw a compass subtitle pill under/above the strip, constrained to the compass's
+        /// horizontal footprint. Word-wraps at boundaries across up to 3 lines — never truncates
+        /// with ellipses. Each line is centered inside the pill.
         /// </summary>
         void DrawCompassSubtitlePill(
             Rect compassBoxRect,
@@ -418,50 +428,43 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
 
             Vector2 textScale = new Vector2(scaleFactor * Scale.x, scaleFactor * Scale.y);
-            // Allow ~2.8x compass width so full camp names fit; keep within ~55% of screen.
-            float maxW = Mathf.Max(Size.x, Mathf.Min(Size.x * 2.8f, AScreen.width * 0.55f));
-
-            string line1 = text;
-            string line2 = string.Empty;
-            float line1W = font.CalculateTextWidth(line1, textScale);
-            if (line1W > maxW && line1.Length > 8)
-            {
-                // Wrap at the last space that still fits - never ellipsis.
-                int bestSplit = -1;
-                for (int i = 1; i < line1.Length; i++)
-                {
-                    if (line1[i] != ' ')
-                        continue;
-                    string candidate = line1.Substring(0, i);
-                    if (font.CalculateTextWidth(candidate, textScale) <= maxW)
-                        bestSplit = i;
-                    else
-                        break;
-                }
-                if (bestSplit > 0)
-                {
-                    line2 = line1.Substring(bestSplit + 1).TrimStart();
-                    line1 = line1.Substring(0, bestSplit).TrimEnd();
-                    line1W = font.CalculateTextWidth(line1, textScale);
-                }
-            }
-
-            float line2W = string.IsNullOrEmpty(line2) ? 0f : font.CalculateTextWidth(line2, textScale);
-            float textW = Mathf.Max(line1W, line2W);
+            // CalculateTextWidth returns unscaled glyph widths; DrawText advances by width * textScale.x.
+            // Always measure screen-pixel width as CalculateTextWidth(...) * textScale.x.
+            float maxPillW = Size.x;
             float padX = 4f * Scale.x;
             float padY = 2.5f * Scale.y;
+            float lineGap = 1.5f * Scale.y;
+            float maxTextW = Mathf.Max(8f * Scale.x, maxPillW - padX * 2f);
+
+            const int maxLines = 3;
+            var lines = WrapSubtitleLines(font, text, textScale, maxTextW, maxLines);
+            if (lines.Count == 0)
+                return;
+
+            float widestLinePx = 0f;
+            float[] lineWidths = new float[lines.Count];
+            for (int i = 0; i < lines.Count; i++)
+            {
+                lineWidths[i] = font.CalculateTextWidth(lines[i], textScale) * textScale.x;
+                if (lineWidths[i] > widestLinePx)
+                    widestLinePx = lineWidths[i];
+            }
+
+            // Multi-line pills align flush with the compass edges; single-line shrinks to content.
+            float labelW = lines.Count > 1
+                ? maxPillW
+                : Mathf.Min(maxPillW, widestLinePx + padX * 2f);
             float lineH = font.GlyphHeight * textScale.y;
-            int lineCount = string.IsNullOrEmpty(line2) ? 1 : 2;
-            float labelW = Mathf.Min(maxW, textW + padX * 2f);
-            float labelH = lineH * lineCount + padY * 2f + (lineCount > 1 ? 1f * Scale.y : 0f);
-            float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
-            // Keep the pill inside the right screen margin (compass sits top-right).
-            float rightMargin = 4f * Scale.x;
-            float maxRight = AScreen.width - rightMargin;
-            if (labelX + labelW > maxRight)
-                labelX = Mathf.Max(rightMargin, maxRight - labelW);
-            if (labelX < rightMargin)
-                labelX = rightMargin;
+            int lineCount = lines.Count;
+            float labelH = padY * 2f + lineH * lineCount + (lineCount > 1 ? lineGap * (lineCount - 1) : 0f);
+
+            float labelX = compassBoxRect.x + (Size.x - labelW) * 0.5f;
+            float rightMargin = 2f * Scale.x;
+            float minX = rightMargin;
+            float maxX = AScreen.width - rightMargin - labelW;
+            if (maxX < minX)
+                maxX = minX;
+            labelX = Mathf.Clamp(labelX, minX, maxX);
 
             float labelY = isTopAligned
                 ? compassBoxRect.yMax + 2f * Scale.y
@@ -477,23 +480,78 @@ namespace DaggerfallWorkshop.Game.UserInterface
             }
 
             Vector2 shadowOffset = new Vector2(0.55f * Scale.x, 0.55f * Scale.y);
-            font.DrawText(
-                line1,
-                new Vector2(labelX + padX, labelY + padY),
-                textScale,
-                textColor,
-                shadowColor,
-                shadowOffset);
-            if (!string.IsNullOrEmpty(line2))
+            for (int i = 0; i < lines.Count; i++)
             {
+                float linePxW = lineWidths[i];
+                float lineX = labelX + (labelW - linePxW) * 0.5f;
+                float lineY = labelY + padY + i * (lineH + lineGap);
                 font.DrawText(
-                    line2,
-                    new Vector2(labelX + padX, labelY + padY + lineH + 1f * Scale.y),
+                    lines[i],
+                    new Vector2(lineX, lineY),
                     textScale,
                     textColor,
                     shadowColor,
                     shadowOffset);
             }
+
+            // Native-pixel height of pill + gap, so HUDQuestTracker can sit cleanly below.
+            LastSubtitleNativeHeight = (labelH + 4f * Scale.y) / Mathf.Max(0.01f, Scale.y);
+        }
+
+        /// <summary>
+        /// Word-wrap <paramref name="text"/> into at most <paramref name="maxLines"/> lines that
+        /// each fit <paramref name="maxTextW"/> screen pixels. Never truncates with ellipses —
+        /// remaining text goes on the last line even if slightly over.
+        /// </summary>
+        static List<string> WrapSubtitleLines(
+            DaggerfallFont font,
+            string text,
+            Vector2 textScale,
+            float maxTextW,
+            int maxLines)
+        {
+            var lines = new List<string>(maxLines);
+            string remaining = text != null ? text.Trim() : string.Empty;
+            if (remaining.Length == 0)
+                return lines;
+
+            while (remaining.Length > 0 && lines.Count < maxLines)
+            {
+                float fullW = font.CalculateTextWidth(remaining, textScale) * textScale.x;
+                bool lastSlot = lines.Count == maxLines - 1;
+                if (fullW <= maxTextW || lastSlot)
+                {
+                    lines.Add(remaining);
+                    break;
+                }
+
+                int bestSplit = -1;
+                for (int i = 1; i < remaining.Length; i++)
+                {
+                    if (remaining[i] != ' ')
+                        continue;
+                    string candidate = remaining.Substring(0, i);
+                    float candW = font.CalculateTextWidth(candidate, textScale) * textScale.x;
+                    if (candW <= maxTextW)
+                        bestSplit = i;
+                    else
+                        break;
+                }
+
+                if (bestSplit > 0)
+                {
+                    lines.Add(remaining.Substring(0, bestSplit).TrimEnd());
+                    remaining = remaining.Substring(bestSplit + 1).TrimStart();
+                }
+                else
+                {
+                    // No space fits (single long word) — keep intact, never ellipsis-truncate.
+                    lines.Add(remaining);
+                    break;
+                }
+            }
+
+            return lines;
         }
 
         /// <summary>

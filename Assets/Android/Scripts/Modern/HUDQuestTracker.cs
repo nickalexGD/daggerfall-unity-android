@@ -11,15 +11,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Compact pinned quest objective box (top-right) with remaining-time badge for timed quests.
-    /// Right-aligned under the compass; wraps long titles/bodies at word boundaries (no ellipses)
-    /// and sizes the dark backing panel to fully enclose every line with even padding.
+    /// Matches compass width (69 native px) and right-alignment under the compass.
+    /// Wraps long titles/bodies at word boundaries (no ellipses) and grows taller — never wider —
+    /// sizing the dark backing panel to fully enclose every line with even padding.
     /// Hold LB (>= 0.35s) toggles visibility without untracking the quest.
     /// Multi-line bodies from QuestPinStore (\n) render as stacked wrapped labels -- TextLabel ignores \n.
     /// </summary>
     public class HUDQuestTracker : Panel
     {
-        const float MinTrackerWidth = 69f;
-        const float MaxTrackerWidth = 118f;
+        const float TrackerWidth = 69f;
         const float MaxTrackerHeight = 168f;
         const float TitleScale = 0.78f;
         const float BodyScale = 0.72f;
@@ -41,7 +41,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         string lastTitle = string.Empty;
         string lastBody = string.Empty;
         int activeBodyLines;
-        float contentWidth = MinTrackerWidth - PadX * 2f;
+        readonly float contentWidth = TrackerWidth - PadX * 2f;
 
         public bool IsUserHidden { get { return userHidden; } }
 
@@ -51,7 +51,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             VerticalAlignment = VerticalAlignment.None;
             // 3px below compass (compass occupies native y 0..17)
             Position = new Vector2(RightScreenMargin, 20);
-            Size = new Vector2(MinTrackerWidth, 40);
+            Size = new Vector2(TrackerWidth, 40);
             BackgroundColor = Color.clear;
 
             bg.Position = Vector2.zero;
@@ -60,7 +60,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Components.Add(bg);
 
             topAccent.Position = Vector2.zero;
-            topAccent.Size = new Vector2(MinTrackerWidth, 1f);
+            topAccent.Size = new Vector2(TrackerWidth, 1f);
             topAccent.BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.35f);
             Components.Add(topAccent);
 
@@ -153,7 +153,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 && QuestPinStore.Instance != null
                 && QuestPinStore.Instance.HasActiveOutdoorContractMarker;
             if (topCompass && (hasTownWaypoint || hasContractBearing))
-                trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
+            {
+                float subtitleH = HUDCompass.LastSubtitleNativeHeight;
+                if (subtitleH <= 0f)
+                    subtitleH = HUDCompass.TownWaypointLabelNativeReserve;
+                trackerY = 20f + subtitleH;
+            }
             if (Mathf.Abs(Position.y - trackerY) > 0.1f || Position.x != RightScreenMargin)
                 Position = new Vector2(RightScreenMargin, trackerY);
 
@@ -194,7 +199,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             SetContentVisible(true);
 
-            // Never ellipsis-truncate — wrap at word boundaries inside the panel.
+            // Never ellipsis-truncate — wrap at word boundaries inside the fixed narrow panel.
             string nextTitle = NormalizeSingleLine(StripTierPrefix(title));
             string nextBody = body ?? string.Empty;
             // Only assign Text when content changes -- TextLabel.RefreshLayout rebuilds glyph
@@ -260,10 +265,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void LayoutContent()
         {
-            // Grow width to fit the longest wrapped need, clamped to the right screen margin.
-            float needed = EstimateNeededWidth();
-            float trackerW = Mathf.Clamp(needed + PadX * 2f, MinTrackerWidth, MaxTrackerWidth);
-            contentWidth = trackerW - PadX * 2f;
             int maxW = Mathf.Max(8, (int)contentWidth);
 
             titleLabel.MaxWidth = maxW;
@@ -311,42 +312,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (hasTimer)
                 nextY = timerBadge.Position.y + Mathf.Max(8f, timerBadge.TextHeight);
 
+            // Grow taller (not wider) to enclose all wrapped lines with even padding.
             float height = Mathf.Min(MaxTrackerHeight, nextY + PadY);
-            Size = new Vector2(trackerW, height);
+            Size = new Vector2(TrackerWidth, height);
             bg.Position = Vector2.zero;
             bg.Size = Size;
             topAccent.Position = Vector2.zero;
-            topAccent.Size = new Vector2(trackerW, 1f);
-        }
-
-        float EstimateNeededWidth()
-        {
-            // Prefer keeping the classic compass-aligned width; only grow when a line is long.
-            float best = MinTrackerWidth - PadX * 2f;
-            DaggerfallFont font = DaggerfallUI.DefaultFont;
-            if (font == null)
-                return best;
-
-            Vector2 titleScale = new Vector2(TitleScale, TitleScale);
-            Vector2 bodyScale = new Vector2(BodyScale, BodyScale);
-            float titleW = string.IsNullOrEmpty(titleLabel.Text)
-                ? 0f
-                : font.CalculateTextWidth(titleLabel.Text, titleScale);
-            if (titleW > best)
-                best = titleW;
-
-            for (int i = 0; i < activeBodyLines; i++)
-            {
-                string t = bodyLineLabels[i].Text;
-                if (string.IsNullOrEmpty(t))
-                    continue;
-                float w = font.CalculateTextWidth(t, bodyScale);
-                // Soft wrap preference: grow up to ~1.6x a single short line before wrapping.
-                float prefer = Mathf.Min(w, (MaxTrackerWidth - PadX * 2f));
-                if (prefer > best)
-                    best = prefer;
-            }
-            return best;
+            topAccent.Size = new Vector2(TrackerWidth, 1f);
         }
 
         bool RefreshTimerBadge(float y)
