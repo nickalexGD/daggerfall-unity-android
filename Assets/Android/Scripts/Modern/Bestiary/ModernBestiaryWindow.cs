@@ -954,7 +954,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (immunityPillLabel != null && !string.IsNullOrEmpty(immunityPillLabel.Text))
                 headerCursorY = immunityPillLabel.Position.y + immunityPillLabel.Size.y + 2f;
 
-            float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
             detailBadgeLabel.TextScale = Mathf.Max(0.75f, DetailStatusScale);
             detailBadgeLabel.Position = new Vector2(DetailPadX, headerCursorY);
             detailBadgeLabel.Size = new Vector2(nameWidth, 10f);
