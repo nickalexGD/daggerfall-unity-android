@@ -1095,30 +1095,74 @@ namespace DaggerfallWorkshop.Game
             out string regionName,
             out string dungeonName)
         {
-            regionName = null;
-            dungeonName = null;
+            int unusedMapId;
+            int unusedRegionIndex;
+            var theme = InferStageDungeonTheme(stage, arc);
+            DFPosition nearPixel = default(DFPosition);
             try
             {
-                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
-                    return false;
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    nearPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            }
+            catch { /* GPS mid-transition */ }
+
+            int regionIndex = 0;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            }
+            catch { /* GPS mid-transition */ }
+
+            return TryPickNearbyDungeon(
+                regionIndex, null, theme, nearPixel,
+                out regionName, out dungeonName, out unusedMapId, out unusedRegionIndex);
+        }
+
+        /// <summary>
+        /// Pick a real nearby dungeon/cave/ruin/crypt in a region, preferring theme-matched sites
+        /// closest to <paramref name="nearPixel"/> (Living Iliac Bay / contract board shared picker).
+        /// </summary>
+        static bool TryPickNearbyDungeon(
+            int regionIndex,
+            string preferredRegionName,
+            QuestEntranceAlignment.EntranceTheme theme,
+            DFPosition nearPixel,
+            out string regionName,
+            out string dungeonName,
+            out int dungeonMapId,
+            out int resolvedRegionIndex)
+        {
+            regionName = null;
+            dungeonName = null;
+            dungeonMapId = 0;
+            resolvedRegionIndex = regionIndex;
+            try
+            {
                 if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
                     return false;
 
-                int regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
                 DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
                 if (region.LocationCount <= 0 || region.MapTable == null || region.MapNames == null)
                     return false;
 
-                regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                regionName = preferredRegionName;
+                if (string.IsNullOrEmpty(regionName))
+                {
+                    try
+                    {
+                        if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                            regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                    }
+                    catch { /* GPS mid-transition */ }
+                }
                 if (string.IsNullOrEmpty(regionName))
                     regionName = region.Name;
 
-                var theme = InferStageDungeonTheme(stage, arc);
                 DFRegion.DungeonTypes[] preferred = QuestEntranceAlignment.PreferredDungeonTypesForTheme(theme);
 
                 int bestIndex = -1;
                 int fallbackIndex = -1;
-                DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
 
                 for (int i = 0; i < region.LocationCount; i++)
                 {
@@ -1161,10 +1205,10 @@ namespace DaggerfallWorkshop.Game
                             region.MapTable[i].Longitude, region.MapTable[i].Latitude);
                         DFPosition bestPos = MapsFile.LongitudeLatitudeToMapPixel(
                             region.MapTable[bestIndex].Longitude, region.MapTable[bestIndex].Latitude);
-                        int candDist = (cand.X - playerPixel.X) * (cand.X - playerPixel.X)
-                            + (cand.Y - playerPixel.Y) * (cand.Y - playerPixel.Y);
-                        int bestDist = (bestPos.X - playerPixel.X) * (bestPos.X - playerPixel.X)
-                            + (bestPos.Y - playerPixel.Y) * (bestPos.Y - playerPixel.Y);
+                        int candDist = (cand.X - nearPixel.X) * (cand.X - nearPixel.X)
+                            + (cand.Y - nearPixel.Y) * (cand.Y - nearPixel.Y);
+                        int bestDist = (bestPos.X - nearPixel.X) * (bestPos.X - nearPixel.X)
+                            + (bestPos.Y - nearPixel.Y) * (bestPos.Y - nearPixel.Y);
                         if (candDist < bestDist)
                             bestIndex = i;
                     }
@@ -1179,6 +1223,8 @@ namespace DaggerfallWorkshop.Game
                     return false;
 
                 dungeonName = region.MapNames[pick];
+                dungeonMapId = region.MapTable[pick].MapId;
+                resolvedRegionIndex = regionIndex;
                 return !string.IsNullOrEmpty(dungeonName);
             }
             catch (System.Exception ex)
@@ -2305,22 +2351,58 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             double now = GetWorldSeconds();
+            bool skippedFreshUpsert = false;
             if (!force)
             {
                 double last = ModernQuestStateStore.Instance.GetBoardLastRefreshSeconds(mapId);
                 int open = CountOpenPostedForTown(mapId);
                 if (open >= 3 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
-                    return;
-                if (open > 0 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
-                    return;
+                    skippedFreshUpsert = true;
+                else if (open > 0 && last > 0 && now > 0 && (now - last) < BoardRefreshIntervalSeconds)
+                    skippedFreshUpsert = true;
             }
 
-            UpsertFreshContractsForScope(townName, regionName, mapId, 3);
-            if (now > 0)
+            if (!skippedFreshUpsert)
             {
-                ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
-                ModernQuestStateStore.Instance.Save();
+                UpsertFreshContractsForScope(townName, regionName, mapId, 3);
+                if (now > 0)
+                {
+                    ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                    ModernQuestStateStore.Instance.Save();
+                }
             }
+            else
+            {
+                // Older saves / prior board posts may lack TargetLocationName — backfill in place.
+                BackfillMissingContractTargetsForTown(mapId);
+            }
+        }
+
+        void BackfillMissingContractTargetsForTown(int mapId)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+            var posted = ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId);
+            if (posted == null || posted.Count == 0)
+                return;
+
+            var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            bool dirty = false;
+            for (int i = 0; i < posted.Count; i++)
+            {
+                ModernContractState c = posted[i];
+                if (c == null || c.Accepted || c.Completed)
+                    continue;
+                if (!string.IsNullOrEmpty(c.TargetLocationName))
+                {
+                    usedTargets.Add(c.TargetLocationName);
+                    continue;
+                }
+                AssignContractTargetDungeon(c, usedTargets);
+                dirty = true;
+            }
+            if (dirty)
+                ModernQuestStateStore.Instance.Save();
         }
 
         static int CountOpenPostedForTown(int mapId)
@@ -2346,6 +2428,8 @@ namespace DaggerfallWorkshop.Game
             var pool = BuildContractPool(region);
             var list = new List<ModernContractState>(count);
             var used = new HashSet<int>();
+            // Prefer distinct target dungeons across the same board refresh.
+            var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
             for (int n = 0; n < count && used.Count < pool.Count; n++)
             {
                 int idx = Random.Range(0, pool.Count);
@@ -2354,8 +2438,10 @@ namespace DaggerfallWorkshop.Game
                     idx = Random.Range(0, pool.Count);
                 used.Add(idx);
                 ContractTemplate t = pool[idx];
-                list.Add(MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep,
-                    townName, regionName, mapId));
+                ModernContractState contract = MakeContract(t.Type, t.Title, t.Body, t.Objective, t.Gold, t.Rep,
+                    townName, regionName, mapId);
+                AssignContractTargetDungeon(contract, usedTargets);
+                list.Add(contract);
             }
 
             int armored = list.Count > 0 ? Random.Range(0, list.Count) : 0;
@@ -2367,6 +2453,225 @@ namespace DaggerfallWorkshop.Game
             }
 
             ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        /// <summary>
+        /// Ensure a contract has a real nearby target dungeon and reveal it on the Travel Map.
+        /// Safe for older saves that predate TargetLocationName.
+        /// </summary>
+        public void EnsureContractTargetAndDiscover(ModernContractState contract)
+        {
+            if (contract == null)
+                return;
+            AssignContractTargetDungeon(contract, null);
+            DiscoverContractTarget(contract);
+            if (ModernQuestStateStore.Instance != null)
+                ModernQuestStateStore.Instance.Save();
+        }
+
+        void AssignContractTargetDungeon(ModernContractState contract, HashSet<string> usedTargets)
+        {
+            if (contract == null)
+                return;
+            if (!string.IsNullOrEmpty(contract.TargetLocationName))
+            {
+                // Keep objective text in sync with the assigned site (older saves / stale templates).
+                contract.ObjectiveHint = BuildContractObjectiveHint(contract);
+                return;
+            }
+
+            int regionIndex = 0;
+            string regionName = contract.OriginRegion;
+            DFPosition nearPixel = default(DFPosition);
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                {
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                    nearPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                    if (string.IsNullOrEmpty(regionName))
+                        regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                }
+            }
+            catch { /* GPS mid-transition */ }
+
+            var theme = QuestEntranceAlignment.InferThemeFromText(
+                (contract.Title ?? string.Empty) + " " + (contract.Body ?? string.Empty));
+
+            string dungeonName;
+            string resolvedRegion;
+            int dungeonMapId;
+            int resolvedRegionIndex;
+
+            // Prefer an unused nearby site so a board of contracts does not all point at one cave.
+            if (TryPickNearbyDungeonExcluding(
+                regionIndex, regionName, theme, nearPixel, usedTargets,
+                out resolvedRegion, out dungeonName, out dungeonMapId, out resolvedRegionIndex))
+            {
+                contract.TargetLocationName = dungeonName;
+                contract.TargetRegionIndex = resolvedRegionIndex;
+                contract.TargetMapId = dungeonMapId;
+                if (!string.IsNullOrEmpty(resolvedRegion) && string.IsNullOrEmpty(contract.OriginRegion))
+                    contract.OriginRegion = resolvedRegion;
+                if (usedTargets != null && !string.IsNullOrEmpty(dungeonName))
+                    usedTargets.Add(dungeonName);
+            }
+
+            contract.ObjectiveHint = BuildContractObjectiveHint(contract);
+        }
+
+        /// <summary>
+        /// Like TryPickNearbyDungeon, but skips names already claimed by sibling board contracts.
+        /// Falls back to the closest site (even if used) when the region is sparse.
+        /// </summary>
+        static bool TryPickNearbyDungeonExcluding(
+            int regionIndex,
+            string preferredRegionName,
+            QuestEntranceAlignment.EntranceTheme theme,
+            DFPosition nearPixel,
+            HashSet<string> excludeNames,
+            out string regionName,
+            out string dungeonName,
+            out int dungeonMapId,
+            out int resolvedRegionIndex)
+        {
+            regionName = null;
+            dungeonName = null;
+            dungeonMapId = 0;
+            resolvedRegionIndex = regionIndex;
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
+                    return false;
+
+                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
+                if (region.LocationCount <= 0 || region.MapTable == null || region.MapNames == null)
+                    return false;
+
+                regionName = preferredRegionName;
+                if (string.IsNullOrEmpty(regionName))
+                {
+                    try
+                    {
+                        if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                            regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                    }
+                    catch { /* GPS mid-transition */ }
+                }
+                if (string.IsNullOrEmpty(regionName))
+                    regionName = region.Name;
+
+                DFRegion.DungeonTypes[] preferred = QuestEntranceAlignment.PreferredDungeonTypesForTheme(theme);
+
+                int bestUnused = -1;
+                int bestUnusedDist = int.MaxValue;
+                int bestAny = -1;
+                int bestAnyDist = int.MaxValue;
+                int fallbackIndex = -1;
+
+                for (int i = 0; i < region.LocationCount; i++)
+                {
+                    DFRegion.LocationTypes locType = region.MapTable[i].LocationType;
+                    if (locType != DFRegion.LocationTypes.DungeonKeep
+                        && locType != DFRegion.LocationTypes.DungeonLabyrinth
+                        && locType != DFRegion.LocationTypes.DungeonRuin
+                        && locType != DFRegion.LocationTypes.Graveyard)
+                        continue;
+
+                    if (fallbackIndex < 0)
+                        fallbackIndex = i;
+
+                    bool typeOk = preferred == null || preferred.Length == 0;
+                    if (!typeOk)
+                    {
+                        DFRegion.DungeonTypes dungType = region.MapTable[i].DungeonType;
+                        for (int p = 0; p < preferred.Length; p++)
+                        {
+                            if (preferred[p] == dungType)
+                            {
+                                typeOk = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    int dist = int.MaxValue / 4;
+                    try
+                    {
+                        DFPosition cand = MapsFile.LongitudeLatitudeToMapPixel(
+                            region.MapTable[i].Longitude, region.MapTable[i].Latitude);
+                        dist = (cand.X - nearPixel.X) * (cand.X - nearPixel.X)
+                            + (cand.Y - nearPixel.Y) * (cand.Y - nearPixel.Y);
+                    }
+                    catch { /* keep large dist */ }
+
+                    bool excluded = excludeNames != null
+                        && i < region.MapNames.Length
+                        && excludeNames.Contains(region.MapNames[i]);
+
+                    if (typeOk && !excluded && dist < bestUnusedDist)
+                    {
+                        bestUnusedDist = dist;
+                        bestUnused = i;
+                    }
+                    if (typeOk && dist < bestAnyDist)
+                    {
+                        bestAnyDist = dist;
+                        bestAny = i;
+                    }
+                }
+
+                int pick = bestUnused >= 0 ? bestUnused : (bestAny >= 0 ? bestAny : fallbackIndex);
+                if (pick < 0 || pick >= region.MapNames.Length)
+                    return false;
+
+                dungeonName = region.MapNames[pick];
+                dungeonMapId = region.MapTable[pick].MapId;
+                resolvedRegionIndex = regionIndex;
+                return !string.IsNullOrEmpty(dungeonName);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: TryPickNearbyDungeonExcluding failed — " + ex.Message);
+                return false;
+            }
+        }
+
+        static void DiscoverContractTarget(ModernContractState contract)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
+                return;
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return;
+                string regionName = contract.OriginRegion;
+                if (string.IsNullOrEmpty(regionName))
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                if (string.IsNullOrEmpty(regionName))
+                    return;
+                GameManager.Instance.PlayerGPS.DiscoverLocation(regionName, contract.TargetLocationName);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: contract DiscoverLocation failed — " + ex.Message);
+            }
+        }
+
+        static string BuildContractObjectiveHint(ModernContractState contract)
+        {
+            if (contract == null)
+                return string.Empty;
+            int target = GetContractKillTarget(contract);
+            string site = !string.IsNullOrEmpty(contract.TargetLocationName)
+                ? contract.TargetLocationName
+                : "a nearby dungeon";
+            string town = !string.IsNullOrEmpty(contract.OriginTown)
+                ? contract.OriginTown
+                : "town";
+            return string.Format(
+                "Defeat {0} hostile foes at {1} (or in the wilds outside {2})",
+                target, site, town);
         }
 
         public static bool IsPlayerAtTownSettlement()
@@ -2447,28 +2752,192 @@ namespace DaggerfallWorkshop.Game
             return false;
         }
 
-        public static bool IsContractObjectiveMet(ModernContractState c)
+        public static int GetContractKillTarget(ModernContractState c)
+        {
+            if (c == null)
+                return 3;
+            if (c.Type == "hunt")
+                return 6;
+            if (c.Type == "investigate")
+                return 2;
+            if (c.Type == "bounty")
+                return 4;
+            return 3;
+        }
+
+        public static int GetContractKillProgress(ModernContractState c)
         {
             if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
-                return false;
-
+                return 0;
             int baseline = Mathf.RoundToInt(c.IssuedAtRealtime);
             int kills = ModernQuestStateStore.Instance.Data.EnemiesSlain - baseline;
             if (kills < 0)
                 kills = 0;
+            return kills;
+        }
 
-            if (c.Type == "hunt")
-                return kills >= 6;
-            if (c.Type == "investigate")
-                return kills >= 2;
-            if (c.Type == "bounty")
-                return kills >= 4;
-            return kills >= 3;
+        public static bool IsContractObjectiveMet(ModernContractState c)
+        {
+            if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
+                return false;
+            return GetContractKillProgress(c) >= GetContractKillTarget(c);
         }
 
         public static bool CanTurnInContract(ModernContractState c)
         {
             return IsContractObjectiveMet(c) && IsPlayerAtContractOrigin(c);
+        }
+
+        /// <summary>
+        /// Single crisp header line: Reward / From / Due (ASCII, warm gold on the journal stage row).
+        /// </summary>
+        public static string FormatContractMetaLine(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+
+            var parts = new System.Collections.Generic.List<string>(3);
+            if (c.GoldReward > 0)
+                parts.Add("Reward: " + c.GoldReward + " gp");
+            if (!string.IsNullOrEmpty(c.OriginTown))
+                parts.Add("From: " + c.OriginTown);
+            string due = FormatContractDueShort(c);
+            if (!string.IsNullOrEmpty(due))
+                parts.Add(due);
+
+            if (parts.Count == 0)
+                return string.Empty;
+            return string.Join("  |  ", parts.ToArray());
+        }
+
+        /// <summary>
+        /// Live objective line for journal / board detail (includes kill progress when accepted).
+        /// </summary>
+        public static string FormatContractObjectiveLine(ModernContractState c)
+        {
+            if (c == null)
+                return "Complete the contract objective.";
+
+            string origin = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
+            if (c.Accepted && IsContractObjectiveMet(c))
+            {
+                if (IsPlayerAtContractOrigin(c))
+                    return "Objective complete. Turn in here.";
+                return "Objective complete. Return to " + origin + " to turn in.";
+            }
+
+            string hint = !string.IsNullOrEmpty(c.ObjectiveHint)
+                ? c.ObjectiveHint
+                : BuildContractObjectiveHint(c);
+            if (string.IsNullOrEmpty(hint))
+                hint = "Complete the contract objective.";
+
+            if (!c.Accepted)
+                return "Objective: " + hint;
+
+            int target = GetContractKillTarget(c);
+            int current = Mathf.Min(GetContractKillProgress(c), target);
+            return "Objective: " + hint + " (" + current + " / " + target + ")";
+        }
+
+        /// <summary>
+        /// Compact HUD / pin body for a tracked contract — live progress, never stale template text.
+        /// </summary>
+        public static string FormatContractLivePin(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+
+            string origin = string.IsNullOrEmpty(c.OriginTown) ? "town" : c.OriginTown;
+            if (IsContractObjectiveMet(c))
+                return "Return to " + origin + " to turn in";
+
+            int target = GetContractKillTarget(c);
+            int current = Mathf.Min(GetContractKillProgress(c), target);
+            string site = !string.IsNullOrEmpty(c.TargetLocationName)
+                ? c.TargetLocationName
+                : (!string.IsNullOrEmpty(c.Title) ? c.Title : "Contract");
+            return site + ": " + current + " / " + target;
+        }
+
+        public static string FormatContractDueShort(ModernContractState c)
+        {
+            if (c == null || c.DeadlineGameSeconds <= 0)
+                return string.Empty;
+            double now = GetWorldSeconds();
+            double remaining = c.DeadlineGameSeconds - now;
+            if (remaining <= 0)
+                return "Due: overdue";
+            int days = Mathf.Max(1, Mathf.CeilToInt((float)(remaining / 86400.0)));
+            return "Due: " + days + "d left";
+        }
+
+        /// <summary>Toast + pin refresh after a kill that advances accepted contracts.</summary>
+        void NotifyContractKillProgress()
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+
+            var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+            if (accepted == null || accepted.Count == 0)
+                return;
+
+            string trackedTitle = null;
+            if (QuestPinStore.Instance != null)
+            {
+                for (int i = 0; i < accepted.Count; i++)
+                {
+                    ModernContractState c = accepted[i];
+                    if (c == null || string.IsNullOrEmpty(c.Title))
+                        continue;
+                    if (QuestPinStore.Instance.IsModernObjectivePinned(c.Title))
+                    {
+                        trackedTitle = c.Title;
+                        break;
+                    }
+                }
+            }
+
+            ModernContractState toastContract = null;
+            for (int i = 0; i < accepted.Count; i++)
+            {
+                ModernContractState c = accepted[i];
+                if (c == null || c.Completed)
+                    continue;
+                if (!string.IsNullOrEmpty(trackedTitle))
+                {
+                    if (string.Equals(c.Title, trackedTitle, System.StringComparison.Ordinal))
+                    {
+                        toastContract = c;
+                        break;
+                    }
+                    continue;
+                }
+                // No tracked contract — toast the first active accepted one.
+                toastContract = c;
+                break;
+            }
+
+            if (toastContract != null)
+            {
+                int target = GetContractKillTarget(toastContract);
+                int progress = GetContractKillProgress(toastContract);
+                // Toast while counting, and once when the objective just becomes ready — not every
+                // surplus kill after that.
+                if (progress > 0 && progress <= target)
+                {
+                    bool ready = progress >= target;
+                    string title = string.IsNullOrEmpty(toastContract.Title) ? "Contract" : toastContract.Title;
+                    string origin = string.IsNullOrEmpty(toastContract.OriginTown) ? "town" : toastContract.OriginTown;
+                    string msg = ready
+                        ? (title + ": Ready to turn in at " + origin)
+                        : (title + ": " + progress + " / " + target);
+                    ModernQuestToast.Show(msg, 2.4f);
+                }
+            }
+
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
         }
 
         static double GetWorldSeconds()
@@ -2739,6 +3208,8 @@ namespace DaggerfallWorkshop.Game
             }
 
             EvaluateStageObjectives();
+            // Contract kill progress (any dungeon / wilderness foe counts) + live HUD refresh.
+            NotifyContractKillProgress();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
         }

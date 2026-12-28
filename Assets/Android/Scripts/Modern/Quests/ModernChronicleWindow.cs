@@ -2682,43 +2682,78 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             uiManager.PushWindow(new ModernContractBoardWindow(uiManager, town, region, mapId));
         }
 
+        /// <summary>
+        /// Returning from Local Board (or any nested window) — rebuild so newly accepted
+        /// contracts appear immediately and highlight in the Contracts tab.
+        /// </summary>
+        public override void OnReturn()
+        {
+            base.OnReturn();
+            string highlightId = ModernQuestStateStore.LastAcceptedContractId;
+            ModernQuestStateStore.LastAcceptedContractId = null;
+
+            RebuildTab(selectFocused: false);
+
+            if (tab == Tab.Contracts && !string.IsNullOrEmpty(highlightId))
+            {
+                int match = -1;
+                for (int i = 0; i < listEntries.Count; i++)
+                {
+                    if (string.Equals(listEntries[i].Id, highlightId, System.StringComparison.Ordinal))
+                    {
+                        match = i;
+                        break;
+                    }
+                }
+                if (match >= 0)
+                {
+                    focusIndex = match;
+                    if (focusIndex < listOffset)
+                        listOffset = focusIndex;
+                    if (focusIndex >= listOffset + MaxVisibleRows)
+                        listOffset = Mathf.Max(0, focusIndex - MaxVisibleRows + 1);
+                    RebuildListRows();
+                    SelectFocusedEntry();
+                    inlineStatus = "Accepted: " + (listEntries[match].Label ?? "contract");
+                    if (detailStatusLine != null)
+                        detailStatusLine.Text = inlineStatus;
+                    return;
+                }
+            }
+
+            if (listEntries.Count > 0)
+                SelectFocusedEntry();
+            else
+                ShowEmptyDetail();
+        }
+
         void ShowContractDetail(ModernContractState c)
         {
             ClearDetail();
+
+            // Older accepted contracts may predate TargetLocationName — assign + discover lazily.
+            if (c != null && string.IsNullOrEmpty(c.TargetLocationName)
+                && DynamicQuestDirector.Instance != null)
+                DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(c);
+
             detailTitleLabel.Text = c.Title ?? "Contract";
             detailMetaLabel.Text = "Active";
             detailMetaLabel.TextColor = ActiveBlue;
 
-            var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(c.Body))
-                sb.AppendLine(c.Body);
-            if (!string.IsNullOrEmpty(c.ObjectiveHint))
-                sb.AppendLine(c.ObjectiveHint);
-            if (c.GoldReward > 0)
-                sb.AppendLine("Reward: " + c.GoldReward + " gold");
+            // Stage row: structured metadata only (warm gold) — never mashed into the body.
+            string meta = DynamicQuestDirector.FormatContractMetaLine(c);
+            detailStageLabel.Text = meta ?? string.Empty;
+            detailStageLabel.TextColor = ReadyGold;
 
-            if (!string.IsNullOrEmpty(c.OriginTown))
-                sb.AppendLine("From: " + c.OriginTown);
-
-            string due = FormatContractDue(c);
-            if (!string.IsNullOrEmpty(due))
-                sb.AppendLine(due);
-
-            detailStageLabel.Text = string.Empty;
-            detailBodyLabel.Text = NormalizeDetailBody(sb.ToString().Trim());
+            // Body: clean contract story only — never ObjectiveHint / Reward / From / Due.
+            detailBodyLabel.Text = NormalizeDetailBody(c.Body ?? string.Empty);
 
             bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(c);
             bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
             string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
 
-            if (objectiveMet && atOrigin)
-                detailObjectiveLabel.Text = "Objective complete. Turn in here.";
-            else if (objectiveMet)
-                detailObjectiveLabel.Text = "Return to " + originName + " to turn in";
-            else if (!string.IsNullOrEmpty(c.ObjectiveHint))
-                detailObjectiveLabel.Text = "Objective: " + c.ObjectiveHint;
-            else
-                detailObjectiveLabel.Text = "Complete the contract objective.";
+            detailObjectiveLabel.Text = DynamicQuestDirector.FormatContractObjectiveLine(c);
+            detailObjectiveLabel.TextColor = ActiveBlue;
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;
 
@@ -2744,19 +2779,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SetDetailTrackIdentity(0, null, c.Title);
             bool pinned = QuestPinStore.Instance != null
                 && QuestPinStore.Instance.IsModernObjectivePinned(c.Title);
+            ModernContractState trackTarget = c;
             SetSecondaryAction(TrackActionLabel(pinned), () =>
             {
                 if (QuestPinStore.Instance == null)
                     return;
-                if (QuestPinStore.Instance.IsModernObjectivePinned(c.Title))
+                if (QuestPinStore.Instance.IsModernObjectivePinned(trackTarget.Title))
                 {
                     QuestPinStore.Instance.ClearModernPin();
                     inlineStatus = "Removed from compass.";
                 }
                 else
                 {
-                    QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
-                    inlineStatus = "Tracking: " + c.Title;
+                    QuestPinStore.Instance.PinModernObjective(
+                        trackTarget.Title,
+                        DynamicQuestDirector.FormatContractLivePin(trackTarget));
+                    inlineStatus = "Tracking: " + trackTarget.Title;
                 }
                 if (detailStatusLine != null)
                     detailStatusLine.Text = inlineStatus;
@@ -2766,25 +2804,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             });
             SetDetailTrackedBadge(pinned);
             RelayoutDetailContent();
-        }
-
-        static string FormatContractDue(ModernContractState c)
-        {
-            if (c == null || c.DeadlineGameSeconds <= 0)
-                return string.Empty;
-            double now = 0;
-            try
-            {
-                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
-                    now = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
-            }
-            catch { /* clock unavailable */ }
-
-            double remaining = c.DeadlineGameSeconds - now;
-            if (remaining <= 0)
-                return "Due: overdue";
-            int days = Mathf.Max(1, Mathf.CeilToInt((float)(remaining / 86400.0)));
-            return "Due: " + days + "d left";
         }
 
         #endregion
@@ -3047,6 +3066,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailObjectiveLabel.Text = string.Empty;
                 detailObjectiveLabel.Enabled = true;
+                detailObjectiveLabel.TextColor = ActiveBlue;
             }
             if (detailStatusLine != null)
             {
@@ -3057,6 +3077,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailStageLabel.Text = string.Empty;
                 detailStageLabel.Enabled = true;
+                detailStageLabel.TextColor = ModernMenuStyle.BodyText;
             }
             if (detailScrollHintLabel != null)
             {

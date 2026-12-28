@@ -57,6 +57,9 @@ namespace DaggerfallWorkshop.Game
         public bool Active;
         public bool Completed;
         public string TwistChoice;
+        /// <summary>
+        /// After accept: EnemiesSlain baseline for kill progress. Before accept: unscaled time at issue.
+        /// </summary>
         public float IssuedAtRealtime;
         public bool Accepted;
         public string OriginTown;
@@ -64,6 +67,15 @@ namespace DaggerfallWorkshop.Game
         public int OriginMapId;
         public double IssuedAtGameSeconds;
         public double DeadlineGameSeconds;
+        /// <summary>
+        /// Real nearby dungeon / cave / ruin / crypt assigned for this contract.
+        /// Empty on older saves — assigned lazily on accept or board refresh.
+        /// </summary>
+        public string TargetLocationName;
+        /// <summary>Region index for <see cref="TargetLocationName"/> (-1 / 0 when unset on older saves).</summary>
+        public int TargetRegionIndex;
+        /// <summary>DFU map id for the target dungeon (0 when unset on older saves).</summary>
+        public int TargetMapId;
     }
 
     [Serializable]
@@ -565,6 +577,12 @@ namespace DaggerfallWorkshop.Game
             });
         }
 
+        /// <summary>
+        /// Contract id most recently accepted this session — Chronicle consumes it on OnReturn
+        /// to highlight the new Contracts-tab row after closing the Local Board.
+        /// </summary>
+        public static string LastAcceptedContractId { get; set; }
+
         public bool TryAcceptContract(string contractId)
         {
             if (string.IsNullOrEmpty(contractId) || blob.Contracts == null)
@@ -574,7 +592,14 @@ namespace DaggerfallWorkshop.Game
                 if (blob.Contracts[i].ContractId != contractId || blob.Contracts[i].Completed)
                     continue;
                 blob.Contracts[i].Accepted = true;
+                // Kill baseline: every foe slain after accept counts toward the contract.
                 blob.Contracts[i].IssuedAtRealtime = blob.EnemiesSlain;
+                LastAcceptedContractId = contractId;
+
+                // Assign + discover a real nearby target for older saves / fresh accepts.
+                if (DynamicQuestDirector.Instance != null)
+                    DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(blob.Contracts[i]);
+
                 Save();
                 return true;
             }
