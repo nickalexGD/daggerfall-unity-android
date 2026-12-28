@@ -125,6 +125,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel controllerLegendAccent;
         TextLabel controllerLegendLabel;
         bool controllerLegendAdded;
+        bool lastControllerChromeGamepad;
+
+        // Top overlay on ParentPanel (after panelRenderAutomap) so sidebar / focus / filter chips
+        // always draw above map building geometry.
+        Panel modernTopOverlay;
+        Button focusOnMeButton;
+        TextLabel focusHint;
+
+        /// <summary>
+        /// ScaleToFit overlay matching NativePanel, drawn above the automap render panel.
+        /// ModernTownMapController parents directory + filter chips here.
+        /// </summary>
+        public Panel ModernTopOverlay
+        {
+            get { return modernTopOverlay; }
+        }
 
         // these boolean flags are used to indicate which mouse button was pressed over which gui button/element - these are set in the event callbacks
         bool leftMouseDownOnPanelAutomap = false;
@@ -365,6 +381,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             panelRenderAutomap.OnRightMouseDown += PanelAutomap_OnRightMouseDown;
             panelRenderAutomap.OnRightMouseUp += PanelAutomap_OnRightMouseUp;
 
+            // Top overlay sits on ParentPanel AFTER panelRenderAutomap so UI never gets covered
+            // by map buildings. Matches NativePanel scale/centering (320×200 ScaleToFit).
+            modernTopOverlay = new Panel
+            {
+                Size = new Vector2(320, 200),
+                BackgroundColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                AutoSize = AutoSizeModes.ScaleToFit
+            };
+            ParentPanel.Components.Add(modernTopOverlay);
+
             buttonToolTip = defaultToolTip;
             if (buttonToolTip != null)
                 buttonToolTip.Parent = NativePanel; // attach to native panel - in daggerfall's native resolution (320x200) - whole panel used as reference (buttonToolTip is used for button elements)
@@ -458,8 +486,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             controllerChromeLabel.HorizontalAlignment = HorizontalAlignment.Center;
             controllerChromeLabel.MaxWidth = 312;
 
-            // Focus on Me — touch + R3 (see GamepadMapInput.RecenterPressed)
-            Button focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), NativePanel);
+            // Focus on Me — touch + R3. Parent to modernTopOverlay so map buildings never cover it.
+            Panel focusParent = modernTopOverlay != null ? modernTopOverlay : NativePanel;
+            focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), focusParent);
             focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
             focusOnMeButton.Outline.Enabled = true;
             focusOnMeButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
@@ -471,7 +500,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             focusOnMeButton.ToolTip = buttonToolTip;
             focusOnMeButton.ToolTipText = "Center map on you (R3)";
 
-            TextLabel focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", NativePanel);
+            focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", focusParent);
             focusHint.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
             focusHint.TextScale = 0.65f;
             focusHint.ShadowColor = Color.clear;
@@ -630,8 +659,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 textureExteriorAutomap = null;
             }
 
+            // Restore classic render bounds if we expanded for gamepad mode.
+            ApplyAutomapRenderBounds(gamepad: false);
+            lastControllerChromeGamepad = false;
+
             if (exteriorAutomap != null)
+            {
+                exteriorAutomap.ClearBuildingFilter(refreshTexture: false);
                 exteriorAutomap.UpdateAutomapStateOnWindowPop(); // signal ExteriorAutomap script that exterior automap window was closed
+            }
+
+            // Hide letterbox legend; keep modernTopOverlay alive (Setup runs once per window instance).
+            if (controllerLegendBar != null)
+                controllerLegendBar.Enabled = false;
         }
 
         /// <summary>Center exterior automap camera over a world-space building position.</summary>
@@ -652,15 +692,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Pan is applied in Update() so directory D-Pad is not stolen by left-stick pan.
         }
 
+        void ApplyAutomapRenderBounds(bool gamepad)
+        {
+            if (dummyPanelAutomap == null)
+                return;
+
+            // Gamepad: fill bottom chrome band (y=1..199) so map meets the letterbox legend
+            // with no second gray slab. Touch: restore y=1..169 for classic buttons.
+            if (gamepad)
+            {
+                dummyPanelAutomap.Position = new Vector2(1f, 1f);
+                dummyPanelAutomap.Size = new Vector2(318f, 198f);
+            }
+            else
+            {
+                dummyPanelAutomap.Position = new Vector2(1f, 1f);
+                dummyPanelAutomap.Size = new Vector2(318f, 169f);
+            }
+
+            // Force ResizeGUIelementsOnDemand to resync panelRenderAutomap + render texture.
+            oldPositionNativePanel = new Rect(0, 0, -1, -1);
+        }
+
         void RefreshExteriorControllerChrome()
         {
             bool gamepad = AndroidXboxGamepadAdapter.IsGamepadMode
                 && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
                 && GamepadMapInput.IsActive;
 
-            // Hide classic chrome + compass under the solid cover; prompts live on one letterbox bar.
+            if (gamepad != lastControllerChromeGamepad)
+            {
+                ApplyAutomapRenderBounds(gamepad);
+                lastControllerChromeGamepad = gamepad;
+            }
+
+            // Never enable the NativePanel chrome cover — that created a giant gray slab
+            // stacked with the letterbox legend and a gold line through the middle.
             if (controllerChromeCover != null)
-                controllerChromeCover.Enabled = gamepad;
+                controllerChromeCover.Enabled = false;
             if (dummyPanelCompass != null)
                 dummyPanelCompass.Enabled = !gamepad;
             if (compass != null)
@@ -684,7 +753,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 };
                 controllerLegendAccent = new Panel
                 {
-                    BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.85f),
+                    BackgroundColor = new Color(0.98f, 0.82f, 0.35f, 1f),
                     HorizontalAlignment = HorizontalAlignment.None,
                     VerticalAlignment = VerticalAlignment.None
                 };
@@ -695,14 +764,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Middle,
-                    Text = "[D-Pad] List  [R-Stick] Pan  [LT/RT] Zoom  [A] Pin  [X] Clear  [LB/RB] Filter  [Select] World  [R3] Focus  [B] Back"
+                    Position = Vector2.zero
                 };
                 controllerLegendBar.Components.Add(controllerLegendLabel);
                 ParentPanel.Components.Add(controllerLegendBar);
                 controllerLegendAdded = true;
             }
 
-            if (controllerLegendBar == null || ParentPanel == null)
+            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
                 return;
 
             float letterboxBelow = 0f;
@@ -725,28 +794,75 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (parentW < 8f)
                 parentW = parentR.width;
 
-            float barY = nativeR.yMax - parentR.yMin;
+            // Single compact bar: match letterbox, or cap ~38–46px at bottom if letterbox is taller.
             float barH = letterboxBelow;
+            if (barH > 46f)
+                barH = 42f;
+            float barY = (nativeR.yMax - parentR.yMin) + (letterboxBelow - barH);
             float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
+            controllerLegendBar.HorizontalAlignment = HorizontalAlignment.None;
+            controllerLegendBar.VerticalAlignment = VerticalAlignment.None;
             controllerLegendBar.Position = new Vector2(0f, barY);
             controllerLegendBar.Size = new Vector2(parentW, barH);
             if (controllerLegendAccent != null)
             {
                 controllerLegendAccent.Position = Vector2.zero;
                 controllerLegendAccent.Size = new Vector2(parentW, accentH);
+                controllerLegendAccent.BackgroundColor = new Color(0.98f, 0.82f, 0.35f, 1f);
             }
-            float sx = 1f;
-            if (NativePanel != null && NativePanel.Size.x > 1f && parentW > 1f)
-                sx = Mathf.Clamp(parentW / NativePanel.Size.x, 0.85f, 4f);
+
+            Vector2 nativeScale = Vector2.one;
+            if (NativePanel != null)
+                nativeScale = NativePanel.LocalScale;
+            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
+            {
+                float pw = ParentPanel.Size.x;
+                float ph = ParentPanel.Size.y;
+                if (pw > 1f && ph > 1f)
+                {
+                    float scale = pw > ph ? ph / 200f : pw / 320f;
+                    if (320f * scale > pw)
+                        scale = pw / 320f;
+                    if (scale >= 1.05f)
+                        nativeScale = new Vector2(scale, scale);
+                }
+            }
+
+            float sx = Mathf.Max(1f, nativeScale.x);
+            const string promptText =
+                "[D-Pad] List   [R-Stick] Pan   [LT/RT] Zoom   [A] Pin   [X] Clear   [LB/RB] Filter   [R3] Focus   [B] Back";
             float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
-            controllerLegendLabel.TextScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+
+            controllerLegendLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptText;
+
+            // Do NOT override Size — TextLabel must auto-size so HorizontalAlignment.Center works.
+            float maxW = Mathf.Max(8f, parentW - 24f);
+            float textW = controllerLegendLabel.TextWidth > 0
+                ? controllerLegendLabel.TextWidth
+                : promptText.Length * 5.5f * textScale;
+            if (textW > maxW && textW > 0.01f)
+            {
+                textScale *= maxW / textW;
+                controllerLegendLabel.TextScale = textScale;
+                controllerLegendLabel.Text = promptText;
+            }
+
             controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
             controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
             controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
-            controllerLegendLabel.Size = new Vector2(parentW, Mathf.Max(8f, barH - accentH));
+
+            // Keep legend above the modern top overlay in draw order.
+            if (controllerLegendBar.Parent != null)
+            {
+                ParentPanel.Components.Remove(controllerLegendBar);
+                ParentPanel.Components.Add(controllerLegendBar);
+            }
         }
 
         public override void Draw()
@@ -807,12 +923,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             RefreshExteriorControllerChrome();
 
+            // Always tick so filter chips stay available in touch mode; directory/gamepad
+            // actions remain gated inside ModernTownMapController.
+            ModernTownMapController.Tick(this);
+
             if (GamepadMapInput.IsActive)
             {
                 GamepadMapInput.SuppressVirtualCursor();
-
-                // Phase-1 town map UX: directory + category tabs + waypoints
-                ModernTownMapController.Tick(this);
 
                 // Pan with right stick (quadratic curve, reduced for smooth control).
                 // Left stick / D-Pad drive the town directory when the overlay is active.
