@@ -5,29 +5,35 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.UserInterface;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
     /// <summary>
-    /// Compact town-scholar research overlay: pick unstudied creatures, pay fee (or free if guild member).
+    /// Town-scholar Book Knowledge overlay: capped research (never Tier 3/4 mastery),
+    /// tiered pricing, live gold, and controller-friendly chrome.
     /// </summary>
     public class BestiaryScholarOverlay : DaggerfallPopupWindow
     {
-        const float RowHeight = 15f;
+        const float RowHeight = 16f;
         const float RowGap = 3f;
-        const int MaxRows = 5;
+        const int MaxRows = 4;
 
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.95f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
+        static readonly Color WarmGoldText = new Color(0.98f, 0.86f, 0.42f, 1f);
         static readonly Color RowBg = new Color(0.1f, 0.11f, 0.15f, 0.95f);
         static readonly Color RowFocus = new Color(0.85f, 0.65f, 0.15f, 0.28f);
+        static readonly Color RowUnaffordable = new Color(0.08f, 0.08f, 0.1f, 0.72f);
+        static readonly Color DimText = new Color(0.45f, 0.48f, 0.52f, 0.9f);
 
         readonly bool freeForMember;
         readonly string scholarTitle;
 
         Panel card;
         TextLabel titleLabel;
+        TextLabel goldLabel;
         TextLabel feeLabel;
         TextLabel promptLabel;
         TextLabel emptyLabel;
@@ -41,6 +47,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int focusIndex;
         int listOffset;
         bool built;
+        float cardWidth;
+        float cardHeight;
 
         public BestiaryScholarOverlay(IUserInterfaceManager uiManager, bool freeForMember, string scholarTitle = "Town Scholar")
             : base(uiManager)
@@ -55,50 +63,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 280f : 268f;
-            float height = unfolded ? 168f : 160f;
+            cardWidth = unfolded ? 300f : 286f;
+            // Tall enough for gold + 4 book rows + Research All without colliding with the prompt.
+            cardHeight = unfolded ? 176f : 168f;
 
             card = new Panel
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Middle,
-                Size = new Vector2(width, height),
+                Size = new Vector2(cardWidth, cardHeight),
                 BackgroundColor = CardBg,
             };
             card.Outline.Enabled = true;
             card.Outline.Color = Gold;
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 5), "Research Bestiary", ModernMenuStyle.GoldSoft, 0.8f);
-            titleLabel.Size = new Vector2(width - 62, 12);
+            titleLabel = ModernMenuStyle.Label(card, new Vector2(10, 4), "Research Bestiary", ModernMenuStyle.GoldSoft, 1.0f);
+            titleLabel.Size = new Vector2(cardWidth - 70, 13);
 
             closeBtn = ModernMenuStyle.MakeButton(
                 card,
-                new Rect(width - 50, 3, 46, 12),
+                new Rect(cardWidth - 52, 3, 46, 13),
                 "X Close",
                 new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.52f;
+            closeBtn.Label.TextScale = 0.62f;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 CloseWindow();
             };
+            closeBtn.Enabled = !IsControllerUiActive();
 
-            feeLabel = ModernMenuStyle.Label(card, new Vector2(10, 18), string.Empty, ModernMenuStyle.MutedText, 0.55f);
-            feeLabel.Size = new Vector2(width - 20, 12);
+            goldLabel = ModernMenuStyle.Label(card, new Vector2(10, 18), string.Empty, WarmGoldText, 0.88f);
+            goldLabel.Size = new Vector2(cardWidth - 20, 12);
+
+            feeLabel = ModernMenuStyle.Label(card, new Vector2(10, 30), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            feeLabel.Size = new Vector2(cardWidth - 20, 12);
             feeLabel.WrapText = true;
             feeLabel.WrapWords = true;
-            feeLabel.MaxWidth = (int)(width - 20);
+            feeLabel.MaxWidth = (int)(cardWidth - 20);
 
-            rangeLabel = ModernMenuStyle.Label(card, new Vector2(10, 30), string.Empty, ModernMenuStyle.MutedText, 0.45f);
-            rangeLabel.Size = new Vector2(width - 52, 10);
+            rangeLabel = ModernMenuStyle.Label(card, new Vector2(10, 42), string.Empty, ModernMenuStyle.MutedText, 0.62f);
+            rangeLabel.Size = new Vector2(cardWidth - 52, 10);
 
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 card,
-                new Rect(width - 40, 29, 13, 10),
+                new Rect(cardWidth - 40, 41, 13, 11),
                 "^",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollUpBtn.Label.TextScale = 0.55f;
+            scrollUpBtn.Label.TextScale = 0.62f;
             scrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -107,24 +120,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             scrollDownBtn = ModernMenuStyle.MakeButton(
                 card,
-                new Rect(width - 25, 29, 13, 10),
+                new Rect(cardWidth - 25, 41, 13, 11),
                 "v",
                 new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollDownBtn.Label.TextScale = 0.55f;
+            scrollDownBtn.Label.TextScale = 0.62f;
             scrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 ScrollList(1);
             };
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.5f);
-            promptLabel.Size = new Vector2(width - 16, 10);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, cardHeight - 13), string.Empty, ModernMenuStyle.MutedText, 0.62f);
+            promptLabel.Size = new Vector2(cardWidth - 16, 11);
 
-            emptyLabel = ModernMenuStyle.Label(card, new Vector2(10, 46), string.Empty, ModernMenuStyle.BodyText, 0.55f);
-            emptyLabel.Size = new Vector2(width - 20, 40);
+            emptyLabel = ModernMenuStyle.Label(card, new Vector2(10, 58), string.Empty, ModernMenuStyle.BodyText, 0.82f);
+            emptyLabel.Size = new Vector2(cardWidth - 20, 48);
             emptyLabel.WrapText = true;
             emptyLabel.WrapWords = true;
-            emptyLabel.MaxWidth = (int)(width - 20);
+            emptyLabel.MaxWidth = (int)(cardWidth - 20);
             emptyLabel.Enabled = false;
 
             built = true;
@@ -144,6 +157,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!built)
                 return;
 
+            if (closeBtn != null)
+                closeBtn.Enabled = !IsControllerUiActive();
+
+            RefreshGoldLabel();
             RefreshFooter();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
@@ -195,6 +212,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        static bool IsControllerUiActive()
+        {
+            return GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+        }
+
         void Rebuild()
         {
             pending.Clear();
@@ -204,12 +227,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             EnsureFocusVisible();
 
             string feeText = freeForMember
-                ? string.Format("{0} - guild courtesy: FREE research", scholarTitle)
-                : string.Format("{0} - {1} gp per creature", scholarTitle, BestiaryStore.ScholarFeeGold);
+                ? string.Format("{0} - guild courtesy: FREE Book Knowledge", scholarTitle)
+                : string.Format("{0} - Book Knowledge only (never full mastery)", scholarTitle);
             feeLabel.Text = feeText;
 
+            RefreshGoldLabel();
             RefreshFooter();
             RebuildRows();
+        }
+
+        void RefreshGoldLabel()
+        {
+            if (goldLabel == null)
+                return;
+            int gold = GetPlayerGold();
+            goldLabel.Text = string.Format("Your Gold: {0} gp", gold);
+            goldLabel.TextColor = WarmGoldText;
+        }
+
+        static int GetPlayerGold()
+        {
+            PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            if (player == null)
+                return 0;
+            return player.GetGoldAmount();
         }
 
         void RefreshFooter()
@@ -269,7 +310,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (emptyLabel != null)
                 {
                     emptyLabel.Enabled = true;
-                    emptyLabel.Text = "No unstudied creatures. Hunt first, then return.";
+                    emptyLabel.Text = "No Book Knowledge left to buy. Hunt new foes, or finish field study yourself.";
                 }
                 return;
             }
@@ -280,22 +321,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 emptyLabel.Text = string.Empty;
             }
 
+            int playerGold = GetPlayerGold();
             int end = Mathf.Min(pending.Count, listOffset + MaxRows);
             for (int i = listOffset; i < end; i++)
             {
                 MobileTypes type = pending[i];
                 int captured = i;
-                float y = 42f + (i - listOffset) * (RowHeight + RowGap);
-                string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 22);
-                string fee = freeForMember ? "FREE" : (BestiaryStore.ScholarFeeGold + " gp");
-                string label = name + "  -  " + fee;
+                float y = 54f + (i - listOffset) * (RowHeight + RowGap);
+                int price = BestiaryStore.GetScholarResearchPrice(type);
+                bool canAfford = freeForMember || playerGold >= price;
+                string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 18);
+                string feePart = freeForMember ? "FREE" : (price + " gp");
+                string label = name + " - " + feePart + " (Book Knowledge)";
 
                 Button btn = ModernMenuStyle.MakeButton(
                     card,
                     new Rect(10, y, width - 20, RowHeight),
                     label,
-                    RowBg);
-                btn.Label.TextScale = 0.55f;
+                    canAfford ? RowBg : RowUnaffordable);
+                btn.Label.TextScale = 0.82f;
+                btn.Label.TextColor = canAfford ? ModernMenuStyle.GoldSoft : DimText;
                 btn.OnMouseClick += (s, p) =>
                 {
                     focusIndex = captured;
@@ -305,15 +350,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 rowButtons.Add(btn);
             }
 
-            float allY = 42f + MaxRows * (RowHeight + RowGap) + 2f;
-            if (allY + 14f < card.Size.y - 14f)
+            float allY = 54f + MaxRows * (RowHeight + RowGap) + 2f;
+            if (allY + 15f < card.Size.y - 14f)
             {
+                int total = freeForMember ? 0 : BestiaryStore.GetScholarResearchAllPrice();
+                bool canAffordAll = freeForMember || playerGold >= total;
+                string allLabel = freeForMember
+                    ? "Y Research All (FREE)"
+                    : string.Format("Y Research All ({0} gp)", total);
                 researchAllBtn = ModernMenuStyle.MakeButton(
                     card,
-                    new Rect(10, allY, width - 20, 14),
-                    "Y  Research All",
-                    new Color(0.22f, 0.18f, 0.08f, 0.95f));
-                researchAllBtn.Label.TextScale = 0.55f;
+                    new Rect(10, allY, width - 20, 15),
+                    allLabel,
+                    canAffordAll
+                        ? new Color(0.22f, 0.18f, 0.08f, 0.95f)
+                        : RowUnaffordable);
+                researchAllBtn.Label.TextScale = 0.82f;
+                researchAllBtn.Label.TextColor = canAffordAll ? ModernMenuStyle.GoldSoft : DimText;
                 researchAllBtn.OnMouseClick += (s, p) => ResearchAll();
             }
 
@@ -359,10 +412,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void RefreshFocus()
         {
             int rowCount = Mathf.Min(pending.Count, MaxRows);
+            int playerGold = GetPlayerGold();
             for (int i = 0; i < rowCount && i < rowButtons.Count; i++)
             {
                 int absolute = listOffset + i;
-                rowButtons[i].BackgroundColor = absolute == focusIndex ? RowFocus : RowBg;
+                bool focused = absolute == focusIndex;
+                bool canAfford = true;
+                if (!freeForMember && absolute >= 0 && absolute < pending.Count)
+                    canAfford = playerGold >= BestiaryStore.GetScholarResearchPrice(pending[absolute]);
+
+                if (focused)
+                    rowButtons[i].BackgroundColor = RowFocus;
+                else
+                    rowButtons[i].BackgroundColor = canAfford ? RowBg : RowUnaffordable;
             }
         }
 
@@ -371,8 +433,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (pending.Count == 0 || focusIndex < 0 || focusIndex >= pending.Count)
                 return;
 
+            MobileTypes type = pending[focusIndex];
+            if (!freeForMember)
+            {
+                int fee = BestiaryStore.GetScholarResearchPrice(type);
+                if (GetPlayerGold() < fee)
+                {
+                    PlayDenied();
+                    ShowToast(string.Format("Need {0} gp for Book Knowledge.", fee));
+                    RefreshGoldLabel();
+                    RefreshFocus();
+                    return;
+                }
+            }
+
             string toast;
-            bool ok = BestiaryStore.TryResearch(pending[focusIndex], freeForMember, out toast);
+            bool ok = BestiaryStore.TryResearch(type, freeForMember, out toast);
             ShowToast(toast);
             if (ok)
             {
@@ -381,12 +457,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                PlayDenied();
+                RefreshGoldLabel();
+                RebuildRows();
             }
         }
 
         void ResearchAll()
         {
+            if (pending.Count == 0)
+                return;
+
+            if (!freeForMember)
+            {
+                int total = BestiaryStore.GetScholarResearchAllPrice();
+                if (GetPlayerGold() < total)
+                {
+                    // Still allow partial Research All when at least the cheapest is affordable.
+                    int cheapest = int.MaxValue;
+                    for (int i = 0; i < pending.Count; i++)
+                    {
+                        int p = BestiaryStore.GetScholarResearchPrice(pending[i]);
+                        if (p < cheapest)
+                            cheapest = p;
+                    }
+                    if (cheapest == int.MaxValue || GetPlayerGold() < cheapest)
+                    {
+                        PlayDenied();
+                        ShowToast(string.Format("Need {0} gp for Book Knowledge.", total));
+                        RefreshGoldLabel();
+                        RebuildRows();
+                        return;
+                    }
+                }
+            }
+
             string toast;
             int done = BestiaryStore.TryResearchAll(freeForMember, out toast);
             ShowToast(toast);
@@ -397,8 +502,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                PlayDenied();
+                RefreshGoldLabel();
+                RebuildRows();
             }
+        }
+
+        static void PlayDenied()
+        {
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.Parry1);
         }
 
         static void ShowToast(string text)
