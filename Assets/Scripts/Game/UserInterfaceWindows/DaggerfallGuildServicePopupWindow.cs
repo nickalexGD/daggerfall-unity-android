@@ -429,7 +429,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (researchBestiaryButton == null || researchBestiaryLabel == null)
                 return;
             researchBestiaryLabel.Text = BestiaryScholarService.ResearchButtonLabel();
-            researchBestiaryButton.Enabled = true;
+            // Android modern card lists Research as a focusable row -- keep the classic chip hidden.
+            researchBestiaryButton.Enabled = !androidModernBuilt;
         }
 
         protected virtual void ResearchBestiaryButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
