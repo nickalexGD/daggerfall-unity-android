@@ -30,6 +30,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailTitleLabel;
         TextLabel detailMetaLabel;
         TextLabel detailBodyLabel;
+        TextLabel detailObjectiveLabel;
         readonly List<Button> listButtons = new List<Button>();
         readonly List<Button> actionButtons = new List<Button>();
         readonly List<ModernContractState> contracts = new List<ModernContractState>();
@@ -127,33 +128,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Outline.Color = new Color(0.35f, 0.4f, 0.48f, 0.55f);
             panel.Components.Add(detailPanel);
 
-            // Separate title / meta / body labels — TextLabel ignores '\n' so a single label concatenates.
+            // Four distinct sections — TextLabel ignores '\n' so each gets its own label.
             const float detailPadX = 12f;
             detailWrapWidth = Mathf.Max(40, (int)(detailW - detailPadX * 2f));
             detailTitleLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 4), string.Empty, detailPanel);
             detailTitleLabel.TextColor = new Color(0.98f, 0.9f, 0.55f);
             detailTitleLabel.ShadowColor = Color.clear;
-            detailTitleLabel.TextScale = 0.78f;
+            detailTitleLabel.TextScale = 0.85f;
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
             detailTitleLabel.MaxWidth = detailWrapWidth;
 
             detailMetaLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 18), string.Empty, detailPanel);
-            detailMetaLabel.TextColor = new Color(0.75f, 0.82f, 0.9f);
+            detailMetaLabel.TextColor = new Color(0.78f, 0.76f, 0.68f);
             detailMetaLabel.ShadowColor = Color.clear;
-            detailMetaLabel.TextScale = 0.62f;
+            detailMetaLabel.TextScale = 0.58f;
             detailMetaLabel.WrapText = true;
             detailMetaLabel.WrapWords = true;
             detailMetaLabel.MaxWidth = detailWrapWidth;
 
             detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 36), string.Empty, detailPanel);
-            detailBodyLabel.TextColor = new Color(0.85f, 0.88f, 0.9f);
+            detailBodyLabel.TextColor = new Color(0.92f, 0.90f, 0.82f);
             detailBodyLabel.ShadowColor = Color.clear;
-            // Larger body text; LayoutDetailLabels scales wrapped height from TextHeight.
-            detailBodyLabel.TextScale = 0.84f;
+            detailBodyLabel.TextScale = 0.68f;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             detailBodyLabel.MaxWidth = detailWrapWidth;
+
+            detailObjectiveLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 60), string.Empty, detailPanel);
+            detailObjectiveLabel.TextColor = new Color(0.98f, 0.82f, 0.42f);
+            detailObjectiveLabel.ShadowColor = Color.clear;
+            detailObjectiveLabel.TextScale = 0.68f;
+            detailObjectiveLabel.WrapText = true;
+            detailObjectiveLabel.WrapWords = true;
+            detailObjectiveLabel.MaxWidth = detailWrapWidth;
 
             float actionY = bodyTop + bodyH - 16f;
             float actionW = (detailW - 6f) / 3f;
@@ -272,6 +280,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.Text = string.Empty;
             if (detailBodyLabel != null)
                 detailBodyLabel.Text = "Check back after sundown.";
+            if (detailObjectiveLabel != null)
+                detailObjectiveLabel.Text = string.Empty;
             LayoutDetailLabels();
         }
 
@@ -287,7 +297,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             string reg = string.IsNullOrEmpty(c.OriginRegion) ? "" : (", " + c.OriginRegion);
 
             if (detailTitleLabel != null)
-                detailTitleLabel.Text = SanitizeContractText(c.Title) ?? string.Empty;
+                detailTitleLabel.Text = SanitizeForPixelFont(SanitizeContractText(c.Title)) ?? string.Empty;
 
             var meta = new StringBuilder();
             meta.AppendFormat("Reward: {0} gold  |  Due: {1}", c.GoldReward, FormatDue(c));
@@ -295,27 +305,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!string.IsNullOrEmpty(c.ArmorRewardId))
                 meta.Append("  |  Bonus: unique armor on turn-in");
             if (detailMetaLabel != null)
-                detailMetaLabel.Text = meta.ToString();
+                detailMetaLabel.Text = SanitizeForPixelFont(meta.ToString());
 
-            var body = new StringBuilder();
+            // Description only — objective is a separate section below.
+            string body = string.Empty;
             if (!string.IsNullOrEmpty(c.Body))
-                body.Append(SanitizeContractText(c.Body).Replace('\n', ' ').Replace('\r', ' ').Trim());
-            if (!string.IsNullOrEmpty(c.ObjectiveHint))
-            {
-                if (body.Length > 0)
-                    body.Append("  ");
-                body.Append("Objective: ");
-                body.Append(SanitizeContractText(c.ObjectiveHint).Replace('\n', ' ').Replace('\r', ' ').Trim());
-            }
+                body = SanitizeForPixelFont(SanitizeContractText(c.Body)).Replace('\n', ' ').Replace('\r', ' ').Trim();
             if (c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
                 && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
             {
-                if (body.Length > 0)
-                    body.Append("  ");
-                body.Append("Return to ").Append(from).Append(" to turn in");
+                string returnNote = "Return to " + from + " to turn in";
+                body = string.IsNullOrEmpty(body) ? returnNote : (body + "  " + returnNote);
             }
             if (detailBodyLabel != null)
-                detailBodyLabel.Text = body.ToString();
+                detailBodyLabel.Text = body;
+
+            if (detailObjectiveLabel != null)
+            {
+                if (!string.IsNullOrEmpty(c.ObjectiveHint))
+                {
+                    string objective = SanitizeForPixelFont(SanitizeContractText(c.ObjectiveHint))
+                        .Replace('\n', ' ').Replace('\r', ' ').Trim();
+                    detailObjectiveLabel.Text = "Objective: " + objective;
+                }
+                else
+                    detailObjectiveLabel.Text = string.Empty;
+            }
 
             LayoutDetailLabels();
         }
@@ -335,9 +350,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTitleLabel.MaxWidth = wrapW;
                 detailTitleLabel.WrapText = true;
                 detailTitleLabel.WrapWords = true;
-                // Force layout so TextHeight is current.
                 detailTitleLabel.RefreshLayout();
-                y += Mathf.Max(10f, detailTitleLabel.TextHeight) + 4f;
+                y += Mathf.Max(10f, detailTitleLabel.TextHeight) + 5f;
             }
             if (detailMetaLabel != null)
             {
@@ -346,7 +360,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.WrapText = true;
                 detailMetaLabel.WrapWords = true;
                 detailMetaLabel.RefreshLayout();
-                y += Mathf.Max(8f, detailMetaLabel.TextHeight) + 6f;
+                y += Mathf.Max(8f, detailMetaLabel.TextHeight) + 7f;
             }
             if (detailBodyLabel != null)
             {
@@ -354,9 +368,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBodyLabel.MaxWidth = wrapW;
                 detailBodyLabel.WrapText = true;
                 detailBodyLabel.WrapWords = true;
-                float bodyH = Mathf.Max(12f, panelH - y - 4f);
-                detailBodyLabel.Size = new Vector2(wrapW, bodyH);
                 detailBodyLabel.RefreshLayout();
+                y += Mathf.Max(10f, detailBodyLabel.TextHeight) + 9f;
+            }
+            if (detailObjectiveLabel != null)
+            {
+                detailObjectiveLabel.Position = new Vector2(detailPadX, y);
+                detailObjectiveLabel.MaxWidth = wrapW;
+                detailObjectiveLabel.WrapText = true;
+                detailObjectiveLabel.WrapWords = true;
+                float remainH = Mathf.Max(10f, panelH - y - 4f);
+                detailObjectiveLabel.Size = new Vector2(wrapW, remainH);
+                detailObjectiveLabel.RefreshLayout();
             }
         }
 
@@ -388,6 +411,59 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                 }
                 sb.Append(ch);
+            }
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>
+        /// Normalize punctuation the DFU ASCII pixel font cannot render (avoids '?' glyphs).
+        /// </summary>
+        static string SanitizeForPixelFont(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+
+            var sb = new StringBuilder(text.Length + 8);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                switch (ch)
+                {
+                    case '\u2014': // —
+                    case '\u2013': // –
+                        sb.Append(" - ");
+                        break;
+                    case '\u2192': // →
+                        sb.Append(" -> ");
+                        break;
+                    case '\u2194': // ↔
+                        sb.Append(" <-> ");
+                        break;
+                    case '\u00B7': // ·
+                        sb.Append(" - ");
+                        break;
+                    case '\u2026': // …
+                        sb.Append("...");
+                        break;
+                    case '\u2018': // ‘
+                    case '\u2019': // ’
+                    case '\u201A': // ‚
+                    case '\u2032': // ′
+                        sb.Append('\'');
+                        break;
+                    case '\u201C': // “
+                    case '\u201D': // ”
+                    case '\u201E': // „
+                    case '\u2033': // ″
+                        sb.Append('"');
+                        break;
+                    default:
+                        if (ch > 127)
+                            sb.Append(' ');
+                        else
+                            sb.Append(ch);
+                        break;
+                }
             }
             return sb.ToString().Trim();
         }
