@@ -693,6 +693,22 @@ namespace DaggerfallWorkshop.Game
                 blob.Contracts[i].KillsCompleted = 0;
                 LastAcceptedContractId = contractId;
 
+                // 7-day deadline starts at acceptance, not board-posting time, so a freshly
+                // accepted notice can never immediately read "overdue".
+                double nowSeconds = 0;
+                try
+                {
+                    if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
+                        nowSeconds = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
+                }
+                catch { /* world clock unavailable */ }
+                if (nowSeconds > 0)
+                {
+                    const double weekSeconds = 7 * 86400.0;
+                    blob.Contracts[i].IssuedAtGameSeconds = nowSeconds;
+                    blob.Contracts[i].DeadlineGameSeconds = nowSeconds + weekSeconds;
+                }
+
                 // Assign + discover a real venue target for older saves / fresh accepts.
                 if (DynamicQuestDirector.Instance != null)
                     DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(blob.Contracts[i]);

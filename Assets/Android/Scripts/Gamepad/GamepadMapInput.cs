@@ -83,7 +83,8 @@ namespace DaggerfallWorkshop.Game
             else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown))
             { stick.y = -1f; dpad = true; }
 
-            return ApplyPrecisionStickCurve(stick, dpad ? 0f : 0.14f, 2.2f, 0.38f);
+            // Slightly softer curve/scale so Travel Map pan feels controlled after cursor-ownership fix.
+            return ApplyPrecisionStickCurve(stick, dpad ? 0f : 0.16f, 1.85f, 0.30f);
         }
 
         /// <summary>
