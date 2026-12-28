@@ -167,15 +167,15 @@ namespace DaggerfallWorkshop.Game
         {
             switch (theme)
             {
-                case EntranceTheme.Fortress: return "Enter a fort / stronghold";
-                case EntranceTheme.Cave: return "Enter a cave / lair";
-                case EntranceTheme.Mine: return "Enter a mine / shaft";
-                case EntranceTheme.Crypt: return "Enter a crypt / tomb";
-                case EntranceTheme.Barrow: return "Enter a barrow / cairn";
-                case EntranceTheme.ForestShrine: return "Enter a woodland shrine / coven";
-                case EntranceTheme.Arcane: return "Enter an arcane sanctum / laboratory";
-                case EntranceTheme.Ruin: return "Enter a ruin / citadel";
-                default: return "Enter a dungeon";
+                case EntranceTheme.Fortress: return "a fort or stronghold beyond town may repay a careful delve";
+                case EntranceTheme.Cave: return "a cave or lair on the outskirts may repay a careful delve";
+                case EntranceTheme.Mine: return "an old mine or shaft may repay a careful delve";
+                case EntranceTheme.Crypt: return "a crypt or tomb beyond the town's edge may repay a careful delve";
+                case EntranceTheme.Barrow: return "a barrow or cairn on the hills may repay a careful delve";
+                case EntranceTheme.ForestShrine: return "a woodland shrine or coven site may repay a careful delve";
+                case EntranceTheme.Arcane: return "an arcane sanctum or laboratory may repay a careful delve";
+                case EntranceTheme.Ruin: return "a ruin or fallen citadel may repay a careful delve";
+                default: return "a site beyond the town's edge may repay a careful delve";
             }
         }
 

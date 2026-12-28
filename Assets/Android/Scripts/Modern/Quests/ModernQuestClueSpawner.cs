@@ -135,9 +135,17 @@ namespace DaggerfallWorkshop.Game
             if (parent == null)
                 return;
 
+            // Seed placement from arc/stage before spawning so positions stay deterministic.
+            activeArcId = def.Id;
+            activeStageId = stage.Id;
+
             Vector3 place;
             if (!TryFindFloorPlacement(parent, out place))
+            {
+                activeArcId = null;
+                activeStageId = null;
                 return;
+            }
 
             string body = BuildClueBody(def, stage);
             SpawnClue(parent, place, def.Id, stage.Id, def.Title, body);
@@ -162,9 +170,16 @@ namespace DaggerfallWorkshop.Game
             if (parent == null)
                 return;
 
+            activeArcId = def.Id;
+            activeStageId = stage.Id;
+
             Vector3 place;
             if (!TryFindDungeonFloorPlacement(out place))
+            {
+                activeArcId = null;
+                activeStageId = null;
                 return;
+            }
 
             string body = BuildClueBody(def, stage);
             SpawnClue(parent, place, def.Id, stage.Id, def.Title, body);
@@ -517,7 +532,12 @@ namespace DaggerfallWorkshop.Game
             Vector3 entryLocal = interiorRoot.InverseTransformPoint(playerPos);
             var rng = new System.Random(unchecked(arcSeed() ^ 0xC1A5));
 
-            for (int attempt = 0; attempt < 10; attempt++)
+            Vector3 bestElevated = Vector3.zero;
+            bool haveElevated = false;
+            Vector3 bestFloor = Vector3.zero;
+            bool haveFloor = false;
+
+            for (int attempt = 0; attempt < 14; attempt++)
             {
                 float side = attempt % 4;
                 Vector3 local;
@@ -536,23 +556,42 @@ namespace DaggerfallWorkshop.Game
                     continue;
 
                 Vector3 candidate = interiorRoot.TransformPoint(local);
-                RaycastHit hit;
-                if (Physics.Raycast(candidate + Vector3.up * 2.2f, Vector3.down, out hit, 6f, DFULayerMasks.CorporealMask))
+                Vector3 place;
+                bool elevated;
+                if (!TryGroundCluePoint(candidate, playerPos, out place, out elevated))
+                    continue;
+
+                if (elevated)
                 {
-                    Vector3 place = hit.point + Vector3.up * 0.05f;
-                    if (Vector3.Distance(place, playerPos) < MinPlayerDistance)
-                        continue;
-                    worldPos = place;
-                    return true;
+                    bestElevated = place;
+                    haveElevated = true;
+                    break;
+                }
+                if (!haveFloor)
+                {
+                    bestFloor = place;
+                    haveFloor = true;
                 }
             }
 
-            // Fallback: a short offset from the player, raycast down.
-            Vector3 fallback = playerPos + GameManager.Instance.PlayerObject.transform.forward * 3.2f;
-            RaycastHit fallHit;
-            if (Physics.Raycast(fallback + Vector3.up * 2f, Vector3.down, out fallHit, 6f, DFULayerMasks.CorporealMask))
+            if (haveElevated)
             {
-                worldPos = fallHit.point + Vector3.up * 0.05f;
+                worldPos = bestElevated;
+                return true;
+            }
+            if (haveFloor)
+            {
+                worldPos = bestFloor;
+                return true;
+            }
+
+            // Fallback: a short offset from the player, raycast down onto a flat surface.
+            Vector3 fallback = playerPos + GameManager.Instance.PlayerObject.transform.forward * 3.2f;
+            Vector3 fallPlace;
+            bool ignoreElevated;
+            if (TryGroundCluePoint(fallback, playerPos, out fallPlace, out ignoreElevated))
+            {
+                worldPos = fallPlace;
                 return true;
             }
             return false;
@@ -567,30 +606,103 @@ namespace DaggerfallWorkshop.Game
             Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
             var rng = new System.Random(unchecked(arcSeed() ^ 0xD00E));
 
-            for (int i = 0; i < 8; i++)
+            Vector3 bestElevated = Vector3.zero;
+            bool haveElevated = false;
+            Vector3 bestFloor = Vector3.zero;
+            bool haveFloor = false;
+
+            for (int i = 0; i < 12; i++)
             {
                 float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
-                float dist = 4f + (float)rng.NextDouble() * 8f;
+                float dist = 3.5f + (float)rng.NextDouble() * 9f;
                 Vector3 candidate = playerPos + new Vector3(Mathf.Cos(angle) * dist, 0f, Mathf.Sin(angle) * dist);
-                RaycastHit hit;
-                if (Physics.Raycast(candidate + Vector3.up * 2f, Vector3.down, out hit, 6f, DFULayerMasks.CorporealMask))
+                Vector3 place;
+                bool elevated;
+                if (!TryGroundCluePoint(candidate, playerPos, out place, out elevated))
+                    continue;
+
+                if (elevated)
                 {
-                    Vector3 place = hit.point + Vector3.up * 0.05f;
-                    if (Vector3.Distance(place, playerPos) < MinPlayerDistance)
-                        continue;
-                    worldPos = place;
-                    return true;
+                    bestElevated = place;
+                    haveElevated = true;
+                    break;
+                }
+                if (!haveFloor)
+                {
+                    bestFloor = place;
+                    haveFloor = true;
                 }
             }
 
-            Vector3 near = playerPos + GameManager.Instance.PlayerObject.transform.forward * 3.5f;
-            RaycastHit nearHit;
-            if (Physics.Raycast(near + Vector3.up * 2f, Vector3.down, out nearHit, 6f, DFULayerMasks.CorporealMask))
+            if (haveElevated)
             {
-                worldPos = nearHit.point + Vector3.up * 0.05f;
+                worldPos = bestElevated;
+                return true;
+            }
+            if (haveFloor)
+            {
+                worldPos = bestFloor;
+                return true;
+            }
+
+            Vector3 near = playerPos + GameManager.Instance.PlayerObject.transform.forward * 3.5f;
+            Vector3 nearPlace;
+            bool ignoreElevated;
+            if (TryGroundCluePoint(near, playerPos, out nearPlace, out ignoreElevated))
+            {
+                worldPos = nearPlace;
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Raycast down onto a flat, reachable surface. Prefers table/counter height over bare floor.
+        /// Rejects walls, steep slopes, mid-air floats, and spots too close to the player.
+        /// </summary>
+        static bool TryGroundCluePoint(Vector3 candidate, Vector3 playerPos, out Vector3 place, out bool elevated)
+        {
+            place = Vector3.zero;
+            elevated = false;
+
+            RaycastHit hit;
+            if (!Physics.Raycast(candidate + Vector3.up * 2.4f, Vector3.down, out hit, 7f, DFULayerMasks.CorporealMask))
+                return false;
+
+            // Must rest on a mostly horizontal surface (table, counter, shelf, floor) — never a wall.
+            if (hit.normal.y < 0.72f)
+                return false;
+
+            Vector3 grounded = hit.point + hit.normal * 0.02f;
+            if (Vector3.Distance(grounded, playerPos) < MinPlayerDistance)
+                return false;
+
+            // Clearance so the parchment is not clipped inside furniture/walls.
+            if (Physics.CheckSphere(grounded + Vector3.up * 0.06f, 0.08f, DFULayerMasks.CorporealMask))
+            {
+                // Allow the supporting surface itself; only reject if something hangs above the note.
+                Collider[] overlaps = Physics.OverlapSphere(grounded + Vector3.up * 0.12f, 0.06f, DFULayerMasks.CorporealMask);
+                if (overlaps != null && overlaps.Length > 0)
+                {
+                    bool blocked = false;
+                    for (int i = 0; i < overlaps.Length; i++)
+                    {
+                        if (overlaps[i] == null || overlaps[i] == hit.collider)
+                            continue;
+                        blocked = true;
+                        break;
+                    }
+                    if (blocked)
+                        return false;
+                }
+            }
+
+            float feetY = playerPos.y - 0.85f;
+            float heightAboveFeet = grounded.y - feetY;
+            elevated = heightAboveFeet > 0.42f && heightAboveFeet < 1.45f;
+
+            place = grounded;
+            return true;
         }
 
         int arcSeed()
@@ -655,7 +767,8 @@ namespace DaggerfallWorkshop.Game
     }
 
     /// <summary>
-    /// Physical quest clue — glowing parchment implementing IPlayerActivable for Contextual Interact (A).
+    /// Physical quest clue — grounded parchment prop implementing IPlayerActivable for Contextual Interact (A).
+    /// No glow, halo, billboard beacon, or unlit neon; lit by the room like any other prop.
     /// </summary>
     public class ModernQuestClueNote : MonoBehaviour, IPlayerActivable
     {
@@ -680,32 +793,36 @@ namespace DaggerfallWorkshop.Game
             go.transform.SetParent(parent, false);
             go.transform.position = position;
 
+            // Slight yaw so the sheet does not look grid-aligned; stays flat on the surface.
+            float yaw = 12f;
+            if (!string.IsNullOrEmpty(arcId))
+            {
+                int hash = 0;
+                for (int i = 0; i < arcId.Length; i++)
+                    hash = (hash * 31) + arcId[i];
+                yaw = ((hash & 0xFF) / 255f) * 50f - 25f;
+            }
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+
             EnsureSharedVisuals();
 
+            // Flat letter resting on the surface — environment-lit, never billboarded or glowing.
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            quad.name = "ClueBillboard";
+            quad.name = "ClueParchment";
             Object.Destroy(quad.GetComponent<Collider>());
             quad.transform.SetParent(go.transform, false);
-            quad.transform.localPosition = new Vector3(0f, 0.55f, 0f);
-            quad.transform.localScale = new Vector3(0.30f, 0.38f, 0.30f);
+            quad.transform.localPosition = new Vector3(0f, 0.012f, 0f);
+            quad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            quad.transform.localScale = new Vector3(0.22f, 0.28f, 0.22f);
             var mr = quad.GetComponent<MeshRenderer>();
             mr.sharedMaterial = sharedMat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            quad.AddComponent<WaymarkBillboard>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            mr.receiveShadows = true;
 
-            var lightGo = new GameObject("ClueGlow");
-            lightGo.transform.SetParent(go.transform, false);
-            lightGo.transform.localPosition = new Vector3(0f, 0.5f, 0f);
-            var light = lightGo.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.color = new Color(1f, 0.82f, 0.45f);
-            light.range = 2.0f;
-            light.intensity = 0.55f;
-            light.shadows = LightShadows.None;
-
+            // Close-range crosshair only — no floating icon. Trigger so the player can walk past.
             var col = go.AddComponent<SphereCollider>();
-            col.radius = 0.48f;
-            col.center = new Vector3(0f, 0.5f, 0f);
+            col.radius = 0.28f;
+            col.center = new Vector3(0f, 0.08f, 0f);
             col.isTrigger = true;
 
             var note = go.AddComponent<ModernQuestClueNote>();
@@ -742,7 +859,7 @@ namespace DaggerfallWorkshop.Game
         static string[] BuildLetterLines(string body)
         {
             var lines = new List<string>(12);
-            const string heading = "Quest Note";
+            const string heading = "Weathered Letter";
             lines.Add(heading);
             lines.Add(new string('-', heading.Length));
             lines.Add(string.Empty);
@@ -817,29 +934,73 @@ namespace DaggerfallWorkshop.Game
             if (sharedMat != null)
                 return;
 
-            sharedTex = new Texture2D(32, 40, TextureFormat.RGBA32, false);
+            // Cream parchment with weathered edges, faint ink lines, and a small dark wax seal.
+            const int w = 48;
+            const int h = 60;
+            sharedTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             sharedTex.filterMode = FilterMode.Point;
             sharedTex.wrapMode = TextureWrapMode.Clamp;
-            Color parchment = new Color(0.94f, 0.86f, 0.62f, 0.96f);
-            Color ink = new Color(0.28f, 0.18f, 0.10f, 0.92f);
-            Color edge = new Color(0.60f, 0.42f, 0.22f, 0.95f);
-            for (int y = 0; y < 40; y++)
+
+            Color parchment = new Color(0.90f, 0.84f, 0.70f, 1f);
+            Color parchmentDark = new Color(0.78f, 0.70f, 0.54f, 1f);
+            Color edge = new Color(0.55f, 0.42f, 0.28f, 1f);
+            Color ink = new Color(0.22f, 0.16f, 0.10f, 1f);
+            Color wax = new Color(0.18f, 0.08f, 0.07f, 1f);
+            Color waxHighlight = new Color(0.32f, 0.14f, 0.12f, 1f);
+
+            int sealCx = w - 11;
+            int sealCy = 12;
+            int sealR = 4;
+
+            for (int y = 0; y < h; y++)
             {
-                for (int x = 0; x < 32; x++)
+                for (int x = 0; x < w; x++)
                 {
-                    Color c = parchment;
-                    if (x < 2 || x > 29 || y < 2 || y > 37)
+                    // Mild vertical weathering so the sheet does not read as a flat UI card.
+                    float t = (y / (float)(h - 1));
+                    Color c = Color.Lerp(parchment, parchmentDark, t * 0.35f + ((x + y) % 5 == 0 ? 0.08f : 0f));
+
+                    bool onEdge = x < 2 || x > w - 3 || y < 2 || y > h - 3;
+                    bool ragged = (x == 2 || x == w - 3 || y == 2 || y == h - 3) && ((x + y) % 3 == 0);
+                    if (onEdge || ragged)
                         c = edge;
-                    if (y > 8 && y < 34 && x > 6 && x < 26 && (y % 5 == 0) && x % 2 == 0)
+
+                    // Faint handwritten ink lines (not a neon glyph).
+                    if (y > 16 && y < h - 8 && x > 7 && x < w - 10 && (y % 6 == 0) && (x % 2 == 0))
                         c = ink;
+
+                    int dx = x - sealCx;
+                    int dy = y - sealCy;
+                    int d2 = dx * dx + dy * dy;
+                    if (d2 <= sealR * sealR)
+                        c = (d2 <= 1) ? waxHighlight : wax;
+
                     sharedTex.SetPixel(x, y, c);
                 }
             }
             sharedTex.Apply(false, true);
 
-            Shader shader = Shader.Find("Unlit/Transparent") ?? Shader.Find("Sprites/Default");
-            sharedMat = new Material(shader);
+            // Lit Daggerfall material — responds to room lighting; never Unlit/Transparent glow.
+            try
+            {
+                sharedMat = MaterialReader.CreateDefaultMaterial();
+            }
+            catch
+            {
+                sharedMat = null;
+            }
+            if (sharedMat == null)
+            {
+                Shader shader = Shader.Find(MaterialReader._DaggerfallDefaultShaderName)
+                    ?? Shader.Find("Diffuse")
+                    ?? Shader.Find("Sprites/Default");
+                sharedMat = new Material(shader);
+            }
             sharedMat.mainTexture = sharedTex;
+            if (sharedMat.HasProperty("_MainTex"))
+                sharedMat.SetTexture("_MainTex", sharedTex);
+            if (sharedMat.HasProperty("_Color"))
+                sharedMat.SetColor("_Color", Color.white);
             sharedMat.color = Color.white;
         }
     }
