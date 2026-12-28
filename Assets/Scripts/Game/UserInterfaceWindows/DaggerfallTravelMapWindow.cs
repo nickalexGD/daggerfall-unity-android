@@ -181,6 +181,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Touch Focus on Me chrome (hidden while controller mode is active)
         Button focusOnMeButton;
         TextLabel focusHint;
+
+        // Modern bottom legend/filter chips (swatch + TextLabel — replaces microscopic TRAV01I0 textures).
+        Panel townsFilterSwatch;
+        Panel homesFilterSwatch;
+        Panel templesFilterSwatch;
+        Panel dungeonsFilterSwatch;
+        static readonly Color FilterChipBg = new Color(0.10f, 0.10f, 0.12f, 0.92f);
+        static readonly Color FilterChipBgOff = new Color(0.06f, 0.06f, 0.07f, 0.78f);
+        static readonly Color FilterChipBorder = new Color(0.55f, 0.52f, 0.42f, 0.75f);
+        static readonly Color FilterChipBorderOff = new Color(0.30f, 0.28f, 0.24f, 0.55f);
+        static readonly Color FilterLabelOn = new Color(0.96f, 0.94f, 0.88f, 1f);
+        static readonly Color FilterLabelOff = new Color(0.55f, 0.53f, 0.48f, 0.85f);
+        // Match travel-map location-dot palette (towns/homes/temples/dungeons).
+        static readonly Color SwatchTowns = new Color(0.89f, 0.71f, 0.56f, 1f);
+        static readonly Color SwatchHomes = new Color(0.74f, 0.54f, 0.54f, 1f);
+        static readonly Color SwatchTemples = new Color(0.69f, 0.80f, 1f, 1f);
+        static readonly Color SwatchDungeons = new Color(0.84f, 0.47f, 0.15f, 1f);
+        const float FilterChipTextScale = 0.92f;
+        const float FilterActionTextScale = 0.92f;
         // Precision gamepad reticle: compact open-center ticks (ivory idle / gold when snapped).
         Panel gamepadReticle;
         Panel reticleArmN;
@@ -811,60 +830,62 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Initial button setup
         void SetupButtons()
         {
-            // Exit button
-            exitButton = DaggerfallUI.AddButton(new Rect(278, 175, 39, 22), NativePanel);
+            // Modern single-row bottom bar in native 320x200:
+            // [Towns][Homes][Temples][Dungeons]  [arrows]  [Find][Close]
+            const float barY = 176f;
+            const float barH = 22f;
+            const float gap = 2f;
+            const float actionW = 38f;
+            const float arrowW = 18f;
+            const float leftPad = 2f;
+            const float rightPad = 2f;
+
+            float closeX = 320f - rightPad - actionW;
+            float findX = closeX - gap - actionW;
+            float arrowsRight = findX - gap;
+            float arrowsLeft = arrowsRight - arrowW - gap - arrowW;
+            float chipsRight = arrowsLeft - gap;
+            float chipsWidth = Mathf.Max(80f, chipsRight - leftPad);
+            float chipW = (chipsWidth - gap * 3f) / 4f;
+            float chipH = barH;
+
+            // Close (replaces classic EXIT texture) — touch mode only; B closes on controller.
+            exitButton = DaggerfallUI.AddButton(new Rect(closeX, barY, actionW, barH), NativePanel);
+            StyleTravelActionButton(exitButton, "Close", new Color(0.28f, 0.12f, 0.10f, 0.94f));
             exitButton.OnMouseClick += ExitButtonClickHandler;
 
-            // Find button
-            findButton = DaggerfallUI.AddButton(new Rect(3, 175, findButtonRect.width, findButtonRect.height), NativePanel);
-            findButton.BackgroundTexture = findButtonTexture;
+            // Find — enabled once a region is open; touch mode only (Y finds on controller).
+            findButton = DaggerfallUI.AddButton(new Rect(findX, barY, actionW, barH), NativePanel);
+            StyleTravelActionButton(findButton, "Find", new Color(0.10f, 0.16f, 0.28f, 0.94f));
             findButton.OnMouseClick += FindlocationButtonClickHandler;
             findButton.Enabled = false;
 
-            // I'm At button
-            atButton = DaggerfallUI.AddButton(new Rect(3, 186, atButtonRect.width, atButtonRect.height), NativePanel);
-            atButton.BackgroundTexture = atButtonTexture;
+            // Classic "I'm At" is superseded by Focus on Me — keep a hidden hook for shortcuts.
+            atButton = DaggerfallUI.AddButton(new Rect(0, 0, 1, 1), NativePanel);
             atButton.OnMouseClick += AtButtonClickHandler;
+            atButton.Enabled = false;
 
-            // Dungeons filter button
-            dungeonsFilterButton.Position = new Vector2(50, 175);
-            dungeonsFilterButton.Size = new Vector2(dungeonsFilterButtonSrcRect.width, dungeonsFilterButtonSrcRect.height);
-            dungeonsFilterButton.Name = "dungeonsFilterButton";
-            dungeonsFilterButton.OnMouseClick += FilterButtonClickHandler;
-            NativePanel.Components.Add(dungeonsFilterButton);
+            // Legend/filter chips — swatch on left, TextLabel explicitly to the right (zero overlap).
+            townsFilterSwatch = CreateFilterChip(townsFilterButton, "townsFilterButton", "Towns",
+                leftPad, barY, chipW, chipH, SwatchTowns);
+            homesFilterSwatch = CreateFilterChip(homesFilterButton, "homesFilterButton", "Homes",
+                leftPad + (chipW + gap), barY, chipW, chipH, SwatchHomes);
+            templesFilterSwatch = CreateFilterChip(templesFilterButton, "templesFilterButton", "Temples",
+                leftPad + 2f * (chipW + gap), barY, chipW, chipH, SwatchTemples);
+            dungeonsFilterSwatch = CreateFilterChip(dungeonsFilterButton, "dungeonsFilterButton", "Dungeons",
+                leftPad + 3f * (chipW + gap), barY, chipW, chipH, SwatchDungeons);
 
-            // Temples filter button
-            templesFilterButton.Position = new Vector2(50, 186);
-            templesFilterButton.Size = new Vector2(templesFilterButtonSrcRect.width, templesFilterButtonSrcRect.height);
-            templesFilterButton.Name = "templesFilterButton";
-            templesFilterButton.OnMouseClick += FilterButtonClickHandler;
-            NativePanel.Components.Add(templesFilterButton);
-
-            // Homes filter button
-            homesFilterButton.Position = new Vector2(149, 175);
-            homesFilterButton.Size = new Vector2(homesFilterButtonSrcRect.width, homesFilterButtonSrcRect.height);
-            homesFilterButton.Name = "homesFilterButton";
-            homesFilterButton.OnMouseClick += FilterButtonClickHandler;
-            NativePanel.Components.Add(homesFilterButton);
-
-            // Towns filter button
-            townsFilterButton.Position = new Vector2(149, 186);
-            townsFilterButton.Size = new Vector2(townsFilterButtonSrcRect.width, townsFilterButtonSrcRect.height);
-            townsFilterButton.Name = "townsFilterButton";
-            townsFilterButton.OnMouseClick += FilterButtonClickHandler;
-            NativePanel.Components.Add(townsFilterButton);
-
-            // Horizontal arrow button
-            horizontalArrowButton.Position = new Vector2(231, 176);
-            horizontalArrowButton.Size = new Vector2(22, 20);
+            // Horizontal arrow button (multi-map regions)
+            horizontalArrowButton.Position = new Vector2(arrowsLeft, barY + 1f);
+            horizontalArrowButton.Size = new Vector2(arrowW, barH - 2f);
             horizontalArrowButton.Enabled = false;
             NativePanel.Components.Add(horizontalArrowButton);
             horizontalArrowButton.Name = "horizontalArrowButton";
             horizontalArrowButton.OnMouseClick += ArrowButtonClickHandler;
 
             // Vertical arrow button
-            verticalArrowButton.Position = new Vector2(254, 176);
-            verticalArrowButton.Size = new Vector2(22, 20);
+            verticalArrowButton.Position = new Vector2(arrowsLeft + arrowW + gap, barY + 1f);
+            verticalArrowButton.Size = new Vector2(arrowW, barH - 2f);
             verticalArrowButton.Enabled = false;
             NativePanel.Components.Add(verticalArrowButton);
             verticalArrowButton.Name = "verticalArrowButton";
@@ -872,7 +893,90 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Store toggle closed binding for this window
             toggleClosedBinding = InputManager.Instance.GetBinding(InputManager.Actions.TravelMap);
+        }
 
+        static void StyleTravelActionButton(Button button, string text, Color bg)
+        {
+            if (button == null)
+                return;
+            button.BackgroundTexture = null;
+            button.BackgroundColor = bg;
+            button.Outline.Enabled = true;
+            button.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.9f);
+            button.Label.Text = text;
+            button.Label.TextColor = FilterLabelOn;
+            button.Label.ShadowColor = Color.clear;
+            button.Label.ShadowPosition = Vector2.zero;
+            button.Label.TextScale = FilterActionTextScale;
+            button.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            button.Label.VerticalAlignment = VerticalAlignment.Middle;
+            button.Label.Position = Vector2.zero;
+        }
+
+        /// <summary>
+        /// Builds one bottom-bar filter chip: colored swatch on the left, label to its right.
+        /// Uses HorizontalAlignment.None + explicit Position so DFU TextLabel never snaps onto the swatch.
+        /// </summary>
+        Panel CreateFilterChip(Button button, string name, string label, float x, float y, float w, float h, Color swatchColor)
+        {
+            button.Position = new Vector2(x, y);
+            button.Size = new Vector2(w, h);
+            button.Name = name;
+            button.BackgroundTexture = null;
+            button.BackgroundColor = FilterChipBg;
+            button.Outline.Enabled = true;
+            button.Outline.Color = FilterChipBorder;
+            button.OnMouseClick += FilterButtonClickHandler;
+            NativePanel.Components.Add(button);
+
+            const float swatchSize = 8f;
+            const float swatchLeft = 4f;
+            const float gapAfterSwatch = 3f;
+            float swatchY = (h - swatchSize) * 0.5f;
+            Panel swatch = new Panel
+            {
+                Position = new Vector2(swatchLeft, swatchY),
+                Size = new Vector2(swatchSize, swatchSize),
+                BackgroundColor = swatchColor
+            };
+            button.Components.Add(swatch);
+
+            // Explicit label to the right of the swatch — never center/left-snap onto x=0.
+            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
+            button.Label.Text = label;
+            button.Label.TextColor = FilterLabelOn;
+            button.Label.ShadowColor = Color.clear;
+            button.Label.ShadowPosition = Vector2.zero;
+            button.Label.TextScale = FilterChipTextScale;
+            button.Label.HorizontalAlignment = HorizontalAlignment.None;
+            button.Label.VerticalAlignment = VerticalAlignment.None;
+            button.Label.Position = new Vector2(labelX, (h - 8f * FilterChipTextScale) * 0.5f);
+            return swatch;
+        }
+
+        void ApplyFilterChipVisual(Button button, Panel swatch, Color swatchColor, bool filteredOut)
+        {
+            if (button == null)
+                return;
+            button.BackgroundTexture = null;
+            button.BackgroundColor = filteredOut ? FilterChipBgOff : FilterChipBg;
+            button.Outline.Color = filteredOut ? FilterChipBorderOff : FilterChipBorder;
+            button.Label.TextColor = filteredOut ? FilterLabelOff : FilterLabelOn;
+            button.Label.TextScale = FilterChipTextScale;
+            // Keep label pinned to the right of the swatch every refresh (DFU can reset alignment).
+            button.Label.HorizontalAlignment = HorizontalAlignment.None;
+            button.Label.VerticalAlignment = VerticalAlignment.None;
+            const float swatchSize = 8f;
+            const float swatchLeft = 4f;
+            const float gapAfterSwatch = 3f;
+            float labelX = swatchLeft + swatchSize + gapAfterSwatch;
+            button.Label.Position = new Vector2(labelX, (button.Size.y - 8f * FilterChipTextScale) * 0.5f);
+            if (swatch != null)
+            {
+                swatch.BackgroundColor = filteredOut
+                    ? new Color(swatchColor.r, swatchColor.g, swatchColor.b, 0.35f)
+                    : swatchColor;
+            }
         }
 
         protected virtual void SetupArrowButtons()
@@ -1555,6 +1659,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusOnMeButton.Enabled = !controller;
             if (focusHint != null)
                 focusHint.Enabled = !controller;
+
+            // Find / Close are touch affordances; controller uses Y Find + B Back.
+            if (exitButton != null)
+                exitButton.Enabled = !controller;
+            if (findButton != null)
+            {
+                bool wantFind = !controller && RegionSelected;
+                if (findButton.Enabled != wantFind)
+                    findButton.Enabled = wantFind;
+            }
         }
 
         void EnsureGamepadCursorInitialized(bool forceCenter = false)
@@ -2385,23 +2499,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            if (filterDungeons)
-                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonDisabled;
-            else
-                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonEnabled;
-            if (filterTemples)
-                templesFilterButton.BackgroundTexture = templesFilterButtonDisabled;
-            else
-                templesFilterButton.BackgroundTexture = templesFilterButtonEnabled;
-            if (filterHomes)
-                homesFilterButton.BackgroundTexture = homesFilterButtonDisabled;
-            else
-                homesFilterButton.BackgroundTexture = homesFilterButtonEnabled;
-            if (filterTowns)
-                townsFilterButton.BackgroundTexture = townsFilterButtonDisabled;
-            else
-                townsFilterButton.BackgroundTexture = townsFilterButtonEnabled;
-
+            UpdateSearchButtons();
             UpdateMapLocationDotsTexture();
         }
 
@@ -2425,7 +2523,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 for (int i = 0; i < outlineDisplacements.Length; i++)
                     regionLocationDotsOutlinesOverlayPanel[i].Enabled = true;
             regionLocationDotsOverlayPanel.Enabled = true;
-            findButton.Enabled = true;
+            // Find visibility is owned by ApplyFocusOnMeChromeVisibility (touch + region).
             findingLocation = false;
             currentDFRegion = DaggerfallUnity.ContentReader.MapFileReader.GetRegion(region);
             currentDFRegionIndex = region;
@@ -2455,7 +2553,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             regionLocationDotsOverlayPanel.Enabled = false;
             horizontalArrowButton.Enabled = false;
             verticalArrowButton.Enabled = false;
-            findButton.Enabled = false;
+            if (findButton != null)
+                findButton.Enabled = false;
             zoom = false;
             zoomedAimOffset = Vector2.zero;
             if (reticleHoverLabel != null)
@@ -2766,29 +2865,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Updates search button toggle state based on current flags
         protected virtual void UpdateSearchButtons()
         {
-            // Dungeons
-            if (!filterDungeons)
-                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonEnabled;
-            else
-                dungeonsFilterButton.BackgroundTexture = dungeonFilterButtonDisabled;
-
-            // Temples
-            if (!filterTemples)
-                templesFilterButton.BackgroundTexture = templesFilterButtonEnabled;
-            else
-                templesFilterButton.BackgroundTexture = templesFilterButtonDisabled;
-
-            // Homes
-            if (!filterHomes)
-                homesFilterButton.BackgroundTexture = homesFilterButtonEnabled;
-            else
-                homesFilterButton.BackgroundTexture = homesFilterButtonDisabled;
-
-            // Towns
-            if (!filterTowns)
-                townsFilterButton.BackgroundTexture = townsFilterButtonEnabled;
-            else
-                townsFilterButton.BackgroundTexture = townsFilterButtonDisabled;
+            // filterX == true means that location type is hidden (classic "disabled" texture).
+            ApplyFilterChipVisual(townsFilterButton, townsFilterSwatch, SwatchTowns, filterTowns);
+            ApplyFilterChipVisual(homesFilterButton, homesFilterSwatch, SwatchHomes, filterHomes);
+            ApplyFilterChipVisual(templesFilterButton, templesFilterSwatch, SwatchTemples, filterTemples);
+            ApplyFilterChipVisual(dungeonsFilterButton, dungeonsFilterSwatch, SwatchDungeons, filterDungeons);
         }
 
         public TravelMapSaveData GetTravelMapSaveData()
