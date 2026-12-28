@@ -371,6 +371,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public ItemListScroller ModernLocalScroller { get { return localItemListScroller; } }
         public ItemListScroller ModernRemoteScroller { get { return remoteItemListScroller; } }
         public Panel ModernNativePanel { get { return NativePanel; } }
+        /// <summary>Vanilla item info strip -- InventoryGamepadNav may hide this when its letterbox readout is active.</summary>
+        public Panel ModernItemInfoPanel { get { return itemInfoPanel; } }
         public bool ModernHasRemoteItems { get { return remoteItems != null && remoteItems.Count >= 0 && remoteItemListScroller != null; } }
         public TabPages ModernSelectedTabPage { get { return selectedTabPage; } }
         public Button ModernWeaponsAndArmorButton { get { return weaponsAndArmorButton; } }
@@ -582,13 +584,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected void SetupItemInfoPanel()
         {
+            // Android Fold 8: arm's-length readable item info (>= 0.75). InventoryGamepadNav
+            // also owns a full-width letterbox / folded dock strip; this panel remains as a
+            // touch fallback when that chrome is hidden.
+            bool androidReadable = Application.isMobilePlatform
+                || Application.platform == RuntimePlatform.Android;
+            float infoScale = androidReadable ? 0.75f : 0.43f;
+            int infoWidth = androidReadable ? 48 : 37;
+            if (androidReadable && itemInfoPanel != null)
+            {
+                // Slightly taller dock just above Exit so it does not cover the item grids.
+                itemInfoPanel.Position = new Vector2(223, 138);
+                itemInfoPanel.Size = new Vector2(48, 38);
+            }
+
             itemInfoPanelLabel = new MultiFormatTextLabel
             {
                 Position = new Vector2(2, 0),
                 VerticalAlignment = VerticalAlignment.Middle,
                 MinTextureDimTextLabel = 16, // important to prevent scaling issues for single text lines
-                TextScale = 0.43f,
-                MaxTextWidth = 37,
+                TextScale = infoScale,
+                MaxTextWidth = infoWidth,
                 WrapText = true,
                 WrapWords = true,
                 ExtraLeading = 3, // spacing between info panel elements

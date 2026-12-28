@@ -53,6 +53,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Button researchBestiaryButton;
         protected TextLabel researchBestiaryLabel;
 
+        // Android modern service card (replaces tiny classic GILD 7px rows).
+        protected Panel androidServiceCard;
+        protected Panel androidBottomBar;
+        protected TextLabel androidBottomPrompt;
+        protected readonly List<Button> androidServiceRows = new List<Button>();
+        protected readonly List<System.Action> androidServiceActions = new List<System.Action>();
+        protected int androidFocusIndex;
+        protected float androidNextStick;
+        protected bool androidModernBuilt;
+
         #endregion
 
         #region Fields
@@ -78,6 +88,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool isServiceWindowDeferred = false;
 
         protected List<QuestData> questPool;
+
+        static bool IsAndroidReadableUi
+        {
+            get
+            {
+                return Application.isMobilePlatform
+                    || Application.platform == RuntimePlatform.Android;
+            }
+        }
+
+        static bool IsControllerUiActive()
+        {
+            return GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+        }
 
         #endregion
 
@@ -158,6 +183,210 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(mainPanel);
             BuildRankProgressStrip();
             BuildResearchBestiaryButton();
+            if (IsAndroidReadableUi)
+                BuildAndroidServiceCard(member);
+        }
+
+        void BuildAndroidServiceCard(bool member)
+        {
+            if (androidModernBuilt)
+                return;
+
+            // Cover the tiny classic GILD panel with an arm's-length service card.
+            if (mainPanel != null)
+                mainPanel.Enabled = false;
+
+            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            float width = unfolded ? 310f : 300f;
+            float height = unfolded ? 175f : 168f;
+            float barH = 16f;
+            float rowH = 18f;
+            float rowGap = 3f;
+
+            androidServiceCard = new Panel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Size = new Vector2(width, height),
+                BackgroundColor = new Color(0.04f, 0.05f, 0.09f, 0.96f)
+            };
+            androidServiceCard.Outline.Enabled = true;
+            androidServiceCard.Outline.Color = new Color(0.9f, 0.75f, 0.3f, 0.85f);
+            NativePanel.Components.Add(androidServiceCard);
+
+            TextLabel title = DaggerfallUI.AddTextLabel(
+                DaggerfallUI.DefaultFont,
+                new Vector2(8, 4),
+                "Guild Services",
+                androidServiceCard);
+            title.TextColor = new Color(0.98f, 0.9f, 0.55f);
+            title.ShadowColor = Color.clear;
+            title.TextScale = 0.88f;
+
+            // Re-parent rank strip into the card header when present.
+            float y = 18f;
+            if (rankProgressStrip != null)
+            {
+                NativePanel.Components.Remove(rankProgressStrip);
+                rankProgressStrip.HorizontalAlignment = HorizontalAlignment.None;
+                rankProgressStrip.Position = new Vector2(8, y);
+                rankProgressStrip.Size = new Vector2(width - 16f, 20f);
+                androidServiceCard.Components.Add(rankProgressStrip);
+                if (rankProgressLabel != null)
+                {
+                    rankProgressLabel.TextScale = 0.76f;
+                    rankProgressLabel.MaxWidth = (int)(width - 24f);
+                    rankProgressLabel.Size = new Vector2(width - 24f, 16f);
+                }
+                y += 22f;
+            }
+
+            // Hide the classic floating research chip; it becomes a focusable row below.
+            if (researchBestiaryButton != null)
+                researchBestiaryButton.Enabled = false;
+
+            androidServiceRows.Clear();
+            androidServiceActions.Clear();
+            var labels = new List<string>();
+            var actions = new List<System.Action>();
+
+            if (!member && joinButton != null)
+            {
+                labels.Add("Join Guild");
+                actions.Add(() => JoinButton_OnMouseClick(joinButton, Vector2.zero));
+            }
+            labels.Add("Talk");
+            actions.Add(() => TalkButton_OnMouseClick(talkButton, Vector2.zero));
+            string serviceName = Services.GetServiceLabelText(service);
+            if (string.IsNullOrEmpty(serviceName))
+                serviceName = "Service";
+            labels.Add(serviceName);
+            actions.Add(() => ServiceButton_OnMouseClick(serviceButton, Vector2.zero));
+            if (researchBestiaryButton != null)
+            {
+                labels.Add(BestiaryScholarService.ResearchButtonLabel());
+                actions.Add(() => ResearchBestiaryButton_OnMouseClick(researchBestiaryButton, Vector2.zero));
+            }
+            labels.Add("Exit");
+            actions.Add(() => ExitButton_OnMouseClick(exitButton, Vector2.zero));
+
+            float listBottom = height - barH - 4f;
+            for (int i = 0; i < labels.Count; i++)
+            {
+                if (y + rowH > listBottom)
+                    break;
+                Button row = DaggerfallUI.AddButton(new Vector2(8, y), new Vector2(width - 16f, rowH), androidServiceCard);
+                row.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.92f);
+                row.Outline.Enabled = true;
+                row.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                row.Label.Text = labels[i];
+                row.Label.TextScale = 0.78f;
+                row.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
+                row.Label.ShadowColor = Color.clear;
+                row.Label.HorizontalAlignment = HorizontalAlignment.Center;
+                row.Label.VerticalAlignment = VerticalAlignment.Middle;
+                System.Action action = actions[i];
+                row.OnMouseClick += (s, p) =>
+                {
+                    action();
+                };
+                androidServiceRows.Add(row);
+                androidServiceActions.Add(action);
+                y += rowH + rowGap;
+            }
+
+            androidBottomBar = new Panel
+            {
+                Position = new Vector2(0, height - barH),
+                Size = new Vector2(width, barH),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 0.92f)
+            };
+            androidServiceCard.Components.Add(androidBottomBar);
+            androidBottomPrompt = DaggerfallUI.AddTextLabel(
+                DaggerfallUI.DefaultFont,
+                new Vector2(6, 3),
+                "A Select   B Close",
+                androidBottomBar);
+            androidBottomPrompt.TextColor = new Color(0.65f, 0.7f, 0.75f);
+            androidBottomPrompt.ShadowColor = Color.clear;
+            androidBottomPrompt.TextScale = 0.72f;
+            androidBottomPrompt.HorizontalAlignment = HorizontalAlignment.Center;
+
+            androidFocusIndex = 0;
+            androidModernBuilt = true;
+            RefreshAndroidServiceFocus();
+        }
+
+        void RefreshAndroidServiceFocus()
+        {
+            if (!androidModernBuilt)
+                return;
+            for (int i = 0; i < androidServiceRows.Count; i++)
+            {
+                bool on = i == androidFocusIndex;
+                androidServiceRows[i].Outline.Color = on
+                    ? new Color(1f, 0.82f, 0.28f, 0.95f)
+                    : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                androidServiceRows[i].BackgroundColor = on
+                    ? new Color(0.16f, 0.14f, 0.08f, 0.95f)
+                    : new Color(0.1f, 0.12f, 0.18f, 0.92f);
+            }
+            if (androidBottomPrompt != null)
+            {
+                androidBottomPrompt.Text = IsControllerUiActive()
+                    ? "A Select   B Close"
+                    : "Tap Select  -  Close";
+            }
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            if (!androidModernBuilt || androidServiceRows.Count == 0)
+                return;
+
+            if (mainPanel != null)
+                mainPanel.Enabled = false;
+
+            RefreshAndroidServiceFocus();
+
+            int dy = 0;
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadUp)) dy = -1;
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxDpadDown)) dy = 1;
+            else
+            {
+                Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+                if (Time.unscaledTime >= androidNextStick)
+                {
+                    if (stick.y >= 0.55f) { dy = -1; androidNextStick = Time.unscaledTime + 0.22f; }
+                    else if (stick.y <= -0.55f) { dy = 1; androidNextStick = Time.unscaledTime + 0.22f; }
+                }
+            }
+            if (dy != 0)
+            {
+                androidFocusIndex = (androidFocusIndex + dy + androidServiceRows.Count) % androidServiceRows.Count;
+                RefreshAndroidServiceFocus();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+
+            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA)
+                || Input.GetKeyDown(KeyCode.Return))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                if (androidFocusIndex >= 0 && androidFocusIndex < androidServiceActions.Count
+                    && androidServiceActions[androidFocusIndex] != null)
+                {
+                    androidServiceActions[androidFocusIndex]();
+                }
+            }
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
+                     || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))
+            {
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
+                if (InputManager.Instance != null)
+                    InputManager.Instance.ConsumeBackButton();
+                CloseWindow();
+            }
         }
 
         void BuildResearchBestiaryButton()
@@ -167,7 +396,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!BestiaryScholarService.IsScholarGuild(guildGroup))
                 return;
 
-            // Sit below SystemsQoL rank strip (y=8, h=22) with a clear 4px gap — never overlaps classic GILD panel (y=50).
+            // Sit below SystemsQoL rank strip (y=8, h=22) with a clear 4px gap -- never overlaps classic GILD panel (y=50).
             researchBestiaryButton = new Button
             {
                 Position = new Vector2(20, 34),
@@ -183,7 +412,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Position = new Vector2(4, 2),
                 Size = new Vector2(272, 10),
-                TextScale = 0.6f,
+                TextScale = 0.76f,
                 TextColor = new Color(0.98f, 0.9f, 0.55f, 1f),
                 ShadowColor = Color.clear,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -200,7 +429,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (researchBestiaryButton == null || researchBestiaryLabel == null)
                 return;
             researchBestiaryLabel.Text = BestiaryScholarService.ResearchButtonLabel();
-            researchBestiaryButton.Enabled = true;
+            // Android modern card lists Research as a focusable row -- keep the classic chip hidden.
+            researchBestiaryButton.Enabled = !androidModernBuilt;
         }
 
         protected virtual void ResearchBestiaryButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
@@ -228,7 +458,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Position = new Vector2(4, 3),
                 Size = new Vector2(272, 16),
-                TextScale = 0.6f,
+                TextScale = 0.76f,
                 TextColor = new Color(0.92f, 0.9f, 0.75f, 1f),
                 ShadowColor = Color.clear,
                 WrapText = true,

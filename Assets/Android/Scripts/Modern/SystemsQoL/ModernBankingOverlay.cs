@@ -22,11 +22,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         const int PocketGoldReserve = 100;
         const int LocMinimum = 100;
         const int LoanDueWarnDays = 10;
+        const float HeaderScale = 0.85f;
+        const float TabScale = 0.75f;
+        const float BodyScale = 0.78f;
+        const float ButtonScale = 0.72f;
+        const float PromptH = 16f;
+        const float ActionBtnH = 14f;
+        const float TabH = 14f;
+        const float ConvertH = 16f;
 
         enum BankTab { Deposit, Withdraw, Loans, Property }
         enum BankFocusRow { Convert, Tabs, Amount, Actions }
 
         Panel card;
+        Panel bodyViewport;
+        Panel promptBar;
         TextLabel titleLabel;
         TextLabel goldLabel;
         TextLabel balanceLabel;
@@ -36,6 +46,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel amountLabel;
         TextLabel promptLabel;
         Button convertLocBtn;
+        Button closeActionBtn;
         readonly List<Button> tabButtons = new List<Button>();
         readonly List<Button> amountButtons = new List<Button>();
         readonly List<Button> actionButtons = new List<Button>();
@@ -46,12 +57,43 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int focusCol;
         int amount = 100;
         bool modernBuilt;
+        float cardWidth;
+        float cardHeight;
+        float bodyScrollY;
+        float bodyContentH;
+        float bodyViewportH;
+        bool bodyDragging;
+        Vector2 bodyDragLast;
+        float convertY;
+        float tabY;
+        float bodyY;
+        float amountY;
+        float actionY;
 
         static readonly Color Amber = new Color(0.95f, 0.7f, 0.2f, 1f);
 
         public ModernBankingOverlay(IUserInterfaceManager uiManager, DaggerfallBaseWindow previous = null)
             : base(uiManager, previous)
         {
+        }
+
+        static bool IsControllerUiActive()
+        {
+            return GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+        }
+
+        static void ClipTo(BaseScreenComponent component, Panel viewport)
+        {
+            if (component == null || viewport == null)
+                return;
+            component.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            component.RestrictedRenderAreaCustomParent = viewport;
+        }
+
+        int ActionFocusMax()
+        {
+            return IsControllerUiActive() ? 1 : 2;
         }
 
         public override void OnPush()
@@ -61,6 +103,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             amount = 100;
             focusRow = BankFocusRow.Actions;
             focusCol = 0;
+            bodyScrollY = 0f;
             if (modernBuilt)
                 RefreshAll();
         }
@@ -80,25 +123,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.BackgroundTexture = null;
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 310f : 300f;
-            float height = unfolded ? 175f : 168f;
+            cardWidth = unfolded ? 310f : 300f;
+            cardHeight = unfolded ? 175f : 168f;
+            float width = cardWidth;
+            float height = cardHeight;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), "Banking", ModernMenuStyle.GoldSoft, 0.85f);
+            titleLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), "Banking", ModernMenuStyle.GoldSoft, HeaderScale);
+            titleLabel.Size = new Vector2(width - 16, 12);
 
-            // Top summary bar
-            goldLabel = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            balanceLabel = ModernMenuStyle.Label(card, new Vector2(8, 26), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            loanLabel = ModernMenuStyle.Label(card, new Vector2(8, 36), string.Empty, ModernMenuStyle.BodyText, 0.6f);
-            loanDueLabel = ModernMenuStyle.Label(card, new Vector2(160, 36), string.Empty, ModernMenuStyle.MutedText, 0.6f);
+            goldLabel = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+            goldLabel.WrapText = true;
+            goldLabel.WrapWords = true;
+            goldLabel.MaxWidth = (int)(width - 16);
+            balanceLabel = ModernMenuStyle.Label(card, new Vector2(8, 27), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+            balanceLabel.WrapText = true;
+            balanceLabel.WrapWords = true;
+            balanceLabel.MaxWidth = (int)(width - 16);
+            loanLabel = ModernMenuStyle.Label(card, new Vector2(8, 38), string.Empty, ModernMenuStyle.BodyText, BodyScale);
+            loanDueLabel = ModernMenuStyle.Label(card, new Vector2(160, 38), string.Empty, ModernMenuStyle.MutedText, BodyScale);
 
             convertLocBtn = ModernMenuStyle.MakeButton(
                 card,
-                new Rect(8, 48, width - 16, 14),
+                new Rect(8, 50, width - 16, ConvertH),
                 "Y  Convert Heavy Gold to Letter of Credit",
                 new Color(0.22f, 0.18f, 0.08f, 0.95f));
+            convertLocBtn.Label.TextScale = ButtonScale;
+            convertLocBtn.Label.WrapText = true;
+            convertLocBtn.Label.WrapWords = true;
+            convertLocBtn.Label.MaxWidth = (int)(width - 22);
             convertLocBtn.OnMouseClick += (s, p) => ConvertHeavyGoldToLoc();
 
             string[] tabNames = { "Deposit", "Withdraw", "Loans", "Property" };
@@ -111,48 +166,198 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float x = tabPad + i * (tabW + tabGap);
                 Button tb = ModernMenuStyle.MakeButton(
                     card,
-                    new Rect(x, 64, tabW, 12),
+                    new Rect(x, 67, tabW, TabH),
                     tabNames[i],
                     new Color(0.12f, 0.14f, 0.18f, 0.95f));
-                tb.Label.TextScale = 0.55f;
+                tb.Label.TextScale = TabScale;
                 BankTab captured = (BankTab)i;
                 tb.OnMouseClick += (s, p) => SelectTab(captured);
                 tabButtons.Add(tb);
             }
-            bodyLabel = ModernMenuStyle.Label(card, new Vector2(8, 78), string.Empty, ModernMenuStyle.BodyText, 0.6f);
+
+            bodyViewport = new Panel
+            {
+                Position = new Vector2(8, 83),
+                Size = new Vector2(width - 16, 32),
+                BackgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.45f)
+            };
+            card.Components.Add(bodyViewport);
+
+            bodyLabel = ModernMenuStyle.Label(bodyViewport, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, BodyScale);
             bodyLabel.WrapText = true;
             bodyLabel.WrapWords = true;
-            bodyLabel.MaxWidth = (int)(width - 16);
+            bodyLabel.MaxWidth = (int)(width - 20);
+            ClipTo(bodyLabel, bodyViewport);
 
-            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 108), string.Empty, ModernMenuStyle.GoldSoft, 0.88f);
+            amountLabel = ModernMenuStyle.Label(card, new Vector2(8, 118), string.Empty, ModernMenuStyle.GoldSoft, 0.88f);
 
             amountButtons.Clear();
-            float adjY = 106f;
-            float adjW = 32f;
-            float adjH = 12f;
+            float adjW = 38f;
+            float adjH = 13f;
             float adjStart = width - 8f - adjW * 4f - 6f;
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart, adjY, adjW, adjH), "-1000", -1000));
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + adjW + 2f, adjY, adjW, adjH), "-100", -100));
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 2f, adjY, adjW, adjH), "+100", 100));
-            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 3f, adjY, adjW, adjH), "+1000", 1000));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart, 117f, adjW, adjH), "-1000", -1000));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + adjW + 2f, 117f, adjW, adjH), "-100", -100));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 2f, 117f, adjW, adjH), "+100", 100));
+            amountButtons.Add(MakeAmountAdjust(card, new Rect(adjStart + (adjW + 2f) * 3f, 117f, adjW, adjH), "+1000", 1000));
 
-            float btnY = height - 42;
-            float btnW = (width - 24) / 3f;
             actionButtons.Clear();
-            actionButtons.Add(MakeAction(card, new Rect(8, btnY, btnW - 2, 14), "Primary", () => DoPrimaryAction()));
-            actionButtons.Add(MakeAction(card, new Rect(10 + btnW, btnY, btnW - 2, 14), "Secondary", () => DoSecondaryAction()));
-            actionButtons.Add(MakeAction(card, new Rect(12 + btnW * 2, btnY, btnW - 2, 14), "X Close", () => CloseModern()));
+            actionButtons.Add(MakeAction(card, new Rect(8, 134, 90, ActionBtnH), "Primary", () => DoPrimaryAction()));
+            actionButtons.Add(MakeAction(card, new Rect(102, 134, 90, ActionBtnH), "Secondary", () => DoSecondaryAction()));
+            closeActionBtn = MakeAction(card, new Rect(196, 134, 90, ActionBtnH), "X Close", () => CloseModern());
+            actionButtons.Add(closeActionBtn);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            promptBar = new Panel
+            {
+                Position = new Vector2(0, height - PromptH),
+                Size = new Vector2(width, PromptH),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 1f)
+            };
+            card.Components.Add(promptBar);
+            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(6, 3), string.Empty, ModernMenuStyle.MutedText, ButtonScale);
+            promptLabel.MaxWidth = (int)(width - 12);
 
             modernBuilt = true;
             regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            LayoutChrome();
             RefreshAll();
+        }
+
+        void LayoutChrome()
+        {
+            if (!modernBuilt && card == null)
+                return;
+
+            float width = cardWidth;
+            float height = cardHeight;
+
+            titleLabel.Position = new Vector2(8, 3);
+            titleLabel.TextScale = HeaderScale;
+
+            float y = 16f;
+            goldLabel.Position = new Vector2(8, y);
+            goldLabel.TextScale = BodyScale;
+            goldLabel.MaxWidth = (int)(width - 16);
+            goldLabel.WrapText = true;
+            goldLabel.WrapWords = true;
+            goldLabel.RefreshLayout();
+            float goldH = Mathf.Max(10f, goldLabel.TextHeight);
+            goldLabel.Size = new Vector2(width - 16f, goldH);
+            y += goldH + 1f;
+
+            balanceLabel.Position = new Vector2(8, y);
+            balanceLabel.TextScale = BodyScale;
+            balanceLabel.MaxWidth = (int)(width - 16);
+            balanceLabel.WrapText = true;
+            balanceLabel.WrapWords = true;
+            balanceLabel.RefreshLayout();
+            float balH = Mathf.Max(10f, balanceLabel.TextHeight);
+            balanceLabel.Size = new Vector2(width - 16f, balH);
+            y += balH + 1f;
+
+            loanLabel.Position = new Vector2(8, y);
+            loanLabel.TextScale = BodyScale;
+            loanLabel.RefreshLayout();
+            float loanH = Mathf.Max(10f, loanLabel.TextHeight);
+            loanLabel.Size = new Vector2(Mathf.Max(40f, loanLabel.TextWidth + 4f), loanH);
+            loanDueLabel.TextScale = BodyScale;
+            loanDueLabel.RefreshLayout();
+            float dueX = 8f + loanLabel.Size.x + 8f;
+            loanDueLabel.Position = new Vector2(dueX, y);
+            loanDueLabel.Size = new Vector2(Mathf.Max(20f, width - dueX - 8f), loanH);
+            y += loanH + 2f;
+
+            convertY = y;
+            convertLocBtn.Position = new Vector2(8, convertY);
+            convertLocBtn.Label.TextScale = ButtonScale;
+            convertLocBtn.Label.WrapText = true;
+            convertLocBtn.Label.WrapWords = true;
+            convertLocBtn.Label.MaxWidth = (int)(width - 22);
+            convertLocBtn.Label.RefreshLayout();
+            float convertH = Mathf.Max(ConvertH, convertLocBtn.Label.TextHeight + 4f);
+            convertLocBtn.Size = new Vector2(width - 16f, convertH);
+            y += convertH + 2f;
+
+            tabY = y;
+            float tabPad = 8f;
+            float tabGap = 2f;
+            float tabW = (width - tabPad * 2f - tabGap * 3f) / 4f;
+            for (int i = 0; i < tabButtons.Count; i++)
+            {
+                Button tb = tabButtons[i];
+                if (tb == null)
+                    continue;
+                tb.Position = new Vector2(tabPad + i * (tabW + tabGap), tabY);
+                tb.Size = new Vector2(tabW, TabH);
+                tb.Label.TextScale = TabScale;
+            }
+            y += TabH + 2f;
+
+            actionY = height - PromptH - ActionBtnH - 2f;
+            amountY = actionY - 15f;
+            bodyY = y;
+            bodyViewportH = Mathf.Max(22f, amountY - bodyY - 2f);
+
+            bodyViewport.Position = new Vector2(8, bodyY);
+            bodyViewport.Size = new Vector2(width - 16f, bodyViewportH);
+            if (bodyLabel != null)
+            {
+                bodyLabel.TextScale = BodyScale;
+                bodyLabel.MaxWidth = (int)(width - 20);
+                bodyLabel.WrapText = true;
+                bodyLabel.WrapWords = true;
+                ClipTo(bodyLabel, bodyViewport);
+            }
+
+            amountLabel.Position = new Vector2(8, amountY + 1f);
+            amountLabel.MaxWidth = (int)Mathf.Max(40f, width - 8f - 38f * 4f - 6f - 16f);
+            float adjW = 38f;
+            float adjH = 13f;
+            float adjStart = width - 8f - adjW * 4f - 6f;
+            for (int i = 0; i < amountButtons.Count; i++)
+            {
+                Button btn = amountButtons[i];
+                if (btn == null)
+                    continue;
+                btn.Position = new Vector2(adjStart + (adjW + 2f) * i, amountY);
+                btn.Size = new Vector2(adjW, adjH);
+                btn.Label.TextScale = ButtonScale;
+            }
+
+            bool showClose = !IsControllerUiActive();
+            int actionCount = showClose ? 3 : 2;
+            float btnGap = 4f;
+            float btnW = (width - 16f - btnGap * (actionCount - 1)) / actionCount;
+            int slot = 0;
+            for (int i = 0; i < actionButtons.Count; i++)
+            {
+                Button btn = actionButtons[i];
+                if (btn == null)
+                    continue;
+                bool isClose = btn == closeActionBtn;
+                if (isClose && !showClose)
+                {
+                    btn.Enabled = false;
+                    continue;
+                }
+                btn.Enabled = true;
+                btn.Position = new Vector2(8f + slot * (btnW + btnGap), actionY);
+                btn.Size = new Vector2(btnW, ActionBtnH);
+                btn.Label.TextScale = ButtonScale;
+                slot++;
+            }
+
+            promptBar.Position = new Vector2(0, height - PromptH);
+            promptBar.Size = new Vector2(width, PromptH);
+            promptLabel.TextScale = ButtonScale;
+            promptLabel.MaxWidth = (int)(width - 12);
+
+            ApplyBodyScroll();
         }
 
         static Button MakeAction(Panel parent, Rect rect, string text, System.Action onClick)
         {
             Button btn = ModernMenuStyle.MakeButton(parent, rect, text, new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            btn.Label.TextScale = ButtonScale;
             btn.OnMouseClick += (s, p) => onClick();
             return btn;
         }
@@ -160,7 +365,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Button MakeAmountAdjust(Panel parent, Rect rect, string text, int delta)
         {
             Button btn = ModernMenuStyle.MakeButton(parent, rect, text, new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            btn.Label.TextScale = 0.5f;
+            btn.Label.TextScale = ButtonScale;
             btn.OnMouseClick += (s, p) => AdjustAmount(delta);
             return btn;
         }
@@ -177,6 +382,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void SelectTab(BankTab next)
         {
             tab = next;
+            bodyScrollY = 0f;
             RefreshAll();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
@@ -197,6 +403,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Keep classic transaction popups working via base path when a message box is top.
             ParentPanel.Update();
             RefreshSummary();
+            LayoutChrome();
+            RefreshCloseVisibility();
+            UpdateBodyScrolling();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
@@ -269,6 +478,79 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        void RefreshCloseVisibility()
+        {
+            bool showClose = !IsControllerUiActive();
+            if (closeActionBtn != null)
+                closeActionBtn.Enabled = showClose;
+            if (!showClose && focusCol > 1)
+                focusCol = 1;
+        }
+
+        void ApplyBodyScroll()
+        {
+            if (bodyLabel == null || bodyViewport == null)
+                return;
+            bodyLabel.RefreshLayout();
+            bodyContentH = Mathf.Max(10f, bodyLabel.TextHeight + 2f);
+            bodyLabel.Size = new Vector2(bodyViewport.Size.x - 4f, bodyContentH);
+            float maxScroll = Mathf.Max(0f, bodyContentH - bodyViewportH);
+            bodyScrollY = Mathf.Clamp(bodyScrollY, 0f, maxScroll);
+            bodyLabel.Position = new Vector2(2f, 1f - bodyScrollY);
+        }
+
+        void ScrollBody(float delta)
+        {
+            float maxScroll = Mathf.Max(0f, bodyContentH - bodyViewportH);
+            if (maxScroll <= 0.5f)
+                return;
+            float next = Mathf.Clamp(bodyScrollY + delta, 0f, maxScroll);
+            if (Mathf.Abs(next - bodyScrollY) < 0.01f)
+                return;
+            bodyScrollY = next;
+            ApplyBodyScroll();
+        }
+
+        void UpdateBodyScrolling()
+        {
+            if (bodyViewport == null)
+                return;
+
+            float maxScroll = Mathf.Max(0f, bodyContentH - bodyViewportH);
+            bool canScroll = maxScroll > 0.5f;
+
+            Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
+            if (canScroll && Mathf.Abs(rightStick.y) > 0.25f)
+                ScrollBody(-rightStick.y * 48f * Time.unscaledDeltaTime);
+
+            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            if (canScroll && Mathf.Abs(wheel) > 0.01f)
+                ScrollBody(-wheel * 40f);
+
+            Vector2 mouse = new Vector2(Input.mousePosition.x, AScreen.height - Input.mousePosition.y);
+            if (Input.GetMouseButtonDown(0))
+            {
+                Rect screen = bodyViewport.Rectangle;
+                if (screen.Contains(mouse))
+                {
+                    bodyDragging = true;
+                    bodyDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButton(0) && bodyDragging)
+            {
+                float dy = mouse.y - bodyDragLast.y;
+                float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
+                if (canScroll)
+                    ScrollBody(-dy / nativeScale);
+                bodyDragLast = mouse;
+            }
+            else if (Input.GetMouseButtonUp(0))
+            {
+                bodyDragging = false;
+            }
+        }
+
         void MoveFocusRow(int dy)
         {
             int r = (int)focusRow + dy;
@@ -280,7 +562,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (focusRow == BankFocusRow.Tabs)
                 focusCol = (int)tab;
             else if (focusRow == BankFocusRow.Actions)
-                focusCol = Mathf.Clamp(focusCol, 0, 2);
+                focusCol = Mathf.Clamp(focusCol, 0, ActionFocusMax());
             ApplyFocus();
             RefreshPrompt();
         }
@@ -299,7 +581,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         AdjustAmount(dx * 100);
                     break;
                 case BankFocusRow.Actions:
-                    focusCol = Mathf.Clamp(focusCol + dx, 0, 2);
+                    focusCol = Mathf.Clamp(focusCol + dx, 0, ActionFocusMax());
                     ApplyFocus();
                     RefreshPrompt();
                     break;
@@ -321,7 +603,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         DoPrimaryAction();
                     else if (focusCol == 1)
                         DoSecondaryAction();
-                    else
+                    else if (!IsControllerUiActive())
                         CloseModern();
                     break;
                 default:
@@ -386,6 +668,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int next = ((int)tab + delta) % count;
             if (next < 0) next += count;
             tab = (BankTab)next;
+            bodyScrollY = 0f;
             RefreshAll();
         }
 
@@ -397,6 +680,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusRow = BankFocusRow.Actions;
             RefreshSummary();
             RefreshTabBody();
+            LayoutChrome();
             ApplyFocus();
             RefreshPrompt();
         }
@@ -478,6 +762,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     SetActionLabels("House", "Ship", "X Close");
                     break;
             }
+            ApplyBodyScroll();
         }
 
         void RefreshTabButtons()
@@ -591,7 +876,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            // Convert carried gold → weightless LOC (same construction path as bank Withdraw_LOC / trade overweight).
+            // Convert carried gold -> weightless LOC (same construction path as bank Withdraw_LOC / trade overweight).
             pe.GoldPieces -= excess;
             DaggerfallUnityItem loc = ItemBuilder.CreateItem(ItemGroups.MiscItems, (int)MiscItems.Letter_of_credit);
             loc.value = excess;
@@ -608,7 +893,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (DaggerfallBankManager.OwnsHouse)
             {
-                // Sell path — reuse classic sell offer popup.
+                // Sell path -- reuse classic sell offer popup.
                 BuildingDirectory buildingDirectory = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
                 if (buildingDirectory)
                 {

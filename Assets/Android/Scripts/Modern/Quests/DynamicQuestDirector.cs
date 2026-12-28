@@ -1258,6 +1258,18 @@ namespace DaggerfallWorkshop.Game
             ApplyChoice(arcId, choice);
         }
 
+        /// <summary>
+        /// Push the Quest Completed overlay after the caller has closed any choice UI.
+        /// Safe to call with null (no-op).
+        /// </summary>
+        public static void ShowQuestCompletedOverlay(ModernQuestCompletionSummary summary)
+        {
+            if (summary == null || DaggerfallUI.UIManager == null)
+                return;
+            DaggerfallUI.UIManager.PushWindow(
+                new ModernQuestCompletedWindow(DaggerfallUI.UIManager, summary));
+        }
+
         static bool IsNightNow()
         {
             return DaggerfallUnity.Instance != null
@@ -2032,8 +2044,8 @@ namespace DaggerfallWorkshop.Game
             ModernQuestChoice choice = FindInvestigationChoice(stage, def);
             if (string.IsNullOrEmpty(choice.Id))
                 return false;
-            ApplyChoice(arcId, choice);
-            ShowJournalUpdatedToast(def.Title);
+            ModernQuestCompletionSummary completion = ApplyChoice(arcId, choice);
+            NotifyBranchProgress(def.Title, completion);
             return true;
         }
 
@@ -2042,8 +2054,8 @@ namespace DaggerfallWorkshop.Game
             ModernQuestChoice choice = FindDungeonBranchChoice(stage, def);
             if (string.IsNullOrEmpty(choice.Id))
                 return false;
-            ApplyChoice(arcId, choice);
-            ShowJournalUpdatedToast(def.Title);
+            ModernQuestCompletionSummary completion = ApplyChoice(arcId, choice);
+            NotifyBranchProgress(def.Title, completion);
             return true;
         }
 
@@ -2058,9 +2070,25 @@ namespace DaggerfallWorkshop.Game
                 if (!string.Equals(next, stage.Choices[i].NextStage ?? string.Empty, System.StringComparison.Ordinal))
                     return false;
             }
-            ApplyChoice(arcId, stage.Choices[0]);
-            ShowJournalUpdatedToast(def.Title);
+            ModernQuestCompletionSummary completion = ApplyChoice(arcId, stage.Choices[0]);
+            NotifyBranchProgress(def.Title, completion);
             return true;
+        }
+
+        /// <summary>
+        /// Physical clue / dungeon / auto-advance feedback. Completions use "Completed:" toast
+        /// plus the Quest Completed overlay; mid-quest advances keep "Journal Updated:".
+        /// </summary>
+        static void NotifyBranchProgress(string arcTitle, ModernQuestCompletionSummary completion)
+        {
+            string title = string.IsNullOrEmpty(arcTitle) ? "Quest" : arcTitle;
+            if (completion != null)
+            {
+                ModernQuestToast.Show("Completed: " + title);
+                ShowQuestCompletedOverlay(completion);
+                return;
+            }
+            ModernQuestToast.Show("Journal Updated: " + title);
         }
 
         static void ShowJournalUpdatedToast(string arcTitle)
@@ -2235,13 +2263,20 @@ namespace DaggerfallWorkshop.Game
             DaggerfallUI.UIManager.PushWindow(new ModernBranchingChoiceWindow(DaggerfallUI.UIManager, arcId, stage));
         }
 
-        public void ApplyChoice(string arcId, ModernQuestChoice choice)
+        /// <summary>
+        /// Apply a quest choice. When the choice completes the arc, returns a completion
+        /// summary the caller should present (overlay / Completed toast) after closing any
+        /// active choice UI. Mid-quest choices return null.
+        /// </summary>
+        public ModernQuestCompletionSummary ApplyChoice(string arcId, ModernQuestChoice choice)
         {
             if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(choice.Id))
-                return;
+                return null;
 
             if (!string.IsNullOrEmpty(choice.EndingId))
             {
+                ModernQuestCompletionSummary summary = BuildCompletionSummary(arcId, choice);
+
                 if (!string.IsNullOrEmpty(choice.RewardWeaponId) && UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.GrantWeaponToPlayer(choice.RewardWeaponId);
                 if (!string.IsNullOrEmpty(choice.RewardWeaponId2) && UniqueLootManager.Instance != null)
@@ -2251,10 +2286,15 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(choice.WorldTitle))
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
                 ApplyRep(choice.RepDelta);
-                ModernQuestStateStore.Instance.CompleteArc(arcId, choice.EndingId);
+
+                ModernQuestStateStore.Instance.CompleteArc(
+                    arcId,
+                    choice.EndingId,
+                    summary.EndingText,
+                    summary.BuildOutcomeSummary());
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.ClearModernPin();
-                return;
+                return summary;
             }
 
             ModernQuestStateStore.Instance.RecordChoice(arcId, choice.Id, choice.NextStage);
@@ -2290,6 +2330,102 @@ namespace DaggerfallWorkshop.Game
 
                 if (ModernQuestClueSpawner.Instance != null)
                     ModernQuestClueSpawner.Instance.TrySpawnForCurrentInterior();
+            }
+            return null;
+        }
+
+        ModernQuestCompletionSummary BuildCompletionSummary(string arcId, ModernQuestChoice choice)
+        {
+            var summary = new ModernQuestCompletionSummary();
+            ModernQuestArc def;
+            ModernQuestStage stage = default(ModernQuestStage);
+            bool haveStage = false;
+            if (ModernQuestCatalog.TryGetArc(arcId, out def))
+            {
+                summary.QuestTitle = def.Title ?? string.Empty;
+                var state = ModernQuestStateStore.Instance != null
+                    ? ModernQuestStateStore.Instance.GetOrCreateArc(arcId)
+                    : null;
+                if (state != null
+                    && !string.IsNullOrEmpty(state.StageId)
+                    && ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
+                {
+                    haveStage = true;
+                }
+            }
+
+            // Ending prose: climax stage body the player just resolved, else the choice label.
+            if (haveStage && !string.IsNullOrEmpty(stage.Body))
+                summary.EndingText = stage.Body;
+            else if (!string.IsNullOrEmpty(choice.Label))
+                summary.EndingText = choice.Label;
+            else
+                summary.EndingText = "Quest completed.";
+
+            AddRewardItemName(summary, choice.RewardWeaponId, true);
+            AddRewardItemName(summary, choice.RewardWeaponId2, true);
+            AddRewardItemName(summary, choice.RewardArmorId, false);
+
+            if (!string.IsNullOrEmpty(choice.WorldTitle))
+                summary.WorldTitle = choice.WorldTitle;
+
+            if (choice.RepDelta != 0)
+            {
+                string delta = FormatRepDelta(choice.RepDelta);
+                string region = ResolveCurrentRegionName();
+                if (!string.IsNullOrEmpty(region))
+                    summary.ReputationLines.Add("- Reputation: " + region + " " + delta);
+                summary.ReputationLines.Add("- Reputation: Knightly Order " + delta);
+            }
+
+            return summary;
+        }
+
+        static void AddRewardItemName(ModernQuestCompletionSummary summary, string lootId, bool weapon)
+        {
+            if (summary == null || string.IsNullOrEmpty(lootId))
+                return;
+            string name = ResolveLootDisplayName(lootId, weapon);
+            if (!string.IsNullOrEmpty(name))
+                summary.ItemNames.Add(name);
+        }
+
+        static string ResolveLootDisplayName(string lootId, bool weapon)
+        {
+            if (weapon)
+            {
+                UniqueWeaponDef w;
+                if (UniqueLootCatalog.TryGetWeapon(lootId, out w) && !string.IsNullOrEmpty(w.DisplayName))
+                    return w.DisplayName;
+            }
+            else
+            {
+                UniqueArmorDef a;
+                if (UniqueLootCatalog.TryGetArmor(lootId, out a) && !string.IsNullOrEmpty(a.DisplayName))
+                    return a.DisplayName;
+            }
+            return lootId.Replace('_', ' ');
+        }
+
+        static string FormatRepDelta(int delta)
+        {
+            if (delta > 0)
+                return "+" + delta;
+            return delta.ToString();
+        }
+
+        static string ResolveCurrentRegionName()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return string.Empty;
+                string name = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                return string.IsNullOrEmpty(name) ? string.Empty : name;
+            }
+            catch
+            {
+                return string.Empty;
             }
         }
 

@@ -17,6 +17,16 @@ namespace DaggerfallWorkshop.Game
         public List<string> Choices = new List<string>();
         public bool Completed;
         public string EndingId;
+        /// <summary>
+        /// Atmospheric ending / epilogue prose for the branch taken.
+        /// Empty on older saves -- Chronicle falls back to stage summary or "Quest completed."
+        /// </summary>
+        public string EndingText;
+        /// <summary>
+        /// Compact outcome / reward lines (each already prefixed with "- "), joined by newlines.
+        /// Empty on older saves that completed before Wave 2 ending persistence.
+        /// </summary>
+        public string OutcomeSummary;
         /// <summary>EnemiesSlain snapshot when the current stage began (objective gating).</summary>
         public int StageFoesBaseline;
         /// <summary>True once the player entered a dungeon while on the current stage.</summary>
@@ -455,12 +465,18 @@ namespace DaggerfallWorkshop.Game
                 QuestPinStore.Instance.RefreshModernPin();
         }
 
-        public void CompleteArc(string arcId, string endingId)
+        public void CompleteArc(string arcId, string endingId, string endingText = null, string outcomeSummary = null)
         {
             var arc = GetOrCreateArc(arcId);
             arc.Completed = true;
             arc.EndingId = endingId;
             arc.StageId = "done";
+            // Persist ending prose + compact rewards for Chronicle / Quest Completed overlay.
+            // Older saves omit these fields -- leave null/empty and let UI fall back.
+            if (!string.IsNullOrEmpty(endingText))
+                arc.EndingText = endingText;
+            if (!string.IsNullOrEmpty(outcomeSummary))
+                arc.OutcomeSummary = outcomeSummary;
             Save();
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
