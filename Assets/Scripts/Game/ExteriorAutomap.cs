@@ -177,6 +177,18 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         Func<DFLocation.BuildingTypes, bool> buildingFilterPredicate = null;
 
+        /// <summary>
+        /// Currently selected building key for footprint outline highlight. -1 (or 0) means none.
+        /// </summary>
+        int selectedBuildingKey = -1;
+
+        /// <summary>
+        /// Automap-plane center of the selected building footprint (valid when selectedBuildingFootprintValid).
+        /// Computed 1:1 with the pixels drawn in CreateExteriorLayoutTexture.
+        /// </summary>
+        Vector3 selectedBuildingAutomapPos = Vector3.zero;
+        bool selectedBuildingFootprintValid = false;
+
         #endregion
 
         #region Properties
@@ -380,6 +392,135 @@ namespace DaggerfallWorkshop.Game
             buildingFilterPredicate = null;
             if (refreshTexture)
                 RefreshLayoutTextureForCurrentViewMode();
+        }
+
+        /// <summary>
+        /// Highlight the exact footprint of a building on the exterior layout texture.
+        /// Pass 0 or -1 to clear the selection outline.
+        /// Uses the same lightweight texture rebuild path as SetBuildingFilter (no camera/nameplate reset).
+        /// </summary>
+        public void SetSelectedBuilding(int buildingKey)
+        {
+            int key = (buildingKey == 0) ? -1 : buildingKey;
+            if (selectedBuildingKey == key)
+                return;
+            selectedBuildingKey = key;
+            if (key < 0)
+            {
+                selectedBuildingFootprintValid = false;
+                selectedBuildingAutomapPos = Vector3.zero;
+            }
+            RefreshLayoutTextureForCurrentViewMode();
+        }
+
+        /// <summary>
+        /// Convert a Daggerfall world-space position into exterior automap-plane coordinates.
+        /// Mirrors UpdatePlayerMarker (terrain-modulo, refWidth/refHeight, custom-location offsets).
+        /// </summary>
+        public Vector3 WorldToAutomapPosition(Vector3 worldPos)
+        {
+            float scale = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float nx = PositiveModulo(worldPos.x, scale) / scale;
+            float nz = PositiveModulo(worldPos.z, scale) / scale;
+
+            float xOffset = 0.0f;
+            float yOffset = 0.0f;
+            if (isCustomLocation)
+            {
+                xOffset = -64f;
+                yOffset = +3f;
+            }
+
+            int refWidth = (int)(blockSizeWidth * numMaxBlocksX * layoutMultiplier);
+            int refHeight = (int)(blockSizeHeight * numMaxBlocksY * layoutMultiplier);
+            Vector3 automapPos = Vector3.zero;
+            automapPos.x = nx * refWidth - (refWidth * 0.5f) + xOffset;
+            automapPos.y = 0.0f;
+            automapPos.z = nz * refHeight - (refHeight * 0.5f) + yOffset;
+            return automapPos;
+        }
+
+        /// <summary>
+        /// Returns the exact automap-plane center of a building's drawn footprint when available
+        /// (guaranteed 1:1 with CreateExteriorLayoutTexture pixels for the current selection).
+        /// Otherwise falls back to the building seed position from RMB layout data.
+        /// </summary>
+        public bool TryGetBuildingAutomapPosition(int buildingKey, out Vector3 automapPos)
+        {
+            automapPos = Vector3.zero;
+            if (buildingKey == 0 || buildingKey < 0)
+                return false;
+            if (selectedBuildingFootprintValid && selectedBuildingKey == buildingKey)
+            {
+                automapPos = selectedBuildingAutomapPos;
+                return true;
+            }
+            return TryGetBuildingSeedAutomapPosition(buildingKey, out automapPos);
+        }
+
+        /// <summary>
+        /// Compute automap-plane position from a building's RMB seed (same mapping as nameplates).
+        /// </summary>
+        public bool TryGetBuildingSeedAutomapPosition(int buildingKey, out Vector3 automapPos)
+        {
+            automapPos = Vector3.zero;
+            if (buildingKey == 0 || buildingKey < 0 || !location.Loaded || exteriorLayout == null)
+                return false;
+
+            int layoutX, layoutY, recordIndex;
+            BuildingDirectory.ReverseBuildingKey(buildingKey, out layoutX, out layoutY, out recordIndex);
+            if (layoutX < 0 || layoutY < 0 || layoutX >= locationWidth || layoutY >= locationHeight)
+                return false;
+
+            int blockIndex = layoutY * locationWidth + layoutX;
+            if (blockIndex < 0 || blockIndex >= exteriorLayout.Length)
+                return false;
+
+            DFBlock[] blocks = RMBLayout.GetLocationBuildingData(location);
+            if (blocks == null || blockIndex >= blocks.Length)
+                return false;
+
+            BuildingSummary[] buildings = RMBLayout.GetBuildingData(blocks[blockIndex], layoutX, layoutY);
+            if (buildings == null || buildings.Length == 0)
+                return false;
+
+            BuildingSummary summary = default(BuildingSummary);
+            bool found = false;
+            if (recordIndex >= 0 && recordIndex < buildings.Length
+                && buildings[recordIndex].buildingKey == buildingKey)
+            {
+                summary = buildings[recordIndex];
+                found = true;
+            }
+            else
+            {
+                for (int i = 0; i < buildings.Length; i++)
+                {
+                    if (buildings[i].buildingKey == buildingKey)
+                    {
+                        summary = buildings[i];
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found)
+                return false;
+
+            BlockLayout layout = exteriorLayout[blockIndex];
+            float blockWorldScale = BlocksFile.RMBDimension * MeshReader.GlobalScale;
+            float texX = layout.rect.xpos + (summary.Position.x / blockWorldScale * blockSizeWidth);
+            float texY = layout.rect.ypos + (summary.Position.z / blockWorldScale * blockSizeHeight);
+            automapPos = new Vector3(
+                texX + 0.5f - layoutWidth * 0.5f,
+                0f,
+                texY + 0.5f - layoutHeight * 0.5f);
+            return true;
+        }
+
+        static float PositiveModulo(float v, float scale)
+        {
+            return ((v % scale) + scale) % scale;
         }
 
         void RefreshLayoutTextureForCurrentViewMode()
@@ -1519,42 +1660,25 @@ namespace DaggerfallWorkshop.Game
 
         private void UpdatePlayerMarker()
         {
-            // place player marker            
-            Vector3 playerPos;
-            float scale = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
-            playerPos.x = ((GameManager.Instance.PlayerGPS.transform.position.x) % scale) / scale;
-            playerPos.z = ((GameManager.Instance.PlayerGPS.transform.position.z) % scale) / scale;
-            playerPos.y = 0.0f;
-
-
-            float xOffset = 0.0f;
-            float yOffset = 0.0f;
-            if (isCustomLocation)
-            {
-                xOffset = -64f;           
-                yOffset =  +3f;
-            }
-
-            int refWidth = (int)(blockSizeWidth * numMaxBlocksX * layoutMultiplier); // layoutWidth / layoutMultiplier
-            int refHeight = (int)(blockSizeHeight * numMaxBlocksY * layoutMultiplier); // layoutHeight / layoutMultiplier
-            playerPos.x *= refWidth;
-            playerPos.y = 0.1f;
-            playerPos.z *= refHeight;
-            playerPos.x += -(refWidth * 0.5f) + xOffset;
-            playerPos.z += -(refHeight * 0.5f) + yOffset;
+            // Place player marker in automap-plane space (same conversion as WorldToAutomapPosition).
+            // Raise markers above the map plane (y=0) and below the camera (y=10), keeping
+            // circle < stamp < arrow front-to-back stacking so buildings never occlude them.
+            Vector3 playerPos = WorldToAutomapPosition(GameManager.Instance.PlayerGPS.transform.position);
+            playerPos.y = 3.0f;
 
             gameobjectPlayerMarkerArrow.transform.position = playerPos;
             gameobjectPlayerMarkerArrow.transform.rotation = gameObjectPlayerAdvanced.transform.rotation;
 
             // place player marker stamp
-            Vector3 newPos = gameobjectPlayerMarkerArrow.transform.position;
-            newPos.y = -10.0f;
+            Vector3 stampPos = playerPos;
+            stampPos.y = 2.5f;
             Vector3 biasVec = -Vector3.Normalize(gameObjectPlayerAdvanced.transform.forward);
-            gameobjectPlayerMarkerArrowStamp.transform.position = newPos + biasVec * 0.8f;
+            gameobjectPlayerMarkerArrowStamp.transform.position = stampPos + biasVec * 0.8f;
             gameobjectPlayerMarkerArrowStamp.transform.rotation = gameobjectPlayerMarkerArrow.transform.rotation;
 
-            newPos.y = -20.0f;
-            gameobjectPlayerMarkerCircle.transform.position = newPos;
+            Vector3 circlePos = playerPos;
+            circlePos.y = 2.0f;
+            gameobjectPlayerMarkerCircle.transform.position = circlePos;
             gameobjectPlayerMarkerCircle.transform.rotation = gameobjectPlayerMarkerArrow.transform.rotation;
         }
 
@@ -1611,6 +1735,17 @@ namespace DaggerfallWorkshop.Game
             Color32 colorPalace = new Color32(226, 68, 86, 255);   // Royal Crimson
             Color32 colorHouse = new Color32(132, 126, 118, 255);  // Neutral Warm Taupe-Gray
 
+            // Selected-building footprint tracking (texture space → automap plane).
+            bool trackSelection = selectedBuildingKey > 0;
+            bool[] selectedMask = trackSelection ? new bool[layoutWidth * layoutHeight] : null;
+            long selectedSumX = 0;
+            long selectedSumY = 0;
+            int selectedCount = 0;
+            selectedBuildingFootprintValid = false;
+            selectedBuildingAutomapPos = Vector3.zero;
+
+            float blockWorldScale = BlocksFile.RMBDimension * MeshReader.GlobalScale;
+
             // Render map layout
             foreach (var layout in exteriorLayout)
             {
@@ -1619,17 +1754,40 @@ namespace DaggerfallWorkshop.Game
                 // Get block automap image
                 DFBitmap dfBitmap = BlocksFile.GetBlockAutoMap(block, removeGroundFlats);
 
+                // Building seeds for this block (used to claim automap pixels for the selection).
+                BuildingSummary[] buildingsInBlock = null;
+                int[] seedTexX = null;
+                int[] seedTexY = null;
+                byte[] seedTypeByte = null;
+                bool blockHasSelected = false;
+                if (trackSelection)
+                {
+                    buildingsInBlock = RMBLayout.GetBuildingData(block, layout.x, layout.y);
+                    int bCount = buildingsInBlock.Length;
+                    seedTexX = new int[bCount];
+                    seedTexY = new int[bCount];
+                    seedTypeByte = new byte[bCount];
+                    for (int bi = 0; bi < bCount; bi++)
+                    {
+                        BuildingSummary summary = buildingsInBlock[bi];
+                        seedTexX[bi] = layout.rect.xpos + (int)(summary.Position.x / blockWorldScale * blockSizeWidth);
+                        seedTexY[bi] = layout.rect.ypos + (int)(summary.Position.z / blockWorldScale * blockSizeHeight);
+                        seedTypeByte[bi] = (byte)((int)summary.BuildingType + 1);
+                        if (summary.buildingKey == selectedBuildingKey)
+                            blockHasSelected = true;
+                    }
+                }
+
                 int size = blockSizeWidth * blockSizeHeight;
                 Color32[] colors = new Color32[size];
-                // for (int i = 0; i < size; i++)
-                // {
                 for (int y = 0; y < blockSizeHeight; y++)
                 {
                     for (int x = 0; x < blockSizeWidth; x++)
                     {
                         int i = y * blockSizeWidth + x;
                         int o = (blockSizeHeight - 1 - y) * blockSizeWidth + x;
-                        switch (dfBitmap.Data[i])
+                        byte mapByte = dfBitmap.Data[i];
+                        switch (mapByte)
                         {
                             case 12: // guildhall
                                 colors[o] = colorGuild;
@@ -1690,15 +1848,52 @@ namespace DaggerfallWorkshop.Game
                             default: // unknown
                                 colors[o].r = 255;
                                 colors[o].g = 0;
-                                colors[o].b = dfBitmap.Data[i];
+                                colors[o].b = mapByte;
                                 colors[o].a = 255;
                                 break;
                         }
 
+                        bool isSelectedPixel = false;
+                        if (trackSelection && blockHasSelected && colors[o].a > 0 && mapByte != 0)
+                        {
+                            // Texture-space coords for this dfBitmap pixel after Y flip into SetPixels32 order.
+                            int texX = layout.rect.xpos + x;
+                            int texY = layout.rect.ypos + (blockSizeHeight - 1 - y);
+                            int nearestIdx = -1;
+                            int nearestDist = int.MaxValue;
+                            for (int bi = 0; bi < buildingsInBlock.Length; bi++)
+                            {
+                                if (seedTypeByte[bi] != mapByte)
+                                    continue;
+                                int dx = texX - seedTexX[bi];
+                                int dy = texY - seedTexY[bi];
+                                int dist = dx * dx + dy * dy;
+                                if (dist < nearestDist)
+                                {
+                                    nearestDist = dist;
+                                    nearestIdx = bi;
+                                }
+                            }
+                            if (nearestIdx >= 0 && buildingsInBlock[nearestIdx].buildingKey == selectedBuildingKey)
+                            {
+                                isSelectedPixel = true;
+                                int maskIndex = texY * layoutWidth + texX;
+                                if (maskIndex >= 0 && maskIndex < selectedMask.Length)
+                                {
+                                    selectedMask[maskIndex] = true;
+                                    selectedSumX += texX;
+                                    selectedSumY += texY;
+                                    selectedCount++;
+                                }
+                            }
+                        }
+
                         // Category filter: keep matches bright, strongly dim everything else.
-                        if (buildingFilterPredicate != null
+                        // Selected building is never dimmed.
+                        if (!isSelectedPixel
+                            && buildingFilterPredicate != null
                             && colors[o].a > 0
-                            && !PassesBuildingFilter(dfBitmap.Data[i]))
+                            && !PassesBuildingFilter(mapByte))
                         {
                             colors[o] = DimFilteredBuildingColor(colors[o]);
                         }
@@ -1706,18 +1901,80 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 exteriorLayoutTexture.SetPixels32(layout.rect.xpos, layout.rect.ypos, layout.rect.width, layout.rect.height, colors);
-
-                //RMBLayout.BuildingSummary[] buildingsInBlock = RMBLayout.GetBuildingData(block);
-                //foreach (RMBLayout.BuildingSummary buildingSummary in buildingsInBlock)
-                //{
-                //    //Debug.Log(String.Format("x: {0}, y: {1}", buildingSummary.Position.x, buildingSummary.Position.z));
-                //    int xPosBuilding = layout.rect.xpos + (int)(buildingSummary.Position.x / (BlocksFile.RMBDimension * MeshReader.GlobalScale) * blockSizeWidth);
-                //    int yPosBuilding  = layout.rect.ypos + (int)(buildingSummary.Position.z / (BlocksFile.RMBDimension * MeshReader.GlobalScale) * blockSizeHeight);
-                //    //exteriorLayoutTexture.SetPixel(xPosBuilding, yPosBuilding, Color.yellow);
-                //}
-
-                exteriorLayoutTexture.Apply();
             }
+
+            // Draw crisp 2-pixel gold/white outline AFTER all fills so neighbors never overwrite it.
+            if (trackSelection && selectedCount > 0)
+            {
+                Color32[] fullColors = exteriorLayoutTexture.GetPixels32();
+                Color32 outlineGold = new Color32(255, 220, 72, 255);
+                Color32 outlineWhite = new Color32(255, 250, 230, 255);
+                bool[] outlineMask = new bool[fullColors.Length];
+
+                for (int ty = 0; ty < layoutHeight; ty++)
+                {
+                    for (int tx = 0; tx < layoutWidth; tx++)
+                    {
+                        int src = ty * layoutWidth + tx;
+                        if (!selectedMask[src])
+                            continue;
+
+                        for (int oy = -2; oy <= 2; oy++)
+                        {
+                            for (int ox = -2; ox <= 2; ox++)
+                            {
+                                if (ox == 0 && oy == 0)
+                                    continue;
+                                int chebyshev = Math.Max(Math.Abs(ox), Math.Abs(oy));
+                                if (chebyshev > 2)
+                                    continue;
+                                int nx = tx + ox;
+                                int ny = ty + oy;
+                                if (nx < 0 || ny < 0 || nx >= layoutWidth || ny >= layoutHeight)
+                                    continue;
+                                int dst = ny * layoutWidth + nx;
+                                if (!selectedMask[dst])
+                                    outlineMask[dst] = true;
+                            }
+                        }
+                    }
+                }
+
+                for (int i = 0; i < fullColors.Length; i++)
+                {
+                    if (!outlineMask[i])
+                        continue;
+                    // Inner ring (adjacent) bright white; outer ring vivid gold.
+                    bool adjacent = false;
+                    int px = i % layoutWidth;
+                    int py = i / layoutWidth;
+                    for (int oy = -1; oy <= 1 && !adjacent; oy++)
+                    {
+                        for (int ox = -1; ox <= 1 && !adjacent; ox++)
+                        {
+                            if (ox == 0 && oy == 0)
+                                continue;
+                            int nx = px + ox;
+                            int ny = py + oy;
+                            if (nx < 0 || ny < 0 || nx >= layoutWidth || ny >= layoutHeight)
+                                continue;
+                            if (selectedMask[ny * layoutWidth + nx])
+                                adjacent = true;
+                        }
+                    }
+                    fullColors[i] = adjacent ? outlineWhite : outlineGold;
+                }
+
+                exteriorLayoutTexture.SetPixels32(fullColors);
+
+                selectedBuildingAutomapPos = new Vector3(
+                    (selectedSumX / (float)selectedCount) + 0.5f - layoutWidth * 0.5f,
+                    0f,
+                    (selectedSumY / (float)selectedCount) + 0.5f - layoutHeight * 0.5f);
+                selectedBuildingFootprintValid = true;
+            }
+
+            exteriorLayoutTexture.Apply();
 
             if (createNameplates)
             {
@@ -1770,7 +2027,8 @@ namespace DaggerfallWorkshop.Game
                 Material oldMat = gameobjectPlayerMarkerArrow.GetComponent<MeshRenderer>().material;
                 Material newMat = new Material(oldMat);
                 newMat.shader = Shader.Find("Unlit/Texture");
-                //newMat.CopyPropertiesFromMaterial(oldMat);
+                // Draw after the transparent map plane so markers are never occluded.
+                newMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 30;
                 gameobjectPlayerMarkerArrow.GetComponent<MeshRenderer>().material = newMat;
                 gameobjectPlayerMarkerArrow.transform.localScale = new Vector3(2.5f, 2.5f, 2.5f) * layoutMultiplier;
             }
@@ -1785,7 +2043,7 @@ namespace DaggerfallWorkshop.Game
                 Material newMat = new Material(oldMat);
                 newMat.shader = Shader.Find("Unlit/Color");
                 newMat.color = new Color(0.353f, 0.086f, 0.086f);
-                //newMat.CopyPropertiesFromMaterial(oldMat);
+                newMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 20;
                 gameobjectPlayerMarkerArrowStamp.GetComponent<MeshRenderer>().material = newMat;
                 gameobjectPlayerMarkerArrowStamp.transform.localScale = new Vector3(4.0f, 4.0f, 4.0f) * layoutMultiplier;
             }
@@ -1807,7 +2065,7 @@ namespace DaggerfallWorkshop.Game
                 Material newMat = new Material(oldMat);
                 newMat.shader = Shader.Find("Unlit/Color");
                 newMat.color = new Color(0.75f, 0.71f, 0.71f);
-                //newMat.CopyPropertiesFromMaterial(oldMat);
+                newMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 10;
                 gameobjectPlayerMarkerCircle.GetComponent<MeshRenderer>().material = newMat;
                 gameobjectPlayerMarkerCircle.transform.localScale = new Vector3(12.0f, 1.0f, 12.0f) * layoutMultiplier;
             }
@@ -1827,6 +2085,10 @@ namespace DaggerfallWorkshop.Game
 
         private void UnloadLocationExteriorAutomap()
         {
+            selectedBuildingKey = -1;
+            selectedBuildingFootprintValid = false;
+            selectedBuildingAutomapPos = Vector3.zero;
+
             DeleteBuildingNameplates();
 
             if (gameobjectCustomCanvas != null)

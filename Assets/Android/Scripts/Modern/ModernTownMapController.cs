@@ -89,6 +89,7 @@ namespace DaggerfallWorkshop.Game
         struct DirEntry
         {
             public BuildingSummary Summary;
+            public int BuildingKey;
             public string Name;
             public string TypeLabel;
             public Vector3 WorldPos;
@@ -117,9 +118,9 @@ namespace DaggerfallWorkshop.Game
         static TextLabel tabLabel;
         static TextLabel statusLabel;
         static Panel highlightMarker;
-        /// <summary>Map-space selection reticle over the centered/selected building.</summary>
-        static Panel mapSelectionReticle;
-        static readonly Panel[] mapReticleCorners = new Panel[4];
+        /// <summary>Diamond pin marker over the TownWaypointStore building on the map.</summary>
+        static Panel mapPinMarker;
+        static readonly Panel[] mapPinDiamond = new Panel[2];
         static Vector3 selectedWorldPos;
         static bool hasSelectedWorldPos;
         static readonly List<RowWidgets> rowWidgets = new List<RowWidgets>(16);
@@ -162,8 +163,7 @@ namespace DaggerfallWorkshop.Game
             {
                 if (highlightMarker != null)
                     highlightMarker.Enabled = false;
-                if (mapSelectionReticle != null)
-                    mapSelectionReticle.Enabled = false;
+                UpdateMapPinMarker();
                 return;
             }
 
@@ -182,104 +182,76 @@ namespace DaggerfallWorkshop.Game
             RefreshStatus();
             RefreshVisibleRows();
             UpdateHighlightMarker();
-            UpdateMapSelectionReticle();
+            UpdateMapPinMarker();
         }
 
-        static void BuildMapSelectionReticle()
+        static void BuildMapPinMarker()
         {
-            // Corner-bracket reticle on the map overlay — tracks the selected building via
-            // automap camera WorldToViewportPoint so it stays locked while panning.
-            mapSelectionReticle = new Panel
+            // Compact diamond pin over the TownWaypointStore building (automap-plane coords).
+            mapPinMarker = new Panel
             {
-                Size = new Vector2(18f, 18f),
+                Size = new Vector2(10f, 10f),
                 BackgroundColor = Color.clear,
                 Enabled = false
             };
-            overlayRoot.Components.Add(mapSelectionReticle);
+            overlayRoot.Components.Add(mapPinMarker);
 
-            // Four L-bracket corners: TL, TR, BL, BR.
-            float arm = 5f;
-            float thick = 1.4f;
-            Color bracket = new Color(1f, 0.92f, 0.45f, 0.95f);
-            for (int i = 0; i < 4; i++)
+            Color pin = new Color(1f, 0.92f, 0.35f, 0.98f);
+            // Two overlapping rotated squares approximated as crossed bars + filled center.
+            Panel diagA = new Panel
             {
-                Panel corner = new Panel
-                {
-                    BackgroundColor = Color.clear,
-                    Size = new Vector2(arm, arm)
-                };
-                corner.Outline.Enabled = true;
-                corner.Outline.Color = bracket;
-                // Inner arms drawn as thin child panels for a crisp corner look.
-                Panel hArm = new Panel
-                {
-                    BackgroundColor = bracket,
-                    Size = new Vector2(arm, thick)
-                };
-                Panel vArm = new Panel
-                {
-                    BackgroundColor = bracket,
-                    Size = new Vector2(thick, arm)
-                };
-                if (i == 0) // TL
-                {
-                    hArm.Position = new Vector2(0f, 0f);
-                    vArm.Position = new Vector2(0f, 0f);
-                    corner.Position = new Vector2(0f, 0f);
-                }
-                else if (i == 1) // TR
-                {
-                    hArm.Position = new Vector2(0f, 0f);
-                    vArm.Position = new Vector2(arm - thick, 0f);
-                    corner.Position = new Vector2(18f - arm, 0f);
-                }
-                else if (i == 2) // BL
-                {
-                    hArm.Position = new Vector2(0f, arm - thick);
-                    vArm.Position = new Vector2(0f, 0f);
-                    corner.Position = new Vector2(0f, 18f - arm);
-                }
-                else // BR
-                {
-                    hArm.Position = new Vector2(0f, arm - thick);
-                    vArm.Position = new Vector2(arm - thick, 0f);
-                    corner.Position = new Vector2(18f - arm, 18f - arm);
-                }
-                corner.Components.Add(hArm);
-                corner.Components.Add(vArm);
-                mapSelectionReticle.Components.Add(corner);
-                mapReticleCorners[i] = corner;
-            }
+                BackgroundColor = pin,
+                Size = new Vector2(8f, 2.2f),
+                Position = new Vector2(1f, 4f)
+            };
+            Panel diagB = new Panel
+            {
+                BackgroundColor = pin,
+                Size = new Vector2(2.2f, 8f),
+                Position = new Vector2(4f, 1f)
+            };
+            mapPinMarker.Components.Add(diagA);
+            mapPinMarker.Components.Add(diagB);
+            mapPinDiamond[0] = diagA;
+            mapPinDiamond[1] = diagB;
         }
 
-        static void UpdateMapSelectionReticle()
+        static void UpdateMapPinMarker()
         {
-            if (mapSelectionReticle == null || overlayRoot == null)
+            if (mapPinMarker == null || overlayRoot == null)
                 return;
 
-            if (!hasSelectedWorldPos || selectedIndex < 0 || selectedIndex >= entries.Count)
+            TownWaypointStore store = TownWaypointStore.Instance;
+            Vector3 worldPos;
+            string label;
+            float dist;
+            if (store == null || !store.TryGetWaypoint(out worldPos, out label, out dist))
             {
-                mapSelectionReticle.Enabled = false;
+                mapPinMarker.Enabled = false;
                 return;
             }
 
             ExteriorAutomap automap = ExteriorAutomap.instance;
             Camera cam = automap != null ? automap.CameraExteriorAutomap : null;
-            if (cam == null)
+            if (cam == null || automap == null)
             {
-                mapSelectionReticle.Enabled = false;
+                mapPinMarker.Enabled = false;
                 return;
             }
 
-            Vector3 vp = cam.WorldToViewportPoint(selectedWorldPos);
-            // Outside the map frustum / behind camera → hide.
+            // Convert real world position into automap-plane space before projecting.
+            Vector3 automapPos;
+            if (!automap.TryGetBuildingAutomapPosition(store.BuildingKey, out automapPos))
+                automapPos = automap.WorldToAutomapPosition(worldPos);
+            automapPos.y = 0.5f;
+
+            Vector3 vp = cam.WorldToViewportPoint(automapPos);
             if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f)
             {
-                mapSelectionReticle.Enabled = false;
+                mapPinMarker.Enabled = false;
                 return;
             }
 
-            // Automap render area in native 320x200 coords (matches ApplyAutomapRenderBounds).
             const float mapX = 1f;
             const float mapY = 1f;
             const float mapW = 318f;
@@ -287,27 +259,18 @@ namespace DaggerfallWorkshop.Game
             float localX = mapX + vp.x * mapW;
             float localY = mapY + (1f - vp.y) * mapH;
 
-            // Pulse scale for a clear beacon without covering the building tile.
-            float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 5.5f);
-            float size = 18f * pulse;
-            mapSelectionReticle.Enabled = true;
-            mapSelectionReticle.Size = new Vector2(size, size);
-            mapSelectionReticle.Position = new Vector2(localX - size * 0.5f, localY - size * 0.5f);
+            float pulse = 1f + 0.08f * Mathf.Sin(Time.unscaledTime * 4.5f);
+            float size = 10f * pulse;
+            mapPinMarker.Enabled = true;
+            mapPinMarker.Size = new Vector2(size, size);
+            mapPinMarker.Position = new Vector2(localX - size * 0.5f, localY - size * 0.5f);
 
-            // Brighten outline on pulse peaks.
-            float alpha = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 5.5f);
-            Color bracket = new Color(1f, 0.94f, 0.55f, alpha);
-            for (int i = 0; i < mapReticleCorners.Length; i++)
+            float alpha = 0.82f + 0.18f * Mathf.Sin(Time.unscaledTime * 4.5f);
+            Color pin = new Color(1f, 0.92f, 0.35f, alpha);
+            for (int i = 0; i < mapPinDiamond.Length; i++)
             {
-                if (mapReticleCorners[i] == null)
-                    continue;
-                mapReticleCorners[i].Outline.Color = bracket;
-                for (int c = 0; c < mapReticleCorners[i].Components.Count; c++)
-                {
-                    Panel arm = mapReticleCorners[i].Components[c] as Panel;
-                    if (arm != null)
-                        arm.BackgroundColor = bracket;
-                }
+                if (mapPinDiamond[i] != null)
+                    mapPinDiamond[i].BackgroundColor = pin;
             }
         }
 
@@ -315,7 +278,10 @@ namespace DaggerfallWorkshop.Game
         {
             ExteriorAutomap automap = ExteriorAutomap.instance;
             if (automap != null)
+            {
                 automap.ClearBuildingFilter(refreshTexture: false);
+                automap.SetSelectedBuilding(-1);
+            }
             Teardown();
         }
 
@@ -376,7 +342,7 @@ namespace DaggerfallWorkshop.Game
             highlightMarker.Outline.Color = new Color(1f, 0.82f, 0.28f, 0.95f);
             listViewport.Components.Add(highlightMarker);
 
-            BuildMapSelectionReticle();
+            BuildMapPinMarker();
 
             BuildRowPool();
 
@@ -605,9 +571,9 @@ namespace DaggerfallWorkshop.Game
             tabLabel = null;
             statusLabel = null;
             highlightMarker = null;
-            mapSelectionReticle = null;
-            for (int i = 0; i < mapReticleCorners.Length; i++)
-                mapReticleCorners[i] = null;
+            mapPinMarker = null;
+            for (int i = 0; i < mapPinDiamond.Length; i++)
+                mapPinDiamond[i] = null;
             hasSelectedWorldPos = false;
             boundWindow = null;
             rowWidgets.Clear();
@@ -668,15 +634,20 @@ namespace DaggerfallWorkshop.Game
         {
             if (GamepadMapInput.SelectPressed)
             {
+                // Ensure A is not left hanging for any other handler this frame.
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                 PinSelected();
             }
             else if (GamepadMapInput.FindPressed)
             {
-                if (TownWaypointStore.Instance != null)
+                AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
                 {
                     TownWaypointStore.Instance.Clear();
                     DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     RefreshStatus();
+                    RefreshVisibleRows();
+                    UpdateMapPinMarker();
                 }
             }
         }
@@ -692,13 +663,13 @@ namespace DaggerfallWorkshop.Game
             selectedIndex = -1;
             hasSelectedWorldPos = false;
             scrollOffset = 0;
+            ExteriorAutomap.instance?.SetSelectedBuilding(-1);
 
             if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
             {
                 RefreshVisibleRows();
                 UpdateHighlightMarker();
-                if (mapSelectionReticle != null)
-                    mapSelectionReticle.Enabled = false;
+                UpdateMapPinMarker();
                 return;
             }
 
@@ -713,8 +684,7 @@ namespace DaggerfallWorkshop.Game
                 }
                 RefreshVisibleRows();
                 UpdateHighlightMarker();
-                if (mapSelectionReticle != null)
-                    mapSelectionReticle.Enabled = false;
+                UpdateMapPinMarker();
                 return;
             }
 
@@ -744,6 +714,7 @@ namespace DaggerfallWorkshop.Game
                     entries.Add(new DirEntry
                     {
                         Summary = b,
+                        BuildingKey = b.buildingKey,
                         Name = name,
                         TypeLabel = TypeLabel(type),
                         WorldPos = world,
@@ -796,13 +767,22 @@ namespace DaggerfallWorkshop.Game
                 rw.Cube.Position = new Vector2(2f, (cachedRowH - CubeSize) * 0.5f);
                 rw.Cube.Size = new Vector2(CubeSize, CubeSize);
 
+                bool isPinned = TownWaypointStore.Instance != null
+                    && TownWaypointStore.Instance.HasWaypoint
+                    && TownWaypointStore.Instance.BuildingKey == e.BuildingKey;
+
                 string line = e.Name;
                 if (string.IsNullOrEmpty(line))
                     line = e.TypeLabel;
+                if (isPinned)
+                    line = "* " + line;
                 float maxLabelW = Mathf.Max(4f, listViewport.Size.x - (CubeSize + 7f));
                 line = TruncateToPixelWidth(line, maxLabelW, TextScale);
 
                 rw.Label.Text = line;
+                rw.Label.TextColor = isPinned
+                    ? new Color(1f, 0.9f, 0.45f, 1f)
+                    : new Color(0.92f, 0.9f, 0.82f);
                 rw.Label.TextScale = TextScale;
                 float textH = DaggerfallUI.DefaultFont.GlyphHeight * TextScale;
                 rw.Label.Position = new Vector2(CubeSize + 5f, (cachedRowH - textH) * 0.5f);
@@ -853,10 +833,43 @@ namespace DaggerfallWorkshop.Game
 
         static void PinSelected()
         {
-            if (selectedIndex < 0 || selectedIndex >= entries.Count || TownWaypointStore.Instance == null)
+            if (entries.Count == 0)
+                return;
+
+            // A with no row focused yet — select the first entry so pin always does something.
+            if (selectedIndex < 0)
+            {
+                selectedIndex = 0;
+                EnsureSelectionVisible();
+            }
+
+            if (selectedIndex < 0 || selectedIndex >= entries.Count)
+                return;
+
+            if (TownWaypointStore.Instance == null)
+            {
+                // Bootstrap may not have run yet — create a store so pin never silently fails.
+                GameObject host = new GameObject("TownWaypointStore");
+                host.AddComponent<TownWaypointStore>();
+            }
+
+            if (TownWaypointStore.Instance == null)
                 return;
 
             DirEntry e = entries[selectedIndex];
+
+            // Pressing A again on the already-pinned building clears it.
+            if (TownWaypointStore.Instance.HasWaypoint
+                && TownWaypointStore.Instance.BuildingKey == e.BuildingKey)
+            {
+                TownWaypointStore.Instance.Clear();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                RefreshStatus();
+                RefreshVisibleRows();
+                UpdateMapPinMarker();
+                return;
+            }
+
             uint locId = 0;
             string locName = string.Empty;
             BuildingDirectory dir = GameManager.Instance.StreamingWorld != null
@@ -868,21 +881,29 @@ namespace DaggerfallWorkshop.Game
                 locName = dir.LocationData.Name;
             }
 
-            TownWaypointStore.Instance.SetWaypoint(e.Summary, e.Name, e.TypeLabel, e.WorldPos, locId, locName);
+            // Select + center first so footprint highlight is ready, then pin for compass/HUD.
             CenterOnSelected();
+            TownWaypointStore.Instance.SetWaypoint(e.Summary, e.Name, e.TypeLabel, e.WorldPos, locId, locName);
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             RefreshStatus();
+            RefreshVisibleRows();
+            UpdateMapPinMarker();
         }
 
         static void CenterOnSelected()
         {
             if (boundWindow == null || selectedIndex < 0 || selectedIndex >= entries.Count)
                 return;
-            selectedWorldPos = entries[selectedIndex].WorldPos;
+
+            DirEntry e = entries[selectedIndex];
+            selectedWorldPos = e.WorldPos;
             hasSelectedWorldPos = true;
-            boundWindow.ModernCenterOnWorldPosition(selectedWorldPos);
+
+            // Texture outline on the exact footprint (lightweight rebuild, no nameplate reset).
+            ExteriorAutomap.instance?.SetSelectedBuilding(e.BuildingKey);
+            boundWindow.ModernCenterOnBuilding(e.BuildingKey, e.WorldPos);
             UpdateHighlightMarker();
-            UpdateMapSelectionReticle();
+            UpdateMapPinMarker();
         }
 
         static void UpdateHighlightMarker()
