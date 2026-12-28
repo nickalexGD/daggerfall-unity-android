@@ -375,7 +375,36 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             ApplyControllerLegendLayout();
             UpdateTopicSelectionHighlight();
+            RefreshLogbookControllerLabel();
             TickLogbookConfirm();
+        }
+
+        /// <summary>
+        /// Make Copy-to-Logbook unmistakable on controller: label the button [X] COPY TO LOGBOOK
+        /// whenever gamepad UI is active (footer already shows "X Logbook").
+        /// </summary>
+        void RefreshLogbookControllerLabel()
+        {
+            if (buttonLogbook == null)
+                return;
+
+            bool controller = AndroidXboxGamepadAdapter.IsGamepadMode
+                && !AndroidXboxGamepadAdapter.HasRecentTouchActivity
+                && (GamepadMapInput.IsActive || AndroidXboxGamepadAdapter.HasRecentGamepadActivity);
+
+            if (controller)
+            {
+                buttonLogbook.Label.Text = "[X] COPY TO LOGBOOK";
+                buttonLogbook.Label.TextScale = 0.52f;
+                buttonLogbook.Label.TextColor = new Color(0.98f, 0.94f, 0.78f, 1f);
+                buttonLogbook.Label.ShadowColor = Color.clear;
+                buttonLogbook.Label.HorizontalAlignment = HorizontalAlignment.Center;
+                buttonLogbook.Label.VerticalAlignment = VerticalAlignment.Middle;
+            }
+            else if (!string.IsNullOrEmpty(buttonLogbook.Label.Text))
+            {
+                buttonLogbook.Label.Text = string.Empty;
+            }
         }
 
         public virtual void UpdateListboxTopic()
@@ -2153,7 +2182,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public void GamepadCopySelectedToLogbook()
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            if (listboxConversation == null || listboxConversation.SelectedIndex < 0)
+            if (listboxConversation == null || listboxConversation.Count <= 0)
+                return;
+
+            // Work even when the right-hand pane is not explicitly focused — fall back to the
+            // latest conversation row so X always copies a shown NPC response.
+            if (listboxConversation.SelectedIndex < 0)
+                listboxConversation.SelectedIndex = listboxConversation.Count - 1;
+            if (listboxConversation.SelectedIndex < 0)
                 return;
 
             // Prefer copying the latest NPC answer, not a follow-up prompt row.

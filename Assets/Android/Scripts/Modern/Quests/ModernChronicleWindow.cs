@@ -107,6 +107,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly List<UnifiedRow> unifiedRows = new List<UnifiedRow>();
         readonly List<TextFile.Token[]> finishedVanillaQuests = new List<TextFile.Token[]>();
         readonly List<TextLabel> statusStatLabels = new List<TextLabel>();
+        readonly List<TextLabel> detailBodyParagraphLabels = new List<TextLabel>();
+        // Cached Status-tab category payloads keyed by list entry Id.
+        readonly Dictionary<string, string[]> statusCategoryLines = new Dictionary<string, string[]>();
         int contentListCount;
 
         Panel detailPanel;
@@ -377,10 +380,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             finishedToggleBtn = ModernMenuStyle.MakeButton(
                 detailPanel,
-                new Rect(rightW - 78f, 2f, 72f, 11f),
+                new Rect(rightW - 92f, 2f, 86f, 12f),
                 "Finished",
                 ChipIdle);
-            finishedToggleBtn.Label.TextScale = 0.48f;
+            finishedToggleBtn.Label.TextScale = 0.62f;
             finishedToggleBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -501,18 +504,67 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // Body fills the remaining middle band.
+            // Body fills the remaining middle band. TextLabel ignores '\n', so split
+            // paragraph-marked text into separate stacked labels with clear vertical gaps.
+            ClearDetailBodyParagraphs();
             if (detailBodyLabel != null && detailBodyLabel.Enabled)
             {
                 float bodyY = topAfterHeader;
                 float bodyH = Mathf.Max(minBodyH, bottomY - bodyY);
-                detailBodyLabel.Position = new Vector2(DetailPadX, bodyY);
-                detailBodyLabel.Size = new Vector2(contentW, bodyH);
-                detailBodyLabel.MaxWidth = wrapW;
-                detailBodyLabel.WrapText = true;
-                detailBodyLabel.WrapWords = true;
-                detailBodyLabel.RefreshLayout();
+                string bodyText = detailBodyLabel.Text ?? string.Empty;
+                if (bodyText.IndexOf('\n') >= 0)
+                {
+                    detailBodyLabel.Text = string.Empty;
+                    detailBodyLabel.Enabled = false;
+                    string[] paragraphs = bodyText.Split(new[] { '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
+                    float y = bodyY;
+                    float maxY = bodyY + bodyH;
+                    const float paraGap = 6f;
+                    for (int i = 0; i < paragraphs.Length; i++)
+                    {
+                        string para = paragraphs[i].Trim();
+                        if (string.IsNullOrEmpty(para))
+                            continue;
+                        if (y + 8f > maxY)
+                            break;
+                        TextLabel paraLabel = ModernMenuStyle.Label(
+                            detailPanel,
+                            new Vector2(DetailPadX, y),
+                            para,
+                            ModernMenuStyle.BodyText,
+                            0.62f);
+                        paraLabel.Size = new Vector2(contentW, Mathf.Max(8f, maxY - y));
+                        paraLabel.MaxWidth = wrapW;
+                        paraLabel.WrapText = true;
+                        paraLabel.WrapWords = true;
+                        paraLabel.HorizontalAlignment = HorizontalAlignment.None;
+                        paraLabel.RefreshLayout();
+                        float h = Mathf.Max(8f, paraLabel.TextHeight);
+                        paraLabel.Size = new Vector2(contentW, h);
+                        detailBodyParagraphLabels.Add(paraLabel);
+                        y += h + paraGap;
+                    }
+                }
+                else
+                {
+                    detailBodyLabel.Position = new Vector2(DetailPadX, bodyY);
+                    detailBodyLabel.Size = new Vector2(contentW, bodyH);
+                    detailBodyLabel.MaxWidth = wrapW;
+                    detailBodyLabel.WrapText = true;
+                    detailBodyLabel.WrapWords = true;
+                    detailBodyLabel.RefreshLayout();
+                }
             }
+        }
+
+        void ClearDetailBodyParagraphs()
+        {
+            for (int i = 0; i < detailBodyParagraphLabels.Count; i++)
+            {
+                if (detailBodyParagraphLabels[i] != null && detailPanel != null)
+                    detailPanel.Components.Remove(detailBodyParagraphLabels[i]);
+            }
+            detailBodyParagraphLabels.Clear();
         }
 
         static bool IsControllerUiActive()
@@ -532,33 +584,53 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// TextLabel ignores '\n' unless MaxWidth+WrapText are set, and even then newline chars
-        /// are not line breaks — normalize to spaces so wrapped body text is always visible.
+        /// TextLabel ignores single '\n' as a line break. Preserve paragraph breaks as a single
+        /// '\n' so RelayoutDetailContent can split into separate paragraph labels; convert
+        /// intra-paragraph newlines to spaces and collapse runs of spaces.
         /// </summary>
         static string NormalizeDetailBody(string text)
         {
             if (string.IsNullOrEmpty(text))
                 return string.Empty;
-            var sb = new StringBuilder(text.Length);
-            bool pendingSpace = false;
-            for (int i = 0; i < text.Length; i++)
+
+            // Normalize line endings, then turn 2+ newlines into a paragraph marker.
+            string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            var sb = new StringBuilder(normalized.Length);
+            int newlineRun = 0;
+            for (int i = 0; i < normalized.Length; i++)
             {
-                char ch = text[i];
-                if (ch == '\r')
-                    continue;
+                char ch = normalized[i];
                 if (ch == '\n')
                 {
-                    pendingSpace = true;
+                    newlineRun++;
                     continue;
                 }
-                if (pendingSpace)
+                if (newlineRun > 0)
                 {
-                    if (ch != ' ' && sb.Length > 0 && sb[sb.Length - 1] != ' ')
-                        sb.Append(' ');
-                    pendingSpace = false;
+                    if (newlineRun >= 2)
+                    {
+                        // Paragraph break — keep a single newline for later split.
+                        if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
+                            sb.Append('\n');
+                    }
+                    else
+                    {
+                        // Single newline inside a paragraph → one space.
+                        if (sb.Length > 0 && sb[sb.Length - 1] != ' ' && sb[sb.Length - 1] != '\n')
+                            sb.Append(' ');
+                    }
+                    newlineRun = 0;
+                }
+                if (ch == ' ')
+                {
+                    if (sb.Length == 0 || sb[sb.Length - 1] == ' ' || sb[sb.Length - 1] == '\n')
+                        continue;
+                    sb.Append(' ');
+                    continue;
                 }
                 sb.Append(ch);
             }
+
             // Scrub failed clock/macro expansions that previously rendered as "Null left".
             string cleaned = sb.ToString().Trim();
             cleaned = cleaned.Replace("Null left", "No time limit");
@@ -597,11 +669,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 RebuildTab();
             }
 
-            if (tab == Tab.Quests || listEntries.Count > MaxVisibleRows)
+            // LT/RT page the list except on Quests, where RT is bound to Show Done / Hide Done.
+            if (listEntries.Count > MaxVisibleRows)
             {
                 if (AndroidXboxGamepadAdapter.LeftTriggerDown)
                     ScrollList(-1);
-                else if (AndroidXboxGamepadAdapter.RightTriggerDown)
+                else if (tab != Tab.Quests && AndroidXboxGamepadAdapter.RightTriggerDown)
                     ScrollList(1);
             }
 
@@ -675,6 +748,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else if (tab == Tab.Quests)
                     OpenNotebookFromUtility();
             }
+
+            // Y is Notebook on Quests; RT toggles Show Done / Hide Done (D-pad still scrolls).
+            if (tab == Tab.Quests && AndroidXboxGamepadAdapter.RightTriggerDown)
+            {
+                ToggleFinishedQuests();
+                lastLegendPromptText = null; // refresh [RT] Show Done / Hide Done label
+            }
+
+            // Hide top-right Close in controller mode — B already closes.
+            if (closeBtn != null)
+                closeBtn.Enabled = !IsControllerUiActive();
+            RefreshFinishedToggleButton();
+            RefreshScrollButtons();
         }
 
         void OpenNotebookFromUtility()
@@ -695,7 +781,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (finishedToggleBtn == null)
                 return;
             bool onQuests = tab == Tab.Quests;
-            finishedToggleBtn.Enabled = onQuests;
+            // In controller mode the prompt lives on the bottom bar ([RT] Show Done); keep the
+            // inline button for touch/mouse only so it does not compete with the letterbox.
+            finishedToggleBtn.Enabled = onQuests && !IsControllerUiActive();
             if (!onQuests)
                 return;
             finishedToggleBtn.Label.Text = showFinishedQuests ? "Hide Done" : "Show Done";
@@ -1142,7 +1230,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 string fallback = FriendlyVanillaQuestSummary(quest);
                 sb.Append(string.IsNullOrEmpty(fallback)
-                    ? "No journal entries yet. Follow the story as it unfolds."
+                    ? "No journal entries yet. Check taverns, courts, and your compass as the story unfolds."
                     : fallback);
                 return;
             }
@@ -1156,8 +1244,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string body = MessageToPlainText(msg);
                 if (string.IsNullOrEmpty(body))
                     continue;
-                if (logs[i].dateTime != null)
-                    sb.AppendLine(logs[i].dateTime.DateString());
+
+                string dateStr = logs[i].dateTime != null ? logs[i].dateTime.DateString() : null;
+                // Strip a duplicated date prefix already expanded inside the message body.
+                if (!string.IsNullOrEmpty(dateStr))
+                {
+                    if (body.StartsWith(dateStr + ":", System.StringComparison.Ordinal))
+                        body = body.Substring(dateStr.Length + 1).TrimStart();
+                    else if (body.StartsWith(dateStr, System.StringComparison.Ordinal))
+                        body = body.Substring(dateStr.Length).TrimStart(' ', ':');
+                }
+
+                if (!string.IsNullOrEmpty(dateStr))
+                    sb.AppendLine(dateStr);
                 sb.AppendLine(body);
                 wroteBody = true;
                 if (i < logs.Length - 1)
@@ -1168,7 +1267,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 string fallback = FriendlyVanillaQuestSummary(quest);
                 sb.Append(string.IsNullOrEmpty(fallback)
-                    ? "The journal is waiting for your next step in this quest."
+                    ? "No journal entries yet. Check taverns, courts, and your compass as the story unfolds."
                     : fallback);
             }
         }
@@ -1184,7 +1283,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return "You carry the emperor's charge to investigate the shade of King Lysandus and the fate of a royal letter. Begin among the powers of the Iliac Bay.";
             }
             if (!string.IsNullOrEmpty(quest.DisplayName))
-                return "Active quest: " + FriendlyVanillaQuestTitle(quest.DisplayName) + ". Check taverns, courts, and your compass as the story advances.";
+                return "No journal entries yet. Check taverns, courts, and your compass as the story unfolds.";
             return string.Empty;
         }
 
@@ -1287,24 +1386,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     || tokens[i].formatting == TextFile.Formatting.TextQuestion)
                     && !string.IsNullOrEmpty(tokens[i].text))
                 {
-                    string t = tokens[i].text.Trim();
+                    string raw = tokens[i].text;
+                    string t = raw.Trim();
                     // Skip bare date-macro leftovers when the expanded date is already printed separately.
-                    if (t == "%qdt:" || t == "%qdt")
+                    if (t == "%qdt:" || t == "%qdt" || string.IsNullOrEmpty(t))
                         continue;
-                    if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
+                    // Leading indent of 3+ spaces marks a new paragraph in classic quest text.
+                    int leadingSpaces = 0;
+                    while (leadingSpaces < raw.Length && raw[leadingSpaces] == ' ')
+                        leadingSpaces++;
+                    if (leadingSpaces >= 3 && sb.Length > 0)
+                    {
+                        if (sb[sb.Length - 1] != '\n')
+                            sb.AppendLine();
+                        sb.AppendLine();
+                    }
+                    else if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
+                    {
                         sb.Append(' ');
-                    sb.Append(tokens[i].text.TrimEnd());
+                    }
+                    sb.Append(t);
                 }
                 else if (!string.IsNullOrEmpty(tokens[i].text)
                     && tokens[i].formatting != TextFile.Formatting.NewLine)
                 {
-                    // Capture other text-bearing tokens (justify, etc.) without inventing copy.
+                    string t = tokens[i].text.Trim();
+                    if (string.IsNullOrEmpty(t))
+                        continue;
                     if (sb.Length > 0 && sb[sb.Length - 1] != '\n')
                         sb.Append(' ');
-                    sb.Append(tokens[i].text.TrimEnd());
+                    sb.Append(t);
                 }
             }
-            return sb.ToString().Trim();
+            // Collapse accidental multi-space runs while preserving newlines.
+            string plain = sb.ToString().Trim();
+            var collapsed = new StringBuilder(plain.Length);
+            for (int i = 0; i < plain.Length; i++)
+            {
+                char ch = plain[i];
+                if (ch == ' ' && collapsed.Length > 0 && collapsed[collapsed.Length - 1] == ' ')
+                    continue;
+                collapsed.Append(ch);
+            }
+            return collapsed.ToString();
         }
 
         static string TokensFirstLineTitle(TextFile.Token[] tokens)
@@ -1558,6 +1682,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildStatusEntries()
         {
+            statusCategoryLines.Clear();
+
             string region = "Unknown";
             int legalRep = 0;
             if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
@@ -1617,79 +1743,119 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // One stat per left-list row for easy scanning (no count badge on Status tab).
-            AddStatusRow("Region", region);
-            AddStatusRow("Legal Rep", legalRep.ToString());
-            AddStatusRow("Active Arcs", active.ToString());
-            AddStatusRow("Completed Arcs", completed.ToString());
-            AddStatusRow("Happenings", happenings.ToString());
-            AddStatusRow("Relics", relics.ToString());
-            AddStatusRow("Contracts Done", contractsDone.ToString());
-            AddStatusRow("Foes Felled", foesFelled.ToString());
-            AddStatusRow("Titles", titles);
-
-            listEntries.Add(new ListEntry
-            {
-                Id = "pin",
-                Label = "Pin Active Story",
-                StatusBadge = "Action",
-                LabelColor = ReadyGold,
-                OnSelect = () =>
+            string lawStanding = FormatLegalStanding(legalRep);
+            AddStatusCategory(
+                "standing_law",
+                "Standing & Law",
+                new[]
                 {
-                    string activeStory = "None pinned right now.";
-                    string title;
-                    string body;
-                    if (QuestPinStore.Instance != null
-                        && QuestPinStore.Instance.TryGetPinnedText(out title, out body)
-                        && !string.IsNullOrEmpty(title))
+                    "Current Region: " + region,
+                    "Regional Law Standing: " + lawStanding,
+                    "How guards and courts view you in this region",
+                    "Earned Titles: " + titles,
+                });
+
+            AddStatusCategory(
+                "stories_quests",
+                "Stories & Quests",
+                new[]
+                {
+                    "Active Stories: " + active,
+                    "Completed Stories: " + completed,
+                    "Town Rumors Investigated: " + happenings,
+                });
+
+            AddStatusCategory(
+                "deeds_relics",
+                "Deeds & Relics",
+                new[]
+                {
+                    "Contracts Completed: " + contractsDone,
+                    "Foes Defeated: " + foesFelled,
+                    "Relics Discovered: " + relics,
+                });
+
+            // Only offer pin when there is an active custom story arc to track.
+            if (active > 0)
+            {
+                listEntries.Add(new ListEntry
+                {
+                    Id = "pin",
+                    Label = "Pin Active Story",
+                    StatusBadge = "Action",
+                    LabelColor = ReadyGold,
+                    OnSelect = () =>
                     {
-                        activeStory = "Currently tracked: " + title
-                            + (string.IsNullOrEmpty(body) ? string.Empty : (". " + body));
-                    }
-                    ShowGenericDetail(
-                        "Pin Active Story",
-                        "Action",
-                        "Pins or unpins your current story objective on the top-right HUD tracker. " + activeStory,
-                        "Use when you want a live objective reminder while exploring.",
-                        "Pin Now  [A]",
-                        () =>
+                        string activeStory = "None pinned right now.";
+                        string title;
+                        string body;
+                        if (QuestPinStore.Instance != null
+                            && QuestPinStore.Instance.TryGetPinnedText(out title, out body)
+                            && !string.IsNullOrEmpty(title))
                         {
-                            if (QuestPinStore.Instance != null)
-                                QuestPinStore.Instance.RefreshModernPin();
-                            inlineStatus = "Pinned to compass.";
-                            detailStatusLine.Text = inlineStatus;
-                        },
-                        null, null);
-                }
-            });
+                            activeStory = "Currently tracked: " + title
+                                + (string.IsNullOrEmpty(body) ? string.Empty : (". " + body));
+                        }
+                        ShowGenericDetail(
+                            "Pin Active Story",
+                            "Action",
+                            "Pins or unpins your current story objective on the top-right HUD tracker. " + activeStory,
+                            "Use when you want a live objective reminder while exploring.",
+                            "Pin Now  [A]",
+                            () =>
+                            {
+                                if (QuestPinStore.Instance != null)
+                                    QuestPinStore.Instance.RefreshModernPin();
+                                inlineStatus = "Pinned to compass.";
+                                detailStatusLine.Text = inlineStatus;
+                            },
+                            null, null);
+                    }
+                });
+            }
         }
 
-        void AddStatusRow(string label, string value)
+        void AddStatusCategory(string id, string label, string[] lines)
         {
-            string capturedLabel = label;
-            string capturedValue = value ?? string.Empty;
+            string capturedId = "status_" + id;
+            statusCategoryLines[capturedId] = lines ?? new string[0];
             listEntries.Add(new ListEntry
             {
-                Id = "status_" + label.Replace(' ', '_').ToLowerInvariant(),
-                Label = label + ": " + capturedValue,
+                Id = capturedId,
+                Label = label,
                 StatusBadge = string.Empty,
-                OnSelect = () => ShowStatusDetail(capturedLabel, capturedValue)
+                OnSelect = () => ShowStatusDetail(capturedId, label)
             });
         }
 
-        void ShowStatusDetail(string focusLabel = null, string focusValue = null)
+        /// <summary>Plain-English regional law standing (mirrors MacroHelper %ltn thresholds).</summary>
+        static string FormatLegalStanding(int rep)
+        {
+            string word;
+            if (rep > 80) word = "Revered";
+            else if (rep > 60) word = "Esteemed";
+            else if (rep > 40) word = "Honored";
+            else if (rep > 20) word = "Admired";
+            else if (rep > 10) word = "Respected";
+            else if (rep > 0) word = "Dependable";
+            else if (rep == 0) word = "A common citizen";
+            else if (rep < -80) word = "Hated";
+            else if (rep < -60) word = "Pond scum";
+            else if (rep < -40) word = "A villain";
+            else if (rep < -20) word = "A criminal";
+            else if (rep < -10) word = "A scoundrel";
+            else word = "Undependable";
+            return word + " (" + rep + ")";
+        }
+
+        void ShowStatusDetail(string categoryId = null, string categoryLabel = null)
         {
             ClearDetail();
 
-            // Header: focused Region / value (or World Status) at a readable size — never tiny vs body.
-            string headerLabel = string.IsNullOrEmpty(focusLabel) ? "Region" : focusLabel;
-            string headerValue = focusValue ?? string.Empty;
             if (detailTitleLabel != null)
             {
                 detailTitleLabel.TextScale = 0.92f;
-                detailTitleLabel.Text = string.IsNullOrEmpty(headerValue)
-                    ? headerLabel
-                    : (headerLabel + ": " + headerValue);
+                detailTitleLabel.Text = string.IsNullOrEmpty(categoryLabel) ? "World Status" : categoryLabel;
             }
             if (detailMetaLabel != null)
             {
@@ -1709,14 +1875,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailStatusLine.Text = inlineStatus ?? string.Empty;
 
             RelayoutDetailContent();
-            // TextLabel ignores '\n' — render each stat as its own aligned label/value row.
-            RebuildStatusStatLabels();
+            RebuildStatusStatLabels(categoryId);
         }
 
-        void RebuildStatusStatLabels()
+        void RebuildStatusStatLabels(string categoryId = null)
         {
             ClearStatusStatLabels();
             if (detailPanel == null)
+                return;
+
+            string[] lines = null;
+            if (!string.IsNullOrEmpty(categoryId))
+                statusCategoryLines.TryGetValue(categoryId, out lines);
+            if (lines == null || lines.Length == 0)
+            {
+                // Fallback: show the focused list entry's category if selection drifted.
+                if (focusIndex >= 0 && focusIndex < listEntries.Count)
+                    statusCategoryLines.TryGetValue(listEntries[focusIndex].Id ?? string.Empty, out lines);
+            }
+            if (lines == null || lines.Length == 0)
                 return;
 
             // Start below the header stack with even vertical rhythm for Fold 8 readability.
@@ -1724,52 +1901,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailMetaLabel != null && detailMetaLabel.Enabled)
                 y = Mathf.Max(y, detailMetaLabel.Position.y + detailMetaLabel.Size.y + 8f);
 
-            const float lineH = 14f;
-            const float labelColW = 92f;
+            const float lineH = 16f;
             float panelW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
-            float valueColW = Mathf.Max(40f, panelW - DetailPadX * 2f - labelColW - 6f);
+            float contentW = Mathf.Max(40f, panelW - DetailPadX * 2f);
             float maxY = detailPanelH - DetailButtonReserve - 12f;
 
-            for (int i = 0; i < listEntries.Count; i++)
+            for (int i = 0; i < lines.Length; i++)
             {
-                if (listEntries[i].Id == null || !listEntries[i].Id.StartsWith("status_"))
-                    continue;
                 if (y + lineH > maxY)
                     break;
-
-                string raw = listEntries[i].Label ?? string.Empty;
-                string label = raw;
-                string value = string.Empty;
-                int colon = raw.IndexOf(':');
-                if (colon >= 0)
-                {
-                    label = raw.Substring(0, colon).Trim();
-                    value = raw.Substring(colon + 1).Trim();
-                }
-
-                TextLabel nameLabel = ModernMenuStyle.Label(
+                string line = lines[i] ?? string.Empty;
+                bool isExplanation = i > 0 && !line.Contains(":");
+                TextLabel rowLabel = ModernMenuStyle.Label(
                     detailPanel,
                     new Vector2(DetailPadX, y),
-                    label,
-                    GoldSoft,
-                    0.72f);
-                nameLabel.Size = new Vector2(labelColW, lineH);
-                nameLabel.MaxWidth = (int)labelColW;
-                nameLabel.HorizontalAlignment = HorizontalAlignment.None;
-                statusStatLabels.Add(nameLabel);
-
-                TextLabel valueLabel = ModernMenuStyle.Label(
-                    detailPanel,
-                    new Vector2(DetailPadX + labelColW + 4f, y),
-                    value,
-                    ModernMenuStyle.BodyText,
-                    0.78f);
-                valueLabel.Size = new Vector2(valueColW, lineH);
-                valueLabel.MaxWidth = (int)valueColW;
-                valueLabel.HorizontalAlignment = HorizontalAlignment.None;
-                statusStatLabels.Add(valueLabel);
-
-                y += lineH + 2f;
+                    line,
+                    isExplanation ? ModernMenuStyle.MutedText : ModernMenuStyle.BodyText,
+                    isExplanation ? 0.58f : 0.72f);
+                rowLabel.Size = new Vector2(contentW, lineH);
+                rowLabel.MaxWidth = (int)contentW;
+                rowLabel.WrapText = true;
+                rowLabel.WrapWords = true;
+                rowLabel.HorizontalAlignment = HorizontalAlignment.None;
+                rowLabel.RefreshLayout();
+                float h = Mathf.Max(lineH, rowLabel.TextHeight);
+                rowLabel.Size = new Vector2(contentW, h);
+                statusStatLabels.Add(rowLabel);
+                y += h + 4f;
             }
         }
 
@@ -2035,6 +2193,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshScrollButtons()
         {
+            // D-pad scrolls cleanly in controller mode — hide the tiny ^ / v touch arrows.
+            if (IsControllerUiActive())
+            {
+                if (scrollUpBtn != null) scrollUpBtn.Enabled = false;
+                if (scrollDownBtn != null) scrollDownBtn.Enabled = false;
+                return;
+            }
             bool canScroll = listEntries.Count > MaxVisibleRows;
             bool canUp = canScroll && listOffset > 0;
             bool canDown = canScroll && listOffset + MaxVisibleRows < listEntries.Count;
@@ -2124,6 +2289,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             secondaryIsTrackAction = false;
             primaryIsLocalBoardAction = false;
             ClearStatusStatLabels();
+            ClearDetailBodyParagraphs();
             if (primaryActionBtn != null)
             {
                 primaryActionBtn.Enabled = false;
@@ -2421,9 +2587,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             switch (tab)
             {
                 case Tab.Quests:
+                {
+                    string doneLabel = showFinishedQuests ? "RT Hide Done" : "RT Show Done";
                     return ModernMenuStyle.GamepadPrompt(
-                        "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Notebook | B Close",
+                        "D-Pad Select | LB/RB Tabs | A Action | X Track | Y Notebook | " + doneLabel + " | B Close",
                         "Tap row   Finished   Close");
+                }
                 case Tab.Town:
                     return ModernMenuStyle.GamepadPrompt(
                         "D-Pad Select | LB/RB Tabs | B Close",

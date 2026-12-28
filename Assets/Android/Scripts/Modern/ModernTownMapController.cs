@@ -65,14 +65,14 @@ namespace DaggerfallWorkshop.Game
 
         // Compact left panel — max ~26% of the 320-wide NativePanel so the map stays visible on Fold 8.
         // Ends at y=168, just above the opaque bottom controller bar at nativeY=170.
-        const float PanelW = 82f;
+        const float PanelW = 104f;
         const float PanelX = 2f;
         const float PanelY = 2f;
         const float PanelH = 166f;
         const float HeaderH = 12f;
         const float ListTop = 14f;
         const float ListBottomReserve = 15f; // statusLabel only
-        const float TextScale = 0.62f;
+        const float TextScale = 0.56f;
         const float RowPad = 2.5f;
         const float CubeSize = 5f;
         const int MaxVisibleRows = 12;
@@ -117,6 +117,11 @@ namespace DaggerfallWorkshop.Game
         static TextLabel tabLabel;
         static TextLabel statusLabel;
         static Panel highlightMarker;
+        /// <summary>Map-space selection reticle over the centered/selected building.</summary>
+        static Panel mapSelectionReticle;
+        static readonly Panel[] mapReticleCorners = new Panel[4];
+        static Vector3 selectedWorldPos;
+        static bool hasSelectedWorldPos;
         static readonly List<RowWidgets> rowWidgets = new List<RowWidgets>(16);
         static readonly List<FilterChip> filterChips = new List<FilterChip>(8);
         static TownCategory category = TownCategory.All;
@@ -157,6 +162,8 @@ namespace DaggerfallWorkshop.Game
             {
                 if (highlightMarker != null)
                     highlightMarker.Enabled = false;
+                if (mapSelectionReticle != null)
+                    mapSelectionReticle.Enabled = false;
                 return;
             }
 
@@ -175,6 +182,133 @@ namespace DaggerfallWorkshop.Game
             RefreshStatus();
             RefreshVisibleRows();
             UpdateHighlightMarker();
+            UpdateMapSelectionReticle();
+        }
+
+        static void BuildMapSelectionReticle()
+        {
+            // Corner-bracket reticle on the map overlay — tracks the selected building via
+            // automap camera WorldToViewportPoint so it stays locked while panning.
+            mapSelectionReticle = new Panel
+            {
+                Size = new Vector2(18f, 18f),
+                BackgroundColor = Color.clear,
+                Enabled = false
+            };
+            overlayRoot.Components.Add(mapSelectionReticle);
+
+            // Four L-bracket corners: TL, TR, BL, BR.
+            float arm = 5f;
+            float thick = 1.4f;
+            Color bracket = new Color(1f, 0.92f, 0.45f, 0.95f);
+            for (int i = 0; i < 4; i++)
+            {
+                Panel corner = new Panel
+                {
+                    BackgroundColor = Color.clear,
+                    Size = new Vector2(arm, arm)
+                };
+                corner.Outline.Enabled = true;
+                corner.Outline.Color = bracket;
+                // Inner arms drawn as thin child panels for a crisp corner look.
+                Panel hArm = new Panel
+                {
+                    BackgroundColor = bracket,
+                    Size = new Vector2(arm, thick)
+                };
+                Panel vArm = new Panel
+                {
+                    BackgroundColor = bracket,
+                    Size = new Vector2(thick, arm)
+                };
+                if (i == 0) // TL
+                {
+                    hArm.Position = new Vector2(0f, 0f);
+                    vArm.Position = new Vector2(0f, 0f);
+                    corner.Position = new Vector2(0f, 0f);
+                }
+                else if (i == 1) // TR
+                {
+                    hArm.Position = new Vector2(0f, 0f);
+                    vArm.Position = new Vector2(arm - thick, 0f);
+                    corner.Position = new Vector2(18f - arm, 0f);
+                }
+                else if (i == 2) // BL
+                {
+                    hArm.Position = new Vector2(0f, arm - thick);
+                    vArm.Position = new Vector2(0f, 0f);
+                    corner.Position = new Vector2(0f, 18f - arm);
+                }
+                else // BR
+                {
+                    hArm.Position = new Vector2(0f, arm - thick);
+                    vArm.Position = new Vector2(arm - thick, 0f);
+                    corner.Position = new Vector2(18f - arm, 18f - arm);
+                }
+                corner.Components.Add(hArm);
+                corner.Components.Add(vArm);
+                mapSelectionReticle.Components.Add(corner);
+                mapReticleCorners[i] = corner;
+            }
+        }
+
+        static void UpdateMapSelectionReticle()
+        {
+            if (mapSelectionReticle == null || overlayRoot == null)
+                return;
+
+            if (!hasSelectedWorldPos || selectedIndex < 0 || selectedIndex >= entries.Count)
+            {
+                mapSelectionReticle.Enabled = false;
+                return;
+            }
+
+            ExteriorAutomap automap = ExteriorAutomap.instance;
+            Camera cam = automap != null ? automap.CameraExteriorAutomap : null;
+            if (cam == null)
+            {
+                mapSelectionReticle.Enabled = false;
+                return;
+            }
+
+            Vector3 vp = cam.WorldToViewportPoint(selectedWorldPos);
+            // Outside the map frustum / behind camera → hide.
+            if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f)
+            {
+                mapSelectionReticle.Enabled = false;
+                return;
+            }
+
+            // Automap render area in native 320x200 coords (matches ApplyAutomapRenderBounds).
+            const float mapX = 1f;
+            const float mapY = 1f;
+            const float mapW = 318f;
+            const float mapH = 169f;
+            float localX = mapX + vp.x * mapW;
+            float localY = mapY + (1f - vp.y) * mapH;
+
+            // Pulse scale for a clear beacon without covering the building tile.
+            float pulse = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 5.5f);
+            float size = 18f * pulse;
+            mapSelectionReticle.Enabled = true;
+            mapSelectionReticle.Size = new Vector2(size, size);
+            mapSelectionReticle.Position = new Vector2(localX - size * 0.5f, localY - size * 0.5f);
+
+            // Brighten outline on pulse peaks.
+            float alpha = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 5.5f);
+            Color bracket = new Color(1f, 0.94f, 0.55f, alpha);
+            for (int i = 0; i < mapReticleCorners.Length; i++)
+            {
+                if (mapReticleCorners[i] == null)
+                    continue;
+                mapReticleCorners[i].Outline.Color = bracket;
+                for (int c = 0; c < mapReticleCorners[i].Components.Count; c++)
+                {
+                    Panel arm = mapReticleCorners[i].Components[c] as Panel;
+                    if (arm != null)
+                        arm.BackgroundColor = bracket;
+                }
+            }
         }
 
         public static void OnWindowClose()
@@ -190,6 +324,7 @@ namespace DaggerfallWorkshop.Game
             boundWindow = window;
             category = TownCategory.All;
             selectedIndex = -1;
+            hasSelectedWorldPos = false;
             scrollOffset = 0;
 
             // Parent to ModernTopOverlay (ParentPanel, after map render) so buildings never cover UI.
@@ -241,6 +376,8 @@ namespace DaggerfallWorkshop.Game
             highlightMarker.Outline.Color = new Color(1f, 0.82f, 0.28f, 0.95f);
             listViewport.Components.Add(highlightMarker);
 
+            BuildMapSelectionReticle();
+
             BuildRowPool();
 
             // Compact waypoint status only — filter chips + bottom controller bar cover the rest.
@@ -258,11 +395,11 @@ namespace DaggerfallWorkshop.Game
         static void BuildFilterChips()
         {
             filterChips.Clear();
-            // Top strip to the right of directoryPanel (x=2..84) — extra room after Focus button removal.
-            const float barX = 88f;
+            // Top strip to the right of directoryPanel (x=2..106) — room for longer shop names in the list.
+            const float barX = 110f;
             const float barY = 2f;
             const float barH = 14f;
-            const float barW = 228f;
+            const float barW = 206f;
             filterBar = new Panel
             {
                 Position = new Vector2(barX, barY),
@@ -468,6 +605,10 @@ namespace DaggerfallWorkshop.Game
             tabLabel = null;
             statusLabel = null;
             highlightMarker = null;
+            mapSelectionReticle = null;
+            for (int i = 0; i < mapReticleCorners.Length; i++)
+                mapReticleCorners[i] = null;
+            hasSelectedWorldPos = false;
             boundWindow = null;
             rowWidgets.Clear();
             filterChips.Clear();
@@ -549,12 +690,15 @@ namespace DaggerfallWorkshop.Game
         {
             entries.Clear();
             selectedIndex = -1;
+            hasSelectedWorldPos = false;
             scrollOffset = 0;
 
             if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
             {
                 RefreshVisibleRows();
                 UpdateHighlightMarker();
+                if (mapSelectionReticle != null)
+                    mapSelectionReticle.Enabled = false;
                 return;
             }
 
@@ -569,6 +713,8 @@ namespace DaggerfallWorkshop.Game
                 }
                 RefreshVisibleRows();
                 UpdateHighlightMarker();
+                if (mapSelectionReticle != null)
+                    mapSelectionReticle.Enabled = false;
                 return;
             }
 
@@ -732,8 +878,11 @@ namespace DaggerfallWorkshop.Game
         {
             if (boundWindow == null || selectedIndex < 0 || selectedIndex >= entries.Count)
                 return;
-            boundWindow.ModernCenterOnWorldPosition(entries[selectedIndex].WorldPos);
+            selectedWorldPos = entries[selectedIndex].WorldPos;
+            hasSelectedWorldPos = true;
+            boundWindow.ModernCenterOnWorldPosition(selectedWorldPos);
             UpdateHighlightMarker();
+            UpdateMapSelectionReticle();
         }
 
         static void UpdateHighlightMarker()

@@ -501,6 +501,19 @@ namespace DaggerfallWorkshop.Game
             SiteDetails[] sites = QuestMachine.Instance.GetAllActiveQuestSites();
             if (sites == null)
                 return;
+
+            // Count sites per quest so multi-site quests (e.g. Lady Brisienna) get distinct row labels.
+            var sitesPerQuest = new Dictionary<ulong, int>();
+            for (int i = 0; i < sites.Length; i++)
+            {
+                if (string.IsNullOrEmpty(sites[i].locationName))
+                    continue;
+                ulong uid = sites[i].questUID;
+                int count;
+                sitesPerQuest.TryGetValue(uid, out count);
+                sitesPerQuest[uid] = count + 1;
+            }
+
             var seen = new HashSet<string>();
             for (int i = 0; i < sites.Length; i++)
             {
@@ -519,6 +532,14 @@ namespace DaggerfallWorkshop.Game
                         questTitle = q.DisplayName;
                     else if (!string.IsNullOrEmpty(q.QuestName))
                         questTitle = q.QuestName;
+                }
+
+                int siteCount;
+                if (sitesPerQuest.TryGetValue(s.questUID, out siteCount) && siteCount > 1
+                    && !string.IsNullOrEmpty(s.locationName))
+                {
+                    // Distinct label so two sites for the same quest never look like accidental duplicates.
+                    questTitle = questTitle + " - " + s.locationName;
                 }
 
                 entries.Add(new ModernTravelDestEntry
