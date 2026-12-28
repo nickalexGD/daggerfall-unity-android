@@ -266,9 +266,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     DynamicQuestDirector.Instance.ApplyChoice(arcId, choice);
 
                     var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
-                    bool blocked = DynamicQuestDirector.StageHasGameplayObjective(next)
-                        && !DynamicQuestDirector.IsStageObjectiveMet(state, next);
-                    if (!blocked && !state.Completed)
+                    // Stay in the choice window only for immediate moral / dialogue beats.
+                    // Physical exploration stages close so the player acts in the world.
+                    bool needsWorld = DynamicQuestDirector.StageRequiresWorldAction(next, def)
+                        && !DynamicQuestDirector.IsStageObjectiveMet(state, next, def);
+                    bool physicalBranch = DynamicQuestDirector.StageUsesPhysicalActionBranching(next, def);
+                    bool stayForDialogue = !needsWorld && !physicalBranch && !state.Completed
+                        && (DynamicQuestDirector.StageIsMoralDilemma(next, def)
+                            || DynamicQuestDirector.StageHasAnyEndingChoice(next)
+                            || !DynamicQuestDirector.StageRequiresWorldAction(next, def));
+                    if (stayForDialogue)
                     {
                         LoadStage(next);
                         return;

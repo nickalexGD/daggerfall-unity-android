@@ -31,6 +31,16 @@ namespace DaggerfallWorkshop.Game
         public bool StageNightMet;
         /// <summary>True once the objective-ready toast was shown for this stage.</summary>
         public bool ObjectiveToastShown;
+        /// <summary>
+        /// Region name of the dungeon assigned for this arc (Travel Map discovery).
+        /// Empty on older saves — assigned lazily when a dungeon stage begins.
+        /// </summary>
+        public string AssignedDungeonRegion;
+        /// <summary>
+        /// Location name of the dungeon assigned for this arc (Travel Map discovery).
+        /// Empty on older saves — assigned lazily when a dungeon stage begins.
+        /// </summary>
+        public string AssignedDungeonName;
     }
 
     [Serializable]
