@@ -327,24 +327,26 @@ namespace DaggerfallWorkshop.Game
                     }
                     break;
                 case WeatherType.Snow:
-                    // Keep cool slate tint; mid pines haze, mountains retain form.
-                    density = Mathf.Max(0.00065f, density * 1.15f);
+                    // ~0.00090 Exp² → ~99% fog by ~2400m (before far-clip 2600), killing the
+                    // hard terrain/sky seam without raising camera far plane / draw cost.
+                    density = Mathf.Max(0.00090f, density * 1.55f);
                     color = Color.Lerp(color, new Color(0.58f, 0.64f, 0.72f), 0.28f);
                     break;
                 default:
-                    // Sunny / clear: day ~0.00016–0.00020, night ~0.00020–0.00024.
+                    // Sunny / clear: slightly denser distance haze so far terrain blends into
+                    // the sky dome before far-clip without washing out mid-range pines.
                     if (hour < 5f || hour >= 18f)
-                        density = Mathf.Clamp(density, 0.00020f, 0.00024f);
+                        density = Mathf.Clamp(density, 0.00024f, 0.00028f);
                     else
-                        density = Mathf.Clamp(density, 0.00016f, 0.00020f);
+                        density = Mathf.Clamp(density, 0.00020f, 0.00024f);
                     end = Mathf.Max(end, 4800f);
                     clearOrOvercast = true;
                     break;
             }
 
-            // Softly harmonize clear/overcast fog with the live skybox horizon so fog
-            // never fights the actual dome at any hour/season (never bright white).
-            if (clearOrOvercast)
+            // Softly harmonize fog with the live skybox horizon so distant terrain never
+            // fights the dome (clear/overcast/snow — never bright white).
+            if (clearOrOvercast || weather == WeatherType.Snow)
                 color = SoftBlendTowardSkyHorizon(color);
 
             // After all climate/weather tints: pull night fog toward the live sky clear color

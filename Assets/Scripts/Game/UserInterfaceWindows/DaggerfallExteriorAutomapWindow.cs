@@ -958,24 +958,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 GamepadMapInput.SuppressVirtualCursor();
 
-                // Pan with right stick (quadratic curve). Normalize against a reference ortho
-                // size so zoomed-out views don't scale pan speed into an uncontrollable fly-by.
+                // Pan with right stick (quadratic curve, reduced for smooth control).
                 // Left stick / D-Pad drive the town directory when the overlay is active.
                 Vector2 pan = GamepadMapInput.GetLocalMapPanStick();
                 if (pan.sqrMagnitude > 0.0001f)
                 {
-                    const float refOrtho = 80f;
-                    float ortho = Mathf.Max(1f, cameraExteriorAutomap.orthographicSize);
-                    // Mild ortho influence keeps motion readable without exploding when zoomed out.
-                    float orthoFactor = Mathf.Sqrt(ortho / refOrtho);
-                    float speed = 18f * orthoFactor * Time.unscaledDeltaTime;
-                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed, 0f, pan.y * speed);
+                    float speed = cameraExteriorAutomap.orthographicSize * 0.85f * Time.unscaledDeltaTime;
+                    cameraExteriorAutomap.transform.position += new Vector3(pan.x * speed * 28f, 0f, pan.y * speed * 28f);
                     UpdateAutomapView();
                 }
 
                 float zoomDelta = GamepadMapInput.GetZoomDelta();
                 if (Mathf.Abs(zoomDelta) > 0.0001f)
-                    ActionZoom(-zoomDelta * 55f); // RT zoom in (smaller ortho size); damped in GamepadMapInput
+                    ActionZoom(-zoomDelta * 70f); // RT zoom in (smaller ortho size); faster response
 
                 if (GamepadMapInput.RecenterPressed)
                 {

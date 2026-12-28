@@ -103,7 +103,7 @@ namespace DaggerfallWorkshop.Game
             if (!regionSelected)
                 return "LS Move  |  A Open Region  |  Y List  |  R3 Focus  |  B Exit";
 
-            return "LS Move  |  LT/RT Zoom  |  R3 Zoom Toggle  |  A Travel  |  Y List  |  B Back";
+            return "LS Move  |  LT/RT Zoom  |  R3 Focus  |  A Travel  |  Y List  |  B Back";
         }
 
         static bool IsTravelPopupCovering()
@@ -397,8 +397,9 @@ namespace DaggerfallWorkshop.Game
             Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
-            // 7 list rows between tabs (y≈27) and action chips (y≈138)
-            const float rowH = 14.5f;
+            // List rows between tabs (y≈27) and action chips (y≈138).
+            // Tall enough for a 2-line quest title + destination subtitle (no ellipsis clipping).
+            const float rowH = 15.5f;
             const float rowStartY = 27f;
             for (int i = 0; i < VisibleRows; i++)
             {
@@ -417,8 +418,14 @@ namespace DaggerfallWorkshop.Game
                     }
                 };
 
-                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 1), string.Empty, ModernMenuStyle.BodyText, 0.64f);
-                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 7.5f), string.Empty, ModernMenuStyle.MutedText, 0.52f);
+                TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 0.5f), string.Empty, ModernMenuStyle.BodyText, 0.64f);
+                label.MaxCharacters = 0;
+                label.WrapText = true;
+                label.WrapWords = true;
+                label.MaxWidth = (int)(SideW - 22f);
+                label.Size = new Vector2(SideW - 22f, 10f);
+                TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 10.5f), string.Empty, ModernMenuStyle.MutedText, 0.52f);
+                sub.MaxCharacters = 0;
                 row.Tag = label;
                 rows.Add(row);
                 rowSubtitles.Add(sub);
@@ -566,8 +573,9 @@ namespace DaggerfallWorkshop.Game
             {
                 string name = TabDisplayName(tab);
                 int count = ActiveListCount();
-                headerLabel.Text = DungeonTrackerStore.TruncateEllipsis(
-                    string.Format("{0} ({1})", name, count), 16);
+                // Full header — no premature 16-char ellipsis (sidebar is wide enough).
+                headerLabel.Text = string.Format("{0} ({1})", name, count);
+                headerLabel.MaxCharacters = 0;
             }
         }
 
@@ -659,19 +667,28 @@ namespace DaggerfallWorkshop.Game
                 if (tab == Tab.Dungeons)
                 {
                     DungeonTrackEntry d = dungeonEntries[idx];
-                    string name = TruncateToPixelWidth(d.LocationName ?? string.Empty, maxPrimaryW, 0.64f);
+                    string name = d.LocationName ?? string.Empty;
                     string tag = DungeonTrackerStore.GetStatusTag(d);
                     Color statusCol = DungeonTrackerStore.GetStatusColor(d);
                     if (label != null)
                     {
+                        label.WrapText = false;
+                        label.TextScale = 0.64f;
                         label.Text = name;
+                        FitLabelToWidth(label, maxPrimaryW, 0.64f, 0.50f);
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                        // Single-line primary; keep subtitle slot for status.
+                        label.Position = new Vector2(2f, 1f);
+                        label.Size = new Vector2(maxPrimaryW, 7f);
                     }
                     if (sub != null)
                     {
                         string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
                         string line = string.Format("{0} - {1}", tag, ready);
-                        sub.Text = TruncateToPixelWidth(line, maxSubW, 0.52f);
+                        sub.Position = new Vector2(2f, 8f);
+                        sub.TextScale = 0.52f;
+                        sub.Text = line;
+                        FitLabelToWidth(sub, maxSubW, 0.52f, 0.44f);
                         sub.TextColor = focused
                             ? Color.Lerp(statusCol, ModernMenuStyle.FocusGold, 0.35f)
                             : statusCol;
@@ -685,12 +702,12 @@ namespace DaggerfallWorkshop.Game
 
                     if (tab == Tab.Quests)
                     {
-                        text = TruncateToPixelWidth(
-                            string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle, maxPrimaryW, 0.64f);
+                        // Full quest title — wrap onto 2 lines instead of TruncateToPixelWidth ellipses.
+                        text = string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle;
                         string dest = e.LocationName ?? string.Empty;
                         if (!string.IsNullOrEmpty(e.RegionName))
                             dest = string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                        subtitle = TruncateToPixelWidth(dest, maxSubW, 0.52f);
+                        subtitle = dest;
                     }
                     else
                     {
@@ -708,7 +725,6 @@ namespace DaggerfallWorkshop.Game
                             && string.Equals(e.RegionName, currentRegion, System.StringComparison.OrdinalIgnoreCase);
                         if (!string.IsNullOrEmpty(e.RegionName) && !sameRegion)
                             text = string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                        text = TruncateToPixelWidth(text, maxPrimaryW, 0.64f);
 
                         if (tab == Tab.Recent)
                             subtitle = FormatLocationTypeLabel(ResolveLocationType(e));
@@ -716,12 +732,35 @@ namespace DaggerfallWorkshop.Game
 
                     if (label != null)
                     {
-                        label.Text = text;
                         label.TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.BodyText;
+                        label.TextScale = 0.64f;
+                        label.MaxWidth = (int)maxPrimaryW;
+                        if (tab == Tab.Quests)
+                        {
+                            label.WrapText = true;
+                            label.WrapWords = true;
+                            label.Position = new Vector2(2f, 0.4f);
+                            label.Size = new Vector2(maxPrimaryW, 10f);
+                            label.Text = text;
+                            // If wrapping still overflows two lines, gently scale (never ellipsis).
+                            if (label.TextHeight > 10f)
+                                FitLabelToWidth(label, maxPrimaryW * 1.85f, 0.64f, 0.50f);
+                        }
+                        else
+                        {
+                            label.WrapText = false;
+                            label.Position = new Vector2(2f, 1f);
+                            label.Size = new Vector2(maxPrimaryW, 7f);
+                            label.Text = text;
+                            FitLabelToWidth(label, maxPrimaryW, 0.64f, 0.50f);
+                        }
                     }
                     if (sub != null)
                     {
+                        sub.Position = new Vector2(2f, tab == Tab.Quests ? 10.5f : 8f);
+                        sub.TextScale = 0.52f;
                         sub.Text = subtitle;
+                        FitLabelToWidth(sub, maxSubW, 0.52f, 0.44f);
                         sub.TextColor = focused ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
                     }
                 }
@@ -729,45 +768,18 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Truncate by rendered pixel width (not character count) so long names like
-        /// "Privateer's Hold, Daggerfall" keep full text when the row still has room.
+        /// Gently scale a label down so its rendered TextWidth fits maxWidth — never ellipsis.
+        /// Measure via TextLabel.TextWidth after TextScale (not unscaled DaggerfallFont.CalculateTextWidth).
         /// </summary>
-        static string TruncateToPixelWidth(string text, float maxWidth, float textScale)
+        static void FitLabelToWidth(TextLabel label, float maxWidth, float baseScale, float minScale)
         {
-            if (string.IsNullOrEmpty(text))
-                return text ?? string.Empty;
-            if (maxWidth < 4f)
-                return string.Empty;
-
-            DaggerfallFont font = DaggerfallUI.DefaultFont;
-            if (font == null)
-                return text;
-
-            Vector2 scale = new Vector2(textScale, textScale);
-            if (font.CalculateTextWidth(text, scale) <= maxWidth)
-                return text;
-
-            const string ellipsis = "..";
-            float ellipsisW = font.CalculateTextWidth(ellipsis, scale);
-            if (ellipsisW >= maxWidth)
-                return ellipsis;
-
-            float budget = maxWidth - ellipsisW;
-            int lo = 0;
-            int hi = text.Length;
-            while (lo < hi)
-            {
-                int mid = (lo + hi + 1) / 2;
-                float w = font.CalculateTextWidth(text.Substring(0, mid), scale);
-                if (w <= budget)
-                    lo = mid;
-                else
-                    hi = mid - 1;
-            }
-
-            if (lo <= 0)
-                return ellipsis;
-            return text.Substring(0, lo) + ellipsis;
+            if (label == null || maxWidth < 4f || string.IsNullOrEmpty(label.Text))
+                return;
+            label.TextScale = baseScale;
+            if (label.TextWidth <= maxWidth)
+                return;
+            float fit = baseScale * (maxWidth / Mathf.Max(1f, label.TextWidth));
+            label.TextScale = Mathf.Clamp(fit, minScale, baseScale);
         }
 
         static DFRegion.LocationTypes ResolveLocationType(ModernTravelDestEntry e)

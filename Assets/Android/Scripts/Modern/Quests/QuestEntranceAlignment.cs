@@ -61,6 +61,14 @@ namespace DaggerfallWorkshop.Game
                 return EntranceTheme.Fortress;
             if (ContainsAny(t, "vault") && ContainsAny(t, "fort", "keep", "citadel", "stronghold"))
                 return EntranceTheme.Fortress;
+            // Human-foe / urban crime contracts → Fortress / human-stronghold dungeon types
+            // (not spider nests / natural caves).
+            if (ContainsAny(t,
+                "thief", "thieves", "robber", "robbery", "armorer", "cellar",
+                "bandit", "brigand", "highwayman", "smuggler", "raider", "outlaw",
+                "mercenary", "cutthroat", "poacher", "deserter", "blades", "rival",
+                "caravan", "stolen", "ledger", "vault", "guild"))
+                return EntranceTheme.Fortress;
             if (ContainsAny(t, "cave", "cavern", "grotto", "den", "lair", "dragon", "volcanic",
                 "bolt-hole", "deeps", "nest", "sea-cave", "frost-wyrm", "wyrm"))
                 return EntranceTheme.Cave;

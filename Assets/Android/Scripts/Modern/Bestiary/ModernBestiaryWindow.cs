@@ -192,7 +192,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float contentTop = 26f;
             float contentBottom = height - PromptH - CardBottomPad;
             float contentH = contentBottom - contentTop;
-            float leftW = Mathf.Floor(width * 0.40f) - 6f;
+            // Slightly wider left column so creature names like "Skeletal Warrior" fit without ellipses.
+            float leftW = Mathf.Floor(width * 0.44f) - 6f;
             float rightW = width - leftW - 20f;
 
             leftColumn = new Panel
@@ -716,6 +717,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return string.Empty;
         }
 
+        /// <summary>
+        /// Fit a bestiary list row: full creature name first (no ellipses); append badge when it fits;
+        /// gently scale down only if an unusually long name still exceeds the row width.
+        /// </summary>
+        static void FitBestiaryRowLabel(TextLabel label, string name, string badge, float maxWidth)
+        {
+            if (label == null)
+                return;
+            name = name ?? string.Empty;
+            badge = badge ?? string.Empty;
+            const float baseScale = 0.72f;
+            const float minScale = 0.55f;
+
+            label.TextScale = baseScale;
+            string withBadge = string.IsNullOrEmpty(badge) ? name : (name + " [" + badge + "]");
+            label.Text = withBadge;
+            if (maxWidth < 4f)
+                return;
+
+            if (label.TextWidth <= maxWidth)
+                return;
+
+            // Drop badge if the full name alone fits.
+            label.Text = name;
+            if (label.TextWidth <= maxWidth)
+                return;
+
+            float fit = baseScale * (maxWidth / Mathf.Max(1f, label.TextWidth));
+            label.TextScale = Mathf.Clamp(fit, minScale, baseScale);
+        }
+
         void RebuildListRows()
         {
             for (int i = 0; i < rowButtons.Count; i++)
@@ -731,9 +763,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float y = 2f + (i - listOffset) * (RowHeight + RowGap);
                 BestiaryStore.CreatureState state = BestiaryStore.GetState(type);
                 BestiaryStore.CombatIntelTier rowTier = BestiaryStore.GetCombatIntelTier(type);
-                string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 11);
+                string name = BestiaryData.GetDisplayName(type) ?? string.Empty;
                 string badge = BuildRowBadge(type);
-                string label = string.IsNullOrEmpty(badge) ? name : (name + " [" + badge + "]");
+                // Prefer full name; append a short badge only when it still fits the row.
+                string label = name;
 
                 Button btn = ModernMenuStyle.MakeButton(
                     listHost,
@@ -741,6 +774,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     label,
                     RowBg);
                 btn.Label.TextScale = 0.72f;
+                btn.Label.MaxCharacters = 0;
+                FitBestiaryRowLabel(btn.Label, name, badge, listW - 10f);
                 btn.Label.TextColor = (state == BestiaryStore.CreatureState.Studied
                     || rowTier >= BestiaryStore.CombatIntelTier.Tier3)
                     ? SageText

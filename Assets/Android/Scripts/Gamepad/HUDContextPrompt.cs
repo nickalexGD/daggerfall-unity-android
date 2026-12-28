@@ -84,6 +84,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             }
 
+            // Quick-Loot overlay already owns loot actions — hide redundant "[A] Loot" crosshair prompt.
+            if (HUDQuickLoot.IsVisible)
+            {
+                SetContentVisible(false);
+                return;
+            }
+
             SetContentVisible(true);
             label.Text = pendingText;
             // Slightly below native 320x200 center (100) so it sits under the crosshair.
