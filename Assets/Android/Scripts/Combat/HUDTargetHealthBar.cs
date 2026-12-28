@@ -37,15 +37,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
         static readonly Color TrackColor = new Color(0.14f, 0.06f, 0.06f, 0.90f);
         static readonly Color FillColor = new Color(0.94f, 0.14f, 0.12f, 1f);
 
-        public const float PanelWidth = 124f;
+        // Wide enough for full DFU names like "Skeletal Warrior" / "Daedra Seducer" at 0.70 scale.
+        public const float PanelWidth = 156f;
         public const float BaseHeight = 18f;
         const float EdgePad = 4f;
         const float BarX = 4f;
         const float BarY = 11f;
-        const float BarWidth = 116f;
+        const float BarWidth = 148f;
         const float BarHeight = 4f;
         const float FillInset = 0.5f;
-        const int NameMaxChars = 14;
         const float HpSlotWidth = 44f;
 
         public HUDTargetHealthBar()
@@ -72,7 +72,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             backPanel.Outline.Thickness = 1;
             contentPanel.Components.Add(backPanel);
 
-            // Row 1 — enemy name left-aligned (4f left margin)
+            // Row 1 — enemy name left-aligned (4f left margin); no char-cap / ellipses.
             nameLabel.Position = new Vector2(EdgePad, 2f);
             nameLabel.Size = new Vector2(PanelWidth - HpSlotWidth - EdgePad * 2f, 8f);
             nameLabel.HorizontalAlignment = HorizontalAlignment.None;
@@ -80,7 +80,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             nameLabel.ShadowPosition = new Vector2(0.5f, 0.5f);
             nameLabel.TextScale = 0.70f;
-            nameLabel.MaxCharacters = NameMaxChars;
+            nameLabel.MaxCharacters = 0;
             contentPanel.Components.Add(nameLabel);
 
             // Row 1 — numerical HP flush to the far right edge (4f right margin, opposite the name).
@@ -211,7 +211,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             int max = Mathf.Max(1, currentTarget.Entity.MaxHealth);
             float pct = Mathf.Clamp01(cur / (float)max);
 
-            nameLabel.Text = TruncateName(name);
+            // Full name — no ellipses. When HP digits are hidden, let the name use the full width.
+            nameLabel.Text = name ?? string.Empty;
+            nameLabel.TextScale = 0.70f;
 
             // Exact cur/max is earned at Bestiary Tier 1+ (vitals). Below that: name + bar only.
             bool showExactHp = false;
@@ -231,26 +233,29 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 hpLabel.Size = new Vector2(HpSlotWidth, 8f);
                 hpLabel.MaxWidth = (int)HpSlotWidth;
                 hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
+                nameLabel.Size = new Vector2(PanelWidth - HpSlotWidth - EdgePad * 2f, 8f);
             }
             else
             {
                 hpLabel.Enabled = false;
                 hpLabel.Text = string.Empty;
+                nameLabel.Size = new Vector2(PanelWidth - EdgePad * 2f, 8f);
+            }
+
+            // Gently scale down only if an unusually long name still exceeds the slot.
+            float nameBudget = nameLabel.Size.x;
+            if (nameBudget > 4f && !string.IsNullOrEmpty(nameLabel.Text))
+            {
+                nameLabel.TextScale = 0.70f;
+                if (nameLabel.TextWidth > nameBudget)
+                {
+                    float fit = 0.70f * (nameBudget / Mathf.Max(1f, nameLabel.TextWidth));
+                    nameLabel.TextScale = Mathf.Clamp(fit, 0.52f, 0.70f);
+                }
             }
 
             float fillW = Mathf.Max(1f, (BarWidth - FillInset * 2f) * pct);
             barFill.Size = new Vector2(fillW, BarHeight - FillInset * 2f);
-        }
-
-        static string TruncateName(string name)
-        {
-            if (string.IsNullOrEmpty(name))
-                return string.Empty;
-            if (name.Length <= NameMaxChars)
-                return name;
-            if (NameMaxChars <= 3)
-                return name.Substring(0, NameMaxChars);
-            return name.Substring(0, NameMaxChars - 3) + "...";
         }
     }
 }

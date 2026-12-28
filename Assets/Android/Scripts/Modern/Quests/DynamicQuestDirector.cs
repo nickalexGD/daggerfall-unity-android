@@ -2564,10 +2564,19 @@ namespace DaggerfallWorkshop.Game
 
                 DFRegion.DungeonTypes[] preferred = QuestEntranceAlignment.PreferredDungeonTypesForTheme(theme);
 
-                int bestUnused = -1;
-                int bestUnusedDist = int.MaxValue;
-                int bestAny = -1;
-                int bestAnyDist = int.MaxValue;
+                // Prefer theme-matching sites close to the origin town first (local contracts
+                // like an armorer robbery should stay near town). Expand only if none nearby.
+                const int localRadius = 18; // map pixels
+                const int localRadiusSq = localRadius * localRadius;
+                const int midRadius = 40;
+                const int midRadiusSq = midRadius * midRadius;
+
+                int bestLocalUnused = -1, bestLocalUnusedDist = int.MaxValue;
+                int bestLocalAny = -1, bestLocalAnyDist = int.MaxValue;
+                int bestMidUnused = -1, bestMidUnusedDist = int.MaxValue;
+                int bestMidAny = -1, bestMidAnyDist = int.MaxValue;
+                int bestUnused = -1, bestUnusedDist = int.MaxValue;
+                int bestAny = -1, bestAnyDist = int.MaxValue;
                 int fallbackIndex = -1;
 
                 for (int i = 0; i < region.LocationCount; i++)
@@ -2610,19 +2619,47 @@ namespace DaggerfallWorkshop.Game
                         && i < region.MapNames.Length
                         && excludeNames.Contains(region.MapNames[i]);
 
-                    if (typeOk && !excluded && dist < bestUnusedDist)
+                    if (!typeOk)
+                        continue;
+
+                    if (!excluded && dist <= localRadiusSq && dist < bestLocalUnusedDist)
+                    {
+                        bestLocalUnusedDist = dist;
+                        bestLocalUnused = i;
+                    }
+                    if (dist <= localRadiusSq && dist < bestLocalAnyDist)
+                    {
+                        bestLocalAnyDist = dist;
+                        bestLocalAny = i;
+                    }
+                    if (!excluded && dist <= midRadiusSq && dist < bestMidUnusedDist)
+                    {
+                        bestMidUnusedDist = dist;
+                        bestMidUnused = i;
+                    }
+                    if (dist <= midRadiusSq && dist < bestMidAnyDist)
+                    {
+                        bestMidAnyDist = dist;
+                        bestMidAny = i;
+                    }
+                    if (!excluded && dist < bestUnusedDist)
                     {
                         bestUnusedDist = dist;
                         bestUnused = i;
                     }
-                    if (typeOk && dist < bestAnyDist)
+                    if (dist < bestAnyDist)
                     {
                         bestAnyDist = dist;
                         bestAny = i;
                     }
                 }
 
-                int pick = bestUnused >= 0 ? bestUnused : (bestAny >= 0 ? bestAny : fallbackIndex);
+                int pick = bestLocalUnused >= 0 ? bestLocalUnused
+                    : (bestLocalAny >= 0 ? bestLocalAny
+                    : (bestMidUnused >= 0 ? bestMidUnused
+                    : (bestMidAny >= 0 ? bestMidAny
+                    : (bestUnused >= 0 ? bestUnused
+                    : (bestAny >= 0 ? bestAny : fallbackIndex)))));
                 if (pick < 0 || pick >= region.MapNames.Length)
                     return false;
 

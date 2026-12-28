@@ -1594,6 +1594,12 @@ namespace DaggerfallWorkshop.Game
                     prompt = string.Empty;
                     return PlayerActivateModes.Grab;
                 }
+                // Quick-Loot HUD already shows the container — suppress redundant "[A] Loot".
+                if (HUDQuickLoot.IsVisible)
+                {
+                    prompt = string.Empty;
+                    return PlayerActivateModes.Grab;
+                }
                 if (sneak && loot.ContainerType == LootContainerTypes.ShopShelves)
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Steal");

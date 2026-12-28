@@ -70,14 +70,16 @@ namespace DaggerfallWorkshop.Game
         // Gentle Exp² daytime clear: mid trees keep light haze; far horizons (~1200–2500m)
         // retain shaded silhouette instead of a solid white/tan wall. Aligned with
         // WorldAtmosphereController Sunny ~0.00016–0.00020 / Overcast ~0.00024–0.00028.
-        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00018f, startDistance = 0, endDistance = 0, excludeSkybox = true };
-        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00026f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        // Slightly denser distance haze so far terrain blends before far-clip (2600) without washing mid-range.
+        public FogSettings SunnyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00022f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        public FogSettings OvercastFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00030f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         // Gentle Exp²: mid trees keep light haze; distant mountains (~1200–1800m) stay shaded
         // (WorldAtmosphereController LateUpdate owns live outdoor fog when enabled).
         public FogSettings RainyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0009f, startDistance = 0, endDistance = 0, excludeSkybox = true };
-        // v1.0.86 playtest: 0.0017–0.0018 Exp² still → ~99.9% fog at 1500m (solid white peaks).
-        // ~0.00065 → ~45–75% haze at mountain range while mid pines keep subtle atmosphere.
-        public FogSettings SnowyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00065f, startDistance = 0, endDistance = 0, excludeSkybox = true };
+        // Exp² density ~0.00090 → ~99% fog blend by ~2400m so streamed terrain (~3700) never
+        // shows a hard cut-off against the sky dome before PlayerAdvanced far-clip (2600).
+        // (0.00065 left ~7% clear at 2500m = sharp white/blue horizon seam.)
+        public FogSettings SnowyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.00090f, startDistance = 0, endDistance = 0, excludeSkybox = true };
         // ExponentialSquared + excludeSkybox keeps dense fog from painting a hard band over the
         // 3D sky dome while still thickening mid-distance terrain into the horizon color.
         public FogSettings HeavyFogSettings = new FogSettings { fogMode = FogMode.ExponentialSquared, density = 0.0045f, startDistance = 0, endDistance = 0, excludeSkybox = true };

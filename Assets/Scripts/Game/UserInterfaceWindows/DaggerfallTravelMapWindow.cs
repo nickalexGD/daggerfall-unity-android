@@ -517,33 +517,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 GamepadMapInput.SuppressVirtualCursor();
 
-                // R3 — Continent: Focus on Me. Region (drawer collapsed): quick zoom toggle.
-                // Expanded drawer keeps R3 as Focus (handled in ModernWorldMapSidebar).
+                // R3 — always Focus on Me (open player region, center on player pixel, close-up zoom).
+                // Expanded drawer also routes R3 to Focus (handled in ModernWorldMapSidebar).
                 if (GamepadMapInput.RecenterPressed && !ModernWorldMapSidebar.IsExpanded)
                 {
-                    if (RegionSelected)
-                    {
-                        zoom = !zoom;
-                        if (zoom)
-                        {
-                            smoothZoomFactor = Mathf.Max(smoothZoomFactor, 2.5f);
-                            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                            // Seed crop from current reticle; then lock aim to view center.
-                            zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
-                            zoomedAimOffset = Vector2.zero;
-                            ZoomMapTextures();
-                        }
-                        else
-                        {
-                            zoomedAimOffset = Vector2.zero;
-                            ZoomMapTextures();
-                        }
-                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                    }
-                    else
-                    {
-                        FocusOnPlayer();
-                    }
+                    FocusOnPlayer();
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
                 }
 
@@ -1295,41 +1273,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (RegionSelected && zoom)
             {
-                // Zoomed region: stick pans the crop so the map scrolls under a centered reticle.
-                // A small aim offset (panel space) lets the player fine-pick between packed dots.
-                // Aim offset is sticky — never lerp/rubber-band back to center while panning.
-                const float aimMax = 14f;
+                // Zoomed region: stick pans the crop under a locked center reticle.
+                // Do not accumulate zoomedAimOffset — it drifts permanently out of sync with
+                // GetCoordinates / the clamped crop and makes A-select miss nearby dots.
+                zoomedAimOffset = Vector2.zero;
                 if (pan.sqrMagnitude > 0.0001f)
                 {
                     float z = Mathf.Max(1.25f, smoothZoomFactor);
                     float mag = pan.magnitude;
-                    // Gentle exponential response on top of GamepadMapInput's precision curve:
-                    // small nudges precise, full deflection brisk without flying across the map.
-                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.38f), 1.25f);
-
-                    float panSpeed = (14f + 12f * response) / z * Time.unscaledDeltaTime;
+                    // Gentle response: small nudges precise, full deflection controllable.
+                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.42f), 1.35f);
+                    float panSpeed = (10f + 10f * response) / z * Time.unscaledDeltaTime;
                     zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, 0f, mapW - 1f);
                     zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, regionPanelOffset, mapH - 1f);
-
-                    // Always allow fine reticle nudge; never snap aim offset back to zero.
-                    zoomedAimOffset.x = Mathf.Clamp(zoomedAimOffset.x + pan.x * 14f * Time.unscaledDeltaTime, -aimMax, aimMax);
-                    zoomedAimOffset.y = Mathf.Clamp(zoomedAimOffset.y - pan.y * 14f * Time.unscaledDeltaTime, -aimMax, aimMax);
-
                     ZoomMapTextures();
                 }
 
-                // Hit-testing uses panel coords: crop maps panel-center → zoomPosition (see GetCoordinates).
-                lastMousePos = viewCenter + zoomedAimOffset;
-                lastMousePos.x = Mathf.Clamp(lastMousePos.x, 0f, mapW - 1f);
-                lastMousePos.y = Mathf.Clamp(lastMousePos.y, regionPanelOffset, mapH - 1f);
+                // Hit-testing locked to view center — same coords GetCoordinates consumes.
+                lastMousePos = viewCenter;
             }
             else if (pan.sqrMagnitude > 0.0001f)
             {
-                // Unzoomed: free reticle movement across the map (calmed for Fold 8 readability).
+                // Unzoomed: free reticle movement across the map (smooth, not twitchy).
                 float mag = pan.magnitude;
-                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.38f), 1.25f);
-                float baseSpeed = RegionSelected ? 22f : 28f;
-                float speed = (baseSpeed + baseSpeed * 0.55f * response) * Time.unscaledDeltaTime;
+                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.42f), 1.35f);
+                float baseSpeed = RegionSelected ? 16f : 20f;
+                float speed = (baseSpeed + baseSpeed * 0.45f * response) * Time.unscaledDeltaTime;
                 lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
                 lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
                 zoomedAimOffset = Vector2.zero;
@@ -1493,8 +1462,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// Convert a world map-pixel into NativePanel coords for the current region view
-        /// (handles Betony scale, zoom crop, and aim offset).
+        /// Convert a world map-pixel into NativePanel coords for the current region view.
+        /// Exact inverse of <see cref="ZoomMapTextures"/> crop + <see cref="GetCoordinates"/>
+        /// so markers lock onto the same pixel the reticle hit-tests at every zoom/edge clamp.
         /// </summary>
         bool TryMapPixelToPanel(DFPosition mapPixel, int region, out Vector2 panelPos)
         {
@@ -1519,13 +1489,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
+                // Recompute the same clamped crop ZoomMapTextures wrote into zoomOffset.
+                int width = (int)regionTextureOverlayPanelRect.width;
+                int height = (int)regionTextureOverlayPanelRect.height;
                 float z = Mathf.Max(1.25f, smoothZoomFactor);
-                Vector2 viewCenter = new Vector2(
-                    regionTextureOverlayPanelRect.width * 0.5f,
-                    regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
-                panelPos = new Vector2(
-                    viewCenter.x + (scaledX - zoomPosition.x) * z,
-                    viewCenter.y + (scaledY - zoomPosition.y) * z);
+                int zoomWidth = Mathf.Max(1, (int)(width / (z * 2f)));
+                int zoomHeight = Mathf.Max(1, (int)(height / (z * 2f)));
+                int startX = (int)zoomPosition.x - zoomWidth;
+                int startY = (int)(height + (-zoomPosition.y - zoomHeight)) + regionPanelOffset;
+                int cropW = Mathf.Max(1, (int)(width / z));
+                int cropH = Mathf.Max(1, (int)(height / z));
+                if (startX < 0)
+                    startX = 0;
+                else if (startX + cropW >= width)
+                    startX = width - cropW;
+                if (startY < 0)
+                    startY = 0;
+                else if (startY + cropH >= height)
+                    startY = height - cropH;
+
+                // Inverse of GetCoordinates (zoomed):
+                //   results.x = pos.x/z + startX + origin.x
+                //   results.y = origin.y + height - startY - height/z + pos.y/z
+                // with pos.y = panel.y - regionPanelOffset and scaled local Y = results - origin (+ yAdjust/scale).
+                float localY = scaledY - regionPanelOffset;
+                float posX = (scaledX - startX) * z;
+                float posY = (localY - (height - startY - height / z)) * z;
+                panelPos = new Vector2(posX, posY + regionPanelOffset);
             }
 
             // Keep markers inside the region map panel.
@@ -1709,6 +1699,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 && !ModernWorldMapSidebar.IsExpanded
                 && !string.IsNullOrEmpty(locationName);
             reticleHoverLabel.Enabled = show;
+            // regionLabel and reticleHoverLabel both sit at (0, 2) — only one visible at a time.
+            if (regionLabel != null)
+                regionLabel.Enabled = !show;
             if (!show)
                 return;
 
@@ -2186,9 +2179,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float z = zoom ? Mathf.Max(1.25f, smoothZoomFactor) : 1f;
             if (zoom)
             {
+                // Exact inverse of ZoomMapTextures crop (BackgroundCroppedRect, Unity bottom-Y).
+                // Classic diffy form only agreed with the crop at z==2; at z>=3 it drifted ~40–53px.
                 results.x = (int)Math.Floor(pos.x / z + zoomOffset.x + origin.x);
-                float diffy = height / z - pos.y;
-                results.y = (int)Math.Floor(height - pos.y / z - zoomOffset.y - diffy + origin.y);
+                results.y = (int)Math.Floor(origin.y + height - zoomOffset.y - height / z + pos.y / z);
             }
             else
             {
@@ -2217,8 +2211,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
-            // Tight snap so the precision reticle highlights a single location dot (not a cluster).
-            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 1 : 0;
+            // Slightly forgiving gamepad hit radius so stick selection feels responsive.
+            int dotSizeOffset = (gamepadCursorActive || GamepadMapInput.IsActive) ? 3 : 0;
             for(int xOffset = -dotSizeOffset; xOffset <= dotSizeOffset; ++xOffset){
                 for (int yOffset = -dotSizeOffset; yOffset <= dotSizeOffset; ++yOffset){
 
@@ -2311,6 +2305,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Updates the text label at top of screen
         protected virtual void UpdateRegionLabel()
         {
+            if (regionLabel == null)
+                return;
+
+            // Text always refreshes; visibility is owned by UpdateReticleHoverLabel so the two
+            // centered (0, 2) headers never draw on top of each other.
             if (RegionSelected == false)
                 regionLabel.Text = GetRegionName(mouseOverRegion);
             else if (locationSelected)
