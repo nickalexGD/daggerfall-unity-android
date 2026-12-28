@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
+using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.UserInterface;
@@ -160,16 +161,49 @@ namespace DaggerfallWorkshop.Game
                 || stage.IsCombatHint;
         }
 
+        /// <summary>
+        /// True when the stage needs real-world action (authored gates or implicit physical triggers
+        /// for formerly menu-only exploration beats).
+        /// </summary>
+        public static bool StageRequiresWorldAction(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (StageHasGameplayObjective(stage))
+                return true;
+            if (StageUsesPhysicalActionBranching(stage, arc))
+                return true;
+            if (HasPlayableChoices(stage) && !StageChoicesAreAllEndings(stage))
+                return true;
+            return false;
+        }
+
         public static bool IsStageObjectiveMet(ModernQuestArcState arcState, ModernQuestStage stage)
+        {
+            ModernQuestArc def = default(ModernQuestArc);
+            if (arcState != null && !string.IsNullOrEmpty(arcState.ArcId))
+                ModernQuestCatalog.TryGetArc(arcState.ArcId, out def);
+            return IsStageObjectiveMet(arcState, stage, def);
+        }
+
+        public static bool IsStageObjectiveMet(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
         {
             if (arcState == null)
                 return false;
-            if (!StageHasGameplayObjective(stage))
+
+            // Physical-action branches advance by world actions, never via the choice menu.
+            if (StageUsesPhysicalActionBranching(stage, arc))
+                return false;
+
+            if (!StageRequiresWorldAction(stage, arc))
                 return true;
 
             int requiredFoes;
             bool requiresDungeon;
-            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            bool needTalk;
+            bool needRest;
+            GetEffectiveRequirements(stage, arc, out requiredFoes, out requiresDungeon,
+                out needBuilding, out needHouse, out needTalk, out needRest);
 
             if (requiresDungeon && !arcState.StageDungeonMet)
                 return false;
@@ -183,12 +217,12 @@ namespace DaggerfallWorkshop.Game
                     return false;
             }
 
-            bool needsBuilding = stage.RequiredBuilding != DFLocation.BuildingTypes.None || stage.RequireAnyHouse;
+            bool needsBuilding = needBuilding != DFLocation.BuildingTypes.None || needHouse;
             if (needsBuilding && !arcState.StageBuildingMet)
                 return false;
-            if (stage.RequireTalkNpc && !arcState.StageTalkMet)
+            if (needTalk && !arcState.StageTalkMet)
                 return false;
-            if (stage.RequireRest && !arcState.StageRestMet)
+            if ((needRest || stage.RequireRest) && !arcState.StageRestMet)
                 return false;
             if (stage.RequireNight && !arcState.StageNightMet)
                 return false;
@@ -196,58 +230,456 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
+        /// <summary>
+        /// Effective gates for a stage, including implicit building/talk/dungeon triggers for
+        /// formerly menu-only exploration intros so they cannot silently dead-end.
+        /// </summary>
+        public static void GetEffectiveRequirements(
+            ModernQuestStage stage,
+            ModernQuestArc arc,
+            out int requiredFoes,
+            out bool requiresDungeon,
+            out DFLocation.BuildingTypes requiredBuilding,
+            out bool requireAnyHouse,
+            out bool requireTalkNpc,
+            out bool requireRest)
+        {
+            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
+            requiredBuilding = stage.RequiredBuilding;
+            requireAnyHouse = stage.RequireAnyHouse;
+            requireTalkNpc = stage.RequireTalkNpc;
+            requireRest = stage.RequireRest;
+
+            if (StageHasGameplayObjective(stage))
+                return;
+
+            // Menu-only non-ending stages get a grounded world trigger.
+            if (!HasPlayableChoices(stage) || StageChoicesAreAllEndings(stage))
+                return;
+
+            if (stage.IsDungeonHint || requiresDungeon)
+            {
+                requiresDungeon = true;
+                return;
+            }
+
+            // Prefer a role-appropriate building from the arc's talk buckets, plus conversation.
+            DFLocation.BuildingTypes inferred = InferBuildingFromArc(arc);
+            if (inferred != DFLocation.BuildingTypes.None)
+                requiredBuilding = inferred;
+            requireTalkNpc = true;
+        }
+
+        public static DFLocation.BuildingTypes InferBuildingFromArc(ModernQuestArc arc)
+        {
+            if (arc.TalkBuckets == null || arc.TalkBuckets.Length == 0)
+                return DFLocation.BuildingTypes.Tavern;
+
+            for (int i = 0; i < arc.TalkBuckets.Length; i++)
+            {
+                switch (arc.TalkBuckets[i])
+                {
+                    case OrganicTalkBucket.Temple:
+                        return DFLocation.BuildingTypes.Temple;
+                    case OrganicTalkBucket.GuildOrScholar:
+                        return DFLocation.BuildingTypes.GuildHall;
+                    case OrganicTalkBucket.CourtOrWealth:
+                        return DFLocation.BuildingTypes.Palace;
+                    case OrganicTalkBucket.Tavern:
+                        return DFLocation.BuildingTypes.Tavern;
+                }
+            }
+            return DFLocation.BuildingTypes.Tavern;
+        }
+
+        public static bool BuildingsSoftMatch(DFLocation.BuildingTypes required, DFLocation.BuildingTypes actual)
+        {
+            if (required == DFLocation.BuildingTypes.None || actual == DFLocation.BuildingTypes.None)
+                return false;
+            if (required == actual)
+                return true;
+            if ((required == DFLocation.BuildingTypes.Library && actual == DFLocation.BuildingTypes.Bookseller)
+                || (required == DFLocation.BuildingTypes.Bookseller && actual == DFLocation.BuildingTypes.Library))
+                return true;
+            if ((required == DFLocation.BuildingTypes.WeaponSmith && actual == DFLocation.BuildingTypes.Armorer)
+                || (required == DFLocation.BuildingTypes.Armorer && actual == DFLocation.BuildingTypes.WeaponSmith))
+                return true;
+            if ((required == DFLocation.BuildingTypes.Palace && actual == DFLocation.BuildingTypes.Bank)
+                || (required == DFLocation.BuildingTypes.Bank && actual == DFLocation.BuildingTypes.Palace))
+                return true;
+            if ((required == DFLocation.BuildingTypes.PawnShop && actual == DFLocation.BuildingTypes.GeneralStore)
+                || (required == DFLocation.BuildingTypes.GeneralStore && actual == DFLocation.BuildingTypes.PawnShop))
+                return true;
+            if ((required == DFLocation.BuildingTypes.GuildHall && actual == DFLocation.BuildingTypes.Library)
+                || (required == DFLocation.BuildingTypes.GuildHall && actual == DFLocation.BuildingTypes.Bookseller))
+                return true;
+            return false;
+        }
+
+        public static bool HasPlayableChoices(ModernQuestStage stage)
+        {
+            return stage.Choices != null && stage.Choices.Length > 0;
+        }
+
+        public static bool StageChoicesAreAllEndings(ModernQuestStage stage)
+        {
+            if (!HasPlayableChoices(stage))
+                return false;
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (string.IsNullOrEmpty(stage.Choices[i].EndingId))
+                    return false;
+            }
+            return true;
+        }
+
+        public static bool StageHasAnyEndingChoice(ModernQuestStage stage)
+        {
+            if (!HasPlayableChoices(stage))
+                return false;
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(stage.Choices[i].EndingId))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Investigation vs direct-dungeon branches that both stay live in the world (e.g. Hollow Vigil h1).
+        /// Requires a local investigation context on the CURRENT stage plus a dungeon path.
+        /// These never open the Make Decision menu.
+        /// </summary>
+        public static bool StageUsesPhysicalActionBranching(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage) || stage.Choices.Length < 2)
+                return false;
+            if (StageHasAnyEndingChoice(stage))
+                return false;
+
+            // Current stage must offer a local investigation context (building / talk / house).
+            bool localInvestigate = stage.RequiredBuilding != DFLocation.BuildingTypes.None
+                || stage.RequireAnyHouse
+                || stage.RequireTalkNpc;
+            if (!localInvestigate && !StageHasGameplayObjective(stage))
+            {
+                // Implicit menu-only intros can still expose both a town clue and a dungeon path.
+                localInvestigate = InferBuildingFromArc(arc) != DFLocation.BuildingTypes.None;
+            }
+            if (!localInvestigate)
+                return false;
+
+            bool hasDungeonBranch = HasDungeonBranchChoice(stage, arc)
+                || stage.IsDungeonHint
+                || stage.RequiresDungeon;
+            bool hasInvestigateBranch = HasInvestigationBranchChoice(stage, arc);
+            if (!hasDungeonBranch || !hasInvestigateBranch)
+                return false;
+
+            // Diverging next stages required (same-next moral beats use the choice window).
+            string firstNext = stage.Choices[0].NextStage ?? string.Empty;
+            for (int i = 1; i < stage.Choices.Length; i++)
+            {
+                if (!string.Equals(firstNext, stage.Choices[i].NextStage ?? string.Empty, System.StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Genuine moral / roleplay dilemma that should open ModernBranchingChoiceWindow
+        /// once world objectives are met (endings and mid-quest verdicts).
+        /// Two-choice converging intros (flavor only) auto-advance instead.
+        /// </summary>
+        public static bool StageIsMoralDilemma(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage))
+                return false;
+            if (StageUsesPhysicalActionBranching(stage, arc))
+                return false;
+            if (StageHasAnyEndingChoice(stage))
+                return true;
+
+            string firstNext = stage.Choices[0].NextStage ?? string.Empty;
+            bool allSameNext = true;
+            for (int i = 1; i < stage.Choices.Length; i++)
+            {
+                if (!string.Equals(firstNext, stage.Choices[i].NextStage ?? string.Empty, System.StringComparison.Ordinal))
+                {
+                    allSameNext = false;
+                    break;
+                }
+            }
+
+            // Three-plus converging choices (e.g. wb3 / so3) are roleplay verdicts after a world gate.
+            if (allSameNext)
+                return stage.Choices.Length >= 3;
+
+            // Diverging mid-quest paths without a dungeon/investigate split need a verdict UI.
+            return true;
+        }
+
+        public static bool HasDungeonBranchChoice(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage))
+                return stage.IsDungeonHint || stage.RequiresDungeon;
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (ChoiceLooksLikeDungeonBranch(stage.Choices[i], arc))
+                    return true;
+            }
+            return stage.IsDungeonHint || stage.RequiresDungeon;
+        }
+
+        public static bool HasInvestigationBranchChoice(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage))
+                return true;
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (!ChoiceLooksLikeDungeonBranch(stage.Choices[i], arc))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool ChoiceLooksLikeDungeonBranch(ModernQuestChoice choice, ModernQuestArc arc)
+        {
+            if (!string.IsNullOrEmpty(choice.NextStage) && !string.IsNullOrEmpty(arc.Id))
+            {
+                ModernQuestStage next;
+                if (ModernQuestCatalog.TryGetStage(arc, choice.NextStage, out next))
+                {
+                    if (next.RequiresDungeon || next.IsDungeonHint)
+                        return true;
+                }
+            }
+
+            string label = (choice.Label ?? string.Empty) + " " + (choice.Id ?? string.Empty);
+            string lower = label.ToLowerInvariant();
+            return lower.Contains("barrow")
+                || lower.Contains("crypt")
+                || lower.Contains("dungeon")
+                || lower.Contains("straight")
+                || lower.Contains("head for")
+                || lower.Contains("descend")
+                || lower.Contains("hunt")
+                || lower.Contains("delve")
+                || lower.Contains("enter the");
+        }
+
+        public static ModernQuestChoice FindInvestigationChoice(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage))
+                return default(ModernQuestChoice);
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (!ChoiceLooksLikeDungeonBranch(stage.Choices[i], arc))
+                    return stage.Choices[i];
+            }
+            return stage.Choices[0];
+        }
+
+        public static ModernQuestChoice FindDungeonBranchChoice(ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!HasPlayableChoices(stage))
+                return default(ModernQuestChoice);
+            for (int i = 0; i < stage.Choices.Length; i++)
+            {
+                if (ChoiceLooksLikeDungeonBranch(stage.Choices[i], arc))
+                    return stage.Choices[i];
+            }
+            return stage.Choices[0];
+        }
+
         public static string FormatStageObjectiveProgress(ModernQuestArcState arcState, ModernQuestStage stage)
         {
-            if (!StageHasGameplayObjective(stage))
+            ModernQuestArc def = default(ModernQuestArc);
+            if (arcState != null && !string.IsNullOrEmpty(arcState.ArcId))
+                ModernQuestCatalog.TryGetArc(arcState.ArcId, out def);
+            return FormatStageObjectiveProgress(arcState, stage, def);
+        }
+
+        public static string FormatStageObjectiveProgress(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (!StageRequiresWorldAction(stage, arc))
                 return string.Empty;
+
+            // Physical-action branches never flip to "ready" — keep the live world objective.
+            if (StageUsesPhysicalActionBranching(stage, arc))
+                return GetContextAwareObjectiveText(arc, stage, arcState);
 
             // When the objective is met, HUD shows the stage PinText via FormatLivePin.
-            if (IsStageObjectiveMet(arcState, stage))
+            if (IsStageObjectiveMet(arcState, stage, arc))
                 return string.Empty;
 
-            int requiredFoes;
-            bool requiresDungeon;
-            GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
+            // Prefer world-aware wording for building / dungeon targeting.
+            string context = GetContextAwareObjectiveText(arc, stage, arcState);
+            if (!string.IsNullOrEmpty(context))
+            {
+                int requiredFoes;
+                bool requiresDungeon;
+                GetEffectiveRequirements(stage, arc, out requiredFoes, out requiresDungeon,
+                    out _, out _, out _, out _);
+                if (requiredFoes <= 0 && !stage.RequireRest && !stage.RequireNight)
+                    return context;
+            }
+
+            int foesNeeded;
+            bool needsDungeon;
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            bool needTalk;
+            bool needRest;
+            GetEffectiveRequirements(stage, arc, out foesNeeded, out needsDungeon,
+                out needBuilding, out needHouse, out needTalk, out needRest);
 
             var parts = new List<string>(4);
 
             if (stage.RequireNight && !arcState.StageNightMet)
                 parts.Add("Wait until night");
 
-            if (stage.RequireAnyHouse && !arcState.StageBuildingMet)
+            if (needHouse && !arcState.StageBuildingMet)
                 parts.Add("Enter a Town House");
-            else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None && !arcState.StageBuildingMet)
-                parts.Add("Visit a " + FriendlyBuildingName(stage.RequiredBuilding));
+            else if (needBuilding != DFLocation.BuildingTypes.None && !arcState.StageBuildingMet)
+                parts.Add(GetContextAwareObjectiveText(arc, stage, arcState));
 
-            if (stage.RequireTalkNpc && !arcState.StageTalkMet)
-                parts.Add("Talk to locals");
-            if (stage.RequireRest && !arcState.StageRestMet)
+            if (needTalk && !arcState.StageTalkMet)
+                parts.Add("Speak with someone relevant here");
+            if ((needRest || stage.RequireRest) && !arcState.StageRestMet)
                 parts.Add("Rest");
 
-            if (requiresDungeon || requiredFoes > 0)
+            if (needsDungeon || foesNeeded > 0)
             {
                 int slain = ModernQuestStateStore.Instance != null
                     ? ModernQuestStateStore.Instance.Data.EnemiesSlain
                     : 0;
                 int foesProgress = Mathf.Max(0, slain - arcState.StageFoesBaseline);
-                if (requiresDungeon && requiredFoes > 0)
+                string dungeonLabel = GetAssignedOrThemeDungeonLabel(arcState, stage, arc, outside: true);
+                if (needsDungeon && foesNeeded > 0)
                 {
                     string delve = arcState.StageDungeonMet
                         ? "Dungeon entered"
-                        : QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage));
-                    parts.Add(string.Format("{0} and defeat {1}/{2} foes", delve, Mathf.Min(foesProgress, requiredFoes), requiredFoes));
+                        : dungeonLabel;
+                    parts.Add(string.Format("{0} and defeat {1}/{2} foes", delve, Mathf.Min(foesProgress, foesNeeded), foesNeeded));
                 }
-                else if (requiresDungeon && !arcState.StageDungeonMet)
+                else if (needsDungeon && !arcState.StageDungeonMet)
                 {
-                    parts.Add(QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage)));
+                    parts.Add(dungeonLabel);
                 }
-                else if (requiredFoes > 0)
-                    parts.Add(string.Format("Defeat {0}/{1} foes", Mathf.Min(foesProgress, requiredFoes), requiredFoes));
+                else if (foesNeeded > 0)
+                    parts.Add(string.Format("Defeat {0}/{1} foes", Mathf.Min(foesProgress, foesNeeded), foesNeeded));
             }
 
             if (parts.Count == 0)
+            {
+                if (!string.IsNullOrEmpty(context))
+                    return context;
                 return "Continue this objective";
+            }
             return string.Join("  ", parts.ToArray());
+        }
+
+        /// <summary>
+        /// World-aware objective copy for the journal and HUD tracker.
+        /// Never tells the player to "Visit a Temple" while already standing in one.
+        /// </summary>
+        public static string GetContextAwareObjectiveText(ModernQuestArc arc, ModernQuestStage stage, ModernQuestArcState arcState = null)
+        {
+            PlayerEnterExit pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+            bool insideBuilding = pee != null && pee.IsPlayerInsideBuilding;
+            bool insideDungeon = GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon;
+
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            bool needTalk;
+            bool needRest;
+            int foesNeeded;
+            bool needsDungeon;
+            GetEffectiveRequirements(stage, arc, out foesNeeded, out needsDungeon,
+                out needBuilding, out needHouse, out needTalk, out needRest);
+
+            // Assigned / theme dungeon targeting.
+            if (needsDungeon || stage.IsDungeonHint || StageUsesPhysicalActionBranching(stage, arc))
+            {
+                string dungeonName = arcState != null ? arcState.AssignedDungeonName : null;
+                if (insideDungeon)
+                {
+                    bool match = CurrentDungeonMatchesStage(stage, arc, arcState);
+                    if (match || needsDungeon || stage.IsDungeonHint)
+                    {
+                        if (!string.IsNullOrEmpty(dungeonName))
+                            return "Explore " + dungeonName + " and uncover the clue";
+                        return "Explore this dungeon and uncover the clue";
+                    }
+                }
+                else if (needsDungeon || (StageUsesPhysicalActionBranching(stage, arc) && HasDungeonBranchChoice(stage, arc)))
+                {
+                    if (!string.IsNullOrEmpty(dungeonName))
+                        return "Travel to " + dungeonName + " (marked on your Travel Map)";
+                    return GetAssignedOrThemeDungeonLabel(arcState, stage, arc, outside: true);
+                }
+            }
+
+            // Building investigation — never say "Visit a Temple" while already inside one.
+            if (needBuilding != DFLocation.BuildingTypes.None || needHouse)
+            {
+                DFLocation.BuildingTypes here = DFLocation.BuildingTypes.None;
+                if (insideBuilding)
+                {
+                    try { here = pee.BuildingType; }
+                    catch { here = DFLocation.BuildingTypes.None; }
+                }
+
+                bool matchingHere = false;
+                if (insideBuilding)
+                {
+                    if (needHouse && (IsHouseBuilding(here) || pee.IsPlayerInsideResidence))
+                        matchingHere = true;
+                    else if (needBuilding != DFLocation.BuildingTypes.None && BuildingsSoftMatch(needBuilding, here))
+                        matchingHere = true;
+                }
+
+                if (matchingHere)
+                {
+                    string place = needHouse ? "house" : FriendlyBuildingName(here != DFLocation.BuildingTypes.None ? here : needBuilding);
+                    if (StageUsesPhysicalActionBranching(stage, arc) && HasDungeonBranchChoice(stage, arc))
+                    {
+                        string dungeonName = arcState != null ? arcState.AssignedDungeonName : null;
+                        string dungeonBit = !string.IsNullOrEmpty(dungeonName)
+                            ? dungeonName
+                            : "the marked dungeon";
+                        return "Search this " + place + " for a clue, speak with someone here, or head straight to " + dungeonBit;
+                    }
+                    if (ModernQuestClueSpawner.HasActiveClueForStage(arc.Id, stage.Id))
+                        return "Search this " + place + " for the quest note";
+                    return "Search this " + place + " for a clue, or speak with someone here";
+                }
+
+                if (needHouse)
+                    return "Find a town house and search inside";
+                return "Find a " + FriendlyBuildingName(needBuilding) + " in town";
+            }
+
+            if (needTalk)
+                return insideBuilding
+                    ? "Speak with someone here about this matter"
+                    : "Speak with someone relevant in town";
+
+            if (!string.IsNullOrEmpty(stage.PinText))
+                return stage.PinText;
+            return stage.Title ?? "Continue this objective";
+        }
+
+        static string GetAssignedOrThemeDungeonLabel(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc, bool outside)
+        {
+            if (arcState != null && !string.IsNullOrEmpty(arcState.AssignedDungeonName))
+            {
+                return outside
+                    ? "Travel to " + arcState.AssignedDungeonName + " (marked on your Travel Map)"
+                    : "Explore " + arcState.AssignedDungeonName + " and uncover the clue";
+            }
+            return QuestEntranceAlignment.ThemeObjectiveLabel(InferStageDungeonTheme(stage, arc));
         }
 
         public static string FriendlyBuildingName(DFLocation.BuildingTypes type)
@@ -303,13 +735,37 @@ namespace DaggerfallWorkshop.Game
                 ModernQuestStage stage;
                 if (!ModernQuestCatalog.TryGetStage(def, arcState.StageId, out stage))
                     continue;
-                if (!StageHasGameplayObjective(stage))
+                if (!StageRequiresWorldAction(stage, def))
                     continue;
 
-                if (insideDungeon && !arcState.StageDungeonMet && CurrentDungeonMatchesStage(stage, def))
+                EnsureAssignedDungeon(arcState, stage, def);
+
+                // Always re-check building presence during polling (not only on BeginArc / transition).
+                if (!arcState.StageBuildingMet)
                 {
-                    arcState.StageDungeonMet = true;
-                    dirty = true;
+                    bool before = arcState.StageBuildingMet;
+                    TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage, def);
+                    if (arcState.StageBuildingMet && !before)
+                        dirty = true;
+                }
+
+                if (insideDungeon && CurrentDungeonMatchesStage(stage, def, arcState))
+                {
+                    // Physical-action stages: entering a matching dungeon takes the direct branch.
+                    if (StageUsesPhysicalActionBranching(stage, def))
+                    {
+                        if (TryApplyDungeonBranch(arcState.ArcId, stage, def))
+                        {
+                            dirty = true;
+                            continue;
+                        }
+                    }
+
+                    if (!arcState.StageDungeonMet)
+                    {
+                        arcState.StageDungeonMet = true;
+                        dirty = true;
+                    }
                 }
 
                 // Night-only stages: being in town/exterior/building at night counts
@@ -319,8 +775,6 @@ namespace DaggerfallWorkshop.Game
                         || (GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.IsPlayerInTown())
                         || (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInside)
                         || !GameManager.Instance.IsPlayerInside;
-                    // If night is paired with building/talk/rest, night flag is set when those fire at night.
-                    // Standalone night: mark when in valid context.
                     bool paired = stage.RequiredBuilding != DFLocation.BuildingTypes.None
                         || stage.RequireAnyHouse
                         || stage.RequireTalkNpc
@@ -334,11 +788,24 @@ namespace DaggerfallWorkshop.Game
                     }
                 }
 
-                if (IsStageObjectiveMet(arcState, stage) && !arcState.ObjectiveToastShown)
+                // Converging exploration stages: once the world gate is met, auto-advance (no menu).
+                if (!StageUsesPhysicalActionBranching(stage, def)
+                    && !StageIsMoralDilemma(stage, def)
+                    && IsStageObjectiveMet(arcState, stage, def)
+                    && HasPlayableChoices(stage)
+                    && !StageHasAnyEndingChoice(stage))
+                {
+                    if (TryAutoAdvanceConvergingStage(arcState.ArcId, stage, def))
+                    {
+                        dirty = true;
+                        continue;
+                    }
+                }
+
+                if (IsStageObjectiveMet(arcState, stage, def) && !arcState.ObjectiveToastShown)
                 {
                     arcState.ObjectiveToastShown = true;
                     dirty = true;
-                    // Story stages stay silent — only show an authored non-empty ready toast.
                     if (!string.IsNullOrEmpty(stage.ObjectiveReadyToast))
                         ModernQuestToast.Show(stage.ObjectiveReadyToast);
                     if (QuestPinStore.Instance != null)
@@ -370,14 +837,17 @@ namespace DaggerfallWorkshop.Game
                 haveStage = true;
 
             if (GameManager.Instance != null && GameManager.Instance.IsPlayerInsideDungeon
-                && (!haveStage || CurrentDungeonMatchesStage(stage, def)))
+                && (!haveStage || CurrentDungeonMatchesStage(stage, def, arcState)))
                 arcState.StageDungeonMet = true;
 
             // If the player is already inside a matching house/building when the stage starts,
             // satisfy the entry requirement immediately so HUD never says "Enter a Town House"
             // while standing inside that house.
             if (haveStage)
-                TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage);
+            {
+                TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage, def);
+                EnsureAssignedDungeon(arcState, stage, def);
+            }
         }
 
         /// <summary>
@@ -386,9 +856,27 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         void TrySatisfyBuildingRequirementIfAlreadyInside(ModernQuestArcState arcState, ModernQuestStage stage)
         {
+            ModernQuestArc def = default(ModernQuestArc);
+            if (arcState != null && !string.IsNullOrEmpty(arcState.ArcId))
+                ModernQuestCatalog.TryGetArc(arcState.ArcId, out def);
+            TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage, def);
+        }
+
+        void TrySatisfyBuildingRequirementIfAlreadyInside(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
+        {
             if (arcState == null)
                 return;
-            bool needsBuilding = stage.RequireAnyHouse || stage.RequiredBuilding != DFLocation.BuildingTypes.None;
+
+            int foes;
+            bool needsDungeon;
+            DFLocation.BuildingTypes needBuilding;
+            bool needHouse;
+            bool needTalk;
+            bool needRest;
+            GetEffectiveRequirements(stage, arc, out foes, out needsDungeon,
+                out needBuilding, out needHouse, out needTalk, out needRest);
+
+            bool needsBuilding = needHouse || needBuilding != DFLocation.BuildingTypes.None;
             if (!needsBuilding || arcState.StageBuildingMet)
                 return;
 
@@ -407,26 +895,11 @@ namespace DaggerfallWorkshop.Game
             }
 
             bool buildingMatch = false;
-            if (stage.RequireAnyHouse
-                && (IsHouseBuilding(buildingType) || pee.IsPlayerInsideResidence))
+            if (needHouse && (IsHouseBuilding(buildingType) || pee.IsPlayerInsideResidence))
                 buildingMatch = true;
-            else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None)
-            {
-                if (stage.RequiredBuilding == buildingType)
-                    buildingMatch = true;
-                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Library && buildingType == DFLocation.BuildingTypes.Bookseller)
-                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bookseller && buildingType == DFLocation.BuildingTypes.Library))
-                    buildingMatch = true;
-                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.WeaponSmith && buildingType == DFLocation.BuildingTypes.Armorer)
-                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Armorer && buildingType == DFLocation.BuildingTypes.WeaponSmith))
-                    buildingMatch = true;
-                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Palace && buildingType == DFLocation.BuildingTypes.Bank)
-                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bank && buildingType == DFLocation.BuildingTypes.Palace))
-                    buildingMatch = true;
-                else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.PawnShop && buildingType == DFLocation.BuildingTypes.GeneralStore)
-                    || (stage.RequiredBuilding == DFLocation.BuildingTypes.GeneralStore && buildingType == DFLocation.BuildingTypes.PawnShop))
-                    buildingMatch = true;
-            }
+            else if (needBuilding != DFLocation.BuildingTypes.None
+                && BuildingsSoftMatch(needBuilding, buildingType))
+                buildingMatch = true;
 
             if (!buildingMatch)
                 return;
@@ -440,12 +913,20 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Theme-aware dungeon gate: a crypt quest does not complete inside a random mine, etc.
-        /// Stages with no inferable theme still accept any dungeon (legacy behaviour).
+        /// Assigned-dungeon or theme-aware gate. Accepts the specifically assigned site OR any
+        /// theme-matched dungeon so the player is never soft-locked by stumbling into another crypt.
         /// </summary>
         static bool CurrentDungeonMatchesStage(ModernQuestStage stage, ModernQuestArc arc)
         {
-            if (!stage.RequiresDungeon && !stage.IsDungeonHint)
+            return CurrentDungeonMatchesStage(stage, arc, null);
+        }
+
+        static bool CurrentDungeonMatchesStage(ModernQuestStage stage, ModernQuestArc arc, ModernQuestArcState arcState)
+        {
+            int foes;
+            bool needsDungeon;
+            GetEffectiveRequirements(stage, arc, out foes, out needsDungeon, out _, out _, out _, out _);
+            if (!needsDungeon && !stage.IsDungeonHint && !StageUsesPhysicalActionBranching(stage, arc))
                 return true;
 
             try
@@ -456,6 +937,14 @@ namespace DaggerfallWorkshop.Game
                     return true;
 
                 DFLocation location = GameManager.Instance.PlayerGPS.CurrentLocation;
+
+                // Prefer exact assigned dungeon match.
+                if (arcState != null
+                    && !string.IsNullOrEmpty(arcState.AssignedDungeonName)
+                    && !string.IsNullOrEmpty(location.Name)
+                    && string.Equals(location.Name, arcState.AssignedDungeonName, System.StringComparison.OrdinalIgnoreCase))
+                    return true;
+
                 var theme = InferStageDungeonTheme(stage, arc);
                 if (theme == QuestEntranceAlignment.EntranceTheme.None)
                     return true;
@@ -464,6 +953,154 @@ namespace DaggerfallWorkshop.Game
             catch (System.Exception)
             {
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Pick a real nearby dungeon in the current region and reveal it on the Travel Map.
+        /// Backwards compatible — older saves simply get an assignment the next time a dungeon stage begins.
+        /// </summary>
+        void EnsureAssignedDungeon(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (arcState == null)
+                return;
+            if (!string.IsNullOrEmpty(arcState.AssignedDungeonName))
+                return;
+
+            int foes;
+            bool needsDungeon;
+            GetEffectiveRequirements(stage, arc, out foes, out needsDungeon, out _, out _, out _, out _);
+            bool wantsDungeon = needsDungeon
+                || stage.IsDungeonHint
+                || StageUsesPhysicalActionBranching(stage, arc);
+            if (!wantsDungeon)
+                return;
+
+            string regionName;
+            string dungeonName;
+            if (!TryPickNearbyDungeon(stage, arc, out regionName, out dungeonName))
+                return;
+
+            arcState.AssignedDungeonRegion = regionName;
+            arcState.AssignedDungeonName = dungeonName;
+
+            try
+            {
+                if (GameManager.Instance != null
+                    && GameManager.Instance.PlayerGPS != null
+                    && !string.IsNullOrEmpty(regionName)
+                    && !string.IsNullOrEmpty(dungeonName))
+                {
+                    GameManager.Instance.PlayerGPS.DiscoverLocation(regionName, dungeonName);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: DiscoverLocation failed — " + ex.Message);
+            }
+
+            if (ModernQuestStateStore.Instance != null)
+                ModernQuestStateStore.Instance.Save();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        static bool TryPickNearbyDungeon(
+            ModernQuestStage stage,
+            ModernQuestArc arc,
+            out string regionName,
+            out string dungeonName)
+        {
+            regionName = null;
+            dungeonName = null;
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return false;
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null)
+                    return false;
+
+                int regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
+                if (region.LocationCount <= 0 || region.MapTable == null || region.MapNames == null)
+                    return false;
+
+                regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                if (string.IsNullOrEmpty(regionName))
+                    regionName = region.Name;
+
+                var theme = InferStageDungeonTheme(stage, arc);
+                DFRegion.DungeonTypes[] preferred = QuestEntranceAlignment.PreferredDungeonTypesForTheme(theme);
+
+                int bestIndex = -1;
+                int fallbackIndex = -1;
+                DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+
+                for (int i = 0; i < region.LocationCount; i++)
+                {
+                    DFRegion.LocationTypes locType = region.MapTable[i].LocationType;
+                    if (locType != DFRegion.LocationTypes.DungeonKeep
+                        && locType != DFRegion.LocationTypes.DungeonLabyrinth
+                        && locType != DFRegion.LocationTypes.DungeonRuin
+                        && locType != DFRegion.LocationTypes.Graveyard)
+                        continue;
+
+                    if (fallbackIndex < 0)
+                        fallbackIndex = i;
+
+                    bool typeOk = preferred == null || preferred.Length == 0;
+                    if (!typeOk)
+                    {
+                        DFRegion.DungeonTypes dungType = region.MapTable[i].DungeonType;
+                        for (int p = 0; p < preferred.Length; p++)
+                        {
+                            if (preferred[p] == dungType)
+                            {
+                                typeOk = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!typeOk)
+                        continue;
+
+                    // Prefer closer sites when map pixels are available.
+                    if (bestIndex < 0)
+                    {
+                        bestIndex = i;
+                        continue;
+                    }
+
+                    try
+                    {
+                        DFPosition cand = MapsFile.LongitudeLatitudeToMapPixel(
+                            region.MapTable[i].Longitude, region.MapTable[i].Latitude);
+                        DFPosition bestPos = MapsFile.LongitudeLatitudeToMapPixel(
+                            region.MapTable[bestIndex].Longitude, region.MapTable[bestIndex].Latitude);
+                        int candDist = (cand.X - playerPixel.X) * (cand.X - playerPixel.X)
+                            + (cand.Y - playerPixel.Y) * (cand.Y - playerPixel.Y);
+                        int bestDist = (bestPos.X - playerPixel.X) * (bestPos.X - playerPixel.X)
+                            + (bestPos.Y - playerPixel.Y) * (bestPos.Y - playerPixel.Y);
+                        if (candDist < bestDist)
+                            bestIndex = i;
+                    }
+                    catch
+                    {
+                        // Keep current best.
+                    }
+                }
+
+                int pick = bestIndex >= 0 ? bestIndex : fallbackIndex;
+                if (pick < 0 || pick >= region.MapNames.Length)
+                    return false;
+
+                dungeonName = region.MapNames[pick];
+                return !string.IsNullOrEmpty(dungeonName);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("DynamicQuestDirector: TryPickNearbyDungeon failed — " + ex.Message);
+                return false;
             }
         }
 
@@ -878,27 +1515,22 @@ namespace DaggerfallWorkshop.Game
                 if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
                     continue;
 
+                int foes;
+                bool needsDungeon;
+                DFLocation.BuildingTypes needBuilding;
+                bool needHouse;
+                bool needTalk;
+                bool needRest;
+                GetEffectiveRequirements(stage, def, out foes, out needsDungeon,
+                    out needBuilding, out needHouse, out needTalk, out needRest);
+
                 bool buildingMatch = false;
-                if (stage.RequireAnyHouse && IsHouseBuilding(buildingType))
+                if (needHouse && (IsHouseBuilding(buildingType)
+                    || (GameManager.Instance.PlayerEnterExit != null && GameManager.Instance.PlayerEnterExit.IsPlayerInsideResidence)))
                     buildingMatch = true;
-                else if (stage.RequiredBuilding != DFLocation.BuildingTypes.None)
-                {
-                    if (stage.RequiredBuilding == buildingType)
-                        buildingMatch = true;
-                    // Library ↔ Bookseller soft match for research stages
-                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Library && buildingType == DFLocation.BuildingTypes.Bookseller)
-                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bookseller && buildingType == DFLocation.BuildingTypes.Library))
-                        buildingMatch = true;
-                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.WeaponSmith && buildingType == DFLocation.BuildingTypes.Armorer)
-                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Armorer && buildingType == DFLocation.BuildingTypes.WeaponSmith))
-                        buildingMatch = true;
-                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.Palace && buildingType == DFLocation.BuildingTypes.Bank)
-                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.Bank && buildingType == DFLocation.BuildingTypes.Palace))
-                        buildingMatch = true;
-                    else if ((stage.RequiredBuilding == DFLocation.BuildingTypes.PawnShop && buildingType == DFLocation.BuildingTypes.GeneralStore)
-                        || (stage.RequiredBuilding == DFLocation.BuildingTypes.GeneralStore && buildingType == DFLocation.BuildingTypes.PawnShop))
-                        buildingMatch = true;
-                }
+                else if (needBuilding != DFLocation.BuildingTypes.None
+                    && BuildingsSoftMatch(needBuilding, buildingType))
+                    buildingMatch = true;
 
                 if (!buildingMatch)
                     continue;
@@ -929,6 +1561,7 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Satisfy RequireTalkNpc only after the player asks a topic and receives an answer.
+        /// Role-filtered: building/role context must match the stage when a preferred building is set.
         /// </summary>
         public void NotifyNpcTalkAnswered()
         {
@@ -945,6 +1578,8 @@ namespace DaggerfallWorkshop.Game
             if (arcs == null)
                 return;
 
+            OrganicTalkBucket bucket = OrganicTalkDiscovery.ResolveContextBucket();
+
             for (int i = 0; i < arcs.Count; i++)
             {
                 ModernQuestArcState state = arcs[i];
@@ -959,9 +1594,35 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
                     continue;
-                if (!stage.RequireTalkNpc)
+
+                int foes;
+                bool needsDungeon;
+                DFLocation.BuildingTypes needBuilding;
+                bool needHouse;
+                bool needTalk;
+                bool needRest;
+                GetEffectiveRequirements(stage, def, out foes, out needsDungeon,
+                    out needBuilding, out needHouse, out needTalk, out needRest);
+
+                // Physical-action investigation branch: role-matching talk advances immediately.
+                if (StageUsesPhysicalActionBranching(stage, def))
+                {
+                    if (!TalkContextMatchesStage(stage, def, needBuilding, needHouse, bucket))
+                        continue;
+                    if (stage.RequireNight && !night)
+                        continue;
+                    if (TryApplyInvestigationBranch(state.ArcId, stage, def))
+                    {
+                        dirty = true;
+                        continue;
+                    }
+                }
+
+                if (!needTalk && !stage.RequireTalkNpc)
                     continue;
                 if (stage.RequireNight && !night)
+                    continue;
+                if (!TalkContextMatchesStage(stage, def, needBuilding, needHouse, bucket))
                     continue;
 
                 if (!state.StageTalkMet)
@@ -983,6 +1644,133 @@ namespace DaggerfallWorkshop.Game
                 if (QuestPinStore.Instance != null)
                     QuestPinStore.Instance.RefreshModernPin();
             }
+        }
+
+        static bool TalkContextMatchesStage(
+            ModernQuestStage stage,
+            ModernQuestArc arc,
+            DFLocation.BuildingTypes needBuilding,
+            bool needHouse,
+            OrganicTalkBucket bucket)
+        {
+            // No preferred building — any answered talk counts (legacy).
+            if (needBuilding == DFLocation.BuildingTypes.None && !needHouse)
+                return true;
+
+            PlayerEnterExit pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+            if (pee != null && pee.IsPlayerInsideBuilding)
+            {
+                DFLocation.BuildingTypes here = DFLocation.BuildingTypes.None;
+                try { here = pee.BuildingType; }
+                catch { here = DFLocation.BuildingTypes.None; }
+
+                if (needHouse && (IsHouseBuilding(here) || pee.IsPlayerInsideResidence))
+                    return true;
+                if (needBuilding != DFLocation.BuildingTypes.None && BuildingsSoftMatch(needBuilding, here))
+                    return true;
+            }
+
+            // Faction / bucket soft match when not inside the exact building.
+            if (needBuilding == DFLocation.BuildingTypes.Temple)
+                return bucket == OrganicTalkBucket.Temple;
+            if (needBuilding == DFLocation.BuildingTypes.GuildHall
+                || needBuilding == DFLocation.BuildingTypes.Library
+                || needBuilding == DFLocation.BuildingTypes.Bookseller)
+                return bucket == OrganicTalkBucket.GuildOrScholar;
+            if (needBuilding == DFLocation.BuildingTypes.Palace
+                || needBuilding == DFLocation.BuildingTypes.Bank)
+                return bucket == OrganicTalkBucket.CourtOrWealth;
+            if (needBuilding == DFLocation.BuildingTypes.Tavern)
+                return bucket == OrganicTalkBucket.Tavern || bucket == OrganicTalkBucket.StreetLocal;
+
+            if (arc.TalkBuckets != null)
+            {
+                for (int i = 0; i < arc.TalkBuckets.Length; i++)
+                {
+                    if (arc.TalkBuckets[i] == bucket)
+                        return true;
+                }
+            }
+            return bucket == OrganicTalkBucket.StreetLocal;
+        }
+
+        /// <summary>
+        /// Called when the player presses A on a spawned physical quest clue.
+        /// Advances investigation branches or marks building/talk gates as met.
+        /// </summary>
+        public void NotifyPhysicalClueInspected(string arcId, string stageId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+
+            ModernQuestArc def;
+            ModernQuestStage stage;
+            if (!ModernQuestCatalog.TryGetArc(arcId, out def))
+                return;
+            if (!ModernQuestCatalog.TryGetStage(def, stageId, out stage))
+                return;
+
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            if (state.Completed || state.StageId != stageId)
+                return;
+
+            if (StageUsesPhysicalActionBranching(stage, def))
+            {
+                TryApplyInvestigationBranch(arcId, stage, def);
+                return;
+            }
+
+            if (!state.StageBuildingMet)
+                state.StageBuildingMet = true;
+            if (!state.StageTalkMet)
+                state.StageTalkMet = true;
+            ModernQuestStateStore.Instance.Save();
+            ShowJournalUpdatedToast(def.Title);
+            EvaluateStageObjectives();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        bool TryApplyInvestigationBranch(string arcId, ModernQuestStage stage, ModernQuestArc def)
+        {
+            ModernQuestChoice choice = FindInvestigationChoice(stage, def);
+            if (string.IsNullOrEmpty(choice.Id))
+                return false;
+            ApplyChoice(arcId, choice);
+            ShowJournalUpdatedToast(def.Title);
+            return true;
+        }
+
+        bool TryApplyDungeonBranch(string arcId, ModernQuestStage stage, ModernQuestArc def)
+        {
+            ModernQuestChoice choice = FindDungeonBranchChoice(stage, def);
+            if (string.IsNullOrEmpty(choice.Id))
+                return false;
+            ApplyChoice(arcId, choice);
+            ShowJournalUpdatedToast(def.Title);
+            return true;
+        }
+
+        bool TryAutoAdvanceConvergingStage(string arcId, ModernQuestStage stage, ModernQuestArc def)
+        {
+            if (!HasPlayableChoices(stage))
+                return false;
+            // Only auto-advance when every choice shares the same next stage (no roleplay fork).
+            string next = stage.Choices[0].NextStage ?? string.Empty;
+            for (int i = 1; i < stage.Choices.Length; i++)
+            {
+                if (!string.Equals(next, stage.Choices[i].NextStage ?? string.Empty, System.StringComparison.Ordinal))
+                    return false;
+            }
+            ApplyChoice(arcId, stage.Choices[0]);
+            ShowJournalUpdatedToast(def.Title);
+            return true;
+        }
+
+        static void ShowJournalUpdatedToast(string arcTitle)
+        {
+            string title = string.IsNullOrEmpty(arcTitle) ? "Quest" : arcTitle;
+            ModernQuestToast.Show("Journal Updated: " + title);
         }
 
         void ApplyRestToActiveStages()
@@ -1080,6 +1868,8 @@ namespace DaggerfallWorkshop.Game
                     FormatLivePin(arcId, state, def));
 
             EvaluateStageObjectives();
+            if (ModernQuestClueSpawner.Instance != null)
+                ModernQuestClueSpawner.Instance.TrySpawnForCurrentInterior();
             return true;
         }
 
@@ -1089,11 +1879,14 @@ namespace DaggerfallWorkshop.Game
             if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
                 return ModernQuestCatalog.DescribePin(arcId, state.StageId);
 
-            if (StageHasGameplayObjective(stage))
+            if (StageRequiresWorldAction(stage, def))
             {
-                string progress = FormatStageObjectiveProgress(state, stage);
+                string progress = FormatStageObjectiveProgress(state, stage, def);
                 if (!string.IsNullOrEmpty(progress))
                     return progress;
+                string context = GetContextAwareObjectiveText(def, stage, state);
+                if (!string.IsNullOrEmpty(context))
+                    return context;
             }
             return string.IsNullOrEmpty(stage.PinText) ? stage.Title : stage.PinText;
         }
@@ -1113,13 +1906,33 @@ namespace DaggerfallWorkshop.Game
             if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
                 return;
 
-            if (StageHasGameplayObjective(stage) && !IsStageObjectiveMet(state, stage))
+            // Physical-action exploration never opens a decision menu.
+            if (StageUsesPhysicalActionBranching(stage, def))
             {
-                string progress = FormatStageObjectiveProgress(state, stage);
+                string progress = GetContextAwareObjectiveText(def, stage, state);
+                if (!string.IsNullOrEmpty(progress))
+                    ModernQuestToast.Show(progress);
+                return;
+            }
+
+            if (StageRequiresWorldAction(stage, def) && !IsStageObjectiveMet(state, stage, def))
+            {
+                string progress = FormatStageObjectiveProgress(state, stage, def);
                 if (!string.IsNullOrEmpty(progress))
                     ModernQuestToast.Show(progress);
                 else if (!string.IsNullOrEmpty(stage.PinText))
                     ModernQuestToast.Show(stage.PinText);
+                return;
+            }
+
+            // Only genuine moral / roleplay dilemmas open the branching choice window.
+            if (!StageIsMoralDilemma(stage, def) && !StageHasAnyEndingChoice(stage))
+            {
+                if (TryAutoAdvanceConvergingStage(arcId, stage, def))
+                    return;
+                string progress = GetContextAwareObjectiveText(def, stage, state);
+                if (!string.IsNullOrEmpty(progress))
+                    ModernQuestToast.Show(progress);
                 return;
             }
 
@@ -1157,6 +1970,10 @@ namespace DaggerfallWorkshop.Game
             ModernQuestArc def;
             if (ModernQuestCatalog.TryGetArc(arcId, out def))
             {
+                ModernQuestStage nextStage;
+                if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage))
+                    EnsureAssignedDungeon(arcState, nextStage, def);
+
                 if (QuestPinStore.Instance != null)
                 {
                     QuestPinStore.Instance.PinModernObjective(
@@ -1164,10 +1981,9 @@ namespace DaggerfallWorkshop.Game
                         FormatLivePin(arcId, arcState, def));
                 }
 
-                ModernQuestStage nextStage;
                 if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage)
-                    && StageHasGameplayObjective(nextStage)
-                    && IsStageObjectiveMet(arcState, nextStage)
+                    && StageRequiresWorldAction(nextStage, def)
+                    && IsStageObjectiveMet(arcState, nextStage, def)
                     && !arcState.ObjectiveToastShown)
                 {
                     arcState.ObjectiveToastShown = true;
@@ -1175,6 +1991,9 @@ namespace DaggerfallWorkshop.Game
                     if (!string.IsNullOrEmpty(nextStage.ObjectiveReadyToast))
                         ModernQuestToast.Show(nextStage.ObjectiveReadyToast);
                 }
+
+                if (ModernQuestClueSpawner.Instance != null)
+                    ModernQuestClueSpawner.Instance.TrySpawnForCurrentInterior();
             }
         }
 

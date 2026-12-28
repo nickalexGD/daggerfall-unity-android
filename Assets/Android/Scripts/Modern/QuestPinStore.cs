@@ -213,8 +213,16 @@ namespace DaggerfallWorkshop.Game
             ModernQuestStage stage;
             if (ModernQuestCatalog.TryGetStage(def, state.StageId, out stage))
             {
-                modernRequiredBuilding = stage.RequiredBuilding;
-                modernRequireAnyHouse = stage.RequireAnyHouse;
+                int foes;
+                bool needsDungeon;
+                DFLocation.BuildingTypes needBuilding;
+                bool needHouse;
+                bool needTalk;
+                bool needRest;
+                DynamicQuestDirector.GetEffectiveRequirements(stage, def, out foes, out needsDungeon,
+                    out needBuilding, out needHouse, out needTalk, out needRest);
+                modernRequiredBuilding = needBuilding;
+                modernRequireAnyHouse = needHouse;
             }
             else
             {

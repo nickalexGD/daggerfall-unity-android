@@ -1520,11 +1520,22 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Talk;
             }
 
-            // Adventurer notes / bookshelves / bulletin boards → Read
+            // Adventurer notes / quest clues / bookshelves / bulletin boards → Read
             DungeonAdventurerNote note = hit.transform.GetComponent<DungeonAdventurerNote>();
             if (note == null)
                 note = hit.transform.GetComponentInParent<DungeonAdventurerNote>();
             if (note != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Read");
+                return PlayerActivateModes.Grab;
+            }
+
+            ModernQuestClueNote questClue = hit.transform.GetComponent<ModernQuestClueNote>();
+            if (questClue == null)
+                questClue = hit.transform.GetComponentInParent<ModernQuestClueNote>();
+            if (questClue != null)
             {
                 if (hit.distance > DefaultActivationDistance)
                     return PlayerActivateModes.Grab;
@@ -1682,7 +1693,7 @@ namespace DaggerfallWorkshop.Game
 
         static string VerbForActivable(IPlayerActivable activable)
         {
-            if (activable is DungeonAdventurerNote)
+            if (activable is DungeonAdventurerNote || activable is ModernQuestClueNote)
                 return "Read";
             return "Activate";
         }

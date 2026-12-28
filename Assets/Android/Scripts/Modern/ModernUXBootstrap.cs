@@ -37,6 +37,7 @@ namespace DaggerfallWorkshop.Game
             Ensure<UniqueLootManager>("UniqueLootManager");
             Ensure<CustomWeaponVisualController>("CustomWeaponVisualController");
             Ensure<DynamicQuestDirector>("DynamicQuestDirector");
+            Ensure<ModernQuestClueSpawner>("ModernQuestClueSpawner");
             Ensure<CityHappeningsDirector>("CityHappeningsDirector");
             Ensure<ModernDungeonTutorialController>("ModernDungeonTutorialController");
             // Phase 4 — dungeon immersion (lighting/fog/acoustics/waymarks/map/boss)
