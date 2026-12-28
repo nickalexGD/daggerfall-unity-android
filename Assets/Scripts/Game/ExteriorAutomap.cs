@@ -1602,6 +1602,15 @@ namespace DaggerfallWorkshop.Game
             exteriorLayoutTexture = new Texture2D(layoutWidth, layoutHeight, TextureFormat.ARGB32, false);
             exteriorLayoutTexture.filterMode = FilterMode.Point;
 
+            // Distinct high-contrast palette (matches ModernTownMapController filter chips 1:1).
+            Color32 colorTavern = new Color32(72, 198, 92, 255);   // Vivid Emerald
+            Color32 colorShop = new Color32(238, 138, 42, 255);    // Warm Bright Orange
+            Color32 colorGuild = new Color32(168, 92, 245, 255);   // Royal Violet
+            Color32 colorTemple = new Color32(64, 206, 238, 255);  // Crisp Sky Cyan
+            Color32 colorBank = new Color32(246, 214, 58, 255);    // Bright Coin Gold
+            Color32 colorPalace = new Color32(226, 68, 86, 255);   // Royal Crimson
+            Color32 colorHouse = new Color32(132, 126, 118, 255);  // Neutral Warm Taupe-Gray
+
             // Render map layout
             foreach (var layout in exteriorLayout)
             {
@@ -1622,32 +1631,37 @@ namespace DaggerfallWorkshop.Game
                         int o = (blockSizeHeight - 1 - y) * blockSizeWidth + x;
                         switch (dfBitmap.Data[i])
                         {
-                            // guilds
                             case 12: // guildhall
+                                colors[o] = colorGuild;
+                                break;
                             case 15: // temple
-                                colors[o] = DaggerfallUnity.Settings.AutomapTempleColor;
+                                colors[o] = colorTemple;
+                                break;
+                            case 4: // bank
+                                colors[o] = colorBank;
+                                break;
+                            case 17: // palace
+                                colors[o] = colorPalace;
+                                break;
+                            case 16: // tavern
+                                colors[o] = colorTavern;
                                 break;
                             // shops
                             case 1: // alchemist
                             case 3: // armorer
-                            case 4: // bank
                             case 6: // bookseller
                             case 7: // clothing store
+                            case 8: // furniture store
                             case 9: // gem store
                             case 10: // general store
                             case 11: // library
                             case 13: // pawn shop
                             case 14: // weapon smith
-                                colors[o] = DaggerfallUnity.Settings.AutomapShopColor;
+                                colors[o] = colorShop;
                                 break;
-                            case 16: // tavern
-                                colors[o] = DaggerfallUnity.Settings.AutomapTavernColor;
-                                break;
-                            // common
+                            // houses / residences / town fillers
                             case 2: // house for sale
                             case 5: // town4
-                            case 8: // furniture store
-                            case 17: // palace
                             case 18: // house 1
                             case 19: // house 2
                             case 20: // house 3
@@ -1655,7 +1669,7 @@ namespace DaggerfallWorkshop.Game
                             case 22: // house 5 (hedge)
                             case 23: // house 6
                             case 24: // town23
-                                colors[o] = DaggerfallUnity.Settings.AutomapHouseColor;
+                                colors[o] = colorHouse;
                                 break;
                             case 25: // ship
                             case 117: // special 1
@@ -1664,7 +1678,7 @@ namespace DaggerfallWorkshop.Game
                             case 251: // special 4
                                 if (showAll)
                                 {
-                                    colors[o] = DaggerfallUnity.Settings.AutomapHouseColor;
+                                    colors[o] = colorHouse;
                                 }
                                 break;
                             case 0:

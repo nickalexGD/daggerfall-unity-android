@@ -1430,10 +1430,10 @@ namespace DaggerfallWorkshop.Game
             return new List<ContractTemplate>
             {
                 T("hunt", "Monster in the Outer Walls",
-                    "A beast took a watchman past the east gate of " + r + ". Bring proof — or a better story.",
+                    "A beast took a watchman past the east gate of " + r + ". Bring proof - or a better story.",
                     "Search wilderness / dungeon near town", 180, 3),
                 T("investigate", "Missing Caravan",
-                    "Silk and salt vanished on the " + r + " coast road. Find the wagons — and who paid for silence.",
+                    "Silk and salt vanished on the " + r + " coast road. Find the wagons - and who paid for silence.",
                     "Ask around docks / check nearby dungeon", 220, 4),
                 T("bounty", "Rogue Mage Bounty",
                     "A hedge wizard sells storms to bandits in " + r + ". Alive preferred. Quiet preferred more.",
@@ -1445,13 +1445,13 @@ namespace DaggerfallWorkshop.Game
                     "Livestock sickened after drinking from the square cistern. Someone upstream in " + r + " is feeding the water lies.",
                     "Visit Alchemist / trace source to a cave", 190, 5),
                 T("bounty", "Debt-Skipper with a Blade",
-                    "A charming debtor skipped three banks and left a clerk bleeding. Bring them in — or bring proof they can't.",
+                    "A charming debtor skipped three banks and left a clerk bleeding. Bring them in - or bring proof they can't.",
                     "Ask Bank / Palace, then hunt their bolt-hole", 240, 3),
                 T("hunt", "Harbor Draugr Tide",
                     "Night tide leaves claw marks on " + r + " piers. Dockhands want steel between them and the fog.",
                     "Patrol docks at night / clear a sea-cave", 210, 4),
                 T("investigate", "Forged Guild Seal",
-                    "Apprentices swear a forged GuildHall seal is buying quiet favors. Find the press — and who holds the die.",
+                    "Apprentices swear a forged GuildHall seal is buying quiet favors. Find the press - and who holds the die.",
                     "Search GuildHall leads / unsuspecting house", 230, 5),
                 T("bounty", "Moonlit Highwayman",
                     "A masked rider taxes the " + r + " roads after dusk. Some say werewolf. Some say tax collector. Either way, coin talks.",
@@ -1460,19 +1460,19 @@ namespace DaggerfallWorkshop.Game
                     "An illegal auction sold a humming idol. Buyers dream of drowning. Recover it before " + r + " priests notice.",
                     "PawnShop / GemStore trail into a dungeon", 270, 6),
                 T("hunt", "Armorer's Cellar Pest",
-                    "A brass construct — or something wearing brass — steals plate from the Armorer. Scrap it, or learn what it wants.",
-                    "Armorer / WeaponSmith cellar → dungeon nest", 185, 3),
+                    "A brass construct - or something wearing brass - steals plate from the Armorer. Scrap it, or learn what it wants.",
+                    "Armorer / WeaponSmith cellar -> dungeon nest", 185, 3),
                 T("bounty", "Gray Mercy Contract",
                     "A noble wants a rival 'removed from politics.' The board also posts a quieter option: expose both and walk.",
-                    "Palace rumor → morally gray choice on turn-in", 280, 2),
+                    "Palace rumor -> morally gray choice on turn-in", 280, 2),
                 T("investigate", "Bookseller's Blank Days",
                     "Customers leave the Bookseller smiling and unsure why they came. Journals are missing hours. Someone edits memory for coin.",
-                    "Bookseller / Library → Archive house at night", 215, 5),
+                    "Bookseller / Library -> Archive house at night", 215, 5),
                 T("hunt", "Pit Under the Floorboards",
-                    "Cheers rise from under an ordinary house. Illegal monster fights bleed into the street. Shut it down — or take a cut.",
-                    "Unsuspecting house cellar → breeding den", 225, 3),
+                    "Cheers rise from under an ordinary house. Illegal monster fights bleed into the street. Shut it down - or take a cut.",
+                    "Unsuspecting house cellar -> breeding den", 225, 3),
                 T("bounty", "Twin-Face Warrant",
-                    "Two warrants name the same magistrate in " + r + ". One face is flesh. Bring either — or prove the doppel.",
+                    "Two warrants name the same magistrate in " + r + ". One face is flesh. Bring either - or prove the doppel.",
                     "Palace / Bank dual-signature trail", 300, 6),
             };
         }
@@ -1587,7 +1587,7 @@ namespace DaggerfallWorkshop.Game
 
             string twist = spareTwist ? "spare_tip" : "full_bounty";
             if (spareTwist)
-                ModernQuestToast.Show("You take the quieter path — a tip for later, less coin now.");
+                ModernQuestToast.Show("You take the quieter path - a tip for later, less coin now.");
             else
                 ModernQuestToast.Show("Bounty claimed in full. Word travels.");
 

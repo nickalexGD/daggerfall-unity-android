@@ -42,30 +42,40 @@ namespace DaggerfallWorkshop.Game
             "All", "Tavern", "Shop", "Guild", "Temple", "Bank", "Palace", "House"
         };
 
+        // High-contrast building palette — shared with ExteriorAutomap map tiles 1:1.
+        static readonly Color32 ColorTavern = new Color32(72, 198, 92, 255);   // Vivid Emerald
+        static readonly Color32 ColorShop = new Color32(238, 138, 42, 255);    // Warm Bright Orange
+        static readonly Color32 ColorGuild = new Color32(168, 92, 245, 255);   // Royal Violet
+        static readonly Color32 ColorTemple = new Color32(64, 206, 238, 255);  // Crisp Sky Cyan
+        static readonly Color32 ColorBank = new Color32(246, 214, 58, 255);    // Bright Coin Gold
+        static readonly Color32 ColorPalace = new Color32(226, 68, 86, 255);   // Royal Crimson
+        static readonly Color32 ColorHouse = new Color32(132, 126, 118, 255);  // Neutral Warm Taupe-Gray
+
         static readonly Color[] CategoryColors =
         {
             new Color(0.95f, 0.9f, 0.75f),
-            new Color(0.55f, 0.85f, 0.45f),
-            new Color(0.95f, 0.82f, 0.45f),
-            new Color(0.75f, 0.55f, 1f),
-            new Color(0.55f, 0.75f, 1f),
-            new Color(1f, 0.85f, 0.35f),
-            new Color(1f, 0.7f, 0.55f),
-            new Color(0.85f, 0.78f, 0.65f),
+            ColorTavern,
+            ColorShop,
+            ColorGuild,
+            ColorTemple,
+            ColorBank,
+            ColorPalace,
+            ColorHouse,
         };
 
         // Compact left panel — max ~26% of the 320-wide NativePanel so the map stays visible on Fold 8.
+        // Ends at y=168, just above the bottom controller chrome at y=170.
         const float PanelW = 82f;
         const float PanelX = 2f;
-        const float PanelY = 16f;
-        const float PanelH = 154f;
+        const float PanelY = 2f;
+        const float PanelH = 166f;
         const float HeaderH = 12f;
         const float ListTop = 14f;
-        const float ListBottomReserve = 52f; // hint + legend + status
+        const float ListBottomReserve = 15f; // statusLabel only
         const float TextScale = 0.62f;
         const float RowPad = 2.5f;
         const float CubeSize = 5f;
-        const int MaxVisibleRows = 8;
+        const int MaxVisibleRows = 12;
 
         static readonly Color DirectoryBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
         static readonly Color DirectoryOutline = new Color(0.95f, 0.78f, 0.35f, 1f);
@@ -92,12 +102,6 @@ namespace DaggerfallWorkshop.Game
             public TextLabel Label;
         }
 
-        struct LegendRow
-        {
-            public Panel Cube;
-            public TextLabel Label;
-        }
-
         struct FilterChip
         {
             public Button Button;
@@ -111,12 +115,9 @@ namespace DaggerfallWorkshop.Game
         static Panel listViewport;
         static Panel filterBar;
         static TextLabel tabLabel;
-        static TextLabel hintLabel;
         static TextLabel statusLabel;
         static Panel highlightMarker;
-        static Panel legendPanel;
         static readonly List<RowWidgets> rowWidgets = new List<RowWidgets>(16);
-        static readonly List<LegendRow> legendRows = new List<LegendRow>(4);
         static readonly List<FilterChip> filterChips = new List<FilterChip>(8);
         static TownCategory category = TownCategory.All;
         static readonly List<DirEntry> entries = new List<DirEntry>(64);
@@ -242,23 +243,7 @@ namespace DaggerfallWorkshop.Game
 
             BuildRowPool();
 
-            float afterList = ListTop + listH + 2f;
-            hintLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, afterList),
-                "D-Pad List · A Pin · X Clear", directoryPanel);
-            hintLabel.TextColor = new Color(0.75f, 0.8f, 0.85f);
-            hintLabel.ShadowColor = Color.clear;
-            hintLabel.TextScale = 0.52f;
-
-            // Compact 2-column legend with explicit row metrics (cube centered on label).
-            legendPanel = new Panel
-            {
-                Position = new Vector2(2f, afterList + 10f),
-                Size = new Vector2(PanelW - 4f, 22f),
-                BackgroundColor = new Color(0.04f, 0.05f, 0.07f, 0.55f)
-            };
-            directoryPanel.Components.Add(legendPanel);
-            BuildLegend();
-
+            // Compact waypoint status only — filter chips + bottom controller bar cover the rest.
             statusLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, PanelH - 12f),
                 string.Empty, directoryPanel);
             statusLabel.TextColor = new Color(0.9f, 0.85f, 0.6f);
@@ -273,11 +258,11 @@ namespace DaggerfallWorkshop.Game
         static void BuildFilterChips()
         {
             filterChips.Clear();
-            // Top strip to the right of Focus on Me (x≈3..75) + "R3 Focus" (x≈78..110).
-            const float barX = 118f;
+            // Top strip to the right of directoryPanel (x=2..84) — extra room after Focus button removal.
+            const float barX = 88f;
             const float barY = 2f;
             const float barH = 14f;
-            const float barW = 200f;
+            const float barW = 228f;
             filterBar = new Panel
             {
                 Position = new Vector2(barX, barY),
@@ -302,7 +287,7 @@ namespace DaggerfallWorkshop.Game
                 btn.Label.Text = ChipLabels[i];
                 btn.Label.TextColor = ChipInactiveText;
                 btn.Label.ShadowColor = Color.clear;
-                btn.Label.TextScale = 0.48f;
+                btn.Label.TextScale = 0.52f;
                 btn.Label.HorizontalAlignment = HorizontalAlignment.Center;
                 btn.Label.VerticalAlignment = VerticalAlignment.Middle;
 
@@ -330,19 +315,14 @@ namespace DaggerfallWorkshop.Game
         {
             switch (cat)
             {
-                case TownCategory.Taverns:
-                    return DaggerfallUnity.Settings.AutomapTavernColor;
-                case TownCategory.Shops:
-                case TownCategory.Banks:
-                    return DaggerfallUnity.Settings.AutomapShopColor;
-                case TownCategory.Guilds:
-                case TownCategory.Temples:
-                    return DaggerfallUnity.Settings.AutomapTempleColor;
-                case TownCategory.Palaces:
-                case TownCategory.Houses:
-                    return DaggerfallUnity.Settings.AutomapHouseColor;
-                default:
-                    return CategoryColors[0];
+                case TownCategory.Taverns: return ColorTavern;
+                case TownCategory.Shops: return ColorShop;
+                case TownCategory.Guilds: return ColorGuild;
+                case TownCategory.Temples: return ColorTemple;
+                case TownCategory.Banks: return ColorBank;
+                case TownCategory.Palaces: return ColorPalace;
+                case TownCategory.Houses: return ColorHouse;
+                default: return CategoryColors[0];
             }
         }
 
@@ -473,58 +453,6 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void BuildLegend()
-        {
-            legendRows.Clear();
-            legendPanel.Components.Clear();
-
-            // Two columns × two rows, metrics driven so cubes never drift from labels.
-            string[] labels = { "Tavern", "Shop", "Guild", "House" };
-            Color[] colors =
-            {
-                DaggerfallUnity.Settings.AutomapTavernColor,
-                DaggerfallUnity.Settings.AutomapShopColor,
-                DaggerfallUnity.Settings.AutomapTempleColor,
-                DaggerfallUnity.Settings.AutomapHouseColor
-            };
-
-            DaggerfallFont font = DaggerfallUI.DefaultFont;
-            float glyphH = font != null ? font.GlyphHeight : 8f;
-            float legendScale = 0.5f;
-            float textH = glyphH * legendScale;
-            float rowH = textH + 3f;
-            float colW = legendPanel.Size.x * 0.5f;
-
-            for (int i = 0; i < 4; i++)
-            {
-                int col = i % 2;
-                int row = i / 2;
-                float rowY = 1f + row * rowH;
-                float colX = 2f + col * colW;
-                float cubeY = rowY + (rowH - CubeSize) * 0.5f;
-
-                Panel cube = new Panel
-                {
-                    Position = new Vector2(colX, cubeY),
-                    Size = new Vector2(CubeSize, CubeSize),
-                    BackgroundColor = colors[i]
-                };
-                legendPanel.Components.Add(cube);
-
-                TextLabel label = DaggerfallUI.AddTextLabel(
-                    DaggerfallUI.DefaultFont,
-                    new Vector2(colX + CubeSize + 2f, rowY + (rowH - textH) * 0.5f),
-                    labels[i],
-                    legendPanel);
-                label.TextColor = new Color(0.85f, 0.85f, 0.8f);
-                label.ShadowColor = Color.clear;
-                label.TextScale = legendScale;
-                label.VerticalAlignment = VerticalAlignment.None;
-
-                legendRows.Add(new LegendRow { Cube = cube, Label = label });
-            }
-        }
-
         static void Teardown()
         {
             if (overlayRoot != null && overlayRoot.Parent != null)
@@ -538,13 +466,10 @@ namespace DaggerfallWorkshop.Game
             listViewport = null;
             filterBar = null;
             tabLabel = null;
-            hintLabel = null;
             statusLabel = null;
-            legendPanel = null;
             highlightMarker = null;
             boundWindow = null;
             rowWidgets.Clear();
-            legendRows.Clear();
             filterChips.Clear();
             entries.Clear();
             selectedIndex = -1;
@@ -809,9 +734,9 @@ namespace DaggerfallWorkshop.Game
             if (TownWaypointStore.Instance != null
                 && TownWaypointStore.Instance.TryGetWaypoint(out _, out string label, out float dist))
             {
-                wp = string.Format("Pin: {0}  {1:0}m", label, dist);
+                wp = string.Format("Pinned: {0}", label);
             }
-            statusLabel.Text = string.Format("[LB/RB] {0}  {1}", CategoryLabels[(int)category], wp);
+            statusLabel.Text = wp;
         }
 
         static Color ColorForBuildingType(DFLocation.BuildingTypes type)
@@ -819,11 +744,26 @@ namespace DaggerfallWorkshop.Game
             switch (type)
             {
                 case DFLocation.BuildingTypes.Tavern:
-                    return DaggerfallUnity.Settings.AutomapTavernColor;
+                    return ColorTavern;
                 case DFLocation.BuildingTypes.GuildHall:
+                    return ColorGuild;
                 case DFLocation.BuildingTypes.Temple:
-                    return DaggerfallUnity.Settings.AutomapTempleColor;
+                    return ColorTemple;
+                case DFLocation.BuildingTypes.Bank:
+                    return ColorBank;
                 case DFLocation.BuildingTypes.Palace:
+                    return ColorPalace;
+                case DFLocation.BuildingTypes.Alchemist:
+                case DFLocation.BuildingTypes.Armorer:
+                case DFLocation.BuildingTypes.Bookseller:
+                case DFLocation.BuildingTypes.ClothingStore:
+                case DFLocation.BuildingTypes.FurnitureStore:
+                case DFLocation.BuildingTypes.GemStore:
+                case DFLocation.BuildingTypes.GeneralStore:
+                case DFLocation.BuildingTypes.Library:
+                case DFLocation.BuildingTypes.PawnShop:
+                case DFLocation.BuildingTypes.WeaponSmith:
+                    return ColorShop;
                 case DFLocation.BuildingTypes.HouseForSale:
                 case DFLocation.BuildingTypes.House1:
                 case DFLocation.BuildingTypes.House2:
@@ -831,10 +771,9 @@ namespace DaggerfallWorkshop.Game
                 case DFLocation.BuildingTypes.House4:
                 case DFLocation.BuildingTypes.House5:
                 case DFLocation.BuildingTypes.House6:
-                    return DaggerfallUnity.Settings.AutomapHouseColor;
+                    return ColorHouse;
                 default:
-                    // Shops / banks / libraries share the shop paint.
-                    return DaggerfallUnity.Settings.AutomapShopColor;
+                    return ColorHouse;
             }
         }
 

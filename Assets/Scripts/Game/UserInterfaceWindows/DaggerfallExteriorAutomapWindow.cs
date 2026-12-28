@@ -124,14 +124,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel controllerLegendBar;
         Panel controllerLegendAccent;
         TextLabel controllerLegendLabel;
+        TextLabel controllerLegendLabelRow2;
         bool controllerLegendAdded;
         bool lastControllerChromeGamepad;
 
-        // Top overlay on ParentPanel (after panelRenderAutomap) so sidebar / focus / filter chips
+        // Top overlay on ParentPanel (after panelRenderAutomap) so sidebar / filter chips
         // always draw above map building geometry.
         Panel modernTopOverlay;
-        Button focusOnMeButton;
-        TextLabel focusHint;
 
         /// <summary>
         /// ScaleToFit overlay matching NativePanel, drawn above the automap render panel.
@@ -486,24 +485,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             controllerChromeLabel.HorizontalAlignment = HorizontalAlignment.Center;
             controllerChromeLabel.MaxWidth = 312;
 
-            // Focus on Me — touch + R3. Parent to modernTopOverlay so map buildings never cover it.
-            Panel focusParent = modernTopOverlay != null ? modernTopOverlay : NativePanel;
-            focusOnMeButton = DaggerfallUI.AddButton(new Rect(3, 3, 72, 14), focusParent);
-            focusOnMeButton.BackgroundColor = new Color(0.08f, 0.07f, 0.05f, 0.78f);
-            focusOnMeButton.Outline.Enabled = true;
-            focusOnMeButton.Outline.Color = new Color(0.85f, 0.72f, 0.35f, 0.85f);
-            focusOnMeButton.Label.Text = "Focus on Me";
-            focusOnMeButton.Label.TextColor = new Color(0.95f, 0.88f, 0.55f, 0.98f);
-            focusOnMeButton.Label.TextScale = 0.72f;
-            focusOnMeButton.Label.HorizontalAlignment = HorizontalAlignment.Center;
-            focusOnMeButton.OnMouseClick += (s, p) => FocusOnPlayer();
-            focusOnMeButton.ToolTip = buttonToolTip;
-            focusOnMeButton.ToolTipText = "Center map on you (R3)";
-
-            focusHint = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(78, 5), "R3 Focus", focusParent);
-            focusHint.TextColor = new Color(0.85f, 0.78f, 0.55f, 0.7f);
-            focusHint.TextScale = 0.65f;
-            focusHint.ShadowColor = Color.clear;
+            // Focus on player stays on R3 / FocusOnPlayer() — top "Focus on Me" button removed
+            // (redundant with bottom controller bar [R3] Focus).
 
             // dummyPanelCompass is used to get correct size for compass
             Rect rectDummyPanelCompass = new Rect();
@@ -763,15 +746,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Middle,
+                    VerticalAlignment = VerticalAlignment.None,
+                    Position = Vector2.zero
+                };
+                controllerLegendLabelRow2 = new TextLabel
+                {
+                    TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                    ShadowColor = Color.clear,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.None,
                     Position = Vector2.zero
                 };
                 controllerLegendBar.Components.Add(controllerLegendLabel);
+                controllerLegendBar.Components.Add(controllerLegendLabelRow2);
                 ParentPanel.Components.Add(controllerLegendBar);
                 controllerLegendAdded = true;
             }
 
-            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+            if (controllerLegendBar == null || controllerLegendLabel == null || controllerLegendLabelRow2 == null || ParentPanel == null)
                 return;
 
             float letterboxBelow = 0f;
@@ -800,6 +792,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 barH = 42f;
             float barY = (nativeR.yMax - parentR.yMin) + (letterboxBelow - barH);
             float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            float contentH = Mathf.Max(8f, barH - accentH);
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
@@ -814,48 +807,56 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 controllerLegendAccent.BackgroundColor = new Color(0.98f, 0.82f, 0.35f, 1f);
             }
 
-            Vector2 nativeScale = Vector2.one;
-            if (NativePanel != null)
-                nativeScale = NativePanel.LocalScale;
-            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
-            {
-                float pw = ParentPanel.Size.x;
-                float ph = ParentPanel.Size.y;
-                if (pw > 1f && ph > 1f)
-                {
-                    float scale = pw > ph ? ph / 200f : pw / 320f;
-                    if (320f * scale > pw)
-                        scale = pw / 320f;
-                    if (scale >= 1.05f)
-                        nativeScale = new Vector2(scale, scale);
-                }
-            }
+            const string promptRow1 =
+                "[D-Pad] List   [R-Stick] Pan   [LT/RT] Zoom   [A] Pin";
+            const string promptRow2 =
+                "[X] Clear   [LB/RB] Filter   [R3] Focus   [B] Back";
 
-            float sx = Mathf.Max(1f, nativeScale.x);
-            const string promptText =
-                "[D-Pad] List   [R-Stick] Pan   [LT/RT] Zoom   [A] Pin   [X] Clear   [LB/RB] Filter   [R3] Focus   [B] Back";
-            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
-            float textScale = Mathf.Clamp(0.62f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
+            // Larger 2-row prompt: ~40% of content height per glyph row, clamped for crispness.
+            float maxScaleForHeight = Mathf.Max(1.1f, (contentH * 0.40f) / 7f);
+            float textScale = Mathf.Clamp(maxScaleForHeight, 1.3f, 4.8f);
 
-            controllerLegendLabel.TextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
-            controllerLegendLabel.TextScale = textScale;
-            controllerLegendLabel.Text = promptText;
-
-            // Do NOT override Size — TextLabel must auto-size so HorizontalAlignment.Center works.
             float maxW = Mathf.Max(8f, parentW - 24f);
-            float textW = controllerLegendLabel.TextWidth > 0
-                ? controllerLegendLabel.TextWidth
-                : promptText.Length * 5.5f * textScale;
-            if (textW > maxW && textW > 0.01f)
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            Vector2 scaleVec = new Vector2(textScale, textScale);
+
+            // Fit both rows horizontally so neither overflows.
+            for (int pass = 0; pass < 4; pass++)
             {
-                textScale *= maxW / textW;
-                controllerLegendLabel.TextScale = textScale;
-                controllerLegendLabel.Text = promptText;
+                float w1 = font != null
+                    ? font.CalculateTextWidth(promptRow1, scaleVec)
+                    : promptRow1.Length * 5.5f * textScale;
+                float w2 = font != null
+                    ? font.CalculateTextWidth(promptRow2, scaleVec)
+                    : promptRow2.Length * 5.5f * textScale;
+                float widest = Mathf.Max(w1, w2);
+                if (widest <= maxW || widest < 0.01f)
+                    break;
+                textScale *= maxW / widest;
+                if (textScale < 1.0f)
+                    textScale = 1.0f;
+                scaleVec = new Vector2(textScale, textScale);
             }
 
+            Color promptColor = new Color(0.95f, 0.92f, 0.78f, 1f);
+            float glyphH = (font != null ? font.GlyphHeight : 8f) * textScale;
+            // Row centers at ~30% / ~72% of content area for balanced breathing room.
+            float row1CenterY = accentH + contentH * 0.30f;
+            float row2CenterY = accentH + contentH * 0.72f;
+
+            controllerLegendLabel.TextColor = promptColor;
+            controllerLegendLabel.TextScale = textScale;
+            controllerLegendLabel.Text = promptRow1;
             controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
-            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
+            controllerLegendLabel.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendLabel.Position = new Vector2(0f, row1CenterY - glyphH * 0.5f);
+
+            controllerLegendLabelRow2.TextColor = promptColor;
+            controllerLegendLabelRow2.TextScale = textScale;
+            controllerLegendLabelRow2.Text = promptRow2;
+            controllerLegendLabelRow2.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendLabelRow2.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendLabelRow2.Position = new Vector2(0f, row2CenterY - glyphH * 0.5f);
 
             // Keep legend above the modern top overlay in draw order.
             if (controllerLegendBar.Parent != null)
