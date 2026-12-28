@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
+using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Questing;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
@@ -18,6 +19,12 @@ namespace DaggerfallWorkshop.Game
     public class QuestPinStore : MonoBehaviour
     {
         public static QuestPinStore Instance { get; private set; }
+
+        /// <summary>
+        /// Occasional dirty-check interval for live contract pin text when nothing obvious changed.
+        /// Kill / map-pixel / indoor-outdoor / pin changes always refresh immediately.
+        /// </summary>
+        const float LiveContractRefreshInterval = 0.75f;
 
         ulong pinnedQuestUid;
         string pinnedTitle = string.Empty;
@@ -42,6 +49,20 @@ namespace DaggerfallWorkshop.Game
         bool hasContractMapTarget;
         float nextBuildingScan;
 
+        // ---- Live contract pin / bearing cache (avoids per-frame MAPS.BSA + List churn) ----
+        bool liveContractDirty = true;
+        float nextLiveContractRefresh;
+        string cachedContractId = string.Empty;
+        int cachedKillProgress = int.MinValue;
+        int cachedKillTarget = int.MinValue;
+        bool cachedOutdoors;
+        int cachedPlayerMapX = int.MinValue;
+        int cachedPlayerMapY = int.MinValue;
+        bool cachedObjectiveMet;
+        DFPosition cachedTargetMapPixel;
+        bool hasCachedTargetMapPixel;
+        string cachedBearingLabel = string.Empty;
+
         void Awake()
         {
             Instance = this;
@@ -59,10 +80,11 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             // Keep body text live as objectives progress (arcs and contracts).
+            // Contracts are dirty-checked / throttled — never rebuild pin text or hit MAPS.BSA every frame.
             if (!string.IsNullOrEmpty(modernArcId))
                 RefreshLiveObjectiveText();
             else
-                RefreshLiveContractText();
+                RefreshLiveContractTextIfNeeded();
 
             if (Time.unscaledTime < nextBuildingScan)
                 return;
@@ -73,6 +95,12 @@ namespace DaggerfallWorkshop.Game
         public bool HasPinnedQuest
         {
             get { return pinnedQuestUid != 0; }
+        }
+
+        /// <summary>True when a Living Iliac Bay / Contract Board pin is active (not a vanilla quest UID).</summary>
+        public bool IsModernPinActive
+        {
+            get { return modernPinActive; }
         }
 
         /// <summary>UID of the currently pinned quest, or 0 when none.</summary>
@@ -100,7 +128,7 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
-            ClearContractMapTarget();
+            ClearLiveContractCache();
             pinnedQuestUid = quest.UID;
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
@@ -135,7 +163,7 @@ namespace DaggerfallWorkshop.Game
             pinnedBody = string.Empty;
             destLocationName = string.Empty;
             destRegionName = string.Empty;
-            ClearContractMapTarget();
+            ClearLiveContractCache();
         }
 
         public void PinModernObjective(string title, string body)
@@ -151,7 +179,7 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
-            ClearContractMapTarget();
+            ClearLiveContractCache();
             // Infer arc id from active arcs if title matches
             ResolveModernArcFromTitle(title);
             RefreshLiveObjectiveText();
@@ -267,17 +295,18 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Refresh a tracked Contract Board pin with live kill progress / turn-in text.
-        /// Matches by title against active contracts (accepted preferred; posted still trackable).
+        /// Dirty-checked live contract pin refresh. Rebuilds FormatContractLivePin / travel-time
+        /// only when kill progress, indoor/outdoor, map pixel, or tracked contract actually changed
+        /// (plus a light 0.75s fallback while the HUD is relevant).
         /// </summary>
-        void RefreshLiveContractText()
+        void RefreshLiveContractTextIfNeeded()
         {
             if (!modernPinActive || !string.IsNullOrEmpty(modernArcId))
                 return;
             if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(modernPinTitle))
                 return;
 
-            ModernContractState match = FindActiveContractByTitle(modernPinTitle);
+            ModernContractState match = ModernQuestStateStore.Instance.FindActiveContractByTitle(modernPinTitle);
             if (match == null)
             {
                 // Contract turned in or abandoned — drop the pin.
@@ -285,6 +314,72 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            int killProgress = DynamicQuestDirector.GetContractKillProgress(match);
+            int killTarget = DynamicQuestDirector.GetContractKillTarget(match);
+            bool outdoors = GameManager.Instance != null
+                && !GameManager.Instance.IsPlayerInside
+                && !GameManager.Instance.IsPlayerInsideDungeon;
+
+            int mapX = int.MinValue;
+            int mapY = int.MinValue;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+            {
+                DFPosition mp = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                mapX = mp.X;
+                mapY = mp.Y;
+            }
+
+            string contractId = match.ContractId ?? string.Empty;
+            string targetName = match.TargetLocationName ?? string.Empty;
+
+            bool hudRelevant = IsHudRelevantForLivePin();
+            bool dirty = liveContractDirty
+                || killProgress != cachedKillProgress
+                || killTarget != cachedKillTarget
+                || outdoors != cachedOutdoors
+                || mapX != cachedPlayerMapX
+                || mapY != cachedPlayerMapY
+                || !string.Equals(contractId, cachedContractId, System.StringComparison.Ordinal)
+                || !string.Equals(targetName, contractTargetLocationName, System.StringComparison.Ordinal)
+                || (hudRelevant && Time.unscaledTime >= nextLiveContractRefresh);
+
+            if (!dirty)
+                return;
+
+            ApplyLiveContractState(match, killProgress, killTarget, outdoors, mapX, mapY);
+        }
+
+        static bool IsHudRelevantForLivePin()
+        {
+            if (GameManager.IsGamePaused)
+                return false;
+            if (DaggerfallUI.UIManager != null)
+            {
+                var top = DaggerfallUI.UIManager.TopWindow;
+                if (top != null && !(top is DaggerfallHUD))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Force-refresh a tracked Contract Board pin with live kill progress / turn-in text.
+        /// Called on pin / kill / load — bypasses the dirty throttle.
+        /// </summary>
+        void RefreshLiveContractText()
+        {
+            liveContractDirty = true;
+            RefreshLiveContractTextIfNeeded();
+        }
+
+        void ApplyLiveContractState(
+            ModernContractState match,
+            int killProgress,
+            int killTarget,
+            bool outdoors,
+            int mapX,
+            int mapY)
+        {
             modernPinTitle = match.Title ?? modernPinTitle;
             modernPinBody = DynamicQuestDirector.FormatContractLivePin(match);
             pinnedTitle = modernPinTitle;
@@ -307,6 +402,57 @@ namespace DaggerfallWorkshop.Game
             {
                 ClearContractMapTarget();
             }
+
+            cachedContractId = match.ContractId ?? string.Empty;
+            cachedKillProgress = killProgress;
+            cachedKillTarget = killTarget;
+            cachedOutdoors = outdoors;
+            cachedPlayerMapX = mapX;
+            cachedPlayerMapY = mapY;
+            cachedObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+            hasCachedTargetMapPixel = hasContractMapTarget
+                && DynamicQuestDirector.TryGetContractTargetMapPixel(match, out cachedTargetMapPixel);
+            if (!hasCachedTargetMapPixel)
+                cachedTargetMapPixel = new DFPosition(0, 0);
+
+            RebuildCachedBearingLabel(match, outdoors);
+            liveContractDirty = false;
+            nextLiveContractRefresh = Time.unscaledTime + LiveContractRefreshInterval;
+        }
+
+        void RebuildCachedBearingLabel(ModernContractState match, bool outdoors)
+        {
+            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
+            {
+                cachedBearingLabel = string.Empty;
+                return;
+            }
+
+            if (cachedObjectiveMet || !outdoors || !hasCachedTargetMapPixel)
+            {
+                cachedBearingLabel = match.TargetLocationName;
+                return;
+            }
+
+            string bearing = string.Empty;
+            string travel = string.Empty;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+            {
+                DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                bearing = DynamicQuestDirector.CardinalFromMapDelta(
+                    cachedTargetMapPixel.X - playerPixel.X,
+                    playerPixel.Y - cachedTargetMapPixel.Y);
+                travel = DynamicQuestDirector.FormatTravelTimeHint(playerPixel, cachedTargetMapPixel);
+            }
+
+            if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
+                cachedBearingLabel = match.TargetLocationName + " (" + bearing + ", " + travel + ")";
+            else if (!string.IsNullOrEmpty(bearing))
+                cachedBearingLabel = match.TargetLocationName + " (" + bearing + ")";
+            else if (!string.IsNullOrEmpty(travel))
+                cachedBearingLabel = match.TargetLocationName + " (" + travel + ")";
+            else
+                cachedBearingLabel = match.TargetLocationName;
         }
 
         void ClearContractMapTarget()
@@ -316,40 +462,23 @@ namespace DaggerfallWorkshop.Game
             contractTargetRegionIndex = -1;
             contractTargetMapId = 0;
             hasContractMapTarget = false;
+            hasCachedTargetMapPixel = false;
+            cachedTargetMapPixel = new DFPosition(0, 0);
+            cachedBearingLabel = string.Empty;
+            cachedObjectiveMet = false;
         }
 
-        static ModernContractState FindActiveContractByTitle(string title)
+        void ClearLiveContractCache()
         {
-            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(title))
-                return null;
-
-            // Prefer accepted contracts (live kill progress).
-            var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
-            if (accepted != null)
-            {
-                for (int i = 0; i < accepted.Count; i++)
-                {
-                    ModernContractState c = accepted[i];
-                    if (c != null && !c.Completed
-                        && string.Equals(c.Title, title, System.StringComparison.Ordinal))
-                        return c;
-                }
-            }
-
-            // Allow tracking a posted (not-yet-accepted) board notice.
-            var active = ModernQuestStateStore.Instance.GetActiveContracts();
-            if (active != null)
-            {
-                for (int i = 0; i < active.Count; i++)
-                {
-                    ModernContractState c = active[i];
-                    if (c != null && !c.Completed
-                        && string.Equals(c.Title, title, System.StringComparison.Ordinal))
-                        return c;
-                }
-            }
-
-            return null;
+            liveContractDirty = true;
+            nextLiveContractRefresh = 0f;
+            cachedContractId = string.Empty;
+            cachedKillProgress = int.MinValue;
+            cachedKillTarget = int.MinValue;
+            cachedOutdoors = false;
+            cachedPlayerMapX = int.MinValue;
+            cachedPlayerMapY = int.MinValue;
+            ClearContractMapTarget();
         }
 
         void ScanNearestRequiredBuilding()
@@ -445,7 +574,7 @@ namespace DaggerfallWorkshop.Game
             hasModernBuildingTarget = false;
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
-            ClearContractMapTarget();
+            ClearLiveContractCache();
             if (pinnedQuestUid == 1)
                 Clear();
         }
@@ -631,46 +760,61 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Cheap outdoor-marker presence check for HUD layout (no allocations, no MAPS.BSA).
+        /// </summary>
+        public bool HasActiveOutdoorContractMarker
+        {
+            get
+            {
+                if (!modernPinActive || !hasContractMapTarget || !hasCachedTargetMapPixel)
+                    return false;
+                if (string.IsNullOrEmpty(contractTargetLocationName))
+                    return false;
+                if (GameManager.Instance == null)
+                    return false;
+                if (GameManager.Instance.IsPlayerInside || GameManager.Instance.IsPlayerInsideDungeon)
+                    return false;
+                if (hasModernBuildingTarget)
+                    return false;
+                if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
+                    return false;
+                if (cachedObjectiveMet)
+                    return false;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Cached target map pixel for the tracked contract (Travel Map session cache).
+        /// Valid when <paramref name="mapPixel"/> was resolved for the current pin.
+        /// </summary>
+        public bool TryGetCachedContractTargetMapPixel(out DFPosition mapPixel, out string locationName, out int regionIndex)
+        {
+            mapPixel = cachedTargetMapPixel;
+            locationName = contractTargetLocationName;
+            regionIndex = contractTargetRegionIndex;
+            return modernPinActive && hasContractMapTarget && hasCachedTargetMapPixel
+                && !string.IsNullOrEmpty(contractTargetLocationName);
+        }
+
+        /// <summary>
         /// Outdoor gold quest/contract marker toward TargetLocationName map bearing.
         /// Suppressed when a closer town building waypoint is active, or when inside.
+        /// Zero-allocation: uses cached target map pixel + live player position. Never calls
+        /// ContentReader.GetLocation or allocates contract lists per frame.
         /// </summary>
         public bool TryGetContractMapBearing(out Vector3 worldPos, out string label)
         {
             worldPos = Vector3.zero;
             label = string.Empty;
 
-            if (!modernPinActive || !hasContractMapTarget
-                || string.IsNullOrEmpty(contractTargetLocationName))
-                return false;
-            if (GameManager.Instance == null)
-                return false;
-            if (GameManager.Instance.IsPlayerInside || GameManager.Instance.IsPlayerInsideDungeon)
-                return false;
-            // Prefer closer in-town building guidance when available.
-            if (hasModernBuildingTarget)
-                return false;
-            if (TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint)
+            if (!HasActiveOutdoorContractMarker)
                 return false;
 
-            ModernContractState match = FindActiveContractByTitle(modernPinTitle);
-            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
-                return false;
-            if (DynamicQuestDirector.IsContractObjectiveMet(match))
+            if (!DynamicQuestDirector.TryGetWorldHintFromMapPixel(cachedTargetMapPixel, out worldPos))
                 return false;
 
-            if (!DynamicQuestDirector.TryGetContractTargetWorldHint(match, out worldPos))
-                return false;
-
-            string bearing = DynamicQuestDirector.FormatContractBearingFromPlayer(match);
-            string travel = DynamicQuestDirector.FormatContractTravelTimeFromPlayer(match);
-            if (!string.IsNullOrEmpty(bearing) && !string.IsNullOrEmpty(travel))
-                label = match.TargetLocationName + " (" + bearing + ", " + travel + ")";
-            else if (!string.IsNullOrEmpty(bearing))
-                label = match.TargetLocationName + " (" + bearing + ")";
-            else if (!string.IsNullOrEmpty(travel))
-                label = match.TargetLocationName + " (" + travel + ")";
-            else
-                label = match.TargetLocationName;
+            label = cachedBearingLabel;
             return true;
         }
 

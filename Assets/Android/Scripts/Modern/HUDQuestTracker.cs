@@ -131,13 +131,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             float trackerY = 20f;
             bool topCompass = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop;
             bool hasTownWaypoint = TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint;
-            bool hasContractBearing = false;
-            if (!hasTownWaypoint && QuestPinStore.Instance != null)
-            {
-                Vector3 bearingPos;
-                string bearingLabel;
-                hasContractBearing = QuestPinStore.Instance.TryGetContractMapBearing(out bearingPos, out bearingLabel);
-            }
+            // Cheap boolean — never call TryGetContractMapBearing just for layout offset.
+            bool hasContractBearing = !hasTownWaypoint
+                && QuestPinStore.Instance != null
+                && QuestPinStore.Instance.HasActiveOutdoorContractMarker;
             if (topCompass && (hasTownWaypoint || hasContractBearing))
                 trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
             if (Mathf.Abs(Position.y - trackerY) > 0.1f || Position.x != 0f)
@@ -229,11 +226,22 @@ namespace DaggerfallWorkshop.Game.UserInterface
         bool RefreshTimerBadge(float y)
         {
             ulong uid = QuestPinStore.Instance.PinnedQuestUid;
-            QuestTimerSafetyHelper.TimedQuestInfo info;
-            if (uid != 0 && QuestTimerSafetyHelper.TryGetTimedQuest(uid, out info))
+            // Modern Chronicle / Contract Board pins use sentinel uid 1 — never scan vanilla clocks.
+            if (uid == 0 || uid == 1 || QuestPinStore.Instance.IsModernPinActive)
             {
+                if (!string.IsNullOrEmpty(timerBadge.Text))
+                    timerBadge.Text = string.Empty;
+                timerBadge.Enabled = false;
+                return false;
+            }
+
+            QuestTimerSafetyHelper.TimedQuestInfo info;
+            if (QuestTimerSafetyHelper.TryGetTimedQuest(uid, out info))
+            {
+                string next = QuestTimerSafetyHelper.FormatCompactRemaining(info.RemainingSeconds);
                 timerBadge.Enabled = true;
-                timerBadge.Text = QuestTimerSafetyHelper.FormatCompactRemaining(info.RemainingSeconds);
+                if (!string.Equals(timerBadge.Text, next, StringComparison.Ordinal))
+                    timerBadge.Text = next;
                 timerBadge.TextColor = QuestTimerSafetyHelper.ColorForRemaining(info.RemainingSeconds);
                 timerBadge.TextScale = TimerScale;
                 timerBadge.ShadowColor = Color.clear;
@@ -243,7 +251,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return true;
             }
 
-            timerBadge.Text = string.Empty;
+            if (!string.IsNullOrEmpty(timerBadge.Text))
+                timerBadge.Text = string.Empty;
             timerBadge.Enabled = false;
             return false;
         }

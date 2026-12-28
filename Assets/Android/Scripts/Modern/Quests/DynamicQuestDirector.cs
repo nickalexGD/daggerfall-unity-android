@@ -2934,20 +2934,119 @@ namespace DaggerfallWorkshop.Game
             return "NW";
         }
 
+        /// <summary>
+        /// Session cache of resolved location map pixels. Avoids re-reading MAPS.BSA
+        /// (BinaryReader/MemoryStream + building/block arrays) on every HUD frame.
+        /// Keyed by region + location name; locations never move within a session.
+        /// </summary>
+        static readonly Dictionary<string, DFPosition> contractMapPixelCache = new Dictionary<string, DFPosition>(64);
+
+        /// <summary>Clear location map-pixel cache (new game / load game).</summary>
+        public static void ClearContractMapPixelCache()
+        {
+            contractMapPixelCache.Clear();
+        }
+
+        static string ContractMapPixelCacheKey(string regionName, int regionIndex, string locationName)
+        {
+            if (!string.IsNullOrEmpty(regionName))
+                return regionName + "|" + locationName;
+            return "#" + regionIndex + "|" + locationName;
+        }
+
+        static bool TryGetCachedMapPixel(string key, out DFPosition mapPixel)
+        {
+            mapPixel = new DFPosition(0, 0);
+            if (string.IsNullOrEmpty(key))
+                return false;
+            DFPosition cached;
+            if (!contractMapPixelCache.TryGetValue(key, out cached))
+                return false;
+            mapPixel = cached;
+            return true;
+        }
+
+        static void CacheMapPixel(string key, DFPosition mapPixel)
+        {
+            if (string.IsNullOrEmpty(key))
+                return;
+            contractMapPixelCache[key] = mapPixel;
+        }
+
         public static bool TryGetContractTargetMapPixel(ModernContractState contract, out DFPosition mapPixel)
         {
             mapPixel = new DFPosition(0, 0);
             if (contract == null || string.IsNullOrEmpty(contract.TargetLocationName))
                 return false;
 
+            string regionName = contract.OriginRegion;
+            if (string.IsNullOrEmpty(regionName)
+                && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+            int regionIndex = contract.TargetRegionIndex;
+            if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+
+            string key = ContractMapPixelCacheKey(regionName, regionIndex, contract.TargetLocationName);
+            if (TryGetCachedMapPixel(key, out mapPixel))
+                return true;
+
+            // Prefer MapTable lookup (no MAPS.BSA dungeon/building reload) when region index is known.
+            if (TryGetLocationMapPixelFromMapTable(regionIndex, contract.TargetLocationName, out mapPixel))
+            {
+                CacheMapPixel(key, mapPixel);
+                return true;
+            }
+
             DFLocation location;
             if (TryResolveContractTargetLocation(contract, out location))
             {
                 mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
                     (int)location.MapTableData.Longitude, location.MapTableData.Latitude);
+                CacheMapPixel(key, mapPixel);
+                // Also cache under the resolved location's own region name when available.
+                if (location.Loaded && !string.IsNullOrEmpty(location.RegionName)
+                    && !string.Equals(location.RegionName, regionName, System.StringComparison.Ordinal))
+                {
+                    CacheMapPixel(
+                        ContractMapPixelCacheKey(location.RegionName, location.RegionIndex, contract.TargetLocationName),
+                        mapPixel);
+                }
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Resolve a location's map pixel from region MapTable metadata only — no GetLocation / MAPS.BSA reload.
+        /// </summary>
+        static bool TryGetLocationMapPixelFromMapTable(int regionIndex, string locationName, out DFPosition mapPixel)
+        {
+            mapPixel = new DFPosition(0, 0);
+            if (regionIndex < 0 || string.IsNullOrEmpty(locationName))
+                return false;
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.ContentReader == null
+                    || DaggerfallUnity.Instance.ContentReader.MapFileReader == null)
+                    return false;
+
+                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
+                if (region.MapNames == null || region.MapTable == null || region.MapNameLookup == null)
+                    return false;
+                if (!region.MapNameLookup.ContainsKey(locationName))
+                    return false;
+                int idx = region.MapNameLookup[locationName];
+                if (idx < 0 || idx >= region.MapTable.Length)
+                    return false;
+                mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
+                    (int)region.MapTable[idx].Longitude, region.MapTable[idx].Latitude);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static bool TryGetContractOriginMapPixel(ModernContractState contract, out DFPosition mapPixel)
@@ -2966,33 +3065,31 @@ namespace DaggerfallWorkshop.Game
                     && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                     regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
 
+                int regionIndex = contract.TargetRegionIndex;
+                if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+
+                string key = ContractMapPixelCacheKey(regionName, regionIndex, contract.OriginTown);
+                if (TryGetCachedMapPixel(key, out mapPixel))
+                    return true;
+
+                // Prefer MapTable (no MAPS.BSA reload) before GetLocation.
+                if (TryGetLocationMapPixelFromMapTable(regionIndex, contract.OriginTown, out mapPixel))
+                {
+                    CacheMapPixel(key, mapPixel);
+                    return true;
+                }
+
                 DFLocation location;
                 if (!string.IsNullOrEmpty(regionName)
                     && DaggerfallUnity.Instance.ContentReader.GetLocation(regionName, contract.OriginTown, out location))
                 {
                     mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
                         (int)location.MapTableData.Longitude, location.MapTableData.Latitude);
+                    CacheMapPixel(key, mapPixel);
                     return true;
                 }
-
-                // Fallback: search the target/current region index.
-                int regionIndex = contract.TargetRegionIndex;
-                if (regionIndex < 0 && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-                if (regionIndex < 0)
-                    return false;
-
-                DFRegion region = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetRegion(regionIndex);
-                if (region.MapNames == null || region.MapTable == null || region.MapNameLookup == null)
-                    return false;
-                if (!region.MapNameLookup.ContainsKey(contract.OriginTown))
-                    return false;
-                int idx = region.MapNameLookup[contract.OriginTown];
-                if (idx < 0 || idx >= region.MapTable.Length)
-                    return false;
-                mapPixel = MapsFile.LongitudeLatitudeToMapPixel(
-                    (int)region.MapTable[idx].Longitude, region.MapTable[idx].Latitude);
-                return true;
+                return false;
             }
             catch
             {
@@ -3052,7 +3149,18 @@ namespace DaggerfallWorkshop.Game
             DFPosition targetPixel;
             if (!TryGetContractTargetMapPixel(contract, out targetPixel))
                 return false;
-            if (GameManager.Instance.PlayerGPS == null)
+            return TryGetWorldHintFromMapPixel(targetPixel, out worldPos);
+        }
+
+        /// <summary>
+        /// Cheap world-hint from an already-resolved target map pixel + live player position.
+        /// No MAPS.BSA access, no allocations.
+        /// </summary>
+        public static bool TryGetWorldHintFromMapPixel(DFPosition targetPixel, out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null
+                || GameManager.Instance.PlayerGPS == null)
                 return false;
 
             DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
@@ -3646,6 +3754,7 @@ namespace DaggerfallWorkshop.Game
 
         void SaveLoadManager_OnLoad(SaveData_v1 saveData)
         {
+            ClearContractMapPixelCache();
             if (ModernQuestStateStore.Instance != null)
                 ModernQuestStateStore.Instance.ReloadForCharacter();
             if (QuestPinStore.Instance != null)
