@@ -117,9 +117,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             defaultTrackingIcon = Resources.Load<Texture2D>(trackingIconFilename);
             defaultTrackingIcon.filterMode = (FilterMode)DaggerfallUnity.Settings.GUIFilterMode;
 
-            townWaypointDiamond = CreateDiamondTexture(10, new Color32(255, 220, 72, 255), new Color32(255, 250, 230, 255));
+            // High-contrast gold fill with dark outline so the pin pops on the compass strip.
+            townWaypointDiamond = CreateDiamondTexture(10, new Color32(255, 220, 72, 255), new Color32(24, 18, 8, 255));
             townWaypointLabelBg = new Texture2D(1, 1, TextureFormat.ARGB32, false);
-            townWaypointLabelBg.SetPixel(0, 0, new Color(0.05f, 0.05f, 0.08f, 0.55f));
+            townWaypointLabelBg.SetPixel(0, 0, new Color(0.05f, 0.05f, 0.08f, 0.72f));
             townWaypointLabelBg.Apply();
             townWaypointLabelBg.filterMode = FilterMode.Point;
         }
@@ -280,6 +281,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         /// <summary>
         /// Gold diamond + compact label for the active TownWaypointStore pin.
+        /// Uses the same screen-space rect as DrawCompass() (Position + Size).
+        /// Top-aligned modern HUD: diamond on the strip, label below.
+        /// Bottom-aligned classic HUD: diamond on the strip, label above.
         /// Clamps to compass edges when the target is behind / off-strip.
         /// </summary>
         void DrawTownWaypoint()
@@ -294,17 +298,23 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (store == null || !store.TryGetWaypoint(out targetWorldPos, out label, out distanceMeters))
                 return;
 
+            // Match DrawCompass() screen-space box exactly.
+            Rect compassBoxRect = new Rect(Position.x, Position.y, Size.x, Size.y);
+            bool isTopAligned = Position.y < AScreen.height * 0.5f;
+
             float lerp = GetCompassLerp(targetWorldPos);
             float iconW = townWaypointDiamond.width * Scale.x * 1.15f;
             float iconH = townWaypointDiamond.height * Scale.y * 1.15f;
-            float boxLeft = Position.x;
-            float boxRight = Mathf.Max(boxLeft, boxLeft + Size.x - iconW);
+            float boxLeft = compassBoxRect.x;
+            float boxRight = Mathf.Max(boxLeft, compassBoxRect.xMax - iconW);
             float markerX = Mathf.Lerp(boxLeft, boxRight, Mathf.Clamp01(lerp));
 
+            // Diamond sits on the compass strip (vertically centered) — always on-screen.
+            float markerY = compassBoxRect.y + Mathf.Max(0f, (compassBoxRect.height - iconH) * 0.5f);
             Rect markerRect = new Rect()
             {
                 x = markerX,
-                y = Position.y - iconH - 1f * Scale.y,
+                y = markerY,
                 width = iconW,
                 height = iconH,
             };
@@ -315,7 +325,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 ? string.Format("{0}m", distText)
                 : string.Format("{0} ({1}m)", label, distText);
 
-            // Compact label beneath the compass, capped to compass width.
+            // Compact label pill, capped to compass width.
             DaggerfallFont font = DaggerfallUI.DefaultFont;
             if (font == null)
                 return;
@@ -340,10 +350,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
             float padY = 1.5f * Scale.y;
             float labelW = Mathf.Min(maxW, textW + padX * 2f);
             float labelH = font.GlyphHeight * textScale.y + padY * 2f;
-            float labelX = Position.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
-            // Compass is bottom-aligned on HUD — place label just above the box (under the diamond)
-            // so it stays on-screen while remaining adjacent to the compass.
-            float labelY = Position.y - iconH - labelH - 1f * Scale.y;
+            float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
+            // Top-aligned (modern Android HUD): label below the compass bar.
+            // Bottom-aligned (classic HUD): label above the compass bar.
+            float labelY = isTopAligned
+                ? compassBoxRect.yMax + 2f * Scale.y
+                : compassBoxRect.y - labelH - 2f * Scale.y;
 
             if (townWaypointLabelBg != null)
             {
@@ -361,6 +373,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 new Color(1f, 0.94f, 0.7f, 0.95f),
                 new Color(0f, 0f, 0f, 0.65f),
                 new Vector2(0.6f * Scale.x, 0.6f * Scale.y));
+        }
+
+        /// <summary>
+        /// Native-pixel height reserved below a top-aligned compass when a town waypoint pill is shown.
+        /// Used by HUDQuestTracker so it sits cleanly under the waypoint label.
+        /// </summary>
+        public static float TownWaypointLabelNativeReserve
+        {
+            get { return 12f; }
         }
 
         /// <summary>

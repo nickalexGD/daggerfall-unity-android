@@ -91,6 +91,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
+            // Keep clear of the town-waypoint name pill when the compass is top-aligned.
+            float trackerY = 20f;
+            bool topCompass = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.HUDGoesOnTop;
+            bool hasTownWaypoint = TownWaypointStore.Instance != null && TownWaypointStore.Instance.HasWaypoint;
+            if (topCompass && hasTownWaypoint)
+                trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
+            if (Mathf.Abs(Position.y - trackerY) > 0.1f)
+                Position = new Vector2(Position.x, trackerY);
+
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuestTracker)
             {
                 SetContentVisible(false);

@@ -124,6 +124,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailObjectiveLabel;
         TextLabel detailStatusLine;
         TextLabel detailScrollHintLabel;
+        // Clipped body viewport + scroll chrome (track/thumb/arrows).
+        Panel detailViewportPanel;
+        Panel detailScrollTrack;
+        Panel detailScrollThumb;
+        TextLabel detailScrollArrowTop;
+        TextLabel detailScrollArrowBottom;
+        // Source detail text — never cleared during RelayoutDetailContent / scroll ticks.
+        string currentDetailBodyText = string.Empty;
+        string currentDetailObjectiveText = string.Empty;
+        string currentDetailStatusText = string.Empty;
+        readonly List<ScrollItem> cachedDetailScrollItems = new List<ScrollItem>();
+        string statusLabelsCategoryId;
         Button primaryActionBtn;
         Button secondaryActionBtn;
         Button finishedToggleBtn;
@@ -322,6 +334,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         const float DetailPadX = 12f;
+        const float DetailScrollBarW = 3.5f;
+        static readonly Color DetailScrollTrackColor = new Color(0.08f, 0.07f, 0.06f, 0.85f);
+        static readonly Color DetailScrollThumbColor = new Color(0.82f, 0.68f, 0.32f, 0.92f);
 
         void BuildDetailPanel(float rightW, float panelH)
         {
@@ -343,19 +358,69 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
+            // Clipped scroll viewport — body/objective/status/paragraphs live here and use
+            // DFU RestrictedRenderArea (CustomParent) for pixel-edge scissor clipping.
+            detailViewportPanel = new Panel
+            {
+                Position = new Vector2(DetailPadX, 44f),
+                Size = new Vector2(rightW - DetailPadX * 2f - DetailScrollBarW - 2f, 60f),
+                BackgroundColor = Color.clear,
+            };
+            detailPanel.Components.Add(detailViewportPanel);
+
             // Large body text for Fold 8 arm's-length readability (single + multi-paragraph).
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 44), string.Empty, ModernMenuStyle.BodyText, 1.02f);
+            detailBodyLabel = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 0), string.Empty, ModernMenuStyle.BodyText, 1.02f);
             detailBodyLabel.MaxWidth = wrapW;
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
+            ApplyDetailLabelClip(detailBodyLabel);
 
-            detailObjectiveLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 78), string.Empty, ActiveBlue, 0.92f);
+            detailObjectiveLabel = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 34), string.Empty, ActiveBlue, 0.92f);
             detailObjectiveLabel.MaxWidth = wrapW;
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
+            ApplyDetailLabelClip(detailObjectiveLabel);
 
-            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.72f);
+            detailStatusLine = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 56), string.Empty, DoneSage, 0.72f);
             detailStatusLine.MaxWidth = wrapW;
+            ApplyDetailLabelClip(detailStatusLine);
+
+            // Slim scrollbar track + proportional gold thumb on the right edge of the body box.
+            detailScrollTrack = new Panel
+            {
+                Position = new Vector2(rightW - DetailPadX - DetailScrollBarW, 44f),
+                Size = new Vector2(DetailScrollBarW, 60f),
+                BackgroundColor = DetailScrollTrackColor,
+                Enabled = false,
+            };
+            detailPanel.Components.Add(detailScrollTrack);
+
+            detailScrollThumb = new Panel
+            {
+                Position = new Vector2(rightW - DetailPadX - DetailScrollBarW, 44f),
+                Size = new Vector2(DetailScrollBarW, 16f),
+                BackgroundColor = DetailScrollThumbColor,
+                Enabled = false,
+            };
+            detailPanel.Components.Add(detailScrollThumb);
+
+            detailScrollArrowTop = ModernMenuStyle.Label(
+                detailPanel,
+                new Vector2(rightW - DetailPadX - DetailScrollBarW - 1f, 36f),
+                "^",
+                GoldSoft,
+                0.55f);
+            detailScrollArrowTop.Size = new Vector2(8f, 8f);
+            detailScrollArrowTop.Enabled = false;
+
+            detailScrollArrowBottom = ModernMenuStyle.Label(
+                detailPanel,
+                new Vector2(rightW - DetailPadX - DetailScrollBarW - 1f, 100f),
+                "v",
+                GoldSoft,
+                0.55f);
+            detailScrollArrowBottom.Size = new Vector2(8f, 8f);
+            detailScrollArrowBottom.Enabled = false;
 
             detailScrollHintLabel = ModernMenuStyle.Label(
                 detailPanel,
@@ -414,6 +479,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             LayoutDetailLabels(rightW, panelH);
         }
 
+        void ApplyDetailLabelClip(TextLabel label)
+        {
+            if (label == null || detailViewportPanel == null)
+                return;
+            label.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            label.RestrictedRenderAreaCustomParent = detailViewportPanel;
+        }
+
         void LayoutDetailLabels(float rightW, float panelH)
         {
             RelayoutDetailContent(rightW, panelH);
@@ -421,8 +494,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         /// <summary>
         /// Stack detail sections from measured wrapped text heights. Body / objective / status
-        /// scroll inside the middle viewport when content overflows (Right Stick / drag / wheel).
+        /// scroll inside the clipped middle viewport when content overflows (Right Stick / drag / wheel).
         /// Header title/meta/stage and action buttons stay pinned.
+        /// Builds paragraph labels once from source text fields; scroll ticks only reposition.
         /// </summary>
         void RelayoutDetailContent(float rightW = -1f, float panelH = -1f)
         {
@@ -433,10 +507,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (panelH <= 0f)
                 panelH = detailPanelH > 0f ? detailPanelH : detailPanel.Size.y;
 
+            // Capture freshly assigned label text into durable source fields (never wipe these
+            // during scroll — that was the vanishing-description bug).
+            CaptureDetailSourceTexts();
+
             const float sectionGap = 6f;
-            int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
-            float contentW = rightW - DetailPadX * 2f;
-            float btnW = (contentW - 4f) * 0.5f;
+            int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f - DetailScrollBarW - 2f));
+            float contentW = Mathf.Max(40f, rightW - DetailPadX * 2f - DetailScrollBarW - 2f);
+            float fullContentW = rightW - DetailPadX * 2f;
+            float btnW = (fullContentW - 4f) * 0.5f;
             float btnY = panelH - 18f;
 
             if (primaryActionBtn != null)
@@ -455,7 +534,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTitleLabel.WrapWords = true;
                 detailTitleLabel.RefreshLayout();
                 float titleH = Mathf.Max(12f, detailTitleLabel.TextHeight);
-                detailTitleLabel.Size = new Vector2(contentW, titleH);
+                detailTitleLabel.Size = new Vector2(fullContentW, titleH);
                 headerCursorY += titleH + 3f;
             }
             if (detailMetaLabel != null)
@@ -465,7 +544,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.MaxWidth = wrapW;
                 detailMetaLabel.RefreshLayout();
                 float metaH = Mathf.Max(9f, detailMetaLabel.TextHeight);
-                detailMetaLabel.Size = new Vector2(contentW, metaH);
+                detailMetaLabel.Size = new Vector2(fullContentW, metaH);
                 headerCursorY += metaH + 3f;
             }
             if (detailStageLabel != null)
@@ -481,7 +560,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailStageLabel.WrapWords = true;
                     detailStageLabel.RefreshLayout();
                     float stageH = Mathf.Max(10f, detailStageLabel.TextHeight);
-                    detailStageLabel.Size = new Vector2(contentW, stageH);
+                    detailStageLabel.Size = new Vector2(fullContentW, stageH);
                     headerCursorY += stageH + sectionGap;
                 }
             }
@@ -491,43 +570,74 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailViewportBottom = btnY - hintReserve - 2f;
             float viewportH = Mathf.Max(12f, detailViewportBottom - detailViewportTop);
 
-            // Measure scrollable content (body + objective + status) as one stack.
+            if (detailViewportPanel != null)
+            {
+                detailViewportPanel.Position = new Vector2(DetailPadX, detailViewportTop);
+                detailViewportPanel.Size = new Vector2(contentW, viewportH);
+            }
+
+            // Measure from durable source text (not from labels that may be disabled for multi-para).
             ClearDetailBodyParagraphs();
-            var scrollItems = new List<ScrollItem>(8);
-            MeasureScrollableDetail(wrapW, contentW, scrollItems);
+            cachedDetailScrollItems.Clear();
+            MeasureScrollableDetail(wrapW, contentW, cachedDetailScrollItems);
 
             detailContentHeight = 0f;
-            for (int i = 0; i < scrollItems.Count; i++)
-                detailContentHeight += scrollItems[i].Height + (i + 1 < scrollItems.Count ? sectionGap : 0f);
+            for (int i = 0; i < cachedDetailScrollItems.Count; i++)
+                detailContentHeight += cachedDetailScrollItems[i].Height
+                    + (i + 1 < cachedDetailScrollItems.Count ? sectionGap : 0f);
 
             detailCanScroll = detailContentHeight > viewportH + 1f;
             float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
             detailScrollY = Mathf.Clamp(detailScrollY, 0f, maxScroll);
 
-            float contentCursorY = detailViewportTop - detailScrollY;
-            for (int i = 0; i < scrollItems.Count; i++)
-            {
-                ScrollItem item = scrollItems[i];
-                float itemTop = contentCursorY;
-                float itemBottom = contentCursorY + item.Height;
-                bool visible = itemBottom > detailViewportTop + 1f && itemTop < detailViewportBottom - 1f;
+            // Build paragraph labels ONCE (not every scroll tick).
+            BuildDetailScrollLabels(wrapW, contentW);
+            ApplyDetailScrollPositions(sectionGap, wrapW, contentW);
 
-                if (item.Kind == ScrollItemKind.BodySingle && detailBodyLabel != null)
-                {
-                    detailBodyLabel.Enabled = visible;
-                    if (visible)
-                    {
-                        detailBodyLabel.Position = new Vector2(DetailPadX, itemTop);
-                        detailBodyLabel.Size = new Vector2(contentW, item.Height);
-                        detailBodyLabel.TextScale = 1.02f;
-                        detailBodyLabel.MaxWidth = wrapW;
-                    }
-                }
-                else if (item.Kind == ScrollItemKind.BodyParagraph)
+            if (detailScrollHintLabel != null)
+            {
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - 9f);
+                detailScrollHintLabel.Size = new Vector2(fullContentW, 8f);
+            }
+            UpdateDetailScrollChrome(viewportH, maxScroll, btnY);
+        }
+
+        /// <summary>
+        /// Pull source text from labels when they hold freshly assigned content.
+        /// Never overwrite a non-empty source with an empty label (multi-para path disables body).
+        /// </summary>
+        void CaptureDetailSourceTexts()
+        {
+            if (detailBodyLabel != null
+                && detailBodyLabel.Enabled
+                && !string.IsNullOrEmpty(detailBodyLabel.Text))
+            {
+                currentDetailBodyText = detailBodyLabel.Text;
+            }
+            if (detailObjectiveLabel != null)
+                currentDetailObjectiveText = detailObjectiveLabel.Text ?? string.Empty;
+            if (detailStatusLine != null)
+                currentDetailStatusText = detailStatusLine.Text ?? string.Empty;
+        }
+
+        void BuildDetailScrollLabels(int wrapW, float contentW)
+        {
+            Panel host = detailViewportPanel != null ? detailViewportPanel : detailPanel;
+            if (host == null)
+                return;
+
+            bool hasBodySingle = false;
+            bool hasObjective = false;
+            bool hasStatus = false;
+
+            for (int i = 0; i < cachedDetailScrollItems.Count; i++)
+            {
+                ScrollItem item = cachedDetailScrollItems[i];
+                if (item.Kind == ScrollItemKind.BodyParagraph)
                 {
                     TextLabel paraLabel = ModernMenuStyle.Label(
-                        detailPanel,
-                        new Vector2(DetailPadX, itemTop),
+                        host,
+                        new Vector2(0f, 0f),
                         item.Text,
                         ModernMenuStyle.BodyText,
                         1.02f);
@@ -536,62 +646,181 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     paraLabel.WrapText = true;
                     paraLabel.WrapWords = true;
                     paraLabel.HorizontalAlignment = HorizontalAlignment.None;
-                    paraLabel.Enabled = visible;
+                    ApplyDetailLabelClip(paraLabel);
                     detailBodyParagraphLabels.Add(paraLabel);
+                }
+                else if (item.Kind == ScrollItemKind.BodySingle)
+                {
+                    hasBodySingle = true;
+                    if (detailBodyLabel != null)
+                    {
+                        detailBodyLabel.Text = item.Text;
+                        detailBodyLabel.TextScale = 1.02f;
+                        detailBodyLabel.MaxWidth = wrapW;
+                        detailBodyLabel.WrapText = true;
+                        detailBodyLabel.WrapWords = true;
+                        detailBodyLabel.Size = new Vector2(contentW, item.Height);
+                        ApplyDetailLabelClip(detailBodyLabel);
+                    }
+                }
+                else if (item.Kind == ScrollItemKind.Objective)
+                {
+                    hasObjective = true;
+                    if (detailObjectiveLabel != null)
+                    {
+                        detailObjectiveLabel.Text = item.Text;
+                        detailObjectiveLabel.TextScale = 0.92f;
+                        detailObjectiveLabel.MaxWidth = wrapW;
+                        detailObjectiveLabel.WrapText = true;
+                        detailObjectiveLabel.WrapWords = true;
+                        detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
+                        ApplyDetailLabelClip(detailObjectiveLabel);
+                    }
+                }
+                else if (item.Kind == ScrollItemKind.Status)
+                {
+                    hasStatus = true;
+                    if (detailStatusLine != null)
+                    {
+                        detailStatusLine.Text = item.Text;
+                        detailStatusLine.TextScale = 0.72f;
+                        detailStatusLine.MaxWidth = wrapW;
+                        detailStatusLine.WrapText = true;
+                        detailStatusLine.WrapWords = true;
+                        detailStatusLine.Size = new Vector2(contentW, item.Height);
+                        ApplyDetailLabelClip(detailStatusLine);
+                    }
+                }
+            }
+
+            if (detailBodyLabel != null && !hasBodySingle)
+                detailBodyLabel.Enabled = false;
+            if (detailObjectiveLabel != null && !hasObjective)
+                detailObjectiveLabel.Enabled = false;
+            if (detailStatusLine != null && !hasStatus)
+                detailStatusLine.Enabled = false;
+        }
+
+        /// <summary>
+        /// Reposition existing scroll child labels from detailScrollY. Zero allocations.
+        /// </summary>
+        void ApplyDetailScrollPositions(float sectionGap = 6f, int wrapW = -1, float contentW = -1f)
+        {
+            float viewportH = Mathf.Max(12f, detailViewportBottom - detailViewportTop);
+            float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
+            detailScrollY = Mathf.Clamp(detailScrollY, 0f, maxScroll);
+
+            if (wrapW <= 0)
+            {
+                float rightW = detailPanelW > 0f ? detailPanelW : (detailPanel != null ? detailPanel.Size.x : 160f);
+                wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f - DetailScrollBarW - 2f));
+                contentW = Mathf.Max(40f, rightW - DetailPadX * 2f - DetailScrollBarW - 2f);
+            }
+
+            float contentCursorY = -detailScrollY;
+            int paraIndex = 0;
+            for (int i = 0; i < cachedDetailScrollItems.Count; i++)
+            {
+                ScrollItem item = cachedDetailScrollItems[i];
+                float itemTop = contentCursorY;
+
+                if (item.Kind == ScrollItemKind.BodySingle && detailBodyLabel != null)
+                {
+                    detailBodyLabel.Enabled = true;
+                    detailBodyLabel.Position = new Vector2(0f, itemTop);
+                    detailBodyLabel.Size = new Vector2(contentW, item.Height);
+                }
+                else if (item.Kind == ScrollItemKind.BodyParagraph)
+                {
+                    if (paraIndex < detailBodyParagraphLabels.Count && detailBodyParagraphLabels[paraIndex] != null)
+                    {
+                        TextLabel para = detailBodyParagraphLabels[paraIndex];
+                        para.Enabled = true;
+                        para.Position = new Vector2(0f, itemTop);
+                        para.Size = new Vector2(contentW, item.Height);
+                    }
+                    paraIndex++;
                 }
                 else if (item.Kind == ScrollItemKind.Objective && detailObjectiveLabel != null)
                 {
-                    detailObjectiveLabel.Enabled = visible;
-                    if (visible)
-                    {
-                        detailObjectiveLabel.Position = new Vector2(DetailPadX, itemTop);
-                        detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
-                        detailObjectiveLabel.TextScale = 0.92f;
-                        detailObjectiveLabel.MaxWidth = wrapW;
-                    }
+                    detailObjectiveLabel.Enabled = true;
+                    detailObjectiveLabel.Position = new Vector2(0f, itemTop);
+                    detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
                 }
                 else if (item.Kind == ScrollItemKind.Status && detailStatusLine != null)
                 {
-                    detailStatusLine.Enabled = visible;
-                    if (visible)
-                    {
-                        detailStatusLine.Position = new Vector2(DetailPadX, itemTop);
-                        detailStatusLine.Size = new Vector2(contentW, item.Height);
-                        detailStatusLine.TextScale = 0.72f;
-                        detailStatusLine.MaxWidth = wrapW;
-                    }
+                    detailStatusLine.Enabled = true;
+                    detailStatusLine.Position = new Vector2(0f, itemTop);
+                    detailStatusLine.Size = new Vector2(contentW, item.Height);
                 }
 
                 contentCursorY += item.Height + sectionGap;
             }
 
-            if (detailBodyLabel != null && scrollItems.Count > 0)
+            UpdateDetailScrollChrome(viewportH, maxScroll, detailPanelH > 0f ? detailPanelH - 18f : 140f);
+        }
+
+        void UpdateDetailScrollChrome(float viewportH, float maxScroll, float btnY)
+        {
+            bool show = detailCanScroll;
+
+            if (detailScrollTrack != null && detailViewportPanel != null)
             {
-                bool anySingle = false;
-                for (int i = 0; i < scrollItems.Count; i++)
+                detailScrollTrack.Enabled = show;
+                detailScrollTrack.Position = new Vector2(
+                    detailViewportPanel.Position.x + detailViewportPanel.Size.x + 1.5f,
+                    detailViewportPanel.Position.y);
+                detailScrollTrack.Size = new Vector2(DetailScrollBarW, viewportH);
+            }
+
+            if (detailScrollThumb != null && detailScrollTrack != null && detailScrollTrack.Enabled)
+            {
+                float trackH = detailScrollTrack.Size.y;
+                float thumbH = Mathf.Clamp(
+                    trackH * (viewportH / Mathf.Max(viewportH, detailContentHeight)),
+                    8f,
+                    trackH);
+                float travel = Mathf.Max(0f, trackH - thumbH);
+                float thumbYOff = maxScroll > 0.01f ? (detailScrollY / maxScroll) * travel : 0f;
+                detailScrollThumb.Enabled = true;
+                detailScrollThumb.Position = new Vector2(
+                    detailScrollTrack.Position.x,
+                    detailScrollTrack.Position.y + thumbYOff);
+                detailScrollThumb.Size = new Vector2(DetailScrollBarW, thumbH);
+            }
+            else if (detailScrollThumb != null)
+            {
+                detailScrollThumb.Enabled = false;
+            }
+
+            if (detailScrollArrowTop != null)
+            {
+                detailScrollArrowTop.Enabled = show && detailScrollY > 1f;
+                if (detailViewportPanel != null)
                 {
-                    if (scrollItems[i].Kind == ScrollItemKind.BodySingle)
-                    {
-                        anySingle = true;
-                        break;
-                    }
+                    detailScrollArrowTop.Position = new Vector2(
+                        detailViewportPanel.Position.x + detailViewportPanel.Size.x + 0.5f,
+                        detailViewportPanel.Position.y - 7f);
                 }
-                if (!anySingle)
+            }
+            if (detailScrollArrowBottom != null)
+            {
+                detailScrollArrowBottom.Enabled = show && detailScrollY < maxScroll - 1f;
+                if (detailViewportPanel != null)
                 {
-                    detailBodyLabel.Text = string.Empty;
-                    detailBodyLabel.Enabled = false;
+                    detailScrollArrowBottom.Position = new Vector2(
+                        detailViewportPanel.Position.x + detailViewportPanel.Size.x + 0.5f,
+                        detailViewportPanel.Position.y + viewportH - 1f);
                 }
             }
 
             if (detailScrollHintLabel != null)
             {
                 detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - 9f);
-                detailScrollHintLabel.Size = new Vector2(contentW, 8f);
-                if (detailCanScroll)
+                if (show)
                 {
                     detailScrollHintLabel.Enabled = true;
-                    bool moreBelow = detailScrollY < maxScroll - 0.5f;
-                    detailScrollHintLabel.Text = moreBelow ? "v More  |  R-Stick Scroll" : "R-Stick Scroll";
+                    detailScrollHintLabel.Text = "R-Stick Scroll";
                 }
                 else
                 {
@@ -612,9 +841,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void MeasureScrollableDetail(int wrapW, float contentW, List<ScrollItem> dest)
         {
-            if (detailBodyLabel != null && detailBodyLabel.Enabled)
+            string bodyText = currentDetailBodyText ?? string.Empty;
+            if (!string.IsNullOrEmpty(bodyText))
             {
-                string bodyText = detailBodyLabel.Text ?? string.Empty;
                 if (bodyText.IndexOf('\n') >= 0)
                 {
                     string[] paragraphs = bodyText.Split(new[] { '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
@@ -627,47 +856,80 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodyParagraph, Text = para, Height = h });
                     }
                 }
-                else if (!string.IsNullOrEmpty(bodyText))
+                else
                 {
-                    detailBodyLabel.TextScale = 1.02f;
-                    detailBodyLabel.MaxWidth = wrapW;
-                    detailBodyLabel.WrapText = true;
-                    detailBodyLabel.WrapWords = true;
-                    detailBodyLabel.RefreshLayout();
-                    float h = Mathf.Max(12f, detailBodyLabel.TextHeight);
-                    dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
+                    if (detailBodyLabel != null)
+                    {
+                        detailBodyLabel.Text = bodyText;
+                        detailBodyLabel.TextScale = 1.02f;
+                        detailBodyLabel.MaxWidth = wrapW;
+                        detailBodyLabel.WrapText = true;
+                        detailBodyLabel.WrapWords = true;
+                        detailBodyLabel.RefreshLayout();
+                        float h = Mathf.Max(12f, detailBodyLabel.TextHeight);
+                        dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
+                    }
+                    else
+                    {
+                        float h = MeasureLabelHeight(bodyText, wrapW, contentW, 1.02f, 12f);
+                        dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
+                    }
                 }
             }
 
-            if (detailObjectiveLabel != null && !string.IsNullOrEmpty(detailObjectiveLabel.Text))
+            string objectiveText = currentDetailObjectiveText ?? string.Empty;
+            if (!string.IsNullOrEmpty(objectiveText))
             {
-                detailObjectiveLabel.Text = NormalizeDetailBody(detailObjectiveLabel.Text);
-                detailObjectiveLabel.TextScale = 0.92f;
-                detailObjectiveLabel.MaxWidth = wrapW;
-                detailObjectiveLabel.WrapText = true;
-                detailObjectiveLabel.WrapWords = true;
-                detailObjectiveLabel.RefreshLayout();
-                float objH = Mathf.Max(14f, detailObjectiveLabel.TextHeight + 4f);
-                dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = detailObjectiveLabel.Text, Height = objH });
+                objectiveText = NormalizeDetailBody(objectiveText);
+                currentDetailObjectiveText = objectiveText;
+                float objH;
+                if (detailObjectiveLabel != null)
+                {
+                    detailObjectiveLabel.Text = objectiveText;
+                    detailObjectiveLabel.TextScale = 0.92f;
+                    detailObjectiveLabel.MaxWidth = wrapW;
+                    detailObjectiveLabel.WrapText = true;
+                    detailObjectiveLabel.WrapWords = true;
+                    detailObjectiveLabel.RefreshLayout();
+                    objH = Mathf.Max(14f, detailObjectiveLabel.TextHeight + 4f);
+                }
+                else
+                {
+                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, 0.92f, 14f) + 4f;
+                }
+                dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = objectiveText, Height = objH });
             }
 
-            if (detailStatusLine != null && !string.IsNullOrEmpty(detailStatusLine.Text))
+            string statusText = currentDetailStatusText ?? string.Empty;
+            if (!string.IsNullOrEmpty(statusText))
             {
-                detailStatusLine.TextScale = 0.72f;
-                detailStatusLine.MaxWidth = wrapW;
-                detailStatusLine.WrapText = true;
-                detailStatusLine.WrapWords = true;
-                detailStatusLine.RefreshLayout();
-                float statusH = Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
-                dest.Add(new ScrollItem { Kind = ScrollItemKind.Status, Text = detailStatusLine.Text, Height = statusH });
+                float statusH;
+                if (detailStatusLine != null)
+                {
+                    detailStatusLine.Text = statusText;
+                    detailStatusLine.TextScale = 0.72f;
+                    detailStatusLine.MaxWidth = wrapW;
+                    detailStatusLine.WrapText = true;
+                    detailStatusLine.WrapWords = true;
+                    detailStatusLine.RefreshLayout();
+                    statusH = Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
+                }
+                else
+                {
+                    statusH = MeasureLabelHeight(statusText, wrapW, contentW, 0.72f, 10f) + 2f;
+                }
+                dest.Add(new ScrollItem { Kind = ScrollItemKind.Status, Text = statusText, Height = statusH });
             }
         }
 
         float MeasureLabelHeight(string text, int wrapW, float contentW, float scale, float minH)
         {
+            Panel host = detailPanel != null ? detailPanel : detailViewportPanel;
+            if (host == null)
+                return minH;
             // Temporary measure label — removed immediately after reading TextHeight.
             TextLabel probe = ModernMenuStyle.Label(
-                detailPanel,
+                host,
                 new Vector2(-1000f, -1000f),
                 text,
                 ModernMenuStyle.BodyText,
@@ -678,8 +940,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             probe.WrapWords = true;
             probe.RefreshLayout();
             float h = Mathf.Max(minH, probe.TextHeight);
-            if (detailPanel != null)
-                detailPanel.Components.Remove(probe);
+            host.Components.Remove(probe);
             return h;
         }
 
@@ -699,16 +960,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (Mathf.Abs(next - detailScrollY) < 0.01f)
                 return;
             detailScrollY = next;
+            // Scroll ticks only reposition existing labels — never rebuild / reallocate.
             if (tab == Tab.Status)
-            {
-                // Status rebuilds its own scrollable rows.
-                string catId = null;
-                if (focusIndex >= 0 && focusIndex < listEntries.Count)
-                    catId = listEntries[focusIndex].Id;
-                RebuildStatusStatLabels(catId);
-            }
+                ApplyStatusScrollPositions();
             else
-                RelayoutDetailContent();
+                ApplyDetailScrollPositions();
         }
 
         void UpdateDetailScrolling()
@@ -726,13 +982,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (Mathf.Abs(wheel) > 0.01f)
                 ScrollDetail(-wheel * 40f);
 
-            // Touch / mouse drag inside the detail panel body viewport.
-            if (detailPanel == null)
+            // Touch / mouse drag inside the clipped body viewport.
+            // DFU Rectangle is top-down; Unity Input.mousePosition.y is bottom-up.
+            Panel hitPanel = detailViewportPanel != null ? detailViewportPanel : detailPanel;
+            if (hitPanel == null)
                 return;
-            Vector2 mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+            Vector2 mouse = new Vector2(Input.mousePosition.x, AScreen.height - Input.mousePosition.y);
             if (Input.GetMouseButtonDown(0))
             {
-                Rect screen = detailPanel.Rectangle;
+                Rect screen = hitPanel.Rectangle;
                 if (screen.Contains(mouse))
                 {
                     detailDragging = true;
@@ -742,9 +1000,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (Input.GetMouseButton(0) && detailDragging)
             {
                 float dy = mouse.y - detailDragLast.y;
-                // Screen Y grows upward; content scroll grows downward.
+                // Top-down Y: finger moves up (dy negative) → increase scroll (reveal lower text).
                 float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
-                ScrollDetail(dy / nativeScale);
+                ScrollDetail(-dy / nativeScale);
                 detailDragLast = mouse;
             }
             else if (Input.GetMouseButtonUp(0))
@@ -755,10 +1013,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void ClearDetailBodyParagraphs()
         {
+            Panel host = detailViewportPanel != null ? detailViewportPanel : detailPanel;
             for (int i = 0; i < detailBodyParagraphLabels.Count; i++)
             {
-                if (detailBodyParagraphLabels[i] != null && detailPanel != null)
-                    detailPanel.Components.Remove(detailBodyParagraphLabels[i]);
+                if (detailBodyParagraphLabels[i] != null && host != null)
+                    host.Components.Remove(detailBodyParagraphLabels[i]);
             }
             detailBodyParagraphLabels.Clear();
         }
@@ -2111,23 +2370,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailStageLabel != null)
                 detailStageLabel.Text = string.Empty;
+            currentDetailBodyText = string.Empty;
+            currentDetailObjectiveText = string.Empty;
+            currentDetailStatusText = inlineStatus ?? string.Empty;
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Text = string.Empty;
                 detailBodyLabel.Enabled = false;
             }
             if (detailObjectiveLabel != null)
+            {
                 detailObjectiveLabel.Text = string.Empty;
+                detailObjectiveLabel.Enabled = false;
+            }
             if (detailStatusLine != null)
-                detailStatusLine.Text = inlineStatus ?? string.Empty;
+            {
+                detailStatusLine.Text = currentDetailStatusText;
+                detailStatusLine.Enabled = false;
+            }
 
+            // Layout pinned header + clipped viewport, then build status rows once.
             RelayoutDetailContent();
+            statusLabelsCategoryId = null;
             RebuildStatusStatLabels(categoryId);
         }
 
         void RebuildStatusStatLabels(string categoryId = null)
         {
-            ClearStatusStatLabels();
             if (detailPanel == null)
                 return;
 
@@ -2141,7 +2410,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     statusCategoryLines.TryGetValue(listEntries[focusIndex].Id ?? string.Empty, out lines);
             }
             if (lines == null || lines.Length == 0)
+            {
+                ClearStatusStatLabels();
+                statusLabelsCategoryId = null;
+                detailCanScroll = false;
+                UpdateDetailScrollChrome(1f, 0f, detailPanelH - 18f);
                 return;
+            }
+
+            string resolvedId = categoryId ?? (focusIndex >= 0 && focusIndex < listEntries.Count
+                ? listEntries[focusIndex].Id
+                : null);
 
             // Start below the header stack with even vertical rhythm for Fold 8 readability.
             float statusCursorY = 36f;
@@ -2150,83 +2429,106 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             const float lineH = 16f;
             float panelW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
-            float contentW = Mathf.Max(40f, panelW - DetailPadX * 2f);
+            float contentW = Mathf.Max(40f, panelW - DetailPadX * 2f - DetailScrollBarW - 2f);
             float statusMaxY = detailPanelH - DetailButtonReserve - 12f;
-            float statusContentH = 0f;
-            var pending = new List<ScrollItem>(lines.Length);
-
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string line = lines[i] ?? string.Empty;
-                bool isExplanation = i > 0 && !line.Contains(":");
-                float scale = isExplanation ? 0.72f : 0.86f;
-                float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
-                pending.Add(new ScrollItem
-                {
-                    Kind = isExplanation ? ScrollItemKind.Status : ScrollItemKind.Objective,
-                    Text = line,
-                    Height = h
-                });
-                statusContentH += h + 4f;
-            }
-
             float statusViewportH = Mathf.Max(12f, statusMaxY - statusCursorY);
+
             detailViewportTop = statusCursorY;
             detailViewportBottom = statusMaxY;
-            detailContentHeight = statusContentH;
-            detailCanScroll = statusContentH > statusViewportH + 1f;
-            float statusMaxScroll = Mathf.Max(0f, statusContentH - statusViewportH);
+            if (detailViewportPanel != null)
+            {
+                detailViewportPanel.Position = new Vector2(DetailPadX, statusCursorY);
+                detailViewportPanel.Size = new Vector2(contentW, statusViewportH);
+            }
+
+            bool needRebuild = statusLabelsCategoryId != resolvedId
+                || statusStatLabels.Count == 0
+                || cachedDetailScrollItems.Count != lines.Length;
+
+            if (needRebuild)
+            {
+                ClearStatusStatLabels();
+                cachedDetailScrollItems.Clear();
+                Panel host = detailViewportPanel != null ? detailViewportPanel : detailPanel;
+                float statusContentH = 0f;
+
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i] ?? string.Empty;
+                    bool isExplanation = i > 0 && !line.Contains(":");
+                    float scale = isExplanation ? 0.72f : 0.86f;
+                    float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
+                    cachedDetailScrollItems.Add(new ScrollItem
+                    {
+                        Kind = isExplanation ? ScrollItemKind.Status : ScrollItemKind.Objective,
+                        Text = line,
+                        Height = h
+                    });
+                    statusContentH += h + 4f;
+
+                    TextLabel rowLabel = ModernMenuStyle.Label(
+                        host,
+                        new Vector2(0f, 0f),
+                        line,
+                        isExplanation ? ModernMenuStyle.MutedText : ModernMenuStyle.BodyText,
+                        scale);
+                    rowLabel.Size = new Vector2(contentW, h);
+                    rowLabel.MaxWidth = (int)contentW;
+                    rowLabel.WrapText = true;
+                    rowLabel.WrapWords = true;
+                    rowLabel.HorizontalAlignment = HorizontalAlignment.None;
+                    ApplyDetailLabelClip(rowLabel);
+                    statusStatLabels.Add(rowLabel);
+                }
+
+                detailContentHeight = statusContentH;
+                statusLabelsCategoryId = resolvedId;
+            }
+
+            detailCanScroll = detailContentHeight > statusViewportH + 1f;
+            float statusMaxScroll = Mathf.Max(0f, detailContentHeight - statusViewportH);
+            detailScrollY = Mathf.Clamp(detailScrollY, 0f, statusMaxScroll);
+            ApplyStatusScrollPositions();
+        }
+
+        /// <summary>
+        /// Reposition existing Status-tab rows from detailScrollY — no label reallocations.
+        /// </summary>
+        void ApplyStatusScrollPositions()
+        {
+            float statusViewportH = Mathf.Max(12f, detailViewportBottom - detailViewportTop);
+            float statusMaxScroll = Mathf.Max(0f, detailContentHeight - statusViewportH);
             detailScrollY = Mathf.Clamp(detailScrollY, 0f, statusMaxScroll);
 
-            float drawY = statusCursorY - detailScrollY;
-            for (int i = 0; i < pending.Count; i++)
+            float drawY = -detailScrollY;
+            int count = Mathf.Min(statusStatLabels.Count, cachedDetailScrollItems.Count);
+            for (int i = 0; i < count; i++)
             {
-                ScrollItem item = pending[i];
-                float itemTop = drawY;
-                float itemBottom = drawY + item.Height;
-                bool visible = itemBottom > statusCursorY + 1f && itemTop < statusMaxY - 1f;
-                bool isExplanation = item.Kind == ScrollItemKind.Status;
-                TextLabel rowLabel = ModernMenuStyle.Label(
-                    detailPanel,
-                    new Vector2(DetailPadX, itemTop),
-                    item.Text,
-                    isExplanation ? ModernMenuStyle.MutedText : ModernMenuStyle.BodyText,
-                    isExplanation ? 0.72f : 0.86f);
-                rowLabel.Size = new Vector2(contentW, item.Height);
-                rowLabel.MaxWidth = (int)contentW;
-                rowLabel.WrapText = true;
-                rowLabel.WrapWords = true;
-                rowLabel.HorizontalAlignment = HorizontalAlignment.None;
-                rowLabel.Enabled = visible;
-                statusStatLabels.Add(rowLabel);
+                ScrollItem item = cachedDetailScrollItems[i];
+                TextLabel rowLabel = statusStatLabels[i];
+                if (rowLabel == null)
+                    continue;
+                rowLabel.Enabled = true;
+                rowLabel.Position = new Vector2(0f, drawY);
+                rowLabel.Size = new Vector2(
+                    detailViewportPanel != null ? detailViewportPanel.Size.x : rowLabel.Size.x,
+                    item.Height);
                 drawY += item.Height + 4f;
             }
 
-            if (detailScrollHintLabel != null)
-            {
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, detailPanelH - 28f);
-                if (detailCanScroll)
-                {
-                    detailScrollHintLabel.Enabled = true;
-                    bool moreBelow = detailScrollY < statusMaxScroll - 0.5f;
-                    detailScrollHintLabel.Text = moreBelow ? "v More  |  R-Stick Scroll" : "R-Stick Scroll";
-                }
-                else
-                {
-                    detailScrollHintLabel.Enabled = false;
-                    detailScrollHintLabel.Text = string.Empty;
-                }
-            }
+            UpdateDetailScrollChrome(statusViewportH, statusMaxScroll, detailPanelH - 18f);
         }
 
         void ClearStatusStatLabels()
         {
+            Panel host = detailViewportPanel != null ? detailViewportPanel : detailPanel;
             for (int i = 0; i < statusStatLabels.Count; i++)
             {
-                if (statusStatLabels[i] != null && detailPanel != null)
-                    detailPanel.Components.Remove(statusStatLabels[i]);
+                if (statusStatLabels[i] != null && host != null)
+                    host.Components.Remove(statusStatLabels[i]);
             }
             statusStatLabels.Clear();
+            statusLabelsCategoryId = null;
         }
 
         #endregion
@@ -2579,6 +2881,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ResetDetailScroll();
             ClearStatusStatLabels();
             ClearDetailBodyParagraphs();
+            cachedDetailScrollItems.Clear();
+            currentDetailBodyText = string.Empty;
+            currentDetailObjectiveText = string.Empty;
+            currentDetailStatusText = inlineStatus ?? string.Empty;
             if (primaryActionBtn != null)
             {
                 primaryActionBtn.Enabled = false;
@@ -2589,28 +2895,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 secondaryActionBtn.Enabled = false;
                 secondaryActionBtn.Label.Text = string.Empty;
             }
-            if (detailStatusLine != null)
-                detailStatusLine.Text = inlineStatus ?? string.Empty;
             if (detailTitleLabel != null)
                 detailTitleLabel.TextScale = 1.05f;
-            if (detailObjectiveLabel != null)
-                detailObjectiveLabel.Enabled = true;
-            if (detailStatusLine != null)
-                detailStatusLine.Enabled = true;
-            if (detailStageLabel != null)
-                detailStageLabel.Enabled = true;
             if (detailBodyLabel != null)
             {
+                detailBodyLabel.Text = string.Empty;
                 detailBodyLabel.Enabled = true;
                 detailBodyLabel.TextScale = 1.02f;
                 if (detailPanelW > 0)
-                    detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f));
+                    detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f - DetailScrollBarW - 2f));
+            }
+            if (detailObjectiveLabel != null)
+            {
+                detailObjectiveLabel.Text = string.Empty;
+                detailObjectiveLabel.Enabled = true;
+            }
+            if (detailStatusLine != null)
+            {
+                detailStatusLine.Text = currentDetailStatusText;
+                detailStatusLine.Enabled = true;
+            }
+            if (detailStageLabel != null)
+            {
+                detailStageLabel.Text = string.Empty;
+                detailStageLabel.Enabled = true;
             }
             if (detailScrollHintLabel != null)
             {
                 detailScrollHintLabel.Enabled = false;
                 detailScrollHintLabel.Text = string.Empty;
             }
+            if (detailScrollTrack != null)
+                detailScrollTrack.Enabled = false;
+            if (detailScrollThumb != null)
+                detailScrollThumb.Enabled = false;
+            if (detailScrollArrowTop != null)
+                detailScrollArrowTop.Enabled = false;
+            if (detailScrollArrowBottom != null)
+                detailScrollArrowBottom.Enabled = false;
         }
 
         void ShowEmptyDetail()
