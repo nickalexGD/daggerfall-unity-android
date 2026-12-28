@@ -1931,7 +1931,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             string fromLog = MessageToPlainLine(msg);
             if (!string.IsNullOrEmpty(fromLog))
-                return TruncateTitle(fromLog);
+                return fromLog;
             return FriendlyVanillaQuestTitle(QuestTimerSafetyHelper.ResolveQuestName(quest));
         }
 
@@ -2039,7 +2039,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
             string t = sb.ToString().Trim();
-            return string.IsNullOrEmpty(t) ? "Finished quest" : TruncateTitle(t);
+            return string.IsNullOrEmpty(t) ? "Finished quest" : t;
         }
 
         static string TokensToPlainText(TextFile.Token[] tokens)
@@ -2057,14 +2057,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return sb.ToString();
         }
 
-        static string TruncateTitle(string text)
+        /// <summary>
+        /// Completed custom-arc detail: stored ending prose + OUTCOME AND REWARDS lines.
+        /// Older saves without EndingText fall back to the last stage body or "Quest completed."
+        /// </summary>
+        static string BuildCompletedStoryBody(string arcId, string fallbackStageBody)
         {
-            if (string.IsNullOrEmpty(text))
-                return text;
-            const int max = 52;
-            if (text.Length <= max)
-                return text;
-            return text.Substring(0, max - 3) + "...";
+            string ending = null;
+            string outcome = null;
+            if (ModernQuestStateStore.Instance != null && !string.IsNullOrEmpty(arcId))
+            {
+                ModernQuestArcState state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+                if (state != null)
+                {
+                    ending = state.EndingText;
+                    outcome = state.OutcomeSummary;
+                }
+            }
+
+            if (string.IsNullOrEmpty(ending))
+            {
+                if (!string.IsNullOrEmpty(fallbackStageBody))
+                    ending = fallbackStageBody;
+                else
+                    ending = "Quest completed.";
+            }
+
+            if (string.IsNullOrEmpty(outcome))
+                return ending;
+
+            var sb = new StringBuilder(ending.Length + outcome.Length + 32);
+            sb.Append(ending);
+            sb.Append("\n\n");
+            sb.Append("OUTCOME & REWARDS");
+            sb.Append('\n');
+            sb.Append(outcome);
+            return sb.ToString();
         }
 
         void ShowStoryDetail(StoryRow row)
@@ -2111,7 +2139,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (row.Completed)
             {
                 detailStageLabel.Text = "Completed";
-                detailBodyLabel.Text = NormalizeDetailBody("This quest page is finished.");
+                detailBodyLabel.Text = NormalizeDetailBody(BuildCompletedStoryBody(row.ArcId, row.StageBody));
                 detailObjectiveLabel.Text = string.Empty;
                 detailStatusLine.Text = string.IsNullOrEmpty(inlineStatus) ? "Completed." : inlineStatus;
                 RelayoutDetailContent();
