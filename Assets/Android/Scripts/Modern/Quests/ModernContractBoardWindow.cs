@@ -594,14 +594,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (!ModernQuestStateStore.Instance.TryAcceptContract(c.ContractId))
                 return;
-            c.Accepted = true;
+            // Refresh from store so deadline / venue fields match what TryAcceptContract wrote.
+            ModernContractState accepted = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(c.Title);
+            if (accepted != null)
+                c = accepted;
+            else
+                c.Accepted = true;
+            contracts[selected] = c;
+
+            // Auto-track on accept so HUD Quest Tracker, compass, and Travel Map marker appear immediately.
+            if (QuestPinStore.Instance != null)
+            {
+                QuestPinStore.Instance.PinModernObjective(
+                    c.Title,
+                    DynamicQuestDirector.FormatContractLivePin(c));
+            }
+
             RebuildVisibleRows();
             focusIndex = selected - scrollOffset;
             RenderContractDetail(c);
             RefreshActionButtons();
             RefreshFocus();
             RefreshScrollButtons();
-            ShowStatus("Accepted: " + c.Title);
+            ShowStatus("Accepted & tracking: " + c.Title);
         }
 
         void DoTrack()

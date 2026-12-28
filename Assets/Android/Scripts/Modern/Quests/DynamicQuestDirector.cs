@@ -2652,10 +2652,19 @@ namespace DaggerfallWorkshop.Game
         static ContractVenueKind BalanceVenuePick(
             ContractVenueKind preferred, int hideouts, int camps, int dungeons, int index, int total)
         {
-            // First posting: keep preferred. Later: avoid a mono-venue board when possible.
-            if (index == 0 || total <= 1)
+            if (total <= 1)
                 return preferred;
 
+            // Final slot: guarantee every town board has at least one Dungeon posting
+            // (keyword routing alone can fill a board with only In-Town + Open Camp).
+            if (index == total - 1 && dungeons == 0)
+                return ContractVenueKind.Dungeon;
+
+            // First posting: keep preferred.
+            if (index == 0)
+                return preferred;
+
+            // Soft balance: avoid mono-venue boards and fill missing venue types.
             if (preferred == ContractVenueKind.Dungeon && dungeons > 0 && (hideouts == 0 || camps == 0))
             {
                 if (hideouts == 0)
@@ -2663,10 +2672,20 @@ namespace DaggerfallWorkshop.Game
                 if (camps == 0)
                     return ContractVenueKind.WildernessCamp;
             }
-            if (preferred == ContractVenueKind.TownHideout && hideouts > 0 && camps == 0 && dungeons == 0)
-                return Random.value < 0.5f ? ContractVenueKind.WildernessCamp : ContractVenueKind.Dungeon;
-            if (preferred == ContractVenueKind.WildernessCamp && camps > 0 && hideouts == 0 && dungeons == 0)
-                return Random.value < 0.5f ? ContractVenueKind.TownHideout : ContractVenueKind.Dungeon;
+            if (preferred == ContractVenueKind.TownHideout && hideouts > 0)
+            {
+                if (dungeons == 0)
+                    return ContractVenueKind.Dungeon;
+                if (camps == 0)
+                    return ContractVenueKind.WildernessCamp;
+            }
+            if (preferred == ContractVenueKind.WildernessCamp && camps > 0)
+            {
+                if (dungeons == 0)
+                    return ContractVenueKind.Dungeon;
+                if (hideouts == 0)
+                    return ContractVenueKind.TownHideout;
+            }
             return preferred;
         }
 

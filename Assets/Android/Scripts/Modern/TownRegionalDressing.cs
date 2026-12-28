@@ -1414,10 +1414,10 @@ namespace DaggerfallWorkshop.Game
             EnsureBrazierEmbers(ref brazierEmbersLeft, "DungeonEntranceEmbersL", leftWorld + Vector3.up * emberY, fireStyle);
             EnsureBrazierEmbers(ref brazierEmbersRight, "DungeonEntranceEmbersR", rightWorld + Vector3.up * emberY, fireStyle);
 
-            // Keep mist fully in the yard in front of the mound. Thick 7×7 AABB previously
-            // straddled the door plane (and poked behind diagonal doors), so fog rendered
-            // behind the barrow from the approach view.
-            float along = mistThick ? Mathf.Max(mistAlong, 4.2f) : Mathf.Max(mistAlong, 3.8f);
+            // Keep mist fully in the yard in front of the mound. Emitter center must sit far
+            // enough out that near box face (half of 2.2 depth) + half billboard never reaches
+            // the wooden door / threshold band (~3.5 along the outward normal).
+            float along = mistThick ? Mathf.Max(mistAlong, 5.4f) : Mathf.Max(mistAlong, 5.2f);
             Vector3 mistWorld = GroundWorldPosNear(doorPos + doorNormal * along, doorRefY);
             mistWorld.y = groundY + (mistThick ? 0.55f : 0.45f);
             if (activeDressingRoot != null)
@@ -2164,14 +2164,14 @@ namespace DaggerfallWorkshop.Game
                 var shape = dungeonMist.shape;
                 shape.shapeType = ParticleSystemShapeType.Box;
                 // Wide along the door face, shallow along the outward normal — stays in the yard.
-                shape.scale = new Vector3(5.5f, 1.2f, 2.2f);
+                shape.scale = new Vector3(5.5f, 1.2f, 1.6f);
             }
 
             {
                 var main = dungeonMist.main;
                 main.maxParticles = thick ? 40 : 24;
-                // Smaller billboards so particles centered in the yard don't poke through the mound.
-                main.startSize = thick ? 1.6f : 1.2f;
+                // Tight billboards so yard-centered particles never reach the wooden door plane.
+                main.startSize = thick ? 1.2f : 1.0f;
                 var emission = dungeonMist.emission;
                 emission.rateOverTime = thick ? 8f : 5f;
                 if (thick)

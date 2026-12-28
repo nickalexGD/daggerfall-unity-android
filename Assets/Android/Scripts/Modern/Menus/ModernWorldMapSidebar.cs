@@ -35,6 +35,7 @@ namespace DaggerfallWorkshop.Game
         TextLabel headerLabel;
         Button statusCycleBtn;
         Button favoriteBtn;
+        Button collapseBtn;
         Button scrollUpBtn;
         Button scrollDownBtn;
         readonly List<Button> tabButtons = new List<Button>();
@@ -97,6 +98,8 @@ namespace DaggerfallWorkshop.Game
             {
                 if (IsDungeonsTab)
                     return "[A] Travel   [X] Status   [LB/RB] Tabs   [R3] Focus   [B] Map";
+                if (liveInstance != null && liveInstance.tab == Tab.Quests)
+                    return "[A] Travel   [LB/RB] Tabs   [R3] Focus   [B] Map";
                 return "[A] Travel   [Y] Fav   [LB/RB] Tabs   [R3] Focus   [B] Map";
             }
 
@@ -245,7 +248,8 @@ namespace DaggerfallWorkshop.Game
                 ModernMenuStyle.ConsumeX();
                 CycleDungeonStatusFocused();
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY) && tab != Tab.Dungeons)
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxY)
+                     && tab != Tab.Dungeons && tab != Tab.Quests)
             {
                 ModernMenuStyle.ConsumeY();
                 ToggleFavoriteFocused();
@@ -394,7 +398,7 @@ namespace DaggerfallWorkshop.Game
             };
             collapsedTab.Enabled = false;
 
-            Button collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
+            collapseBtn = ModernMenuStyle.MakeButton(sidebar, new Rect(SideW - 14, 2, 11, 10), "<", Color.clear);
             collapseBtn.OnMouseClick += (s, p) => { expanded = false; };
 
             // List rows between tabs (y≈27) and action chips (y≈138).
@@ -419,13 +423,13 @@ namespace DaggerfallWorkshop.Game
                 };
 
                 TextLabel label = ModernMenuStyle.Label(row, new Vector2(2, 0.5f), string.Empty, ModernMenuStyle.BodyText, 0.64f);
-                label.MaxCharacters = 0;
+                label.MaxCharacters = -1;
                 label.WrapText = true;
                 label.WrapWords = true;
                 label.MaxWidth = (int)(SideW - 22f);
                 label.Size = new Vector2(SideW - 22f, 10f);
                 TextLabel sub = ModernMenuStyle.Label(row, new Vector2(2, 10.5f), string.Empty, ModernMenuStyle.MutedText, 0.52f);
-                sub.MaxCharacters = 0;
+                sub.MaxCharacters = -1;
                 row.Tag = label;
                 rows.Add(row);
                 rowSubtitles.Add(sub);
@@ -503,59 +507,172 @@ namespace DaggerfallWorkshop.Game
 
         void CollectQuestDestinations()
         {
-            if (QuestMachine.Instance == null)
-                return;
-            SiteDetails[] sites = QuestMachine.Instance.GetAllActiveQuestSites();
-            if (sites == null)
-                return;
+            var seen = new HashSet<string>();
 
-            // Count sites per quest so multi-site quests (e.g. Lady Brisienna) get distinct row labels.
-            var sitesPerQuest = new Dictionary<ulong, int>();
-            for (int i = 0; i < sites.Length; i++)
+            // Vanilla QuestMachine sites.
+            if (QuestMachine.Instance != null)
             {
-                if (string.IsNullOrEmpty(sites[i].locationName))
-                    continue;
-                ulong uid = sites[i].questUID;
-                int count;
-                sitesPerQuest.TryGetValue(uid, out count);
-                sitesPerQuest[uid] = count + 1;
+                SiteDetails[] sites = QuestMachine.Instance.GetAllActiveQuestSites();
+                if (sites != null)
+                {
+                    // Count sites per quest so multi-site quests (e.g. Lady Brisienna) get distinct row labels.
+                    var sitesPerQuest = new Dictionary<ulong, int>();
+                    for (int i = 0; i < sites.Length; i++)
+                    {
+                        if (string.IsNullOrEmpty(sites[i].locationName))
+                            continue;
+                        ulong uid = sites[i].questUID;
+                        int count;
+                        sitesPerQuest.TryGetValue(uid, out count);
+                        sitesPerQuest[uid] = count + 1;
+                    }
+
+                    for (int i = 0; i < sites.Length; i++)
+                    {
+                        SiteDetails s = sites[i];
+                        if (string.IsNullOrEmpty(s.locationName))
+                            continue;
+                        string dedupeKey = s.questUID.ToString() + ":" + s.mapId;
+                        if (!seen.Add(dedupeKey))
+                            continue;
+
+                        string questTitle = "Quest";
+                        Quest q = QuestMachine.Instance.GetQuest(s.questUID);
+                        if (q != null)
+                        {
+                            if (!string.IsNullOrEmpty(q.DisplayName))
+                                questTitle = q.DisplayName;
+                            else if (!string.IsNullOrEmpty(q.QuestName))
+                                questTitle = q.QuestName;
+                        }
+
+                        int siteCount;
+                        if (sitesPerQuest.TryGetValue(s.questUID, out siteCount) && siteCount > 1
+                            && !string.IsNullOrEmpty(s.locationName))
+                        {
+                            questTitle = questTitle + " - " + s.locationName;
+                        }
+
+                        entries.Add(new ModernTravelDestEntry
+                        {
+                            RegionName = s.regionName ?? string.Empty,
+                            LocationName = s.locationName,
+                            MapId = s.mapId,
+                            QuestTitle = questTitle
+                        });
+                    }
+                }
             }
 
-            var seen = new HashSet<string>();
-            for (int i = 0; i < sites.Length; i++)
+            // Accepted modern contracts (dungeon / open camp / hideout origin).
+            if (ModernQuestStateStore.Instance != null)
             {
-                SiteDetails s = sites[i];
-                if (string.IsNullOrEmpty(s.locationName))
-                    continue;
-                string dedupeKey = s.questUID.ToString() + ":" + s.mapId;
-                if (!seen.Add(dedupeKey))
-                    continue;
-
-                string questTitle = "Quest";
-                Quest q = QuestMachine.Instance.GetQuest(s.questUID);
-                if (q != null)
+                List<ModernContractState> accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+                for (int i = 0; i < accepted.Count; i++)
                 {
-                    if (!string.IsNullOrEmpty(q.DisplayName))
-                        questTitle = q.DisplayName;
-                    else if (!string.IsNullOrEmpty(q.QuestName))
-                        questTitle = q.QuestName;
+                    ModernContractState c = accepted[i];
+                    if (c == null)
+                        continue;
+
+                    bool objectiveMet = DynamicQuestDirector.IsContractObjectiveMet(c);
+                    if (objectiveMet)
+                    {
+                        if (string.IsNullOrEmpty(c.OriginTown))
+                            continue;
+                        string key = "contract-origin:" + (c.ContractId ?? c.Title);
+                        if (!seen.Add(key))
+                            continue;
+                        entries.Add(new ModernTravelDestEntry
+                        {
+                            RegionName = c.OriginRegion ?? string.Empty,
+                            LocationName = c.OriginTown,
+                            MapId = c.OriginMapId,
+                            QuestTitle = c.Title ?? "Contract"
+                        });
+                        continue;
+                    }
+
+                    if (c.VenueKind == ContractVenueKind.WildernessCamp
+                        && c.TargetMapPixelX >= 0 && c.TargetMapPixelY >= 0)
+                    {
+                        string key = "contract-camp:" + (c.ContractId ?? c.Title);
+                        if (!seen.Add(key))
+                            continue;
+                        string campName = !string.IsNullOrEmpty(c.TargetLocationName)
+                            ? c.TargetLocationName
+                            : "Open Camp";
+                        entries.Add(new ModernTravelDestEntry
+                        {
+                            RegionName = c.OriginRegion ?? string.Empty,
+                            LocationName = campName,
+                            MapId = MapsFile.GetMapPixelID(c.TargetMapPixelX, c.TargetMapPixelY),
+                            QuestTitle = c.Title ?? "Contract",
+                            IsCampPixel = true,
+                            MapPixelX = c.TargetMapPixelX,
+                            MapPixelY = c.TargetMapPixelY
+                        });
+                        continue;
+                    }
+
+                    if (c.VenueKind == ContractVenueKind.TownHideout)
+                    {
+                        if (string.IsNullOrEmpty(c.OriginTown))
+                            continue;
+                        string key = "contract-hideout:" + (c.ContractId ?? c.Title);
+                        if (!seen.Add(key))
+                            continue;
+                        string hideoutName = !string.IsNullOrEmpty(c.TargetBuildingName)
+                            ? c.TargetBuildingName
+                            : c.OriginTown;
+                        entries.Add(new ModernTravelDestEntry
+                        {
+                            RegionName = c.OriginRegion ?? string.Empty,
+                            LocationName = hideoutName,
+                            MapId = c.OriginMapId,
+                            QuestTitle = c.Title ?? "Contract"
+                        });
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(c.TargetLocationName))
+                        continue;
+                    string dungeonKey = "contract-dungeon:" + (c.ContractId ?? c.Title);
+                    if (!seen.Add(dungeonKey))
+                        continue;
+                    entries.Add(new ModernTravelDestEntry
+                    {
+                        RegionName = c.OriginRegion ?? string.Empty,
+                        LocationName = c.TargetLocationName,
+                        MapId = c.TargetMapId != 0 ? c.TargetMapId : MapsFile.GetMapPixelID(0, 0),
+                        QuestTitle = c.Title ?? "Contract"
+                    });
                 }
 
-                int siteCount;
-                if (sitesPerQuest.TryGetValue(s.questUID, out siteCount) && siteCount > 1
-                    && !string.IsNullOrEmpty(s.locationName))
+                // Living Iliac Bay arcs with an assigned dungeon destination.
+                if (ModernQuestCatalog.Arcs != null)
                 {
-                    // Distinct label so two sites for the same quest never look like accidental duplicates.
-                    questTitle = questTitle + " - " + s.locationName;
+                    for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
+                    {
+                        ModernQuestArc arc = ModernQuestCatalog.Arcs[i];
+                        if (arc == null || string.IsNullOrEmpty(arc.Id))
+                            continue;
+                        ModernQuestArcState state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
+                        if (state == null || state.Completed
+                            || state.StageId == "locked" || state.StageId == "done"
+                            || string.IsNullOrEmpty(state.AssignedDungeonName))
+                            continue;
+                        string key = "arc:" + arc.Id + ":" + state.AssignedDungeonName;
+                        if (!seen.Add(key))
+                            continue;
+                        entries.Add(new ModernTravelDestEntry
+                        {
+                            RegionName = state.AssignedDungeonRegion ?? string.Empty,
+                            LocationName = state.AssignedDungeonName,
+                            MapId = 0,
+                            QuestTitle = !string.IsNullOrEmpty(arc.Title) ? arc.Title : arc.Id
+                        });
+                    }
                 }
-
-                entries.Add(new ModernTravelDestEntry
-                {
-                    RegionName = s.regionName ?? string.Empty,
-                    LocationName = s.locationName,
-                    MapId = s.mapId,
-                    QuestTitle = questTitle
-                });
             }
         }
 
@@ -575,17 +692,22 @@ namespace DaggerfallWorkshop.Game
                 int count = ActiveListCount();
                 // Full header — no premature 16-char ellipsis (sidebar is wide enough).
                 headerLabel.Text = string.Format("{0} ({1})", name, count);
-                headerLabel.MaxCharacters = 0;
+                headerLabel.MaxCharacters = -1;
             }
         }
 
         void RefreshActionButtons()
         {
             bool dungeons = tab == Tab.Dungeons;
+            bool quests = tab == Tab.Quests;
             if (statusCycleBtn != null)
                 statusCycleBtn.Enabled = dungeons;
+            // Fav is clutter on Quests (destinations aren't favorited from this tab).
             if (favoriteBtn != null)
-                favoriteBtn.Enabled = !dungeons;
+                favoriteBtn.Enabled = !dungeons && !quests;
+            // Collapse chip is redundant on Quests — B / gamepad Back already returns to the map.
+            if (collapseBtn != null)
+                collapseBtn.Enabled = !quests;
             RefreshScrollButtons();
         }
 
@@ -891,8 +1013,35 @@ namespace DaggerfallWorkshop.Game
             if (e == null || bound == null || DaggerfallUI.UIManager == null)
                 return;
 
-            int pixelId = e.MapId & 0x000fffff;
-            DFPosition pos = MapsFile.GetPixelFromPixelID(pixelId);
+            DFPosition pos;
+            if (e.IsCampPixel && e.MapPixelX >= 0 && e.MapPixelY >= 0)
+            {
+                pos = new DFPosition(e.MapPixelX, e.MapPixelY);
+            }
+            else if (e.MapId != 0)
+            {
+                int pixelId = e.MapId & 0x000fffff;
+                pos = MapsFile.GetPixelFromPixelID(pixelId);
+            }
+            else if (!string.IsNullOrEmpty(e.LocationName))
+            {
+                // Resolve named location (modern arcs may only store region + dungeon name).
+                DFLocation location;
+                if (!DaggerfallUnity.Instance.ContentReader.GetLocation(
+                        e.RegionName ?? string.Empty, e.LocationName, out location))
+                {
+                    DaggerfallUI.AddHUDText("Cannot travel there");
+                    return;
+                }
+                pos = MapsFile.LongitudeLatitudeToMapPixel(
+                    location.MapTableData.Longitude, location.MapTableData.Latitude);
+            }
+            else
+            {
+                DaggerfallUI.AddHUDText("Cannot travel there");
+                return;
+            }
+
             try
             {
                 // Hide drawer immediately so it never overlaps the Fast Travel popup.
