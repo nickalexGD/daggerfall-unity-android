@@ -121,6 +121,15 @@ namespace DaggerfallWorkshop.Game
         public float TargetWorldOffsetZ;
         /// <summary>Foe theme string: bandits, thieves, cultists, beasts, undead, raiders.</summary>
         public string TargetFoeTheme;
+        /// <summary>
+        /// Template objective with <c>{site}</c> / <c>{town}</c> placeholders. Empty on older saves —
+        /// objective formatting falls back to legacy "defeat N foes" phrasing.
+        /// </summary>
+        public string ObjectivePattern;
+        /// <summary>
+        /// Preferred open-camp display label (e.g. "Highwaymen's Camp"). Empty when unused / older saves.
+        /// </summary>
+        public string CampLabel;
     }
 
     [Serializable]

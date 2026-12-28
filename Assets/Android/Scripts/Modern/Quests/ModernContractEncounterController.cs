@@ -55,6 +55,21 @@ namespace DaggerfallWorkshop.Game
             MobileTypes.SabertoothTiger, MobileTypes.GrizzlyBear, MobileTypes.Spider,
             MobileTypes.Spriggan, MobileTypes.Orc, MobileTypes.Centaur
         };
+        static readonly MobileTypes[] CampCultFoes =
+        {
+            MobileTypes.Mage, MobileTypes.Nightblade, MobileTypes.Battlemage,
+            MobileTypes.Healer, MobileTypes.Assassin
+        };
+        static readonly MobileTypes[] CampThiefFoes =
+        {
+            MobileTypes.Thief, MobileTypes.Burglar, MobileTypes.Rogue,
+            MobileTypes.Acrobat, MobileTypes.Assassin, MobileTypes.Archer
+        };
+        static readonly MobileTypes[] CampUndeadFoes =
+        {
+            MobileTypes.SkeletalWarrior, MobileTypes.Zombie, MobileTypes.Ghost,
+            MobileTypes.Wraith, MobileTypes.Vampire
+        };
 
         // Reused buffers — never allocate per Update tick.
         readonly Collider[] overlapScratch = new Collider[12];
@@ -764,10 +779,13 @@ namespace DaggerfallWorkshop.Game
         static MobileTypes[] PickHideoutFoePool(string theme)
         {
             string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
-            if (t.Contains("cult") || t.Contains("undead"))
+            if (t.Contains("cult") || t.Contains("saboteur"))
+                return HideoutCultFoes;
+            if (t.Contains("undead"))
                 return HideoutCultFoes;
             if (t.Contains("beast"))
                 return HideoutBeastFoes;
+            // thieves / raiders / default — humanoid infiltrators fit in-town hideouts.
             return HideoutThiefFoes;
         }
 
@@ -776,6 +794,13 @@ namespace DaggerfallWorkshop.Game
             string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
             if (t.Contains("beast") || t.Contains("creature") || t.Contains("wildlife"))
                 return CampBeastFoes;
+            if (t.Contains("cult") || t.Contains("saboteur"))
+                return CampCultFoes;
+            if (t.Contains("undead"))
+                return CampUndeadFoes;
+            if (t.Contains("thieves") || t.Contains("thief"))
+                return CampThiefFoes;
+            // raiders / bandits / default
             return CampBanditFoes;
         }
 
