@@ -11,21 +11,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
     /// Compact pinned quest objective box (top-right) with remaining-time badge for timed quests.
-    /// Matches compass width (69 native px) and right-alignment under the compass.
+    /// Right-aligned under the compass; wraps long titles/bodies at word boundaries (no ellipses)
+    /// and sizes the dark backing panel to fully enclose every line with even padding.
     /// Hold LB (>= 0.35s) toggles visibility without untracking the quest.
     /// Multi-line bodies from QuestPinStore (\n) render as stacked wrapped labels -- TextLabel ignores \n.
     /// </summary>
     public class HUDQuestTracker : Panel
     {
-        const float TrackerWidth = 69f;
+        const float MinTrackerWidth = 69f;
+        const float MaxTrackerWidth = 118f;
         const float MaxTrackerHeight = 168f;
-        const float TitleMaxChars = 80f;
         const float TitleScale = 0.78f;
         const float BodyScale = 0.72f;
         const float TimerScale = 0.64f;
-        const float ContentWidth = 63f;
+        const float PadX = 4f;
+        const float PadY = 4f;
         const int MaxBodyLines = 12;
         const float ObjectiveItemGap = 2f;
+        const float RightScreenMargin = 2f;
 
         readonly Panel bg = new Panel();
         readonly Panel topAccent = new Panel();
@@ -38,6 +41,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         string lastTitle = string.Empty;
         string lastBody = string.Empty;
         int activeBodyLines;
+        float contentWidth = MinTrackerWidth - PadX * 2f;
 
         public bool IsUserHidden { get { return userHidden; } }
 
@@ -46,54 +50,54 @@ namespace DaggerfallWorkshop.Game.UserInterface
             HorizontalAlignment = HorizontalAlignment.Right;
             VerticalAlignment = VerticalAlignment.None;
             // 3px below compass (compass occupies native y 0..17)
-            Position = new Vector2(0, 20);
-            Size = new Vector2(TrackerWidth, 40);
+            Position = new Vector2(RightScreenMargin, 20);
+            Size = new Vector2(MinTrackerWidth, 40);
             BackgroundColor = Color.clear;
 
             bg.Position = Vector2.zero;
             bg.Size = Size;
-            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.36f);
+            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.42f);
             Components.Add(bg);
 
             topAccent.Position = Vector2.zero;
-            topAccent.Size = new Vector2(TrackerWidth, 1f);
+            topAccent.Size = new Vector2(MinTrackerWidth, 1f);
             topAccent.BackgroundColor = new Color(0.85f, 0.68f, 0.25f, 0.35f);
             Components.Add(topAccent);
 
             // ShadowPosition must be zero in addition to clear ShadowColor -- MultiCall fallback
             // otherwise draws a gold (1,1) offset ghost of the same glyphs.
-            titleLabel.Position = new Vector2(3, 3);
-            titleLabel.Size = new Vector2(ContentWidth, 10);
+            titleLabel.Position = new Vector2(PadX, PadY);
+            titleLabel.Size = new Vector2(contentWidth, 10);
             titleLabel.TextScale = TitleScale;
             titleLabel.TextColor = new Color(0.95f, 0.88f, 0.68f, 0.95f);
             titleLabel.ShadowColor = Color.clear;
             titleLabel.ShadowPosition = Vector2.zero;
             titleLabel.WrapText = true;
             titleLabel.WrapWords = true;
-            titleLabel.MaxWidth = (int)ContentWidth;
+            titleLabel.MaxWidth = (int)contentWidth;
             titleLabel.Text = "Tracked Quest";
             Components.Add(titleLabel);
 
             for (int i = 0; i < MaxBodyLines; i++)
             {
                 TextLabel line = new TextLabel();
-                line.Position = new Vector2(3, 14);
-                line.Size = new Vector2(ContentWidth, 8);
+                line.Position = new Vector2(PadX, 14);
+                line.Size = new Vector2(contentWidth, 8);
                 line.TextScale = BodyScale;
                 line.TextColor = new Color(0.88f, 0.90f, 0.92f, 0.92f);
                 line.ShadowColor = Color.clear;
                 line.ShadowPosition = Vector2.zero;
                 line.WrapText = true;
                 line.WrapWords = true;
-                line.MaxWidth = (int)ContentWidth;
+                line.MaxWidth = (int)contentWidth;
                 line.Text = string.Empty;
                 line.Enabled = false;
                 Components.Add(line);
                 bodyLineLabels.Add(line);
             }
 
-            timerBadge.Position = new Vector2(3, 30);
-            timerBadge.Size = new Vector2(ContentWidth, 8);
+            timerBadge.Position = new Vector2(PadX, 30);
+            timerBadge.Size = new Vector2(contentWidth, 8);
             timerBadge.TextScale = TimerScale;
             timerBadge.TextColor = QuestTimerSafetyHelper.GoldWarm;
             timerBadge.ShadowColor = Color.clear;
@@ -150,8 +154,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 && QuestPinStore.Instance.HasActiveOutdoorContractMarker;
             if (topCompass && (hasTownWaypoint || hasContractBearing))
                 trackerY = 20f + HUDCompass.TownWaypointLabelNativeReserve;
-            if (Mathf.Abs(Position.y - trackerY) > 0.1f || Position.x != 0f)
-                Position = new Vector2(0, trackerY);
+            if (Mathf.Abs(Position.y - trackerY) > 0.1f || Position.x != RightScreenMargin)
+                Position = new Vector2(RightScreenMargin, trackerY);
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuestTracker)
             {
@@ -190,7 +194,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             SetContentVisible(true);
 
-            string nextTitle = TruncateTitle(StripTierPrefix(title), (int)TitleMaxChars);
+            // Never ellipsis-truncate — wrap at word boundaries inside the panel.
+            string nextTitle = NormalizeSingleLine(StripTierPrefix(title));
             string nextBody = body ?? string.Empty;
             // Only assign Text when content changes -- TextLabel.RefreshLayout rebuilds glyph
             // layout every set, and redundant sets can leave a faint offset ghost on bright BG.
@@ -255,15 +260,28 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         void LayoutContent()
         {
-            const float titleX = 3f;
-            const float titleY = 3f;
-            const float bottomPad = 4f;
+            // Grow width to fit the longest wrapped need, clamped to the right screen margin.
+            float needed = EstimateNeededWidth();
+            float trackerW = Mathf.Clamp(needed + PadX * 2f, MinTrackerWidth, MaxTrackerWidth);
+            contentWidth = trackerW - PadX * 2f;
+            int maxW = Mathf.Max(8, (int)contentWidth);
+
+            titleLabel.MaxWidth = maxW;
+            titleLabel.WrapText = true;
+            titleLabel.WrapWords = true;
+            for (int i = 0; i < bodyLineLabels.Count; i++)
+            {
+                bodyLineLabels[i].MaxWidth = maxW;
+                bodyLineLabels[i].WrapText = true;
+                bodyLineLabels[i].WrapWords = true;
+            }
+            timerBadge.MaxWidth = maxW;
 
             float titleHeight = Mathf.Max(8f, titleLabel.TextHeight);
-            titleLabel.Position = new Vector2(titleX, titleY);
-            titleLabel.Size = new Vector2(ContentWidth, titleHeight);
+            titleLabel.Position = new Vector2(PadX, PadY);
+            titleLabel.Size = new Vector2(contentWidth, titleHeight);
 
-            float nextY = titleY + titleHeight + 2f;
+            float nextY = PadY + titleHeight + 2f;
 
             // Small vertical gap between "- " objective items when 2+ objectives are shown.
             int objectiveCount = 0;
@@ -284,8 +302,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     nextY += ObjectiveItemGap;
 
                 float lineHeight = Mathf.Max(6f, line.TextHeight);
-                line.Position = new Vector2(titleX, nextY);
-                line.Size = new Vector2(ContentWidth, lineHeight);
+                line.Position = new Vector2(PadX, nextY);
+                line.Size = new Vector2(contentWidth, lineHeight);
                 nextY += lineHeight + 1f;
             }
 
@@ -293,10 +311,42 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (hasTimer)
                 nextY = timerBadge.Position.y + Mathf.Max(8f, timerBadge.TextHeight);
 
-            float height = Mathf.Min(MaxTrackerHeight, nextY + bottomPad);
-            Size = new Vector2(TrackerWidth, height);
+            float height = Mathf.Min(MaxTrackerHeight, nextY + PadY);
+            Size = new Vector2(trackerW, height);
+            bg.Position = Vector2.zero;
             bg.Size = Size;
-            topAccent.Size = new Vector2(TrackerWidth, 1f);
+            topAccent.Position = Vector2.zero;
+            topAccent.Size = new Vector2(trackerW, 1f);
+        }
+
+        float EstimateNeededWidth()
+        {
+            // Prefer keeping the classic compass-aligned width; only grow when a line is long.
+            float best = MinTrackerWidth - PadX * 2f;
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            if (font == null)
+                return best;
+
+            Vector2 titleScale = new Vector2(TitleScale, TitleScale);
+            Vector2 bodyScale = new Vector2(BodyScale, BodyScale);
+            float titleW = string.IsNullOrEmpty(titleLabel.Text)
+                ? 0f
+                : font.CalculateTextWidth(titleLabel.Text, titleScale);
+            if (titleW > best)
+                best = titleW;
+
+            for (int i = 0; i < activeBodyLines; i++)
+            {
+                string t = bodyLineLabels[i].Text;
+                if (string.IsNullOrEmpty(t))
+                    continue;
+                float w = font.CalculateTextWidth(t, bodyScale);
+                // Soft wrap preference: grow up to ~1.6x a single short line before wrapping.
+                float prefer = Mathf.Min(w, (MaxTrackerWidth - PadX * 2f));
+                if (prefer > best)
+                    best = prefer;
+            }
+            return best;
         }
 
         bool RefreshTimerBadge(float y)
@@ -322,8 +372,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 timerBadge.TextScale = TimerScale;
                 timerBadge.ShadowColor = Color.clear;
                 timerBadge.ShadowPosition = Vector2.zero;
-                timerBadge.Position = new Vector2(3f, y);
-                timerBadge.Size = new Vector2(ContentWidth, Mathf.Max(8f, timerBadge.TextHeight));
+                timerBadge.Position = new Vector2(PadX, y);
+                timerBadge.Size = new Vector2(contentWidth, Mathf.Max(8f, timerBadge.TextHeight));
                 return true;
             }
 
@@ -349,21 +399,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
             return s;
         }
 
-        /// <summary>Title-only soft trim. Body is never cut with ".." -- panel grows taller instead.</summary>
-        static string TruncateTitle(string s, int max)
+        static string NormalizeSingleLine(string s)
         {
-            if (string.IsNullOrEmpty(s)) return string.Empty;
-            s = s.Replace('\n', ' ').Replace('\r', ' ');
-            if (s.Length <= max)
-                return s;
-            int cut = max - 2;
-            if (cut <= 0)
-                return s.Substring(0, Math.Min(2, s.Length));
-            string head = s.Substring(0, cut);
-            int lastSpace = head.LastIndexOf(' ');
-            if (lastSpace > 0)
-                head = head.Substring(0, lastSpace);
-            return head.TrimEnd();
+            if (string.IsNullOrEmpty(s))
+                return string.Empty;
+            return s.Replace('\n', ' ').Replace('\r', ' ').Trim();
         }
     }
 }
