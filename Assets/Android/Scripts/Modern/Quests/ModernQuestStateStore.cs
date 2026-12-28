@@ -232,6 +232,7 @@ namespace DaggerfallWorkshop.Game
 
         void UseCleanInMemorySlate()
         {
+            DynamicQuestDirector.ClearContractMapPixelCache();
             string name = GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
                 ? GameManager.Instance.PlayerEntity.Name
                 : string.Empty;
@@ -528,6 +529,50 @@ namespace DaggerfallWorkshop.Game
                     list.Add(c);
             }
             return list;
+        }
+
+        /// <summary>
+        /// Zero-allocation lookup of an accepted (active, incomplete) contract by title.
+        /// Prefer this on hot paths instead of <see cref="GetAcceptedContracts"/>.
+        /// </summary>
+        public ModernContractState FindAcceptedContractByTitle(string title)
+        {
+            if (blob.Contracts == null || string.IsNullOrEmpty(title))
+                return null;
+            for (int i = 0; i < blob.Contracts.Count; i++)
+            {
+                ModernContractState c = blob.Contracts[i];
+                if (c == null || !c.Accepted || !c.Active || c.Completed)
+                    continue;
+                if (string.Equals(c.Title, title, System.StringComparison.Ordinal))
+                    return c;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Zero-allocation lookup: accepted contract by title first, then any active posted notice.
+        /// Prefer this on hot paths instead of allocating via GetAccepted/GetActiveContracts.
+        /// </summary>
+        public ModernContractState FindActiveContractByTitle(string title)
+        {
+            if (blob.Contracts == null || string.IsNullOrEmpty(title))
+                return null;
+
+            ModernContractState posted = null;
+            for (int i = 0; i < blob.Contracts.Count; i++)
+            {
+                ModernContractState c = blob.Contracts[i];
+                if (c == null || !c.Active || c.Completed)
+                    continue;
+                if (!string.Equals(c.Title, title, System.StringComparison.Ordinal))
+                    continue;
+                if (c.Accepted)
+                    return c;
+                if (posted == null)
+                    posted = c;
+            }
+            return posted;
         }
 
         public List<ModernContractState> GetPostedContractsForTown(int mapId)

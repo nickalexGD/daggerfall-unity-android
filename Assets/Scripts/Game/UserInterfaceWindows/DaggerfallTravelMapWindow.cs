@@ -200,6 +200,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel contractMarkerLabel;
         Texture2D youMarkerTex;
         Texture2D contractMarkerTex;
+        // Session cache for tracked-contract marker — resolve MAPS.BSA once per open/region/pin change.
+        string cachedTravelContractId = string.Empty;
+        string cachedTravelContractTitle = string.Empty;
+        string cachedTravelContractLocation = string.Empty;
+        int cachedTravelContractRegionIndex = -1;
+        DFPosition cachedTravelContractPixel;
+        bool hasCachedTravelContractPixel;
+        bool cachedTravelContractObjectiveMet;
+        int cachedTravelMarkerRegion = int.MinValue;
+        string lastYouMarkerText = string.Empty;
+        string lastContractMarkerText = string.Empty;
 
         protected readonly Dictionary<string, Texture2D> regionTextures = new Dictionary<string, Texture2D>();
         protected readonly Dictionary<int, Texture2D> importedOverlays = new Dictionary<int, Texture2D>();
@@ -445,6 +456,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.OnPush();
 
             toggleClosedBinding = InputManager.Instance.GetBinding(InputManager.Actions.TravelMap);
+            InvalidateTravelContractMarkerCache();
 
             if (IsSetup)
             {
@@ -468,6 +480,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoLocationMapId = 0;
             distanceRegionName = null;
             distance = null;
+            InvalidateTravelContractMarkerCache();
+        }
+
+        void InvalidateTravelContractMarkerCache()
+        {
+            cachedTravelContractId = string.Empty;
+            cachedTravelContractTitle = string.Empty;
+            cachedTravelContractLocation = string.Empty;
+            cachedTravelContractRegionIndex = -1;
+            cachedTravelContractPixel = new DFPosition(0, 0);
+            hasCachedTravelContractPixel = false;
+            cachedTravelContractObjectiveMet = false;
+            cachedTravelMarkerRegion = int.MinValue;
         }
 
         // Smooth gamepad zoom level (1 = fully zoomed out crop factor; higher = closer)
@@ -1557,65 +1582,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         youMarkerDiamond.Size = new Vector2(size, size);
                         youMarkerDiamond.Position = new Vector2(panelPos.x - size * 0.5f, panelPos.y - size * 0.5f);
                         youMarkerDiamond.BackgroundColor = Color.clear;
-                        youMarkerLabel.Text = "You";
+                        if (!string.Equals(lastYouMarkerText, "You", StringComparison.Ordinal))
+                        {
+                            youMarkerLabel.Text = "You";
+                            lastYouMarkerText = "You";
+                        }
                         youMarkerLabel.Position = new Vector2(panelPos.x - 6f, panelPos.y + size * 0.55f + 1f);
                     }
                 }
 
-                // Tracked contract gold marker in the same region.
-                if (QuestPinStore.Instance != null && ModernQuestStateStore.Instance != null)
+                // Tracked contract gold marker — cached target pixel for this Travel Map session.
+                EnsureTravelContractMarkerCache();
+                if (hasCachedTravelContractPixel
+                    && !cachedTravelContractObjectiveMet
+                    && !string.IsNullOrEmpty(cachedTravelContractLocation))
                 {
-                    ModernContractState tracked = null;
-                    string pinTitle, pinBody;
-                    if (QuestPinStore.Instance.TryGetPinnedText(out pinTitle, out pinBody))
+                    DFPosition targetPixel = cachedTravelContractPixel;
+                    // Only draw when the target sits in the open region (map-pixel politic).
+                    int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(targetPixel.X, targetPixel.Y);
+                    int targetRegion = politic - 128;
+                    if (targetRegion == selectedRegion || cachedTravelContractRegionIndex == selectedRegion)
                     {
-                        var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
-                        if (accepted != null)
+                        Vector2 cPos;
+                        if (TryMapPixelToPanel(targetPixel, selectedRegion, out cPos))
                         {
-                            for (int i = 0; i < accepted.Count; i++)
+                            showContract = true;
+                            const float cSize = 6f;
+                            contractMarkerDiamond.Size = new Vector2(cSize, cSize);
+                            contractMarkerDiamond.Position = new Vector2(cPos.x - cSize * 0.5f, cPos.y - cSize * 0.5f);
+                            // Short label when zoomed in or close to the crop center.
+                            bool labelOk = zoom && smoothZoomFactor >= 2.5f;
+                            string nextLabel = string.Empty;
+                            if (labelOk)
                             {
-                                if (accepted[i] != null && accepted[i].Title == pinTitle)
-                                {
-                                    tracked = accepted[i];
-                                    break;
-                                }
+                                string name = cachedTravelContractLocation;
+                                if (name.Length > 14)
+                                    name = name.Substring(0, 12) + "..";
+                                nextLabel = name;
+                                contractMarkerLabel.Position = new Vector2(cPos.x - 10f, cPos.y + cSize * 0.55f + 1f);
                             }
-                        }
-                    }
-
-                    if (tracked != null && !string.IsNullOrEmpty(tracked.TargetLocationName)
-                        && !DynamicQuestDirector.IsContractObjectiveMet(tracked))
-                    {
-                        DFPosition targetPixel;
-                        if (DynamicQuestDirector.TryGetContractTargetMapPixel(tracked, out targetPixel))
-                        {
-                            // Only draw when the target sits in the open region (map-pixel politic).
-                            int politic = DaggerfallUnity.Instance.ContentReader.MapFileReader.GetPoliticIndex(targetPixel.X, targetPixel.Y);
-                            int targetRegion = politic - 128;
-                            if (targetRegion == selectedRegion || tracked.TargetRegionIndex == selectedRegion)
+                            if (!string.Equals(lastContractMarkerText, nextLabel, StringComparison.Ordinal))
                             {
-                                Vector2 cPos;
-                                if (TryMapPixelToPanel(targetPixel, selectedRegion, out cPos))
-                                {
-                                    showContract = true;
-                                    const float cSize = 6f;
-                                    contractMarkerDiamond.Size = new Vector2(cSize, cSize);
-                                    contractMarkerDiamond.Position = new Vector2(cPos.x - cSize * 0.5f, cPos.y - cSize * 0.5f);
-                                    // Short label when zoomed in or close to the crop center.
-                                    bool labelOk = zoom && smoothZoomFactor >= 2.5f;
-                                    if (labelOk)
-                                    {
-                                        string name = tracked.TargetLocationName;
-                                        if (name.Length > 14)
-                                            name = name.Substring(0, 12) + "..";
-                                        contractMarkerLabel.Text = name;
-                                        contractMarkerLabel.Position = new Vector2(cPos.x - 10f, cPos.y + cSize * 0.55f + 1f);
-                                    }
-                                    else
-                                    {
-                                        contractMarkerLabel.Text = string.Empty;
-                                    }
-                                }
+                                contractMarkerLabel.Text = nextLabel;
+                                lastContractMarkerText = nextLabel;
                             }
                         }
                     }
@@ -1630,6 +1639,106 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 contractMarkerDiamond.Enabled = showContract;
             if (contractMarkerLabel != null)
                 contractMarkerLabel.Enabled = showContract && !string.IsNullOrEmpty(contractMarkerLabel.Text);
+        }
+
+        /// <summary>
+        /// Resolve tracked-contract target map pixel once per Travel Map open / region / pin change.
+        /// Avoids GetAcceptedContracts + ContentReader.GetLocation on every Update/Draw.
+        /// </summary>
+        void EnsureTravelContractMarkerCache()
+        {
+            if (QuestPinStore.Instance == null)
+            {
+                if (hasCachedTravelContractPixel)
+                    InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            // Prefer the pin store's already-resolved target pixel (zero MAPS.BSA).
+            DFPosition pinPixel;
+            string pinLocation;
+            int pinRegionIndex;
+            if (QuestPinStore.Instance.TryGetCachedContractTargetMapPixel(out pinPixel, out pinLocation, out pinRegionIndex))
+            {
+                string pinTitle, pinBody;
+                QuestPinStore.Instance.TryGetPinnedText(out pinTitle, out pinBody);
+                bool samePin = hasCachedTravelContractPixel
+                    && string.Equals(cachedTravelContractLocation, pinLocation, StringComparison.Ordinal)
+                    && cachedTravelContractRegionIndex == pinRegionIndex
+                    && string.Equals(cachedTravelContractTitle, pinTitle ?? string.Empty, StringComparison.Ordinal)
+                    && cachedTravelMarkerRegion == selectedRegion;
+
+                if (!samePin)
+                {
+                    cachedTravelContractTitle = pinTitle ?? string.Empty;
+                    cachedTravelContractLocation = pinLocation;
+                    cachedTravelContractRegionIndex = pinRegionIndex;
+                    cachedTravelContractPixel = pinPixel;
+                    hasCachedTravelContractPixel = true;
+                    cachedTravelMarkerRegion = selectedRegion;
+                    cachedTravelContractId = string.Empty;
+                }
+
+                // Always refresh objective-met (kills can complete while the map is open).
+                cachedTravelContractObjectiveMet = false;
+                if (ModernQuestStateStore.Instance != null && !string.IsNullOrEmpty(pinTitle))
+                {
+                    ModernContractState tracked = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(pinTitle);
+                    if (tracked != null)
+                    {
+                        cachedTravelContractId = tracked.ContractId ?? string.Empty;
+                        cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(tracked);
+                    }
+                }
+                return;
+            }
+
+            // Fallback: resolve from accepted contracts if pin store cache is cold.
+            if (ModernQuestStateStore.Instance == null)
+            {
+                InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            string title, body;
+            if (!QuestPinStore.Instance.TryGetPinnedText(out title, out body) || string.IsNullOrEmpty(title))
+            {
+                InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            ModernContractState match = ModernQuestStateStore.Instance.FindAcceptedContractByTitle(title);
+            if (match == null || string.IsNullOrEmpty(match.TargetLocationName))
+            {
+                InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            bool unchanged = hasCachedTravelContractPixel
+                && string.Equals(cachedTravelContractId, match.ContractId ?? string.Empty, StringComparison.Ordinal)
+                && string.Equals(cachedTravelContractLocation, match.TargetLocationName, StringComparison.Ordinal)
+                && cachedTravelMarkerRegion == selectedRegion;
+            if (unchanged)
+            {
+                cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+                return;
+            }
+
+            DFPosition targetPixel;
+            if (!DynamicQuestDirector.TryGetContractTargetMapPixel(match, out targetPixel))
+            {
+                InvalidateTravelContractMarkerCache();
+                return;
+            }
+
+            cachedTravelContractId = match.ContractId ?? string.Empty;
+            cachedTravelContractTitle = match.Title ?? title;
+            cachedTravelContractLocation = match.TargetLocationName;
+            cachedTravelContractRegionIndex = match.TargetRegionIndex;
+            cachedTravelContractPixel = targetPixel;
+            hasCachedTravelContractPixel = true;
+            cachedTravelContractObjectiveMet = DynamicQuestDirector.IsContractObjectiveMet(match);
+            cachedTravelMarkerRegion = selectedRegion;
         }
 
         void BuildPrecisionReticle()
