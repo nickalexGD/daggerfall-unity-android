@@ -73,10 +73,13 @@ namespace DaggerfallWorkshop.Game
         class StoreBlob
         {
             public List<CreatureRecord> entries = new List<CreatureRecord>();
+            /// <summary>Mobile type IDs the player has opened in the Bestiary (clears [New]). Optional for older saves.</summary>
+            public List<int> viewed = new List<int>();
         }
 
         static readonly Dictionary<int, CreatureRecord> records = new Dictionary<int, CreatureRecord>();
         static readonly Dictionary<int, float> recentEncounterInstances = new Dictionary<int, float>();
+        static readonly HashSet<int> viewedTypes = new HashSet<int>();
         static bool loaded;
         static bool ephemeralMode;
 
@@ -89,6 +92,7 @@ namespace DaggerfallWorkshop.Game
             loaded = true;
             records.Clear();
             recentEncounterInstances.Clear();
+            viewedTypes.Clear();
             if (OnChanged != null)
                 OnChanged();
         }
@@ -102,6 +106,7 @@ namespace DaggerfallWorkshop.Game
             loaded = false;
             records.Clear();
             recentEncounterInstances.Clear();
+            viewedTypes.Clear();
         }
 
         public static void EnsureLoaded()
@@ -110,6 +115,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             loaded = true;
             records.Clear();
+            viewedTypes.Clear();
 
             // Visual Preview never reads the player's persistent bestiary.
             if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
@@ -147,6 +153,12 @@ namespace DaggerfallWorkshop.Game
                                 r.encounters = 1;
                             records[r.mobileType] = r;
                         }
+                        // viewed is optional — older saves omit it and JsonUtility leaves it null.
+                        if (blob.viewed != null)
+                        {
+                            for (int i = 0; i < blob.viewed.Count; i++)
+                                viewedTypes.Add(blob.viewed[i]);
+                        }
                         if (pruned)
                             Save();
                     }
@@ -154,6 +166,7 @@ namespace DaggerfallWorkshop.Game
                 catch (Exception)
                 {
                     records.Clear();
+                    viewedTypes.Clear();
                 }
             }
         }
@@ -175,6 +188,7 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 blob.entries.Add(kv.Value);
             }
+            blob.viewed = new List<int>(viewedTypes);
             PlayerPrefs.SetString(StoreKey, JsonUtility.ToJson(blob));
             PlayerPrefs.Save();
         }
@@ -243,6 +257,29 @@ namespace DaggerfallWorkshop.Game
         {
             CreatureState s = GetState(type);
             return s == CreatureState.Encountered || s == CreatureState.Studied;
+        }
+
+        /// <summary>
+        /// True until the player opens this creature in the Bestiary UI.
+        /// Drives the list-row [New] badge; persists across sessions.
+        /// </summary>
+        public static bool IsNew(MobileTypes type)
+        {
+            EnsureLoaded();
+            if (!IsEncounteredOrStudied(type))
+                return false;
+            return !viewedTypes.Contains((int)type);
+        }
+
+        /// <summary>Mark a creature as viewed so [New] clears immediately and stays cleared.</summary>
+        public static void MarkViewed(MobileTypes type)
+        {
+            EnsureLoaded();
+            int id = (int)type;
+            if (viewedTypes.Contains(id))
+                return;
+            viewedTypes.Add(id);
+            Save();
         }
 
         /// <summary>
