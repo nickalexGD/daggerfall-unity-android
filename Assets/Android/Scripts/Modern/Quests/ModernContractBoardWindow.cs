@@ -78,8 +78,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DynamicQuestDirector.Instance.RefreshBoardContractsForTown(town, region, mapId);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 360f : 300f;
-            float height = unfolded ? 210f : 188f;
+            // Keep strictly inside 320×200 NativePanel — unfolded 360 overflowed and clipped the title.
+            float width = unfolded ? 312f : 300f;
+            float height = unfolded ? 186f : 182f;
 
             panel = new Panel
             {
@@ -93,8 +94,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(panel);
 
             string header = string.IsNullOrEmpty(town) ? "Contract Board" : ("Contract Board - " + town);
-            // Extra top padding so the title isn't clipped against the panel edge on Fold 8.
-            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 11), header, panel);
+            // Balanced top padding; panel now fits NativePanel so the title is never sliced.
+            TextLabel title = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(10, 8), header, panel);
             title.TextColor = new Color(0.98f, 0.9f, 0.55f);
             title.ShadowColor = Color.clear;
             title.TextScale = 0.78f;

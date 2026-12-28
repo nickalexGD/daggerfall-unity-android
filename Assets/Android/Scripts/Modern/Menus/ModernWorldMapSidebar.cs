@@ -631,10 +631,14 @@ namespace DaggerfallWorkshop.Game
                 bool focused = idx == focusIndex;
                 row.BackgroundColor = focused ? ModernMenuStyle.FocusFill : Color.clear;
 
+                float rowWidth = row.Size.x;
+                float maxPrimaryW = Mathf.Max(8f, rowWidth - 6f);
+                float maxSubW = Mathf.Max(8f, rowWidth - 6f);
+
                 if (tab == Tab.Dungeons)
                 {
                     DungeonTrackEntry d = dungeonEntries[idx];
-                    string name = DungeonTrackerStore.TruncateEllipsis(d.LocationName ?? string.Empty, 16);
+                    string name = TruncateToPixelWidth(d.LocationName ?? string.Empty, maxPrimaryW, 0.64f);
                     string tag = DungeonTrackerStore.GetStatusTag(d);
                     Color statusCol = DungeonTrackerStore.GetStatusColor(d);
                     if (label != null)
@@ -646,7 +650,7 @@ namespace DaggerfallWorkshop.Game
                     {
                         string ready = DungeonTrackerStore.GetReadinessSubtitle(d);
                         string line = string.Format("{0} - {1}", tag, ready);
-                        sub.Text = DungeonTrackerStore.TruncateEllipsis(line, 22);
+                        sub.Text = TruncateToPixelWidth(line, maxSubW, 0.52f);
                         sub.TextColor = focused
                             ? Color.Lerp(statusCol, ModernMenuStyle.FocusGold, 0.35f)
                             : statusCol;
@@ -660,12 +664,12 @@ namespace DaggerfallWorkshop.Game
 
                     if (tab == Tab.Quests)
                     {
-                        text = DungeonTrackerStore.TruncateEllipsis(
-                            string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle, 22);
+                        text = TruncateToPixelWidth(
+                            string.IsNullOrEmpty(e.QuestTitle) ? "Quest" : e.QuestTitle, maxPrimaryW, 0.64f);
                         string dest = e.LocationName ?? string.Empty;
                         if (!string.IsNullOrEmpty(e.RegionName))
                             dest = string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                        subtitle = DungeonTrackerStore.TruncateEllipsis(dest, 24);
+                        subtitle = TruncateToPixelWidth(dest, maxSubW, 0.52f);
                     }
                     else
                     {
@@ -683,7 +687,7 @@ namespace DaggerfallWorkshop.Game
                             && string.Equals(e.RegionName, currentRegion, System.StringComparison.OrdinalIgnoreCase);
                         if (!string.IsNullOrEmpty(e.RegionName) && !sameRegion)
                             text = string.Format("{0}, {1}", e.LocationName, e.RegionName);
-                        text = DungeonTrackerStore.TruncateEllipsis(text, 26);
+                        text = TruncateToPixelWidth(text, maxPrimaryW, 0.64f);
 
                         if (tab == Tab.Recent)
                             subtitle = FormatLocationTypeLabel(ResolveLocationType(e));
@@ -701,6 +705,48 @@ namespace DaggerfallWorkshop.Game
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Truncate by rendered pixel width (not character count) so long names like
+        /// "Privateer's Hold, Daggerfall" keep full text when the row still has room.
+        /// </summary>
+        static string TruncateToPixelWidth(string text, float maxWidth, float textScale)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text ?? string.Empty;
+            if (maxWidth < 4f)
+                return string.Empty;
+
+            DaggerfallFont font = DaggerfallUI.DefaultFont;
+            if (font == null)
+                return text;
+
+            Vector2 scale = new Vector2(textScale, textScale);
+            if (font.CalculateTextWidth(text, scale) <= maxWidth)
+                return text;
+
+            const string ellipsis = "..";
+            float ellipsisW = font.CalculateTextWidth(ellipsis, scale);
+            if (ellipsisW >= maxWidth)
+                return ellipsis;
+
+            float budget = maxWidth - ellipsisW;
+            int lo = 0;
+            int hi = text.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                float w = font.CalculateTextWidth(text.Substring(0, mid), scale);
+                if (w <= budget)
+                    lo = mid;
+                else
+                    hi = mid - 1;
+            }
+
+            if (lo <= 0)
+                return ellipsis;
+            return text.Substring(0, lo) + ellipsis;
         }
 
         static DFRegion.LocationTypes ResolveLocationType(ModernTravelDestEntry e)

@@ -170,6 +170,13 @@ namespace DaggerfallWorkshop.Game
 
         bool revealUndiscoveredBuildings = false;
 
+        /// <summary>
+        /// Optional category filter for exterior layout colors. Null means show all buildings normally.
+        /// When set, matching buildings keep full color; non-matching buildings are strongly dimmed.
+        /// AutoMap bitmap bytes are DFLocation.BuildingTypes + 1.
+        /// </summary>
+        Func<DFLocation.BuildingTypes, bool> buildingFilterPredicate = null;
+
         #endregion
 
         #region Properties
@@ -340,6 +347,9 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public void UpdateAutomapStateOnWindowPop()
         {
+            // Clear category filter so the next open starts with full-brightness buildings.
+            ClearBuildingFilter(refreshTexture: false);
+
             cameraTransformRotationSaved = gameObjectCameraExteriorAutomap.transform.rotation;
             //cameraOrthographicSizeSaved = cameraExteriorAutomap.orthographicSize;
 
@@ -348,6 +358,81 @@ namespace DaggerfallWorkshop.Game
             {
                 UnityEngine.Object.Destroy(gameObjectCameraExteriorAutomap);
             }
+        }
+
+        /// <summary>
+        /// Filter exterior automap building colors by category. Matching buildings stay bright;
+        /// non-matching buildings are dimmed to a dark muted gray. Pass null to clear.
+        /// </summary>
+        public void SetBuildingFilter(Func<DFLocation.BuildingTypes, bool> predicate)
+        {
+            buildingFilterPredicate = predicate;
+            RefreshLayoutTextureForCurrentViewMode();
+        }
+
+        /// <summary>
+        /// Restore all buildings to normal colors (clears any active category filter).
+        /// </summary>
+        public void ClearBuildingFilter(bool refreshTexture = true)
+        {
+            if (buildingFilterPredicate == null)
+                return;
+            buildingFilterPredicate = null;
+            if (refreshTexture)
+                RefreshLayoutTextureForCurrentViewMode();
+        }
+
+        void RefreshLayoutTextureForCurrentViewMode()
+        {
+            if (!location.Loaded || exteriorLayout == null)
+                return;
+
+            switch (currentExteriorAutomapViewMode)
+            {
+                case ExteriorAutomapViewMode.Extra:
+                    CreateExteriorLayoutTexture(true, true, false);
+                    break;
+                case ExteriorAutomapViewMode.All:
+                    CreateExteriorLayoutTexture(true, false, false);
+                    break;
+                default:
+                    CreateExteriorLayoutTexture(false, true, false);
+                    break;
+            }
+            AssignExteriorLayoutTextureToCustomCanvas();
+        }
+
+        static bool BuildingTypeFromAutomapByte(byte mapByte, out DFLocation.BuildingTypes buildingType)
+        {
+            // AutoMapData stores BuildingTypes + 1 (0 = empty / ground flat).
+            if (mapByte == 0)
+            {
+                buildingType = DFLocation.BuildingTypes.None;
+                return false;
+            }
+            buildingType = (DFLocation.BuildingTypes)(mapByte - 1);
+            return true;
+        }
+
+        bool PassesBuildingFilter(byte mapByte)
+        {
+            if (buildingFilterPredicate == null)
+                return true;
+            DFLocation.BuildingTypes buildingType;
+            if (!BuildingTypeFromAutomapByte(mapByte, out buildingType))
+                return true; // empty pixels stay untouched
+            return buildingFilterPredicate(buildingType);
+        }
+
+        static Color32 DimFilteredBuildingColor(Color32 color)
+        {
+            // Dark muted gray at ~20% brightness so selected types stand out immediately.
+            const float dim = 0.20f;
+            return new Color32(
+                (byte)(color.r * dim),
+                (byte)(color.g * dim),
+                (byte)(color.b * dim),
+                color.a);
         }
 
         public void SwitchToNextExteriorAutomapViewMode()
@@ -1594,6 +1679,14 @@ namespace DaggerfallWorkshop.Game
                                 colors[o].b = dfBitmap.Data[i];
                                 colors[o].a = 255;
                                 break;
+                        }
+
+                        // Category filter: keep matches bright, strongly dim everything else.
+                        if (buildingFilterPredicate != null
+                            && colors[o].a > 0
+                            && !PassesBuildingFilter(dfBitmap.Data[i]))
+                        {
+                            colors[o] = DimFilteredBuildingColor(colors[o]);
                         }
                     }
                 }

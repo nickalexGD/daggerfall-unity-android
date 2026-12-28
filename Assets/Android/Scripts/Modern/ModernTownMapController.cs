@@ -14,7 +14,7 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Companion overlay for DaggerfallExteriorAutomapWindow:
-    /// category filter tabs (LB/RB), compact side town directory, pin/clear waypoint (A/X),
+    /// category filter chips (touch + LB/RB), compact side town directory, pin/clear waypoint (A/X),
     /// directory nav (D-Pad / left stick), map pan/zoom (right stick + LT/RT).
     /// </summary>
     public static class ModernTownMapController
@@ -22,29 +22,36 @@ namespace DaggerfallWorkshop.Game
         public enum TownCategory
         {
             All = 0,
-            Shops,
             Taverns,
+            Shops,
             Guilds,
             Temples,
             Banks,
             Palaces,
+            Houses,
             Count
         }
 
         static readonly string[] CategoryLabels =
         {
-            "All", "Shops", "Taverns", "Guilds", "Temples", "Banks", "Palaces"
+            "All", "Taverns", "Shops", "Guilds", "Temples", "Banks", "Palaces", "Houses"
+        };
+
+        static readonly string[] ChipLabels =
+        {
+            "All", "Tavern", "Shop", "Guild", "Temple", "Bank", "Palace", "House"
         };
 
         static readonly Color[] CategoryColors =
         {
             new Color(0.95f, 0.9f, 0.75f),
-            new Color(0.95f, 0.82f, 0.45f),
             new Color(0.55f, 0.85f, 0.45f),
+            new Color(0.95f, 0.82f, 0.45f),
             new Color(0.75f, 0.55f, 1f),
             new Color(0.55f, 0.75f, 1f),
             new Color(1f, 0.85f, 0.35f),
             new Color(1f, 0.7f, 0.55f),
+            new Color(0.85f, 0.78f, 0.65f),
         };
 
         // Compact left panel — max ~26% of the 320-wide NativePanel so the map stays visible on Fold 8.
@@ -59,6 +66,15 @@ namespace DaggerfallWorkshop.Game
         const float RowPad = 2.5f;
         const float CubeSize = 5f;
         const int MaxVisibleRows = 8;
+
+        static readonly Color DirectoryBg = new Color(0.04f, 0.05f, 0.08f, 0.92f);
+        static readonly Color DirectoryOutline = new Color(0.95f, 0.78f, 0.35f, 1f);
+        static readonly Color ChipActiveBg = new Color(0.55f, 0.42f, 0.12f, 0.95f);
+        static readonly Color ChipActiveBorder = new Color(0.98f, 0.82f, 0.35f, 1f);
+        static readonly Color ChipInactiveBg = new Color(0.06f, 0.07f, 0.10f, 0.90f);
+        static readonly Color ChipInactiveBorder = new Color(0.35f, 0.38f, 0.42f, 0.75f);
+        static readonly Color ChipActiveText = new Color(1f, 0.95f, 0.78f, 1f);
+        static readonly Color ChipInactiveText = new Color(0.72f, 0.74f, 0.76f, 0.92f);
 
         struct DirEntry
         {
@@ -82,10 +98,18 @@ namespace DaggerfallWorkshop.Game
             public TextLabel Label;
         }
 
+        struct FilterChip
+        {
+            public Button Button;
+            public Panel Swatch;
+            public TownCategory Category;
+        }
+
         static DaggerfallExteriorAutomapWindow boundWindow;
         static Panel overlayRoot;
         static Panel directoryPanel;
         static Panel listViewport;
+        static Panel filterBar;
         static TextLabel tabLabel;
         static TextLabel hintLabel;
         static TextLabel statusLabel;
@@ -93,6 +117,7 @@ namespace DaggerfallWorkshop.Game
         static Panel legendPanel;
         static readonly List<RowWidgets> rowWidgets = new List<RowWidgets>(16);
         static readonly List<LegendRow> legendRows = new List<LegendRow>(4);
+        static readonly List<FilterChip> filterChips = new List<FilterChip>(8);
         static TownCategory category = TownCategory.All;
         static readonly List<DirEntry> entries = new List<DirEntry>(64);
         static int selectedIndex;
@@ -114,7 +139,7 @@ namespace DaggerfallWorkshop.Game
                 Bind(window);
             }
 
-            // Sticky Touch/Gamepad: only show the directory overlay while actively in controller mode.
+            // Sticky Touch/Gamepad: directory is controller-mode; filter chips stay visible always.
             bool controllerUi = AndroidXboxGamepadAdapter.IsGamepadMode
                 && (GamepadMapInput.IsActive || AndroidXboxGamepadAdapter.HasRecentGamepadActivity)
                 && !AndroidXboxGamepadAdapter.IsTouchMode
@@ -124,6 +149,9 @@ namespace DaggerfallWorkshop.Game
                 directoryPanel.Enabled = controllerUi;
             if (statusLabel != null)
                 statusLabel.Enabled = controllerUi;
+            if (filterBar != null)
+                filterBar.Enabled = true;
+
             if (!controllerUi)
             {
                 if (highlightMarker != null)
@@ -150,6 +178,9 @@ namespace DaggerfallWorkshop.Game
 
         public static void OnWindowClose()
         {
+            ExteriorAutomap automap = ExteriorAutomap.instance;
+            if (automap != null)
+                automap.ClearBuildingFilter(refreshTexture: false);
             Teardown();
         }
 
@@ -160,22 +191,26 @@ namespace DaggerfallWorkshop.Game
             selectedIndex = -1;
             scrollOffset = 0;
 
+            // Parent to ModernTopOverlay (ParentPanel, after map render) so buildings never cover UI.
+            Panel host = window.ModernTopOverlay != null ? window.ModernTopOverlay : window.NativePanel;
             overlayRoot = new Panel
             {
                 Position = Vector2.zero,
                 Size = new Vector2(320, 200),
                 BackgroundColor = Color.clear
             };
-            window.NativePanel.Components.Add(overlayRoot);
+            host.Components.Add(overlayRoot);
+
+            BuildFilterChips();
 
             directoryPanel = new Panel
             {
                 Position = new Vector2(PanelX, PanelY),
                 Size = new Vector2(PanelW, PanelH),
-                BackgroundColor = new Color(0.02f, 0.04f, 0.08f, 0.82f)
+                BackgroundColor = DirectoryBg
             };
             directoryPanel.Outline.Enabled = true;
-            directoryPanel.Outline.Color = new Color(0.85f, 0.7f, 0.3f, 0.75f);
+            directoryPanel.Outline.Color = DirectoryOutline;
             overlayRoot.Components.Add(directoryPanel);
 
             tabLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 2), "All", directoryPanel);
@@ -231,6 +266,157 @@ namespace DaggerfallWorkshop.Game
             statusLabel.TextScale = 0.5f;
 
             RebuildDirectory();
+            RefreshFilterChips();
+            ApplyMapBuildingFilter(category);
+        }
+
+        static void BuildFilterChips()
+        {
+            filterChips.Clear();
+            // Top strip to the right of Focus on Me (x≈3..75) + "R3 Focus" (x≈78..110).
+            const float barX = 118f;
+            const float barY = 2f;
+            const float barH = 14f;
+            const float barW = 200f;
+            filterBar = new Panel
+            {
+                Position = new Vector2(barX, barY),
+                Size = new Vector2(barW, barH),
+                BackgroundColor = Color.clear
+            };
+            overlayRoot.Components.Add(filterBar);
+
+            int count = (int)TownCategory.Count;
+            float gap = 1.5f;
+            float chipW = (barW - gap * (count - 1)) / count;
+            float chipH = barH;
+
+            for (int i = 0; i < count; i++)
+            {
+                TownCategory cat = (TownCategory)i;
+                float x = i * (chipW + gap);
+                Button btn = DaggerfallUI.AddButton(new Rect(x, 0f, chipW, chipH), filterBar);
+                btn.BackgroundColor = ChipInactiveBg;
+                btn.Outline.Enabled = true;
+                btn.Outline.Color = ChipInactiveBorder;
+                btn.Label.Text = ChipLabels[i];
+                btn.Label.TextColor = ChipInactiveText;
+                btn.Label.ShadowColor = Color.clear;
+                btn.Label.TextScale = 0.48f;
+                btn.Label.HorizontalAlignment = HorizontalAlignment.Center;
+                btn.Label.VerticalAlignment = VerticalAlignment.Middle;
+
+                Panel swatch = new Panel
+                {
+                    Position = new Vector2(1.5f, (chipH - 3.5f) * 0.5f),
+                    Size = new Vector2(3.5f, 3.5f),
+                    BackgroundColor = SwatchColorForCategory(cat),
+                    Enabled = cat != TownCategory.All
+                };
+                btn.Components.Add(swatch);
+
+                TownCategory captured = cat;
+                btn.OnMouseClick += (s, p) =>
+                {
+                    SetCategory(captured);
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                };
+
+                filterChips.Add(new FilterChip { Button = btn, Swatch = swatch, Category = cat });
+            }
+        }
+
+        static Color SwatchColorForCategory(TownCategory cat)
+        {
+            switch (cat)
+            {
+                case TownCategory.Taverns:
+                    return DaggerfallUnity.Settings.AutomapTavernColor;
+                case TownCategory.Shops:
+                case TownCategory.Banks:
+                    return DaggerfallUnity.Settings.AutomapShopColor;
+                case TownCategory.Guilds:
+                case TownCategory.Temples:
+                    return DaggerfallUnity.Settings.AutomapTempleColor;
+                case TownCategory.Palaces:
+                case TownCategory.Houses:
+                    return DaggerfallUnity.Settings.AutomapHouseColor;
+                default:
+                    return CategoryColors[0];
+            }
+        }
+
+        static void RefreshFilterChips()
+        {
+            for (int i = 0; i < filterChips.Count; i++)
+            {
+                FilterChip chip = filterChips[i];
+                bool active = chip.Category == category;
+                if (chip.Button == null)
+                    continue;
+                chip.Button.BackgroundColor = active ? ChipActiveBg : ChipInactiveBg;
+                chip.Button.Outline.Color = active ? ChipActiveBorder : ChipInactiveBorder;
+                chip.Button.Label.TextColor = active ? ChipActiveText : ChipInactiveText;
+                if (chip.Swatch != null)
+                {
+                    // Active chip uses gold highlight; inactive keeps the type color swatch.
+                    chip.Swatch.Enabled = !active && chip.Category != TownCategory.All;
+                    if (chip.Swatch.Enabled)
+                        chip.Swatch.BackgroundColor = SwatchColorForCategory(chip.Category);
+                }
+            }
+        }
+
+        static void SetCategory(TownCategory cat)
+        {
+            if (cat < TownCategory.All || cat >= TownCategory.Count)
+                cat = TownCategory.All;
+            if (category == cat)
+            {
+                RefreshFilterChips();
+                return;
+            }
+            category = cat;
+            RebuildDirectory();
+            RefreshFilterChips();
+            ApplyMapBuildingFilter(category);
+        }
+
+        static void ApplyMapBuildingFilter(TownCategory cat)
+        {
+            ExteriorAutomap automap = ExteriorAutomap.instance;
+            if (automap == null)
+                return;
+
+            if (cat == TownCategory.All)
+            {
+                automap.ClearBuildingFilter();
+                return;
+            }
+
+            TownCategory captured = cat;
+            automap.SetBuildingFilter(type => BuildingMatchesCategory(type, captured));
+        }
+
+        static bool BuildingMatchesCategory(DFLocation.BuildingTypes type, TownCategory cat)
+        {
+            if (cat == TownCategory.Houses)
+            {
+                if (RMBLayout.IsResidence(type))
+                    return true;
+                if (type == DFLocation.BuildingTypes.HouseForSale)
+                    return true;
+                if (type >= DFLocation.BuildingTypes.House1 && type <= DFLocation.BuildingTypes.House6)
+                    return true;
+                return false;
+            }
+
+            foreach (DFLocation.BuildingTypes t in TypesForCategory(cat))
+            {
+                if (t == type)
+                    return true;
+            }
+            return false;
         }
 
         static void EnsureRowMetrics()
@@ -341,7 +527,7 @@ namespace DaggerfallWorkshop.Game
 
         static void Teardown()
         {
-            if (overlayRoot != null && boundWindow != null && overlayRoot.Parent != null)
+            if (overlayRoot != null && overlayRoot.Parent != null)
             {
                 Panel parent = overlayRoot.Parent as Panel;
                 if (parent != null)
@@ -350,6 +536,7 @@ namespace DaggerfallWorkshop.Game
             overlayRoot = null;
             directoryPanel = null;
             listViewport = null;
+            filterBar = null;
             tabLabel = null;
             hintLabel = null;
             statusLabel = null;
@@ -358,23 +545,25 @@ namespace DaggerfallWorkshop.Game
             boundWindow = null;
             rowWidgets.Clear();
             legendRows.Clear();
+            filterChips.Clear();
             entries.Clear();
             selectedIndex = -1;
             scrollOffset = 0;
+            category = TownCategory.All;
         }
 
         static void HandleCategoryTabs()
         {
             if (GamepadMapInput.FilterPrevPressed)
             {
-                category = (TownCategory)(((int)category - 1 + (int)TownCategory.Count) % (int)TownCategory.Count);
-                RebuildDirectory();
+                TownCategory next = (TownCategory)(((int)category - 1 + (int)TownCategory.Count) % (int)TownCategory.Count);
+                SetCategory(next);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
             else if (GamepadMapInput.FilterNextPressed)
             {
-                category = (TownCategory)(((int)category + 1) % (int)TownCategory.Count);
-                RebuildDirectory();
+                TownCategory next = (TownCategory)(((int)category + 1) % (int)TownCategory.Count);
+                SetCategory(next);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
         }
@@ -636,6 +825,12 @@ namespace DaggerfallWorkshop.Game
                     return DaggerfallUnity.Settings.AutomapTempleColor;
                 case DFLocation.BuildingTypes.Palace:
                 case DFLocation.BuildingTypes.HouseForSale:
+                case DFLocation.BuildingTypes.House1:
+                case DFLocation.BuildingTypes.House2:
+                case DFLocation.BuildingTypes.House3:
+                case DFLocation.BuildingTypes.House4:
+                case DFLocation.BuildingTypes.House5:
+                case DFLocation.BuildingTypes.House6:
                     return DaggerfallUnity.Settings.AutomapHouseColor;
                 default:
                     // Shops / banks / libraries share the shop paint.
@@ -673,6 +868,15 @@ namespace DaggerfallWorkshop.Game
                     break;
                 case TownCategory.Palaces:
                     yield return DFLocation.BuildingTypes.Palace;
+                    break;
+                case TownCategory.Houses:
+                    yield return DFLocation.BuildingTypes.HouseForSale;
+                    yield return DFLocation.BuildingTypes.House1;
+                    yield return DFLocation.BuildingTypes.House2;
+                    yield return DFLocation.BuildingTypes.House3;
+                    yield return DFLocation.BuildingTypes.House4;
+                    yield return DFLocation.BuildingTypes.House5;
+                    yield return DFLocation.BuildingTypes.House6;
                     break;
                 default:
                     yield return DFLocation.BuildingTypes.Tavern;
@@ -713,6 +917,14 @@ namespace DaggerfallWorkshop.Game
                 case DFLocation.BuildingTypes.GemStore: return "Gem Store";
                 case DFLocation.BuildingTypes.FurnitureStore: return "Furniture";
                 case DFLocation.BuildingTypes.Palace: return "Palace";
+                case DFLocation.BuildingTypes.HouseForSale: return "House For Sale";
+                case DFLocation.BuildingTypes.House1:
+                case DFLocation.BuildingTypes.House2:
+                case DFLocation.BuildingTypes.House3:
+                case DFLocation.BuildingTypes.House4:
+                case DFLocation.BuildingTypes.House5:
+                case DFLocation.BuildingTypes.House6:
+                    return "Residence";
                 default: return type.ToString();
             }
         }
