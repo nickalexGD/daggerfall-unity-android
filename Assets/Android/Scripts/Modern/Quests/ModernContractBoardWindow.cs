@@ -293,43 +293,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            string from = string.IsNullOrEmpty(c.OriginTown) ? "Unknown" : c.OriginTown;
-            string reg = string.IsNullOrEmpty(c.OriginRegion) ? "" : (", " + c.OriginRegion);
-
             if (detailTitleLabel != null)
                 detailTitleLabel.Text = SanitizeForPixelFont(SanitizeContractText(c.Title)) ?? string.Empty;
 
-            var meta = new StringBuilder();
-            meta.AppendFormat("Reward: {0} gold  |  Due: {1}", c.GoldReward, FormatDue(c));
-            meta.Append("  |  From: ").Append(from).Append(reg);
+            // Structured metadata on its own line — never mashed into the body.
+            string meta = DynamicQuestDirector.FormatContractMetaLine(c);
             if (!string.IsNullOrEmpty(c.ArmorRewardId))
-                meta.Append("  |  Bonus: unique armor on turn-in");
+                meta = string.IsNullOrEmpty(meta)
+                    ? "Bonus: unique armor on turn-in"
+                    : (meta + "  |  Bonus: unique armor on turn-in");
             if (detailMetaLabel != null)
-                detailMetaLabel.Text = SanitizeForPixelFont(meta.ToString());
+                detailMetaLabel.Text = SanitizeForPixelFont(meta);
 
-            // Description only — objective is a separate section below.
+            // Story description only — no ObjectiveHint / Reward / From / Due / return notes.
             string body = string.Empty;
             if (!string.IsNullOrEmpty(c.Body))
                 body = SanitizeForPixelFont(SanitizeContractText(c.Body)).Replace('\n', ' ').Replace('\r', ' ').Trim();
-            if (c.Accepted && DynamicQuestDirector.IsContractObjectiveMet(c)
-                && !DynamicQuestDirector.IsPlayerAtContractOrigin(c))
-            {
-                string returnNote = "Return to " + from + " to turn in";
-                body = string.IsNullOrEmpty(body) ? returnNote : (body + "  " + returnNote);
-            }
             if (detailBodyLabel != null)
                 detailBodyLabel.Text = body;
 
+            // Concrete objective + live kill progress on its own label (no duplicated hint in body).
             if (detailObjectiveLabel != null)
             {
-                if (!string.IsNullOrEmpty(c.ObjectiveHint))
-                {
-                    string objective = SanitizeForPixelFont(SanitizeContractText(c.ObjectiveHint))
-                        .Replace('\n', ' ').Replace('\r', ' ').Trim();
-                    detailObjectiveLabel.Text = "Objective: " + objective;
-                }
-                else
-                    detailObjectiveLabel.Text = string.Empty;
+                string objective = DynamicQuestDirector.FormatContractObjectiveLine(c);
+                detailObjectiveLabel.Text = SanitizeForPixelFont(SanitizeContractText(objective))
+                    .Replace('\n', ' ').Replace('\r', ' ').Trim();
             }
 
             LayoutDetailLabels();
@@ -468,31 +456,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return sb.ToString().Trim();
         }
 
-        static string FormatDue(ModernContractState c)
-        {
-            if (c == null)
-                return "7 days";
-            double now = 0;
-            try
-            {
-                if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null)
-                    now = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToSeconds();
-            }
-            catch { /* clock unavailable */ }
-
-            if (c.DeadlineGameSeconds > 0 && now > 0)
-            {
-                double remain = c.DeadlineGameSeconds - now;
-                double days = remain / 86400.0;
-                if (days < 0)
-                    days = 0;
-                if (!c.Accepted)
-                    return "7 days (if accepted)";
-                return string.Format("{0:0.#} days left", days);
-            }
-            return "7 days";
-        }
-
         void DoAccept()
         {
             if (selected < 0 || selected >= contracts.Count || ModernQuestStateStore.Instance == null)
@@ -522,7 +485,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             ModernContractState c = contracts[selected];
             if (QuestPinStore.Instance != null)
-                QuestPinStore.Instance.PinModernObjective(c.Title, c.ObjectiveHint);
+            {
+                QuestPinStore.Instance.PinModernObjective(
+                    c.Title,
+                    DynamicQuestDirector.FormatContractLivePin(c));
+            }
             ShowStatus("Tracking: " + c.Title);
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }

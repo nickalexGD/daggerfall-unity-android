@@ -52,9 +52,11 @@ namespace DaggerfallWorkshop.Game
             if (!modernPinActive || ModernQuestStateStore.Instance == null)
                 return;
 
-            // Keep body text live as objectives progress
+            // Keep body text live as objectives progress (arcs and contracts).
             if (!string.IsNullOrEmpty(modernArcId))
                 RefreshLiveObjectiveText();
+            else
+                RefreshLiveContractText();
 
             if (Time.unscaledTime < nextBuildingScan)
                 return;
@@ -252,6 +254,72 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Refresh a tracked Contract Board pin with live kill progress / turn-in text.
+        /// Matches by title against active contracts (accepted preferred; posted still trackable).
+        /// </summary>
+        void RefreshLiveContractText()
+        {
+            if (!modernPinActive || !string.IsNullOrEmpty(modernArcId))
+                return;
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(modernPinTitle))
+                return;
+
+            ModernContractState match = FindActiveContractByTitle(modernPinTitle);
+            if (match == null)
+            {
+                // Contract turned in or abandoned — drop the pin.
+                ClearModernPin();
+                return;
+            }
+
+            modernPinTitle = match.Title ?? modernPinTitle;
+            modernPinBody = DynamicQuestDirector.FormatContractLivePin(match);
+            pinnedTitle = modernPinTitle;
+            pinnedBody = modernPinBody;
+
+            // Point Travel Map / compass destination at the assigned dungeon when known.
+            if (!string.IsNullOrEmpty(match.TargetLocationName))
+            {
+                destLocationName = match.TargetLocationName;
+                destRegionName = match.OriginRegion ?? string.Empty;
+            }
+        }
+
+        static ModernContractState FindActiveContractByTitle(string title)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(title))
+                return null;
+
+            // Prefer accepted contracts (live kill progress).
+            var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+            if (accepted != null)
+            {
+                for (int i = 0; i < accepted.Count; i++)
+                {
+                    ModernContractState c = accepted[i];
+                    if (c != null && !c.Completed
+                        && string.Equals(c.Title, title, System.StringComparison.Ordinal))
+                        return c;
+                }
+            }
+
+            // Allow tracking a posted (not-yet-accepted) board notice.
+            var active = ModernQuestStateStore.Instance.GetActiveContracts();
+            if (active != null)
+            {
+                for (int i = 0; i < active.Count; i++)
+                {
+                    ModernContractState c = active[i];
+                    if (c != null && !c.Completed
+                        && string.Equals(c.Title, title, System.StringComparison.Ordinal))
+                        return c;
+                }
+            }
+
+            return null;
+        }
+
         void ScanNearestRequiredBuilding()
         {
             hasModernBuildingTarget = false;
@@ -354,6 +422,18 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null)
                 return;
 
+            // Preserve an explicit pin and refresh its live text (never clobber a tracked contract
+            // just because an arc is also active, or wipe progress after a kill).
+            if (modernPinActive)
+            {
+                if (!string.IsNullOrEmpty(modernArcId))
+                    RefreshLiveObjectiveText();
+                else
+                    RefreshLiveContractText();
+                return;
+            }
+
+            // Nothing pinned yet — auto-pin the first active Living Iliac Bay arc.
             for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
             {
                 var arc = ModernQuestCatalog.Arcs[i];
@@ -367,8 +447,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Contracts pin only when the player explicitly tracks them (Track on board).
-            ClearModernPin();
+            // Contracts pin only when the player explicitly tracks them (Track on board / journal).
         }
 
         public bool TryGetPinnedText(out string title, out string body)
