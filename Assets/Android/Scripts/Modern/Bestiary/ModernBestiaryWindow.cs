@@ -13,20 +13,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     /// <summary>
     /// Witcher-style Bestiary browser — charcoal/gold, Z Fold 8 friendly, zero overlap.
     /// Portrait sprites, immunity-focused list, and touch/gamepad search.
+    /// Right-pane info uses arm's-length fonts with a clipped scroll viewport.
     /// </summary>
     public class ModernBestiaryWindow : DaggerfallPopupWindow
     {
         enum FilterTab { All = 0, Unstudied = 1, Studied = 2 }
 
+        enum DetailScrollKind
+        {
+            Section,
+            Body,
+            Line,
+            PillImmune,
+            PillResist,
+            PillWeak,
+            Notes,
+        }
+
+        struct DetailScrollItem
+        {
+            public DetailScrollKind Kind;
+            public string Text;
+            public Color Color;
+            public float Scale;
+            public float Height;
+        }
+
         const int TabCount = 3;
         const float RowHeight = 16f;
         const float RowGap = 3f;
         const int MaxVisibleRows = 4;
-        const float PortraitFrameSize = 72f;
+        const float PortraitFrameSize = 64f;
         const float PortraitPad = 1f;
-        const float IntelBlockH = 28f;
         const float CardBottomPad = 3f;
         const float PromptH = 11f;
+        const float DetailPadX = 6f;
+        const float DetailSectionGap = 5f;
+
+        // Arm's-length right-pane scales (match ModernChronicleWindow readability).
+        const float DetailTitleScale = 1.15f;
+        const float DetailStatusScale = 0.92f;
+        const float DetailFieldNotesScale = 0.88f;
+        const float DetailSectionScale = 1.04f;
+        const float DetailBodyScale = 0.98f;
+        const float DetailLineScale = 0.95f;
 
         static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.95f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
@@ -42,6 +72,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color ImmunePillColor = new Color(0.95f, 0.55f, 0.35f, 1f);
         static readonly Color ResistPillColor = new Color(0.55f, 0.75f, 0.95f, 1f);
         static readonly Color WeakPillColor = new Color(0.55f, 0.88f, 0.55f, 1f);
+        static readonly Color ScrollTrackColor = new Color(0.12f, 0.13f, 0.16f, 0.9f);
+        static readonly Color ScrollThumbColor = new Color(Gold.r, Gold.g, Gold.b, 0.85f);
 
         Panel card;
         Panel headerPanel;
@@ -68,17 +100,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailNameLabel;
         TextLabel detailBadgeLabel;
         TextLabel detailTallyLabel;
-        TextLabel detailBodyLabel;
-        TextLabel detailTierLabel;
-        TextLabel detailImmuneLine;
-        TextLabel detailResistLine;
-        TextLabel detailWeakLine;
-        TextLabel detailResistsLabel;
-        TextLabel detailNotesLabel;
-        TextLabel combatIntelHeader;
-        TextLabel combatIntelLine1;
-        TextLabel combatIntelLine2;
-        TextLabel combatIntelLine3;
+
+        // Clipped scroll viewport for the right-pane body (Chronicle-style).
+        Panel detailViewport;
+        Panel detailScrollTrack;
+        Panel detailScrollThumb;
+        Button detailScrollUpBtn;
+        Button detailScrollDownBtn;
+        TextLabel detailScrollHintLabel;
+        readonly List<TextLabel> detailScrollLabels = new List<TextLabel>();
+        readonly List<DetailScrollItem> detailScrollItems = new List<DetailScrollItem>();
+
+        float detailScrollY;
+        float detailContentHeight;
+        float detailViewportTop;
+        float detailViewportBottom;
+        bool detailCanScroll;
+        Vector2 detailDragLast;
+        bool detailDragging;
+        MobileTypes lastDetailType = MobileTypes.None;
 
         readonly List<MobileTypes> visible = new List<MobileTypes>();
 
@@ -215,7 +255,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
             card.Components.Add(detailPanel);
 
-            BuildDetailHeader(rightW, contentH);
+            BuildDetailPane(rightW, contentH);
 
             promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.MutedText, 0.5f);
             promptLabel.Size = new Vector2(width - 16, PromptH);
@@ -289,26 +329,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             clearSearchBtn.Enabled = false;
         }
 
-        void BuildDetailHeader(float rightW, float contentH)
+        void BuildDetailPane(float rightW, float contentH)
         {
             float nameWidth = rightW - PortraitFrameSize - 14f;
 
-            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.78f);
-            detailNameLabel.Size = new Vector2(nameWidth, 11);
+            // Pinned header: title / status / field notes + portrait (never scrolls).
+            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 3), string.Empty, ModernMenuStyle.GoldSoft, DetailTitleScale);
+            detailNameLabel.Size = new Vector2(nameWidth, 14);
 
-            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 14), string.Empty, AmberText, 0.54f);
-            immunityPillLabel.Size = new Vector2(nameWidth, 9);
+            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 17), string.Empty, AmberText, DetailStatusScale);
+            immunityPillLabel.Size = new Vector2(nameWidth, 10);
 
-            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 23), string.Empty, AmberText, 0.52f);
-            detailBadgeLabel.Size = new Vector2(nameWidth, 8);
+            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 28), string.Empty, AmberText, DetailStatusScale);
+            detailBadgeLabel.Size = new Vector2(nameWidth, 10);
 
-            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 31), string.Empty, ModernMenuStyle.MutedText, 0.5f);
-            detailTallyLabel.Size = new Vector2(nameWidth, 8);
+            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 39), string.Empty, ModernMenuStyle.MutedText, DetailFieldNotesScale);
+            detailTallyLabel.Size = new Vector2(nameWidth, 10);
             detailTallyLabel.WrapText = true;
             detailTallyLabel.WrapWords = true;
             detailTallyLabel.MaxWidth = (int)nameWidth;
 
-            // Portrait fills its gold frame: larger recess, 1px pad, ScaleToFit (never stretched).
             portraitFrame = new Panel
             {
                 Position = new Vector2(rightW - PortraitFrameSize - 4f, 3f),
@@ -328,61 +368,70 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             portraitFrame.Components.Add(portraitImage);
 
-            // Weapon sits left of the portrait so the block below can stay short.
-            detailTierLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, 40), string.Empty, ModernMenuStyle.GoldSoft, 0.54f);
-            detailTierLabel.Size = new Vector2(nameWidth, 9);
+            // Scroll viewport sits below the pinned header / portrait.
+            float headerBottom = Mathf.Max(PortraitFrameSize + 6f, 52f);
+            float chromeH = 12f;
+            detailViewportTop = headerBottom;
+            detailViewportBottom = contentH - chromeH - 2f;
+            float viewportH = Mathf.Max(16f, detailViewportBottom - detailViewportTop);
 
-            // Reserve Combat Intel at the bottom of the card; never push it past contentH.
-            float intelTop = contentH - IntelBlockH - 2f;
-            if (intelTop < 0f)
-                intelTop = 0f;
+            detailViewport = new Panel
+            {
+                Position = new Vector2(DetailPadX, detailViewportTop),
+                Size = new Vector2(rightW - DetailPadX * 2f - 8f, viewportH),
+                BackgroundColor = Color.clear,
+            };
+            detailPanel.Components.Add(detailViewport);
 
-            float bodyTop = PortraitFrameSize + 5f;
-            float midBudget = Mathf.Max(0f, intelTop - bodyTop - 2f);
-            float pillH = 8f;
-            float notesY = bodyTop + pillH * 3f;
-            float notesH = Mathf.Max(0f, intelTop - notesY - 2f);
+            // Slim gold scrollbar track + thumb along the right edge of the viewport.
+            detailScrollTrack = new Panel
+            {
+                Position = new Vector2(rightW - 8f, detailViewportTop),
+                Size = new Vector2(3f, viewportH),
+                BackgroundColor = ScrollTrackColor,
+            };
+            detailPanel.Components.Add(detailScrollTrack);
 
-            detailImmuneLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ImmunePillColor, 0.52f);
-            detailImmuneLine.Size = new Vector2(rightW - 12, pillH);
+            detailScrollThumb = new Panel
+            {
+                Position = new Vector2(rightW - 8f, detailViewportTop),
+                Size = new Vector2(3f, 12f),
+                BackgroundColor = ScrollThumbColor,
+            };
+            detailPanel.Components.Add(detailScrollThumb);
 
-            detailResistLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop + pillH), string.Empty, ResistPillColor, 0.52f);
-            detailResistLine.Size = new Vector2(rightW - 12, pillH);
+            detailScrollUpBtn = ModernMenuStyle.MakeButton(
+                detailPanel,
+                new Rect(rightW - 22f, contentH - 11f, 10f, 9f),
+                "^",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            detailScrollUpBtn.Label.TextScale = 0.5f;
+            detailScrollUpBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollDetail(-18f);
+            };
 
-            detailWeakLine = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop + pillH * 2f), string.Empty, WeakPillColor, 0.52f);
-            detailWeakLine.Size = new Vector2(rightW - 12, pillH);
+            detailScrollDownBtn = ModernMenuStyle.MakeButton(
+                detailPanel,
+                new Rect(rightW - 11f, contentH - 11f, 10f, 9f),
+                "v",
+                new Color(0.12f, 0.14f, 0.18f, 0.95f));
+            detailScrollDownBtn.Label.TextScale = 0.5f;
+            detailScrollDownBtn.OnMouseClick += (s, p) =>
+            {
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                ScrollDetail(18f);
+            };
 
-            // Legacy combined chip line kept disabled - replaced by colored Imm/Resist/Weak pills.
-            detailResistsLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.52f);
-            detailResistsLabel.Size = new Vector2(rightW - 12, 10);
-            detailResistsLabel.Enabled = false;
-
-            detailNotesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, notesY), string.Empty, ModernMenuStyle.BodyText, 0.5f);
-            detailNotesLabel.Size = new Vector2(rightW - 12, Mathf.Max(1f, notesH));
-            detailNotesLabel.WrapText = notesH >= 8f;
-            detailNotesLabel.WrapWords = notesH >= 8f;
-            detailNotesLabel.MaxWidth = (int)(rightW - 12);
-            detailNotesLabel.Enabled = notesH >= 8f;
-
-            detailBodyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(6, bodyTop), string.Empty, ModernMenuStyle.BodyText, 0.54f);
-            detailBodyLabel.Size = new Vector2(rightW - 12, Mathf.Max(8f, midBudget));
-            detailBodyLabel.WrapText = true;
-            detailBodyLabel.WrapWords = true;
-            detailBodyLabel.MaxWidth = (int)(rightW - 12);
-
-            combatIntelHeader = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop), "Combat Intel", ModernMenuStyle.GoldSoft, 0.58f);
-            combatIntelHeader.Size = new Vector2(rightW - 12, 7);
-
-            combatIntelLine1 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 7), string.Empty, ModernMenuStyle.BodyText, 0.5f);
-            combatIntelLine1.Size = new Vector2(rightW - 12, 7);
-
-            combatIntelLine2 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 14), string.Empty, ModernMenuStyle.BodyText, 0.5f);
-            combatIntelLine2.Size = new Vector2(rightW - 12, 7);
-
-            combatIntelLine3 = ModernMenuStyle.Label(detailPanel, new Vector2(6, intelTop + 21), string.Empty, ModernMenuStyle.MutedText, 0.46f);
-            combatIntelLine3.Size = new Vector2(rightW - 12, 7);
-            combatIntelLine3.WrapText = false;
-            combatIntelLine3.MaxWidth = (int)(rightW - 12);
+            detailScrollHintLabel = ModernMenuStyle.Label(
+                detailPanel,
+                new Vector2(DetailPadX, contentH - 11f),
+                string.Empty,
+                ModernMenuStyle.MutedText,
+                0.5f);
+            detailScrollHintLabel.Size = new Vector2(rightW - 28f, 9f);
+            detailScrollHintLabel.Enabled = false;
         }
 
         public override void OnPush()
@@ -390,6 +439,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.OnPush();
             BestiaryStore.EnsureLoaded();
             searchFocused = false;
+            ResetDetailScroll();
             if (built)
                 Rebuild();
         }
@@ -423,6 +473,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (searchBox != null && searchBox.HasFocus())
                 searchFocused = true;
 
+            UpdateDetailScrolling();
             RefreshPrompt();
 
             bool touch = AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity;
@@ -618,8 +669,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
+                string scrollBit = detailCanScroll ? "  R-Stick Detail" : string.Empty;
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "LB/RB Filter  D-Pad Browse  Up/Y Search  B Close",
+                    "LB/RB Filter  D-Pad Browse  Up/Y Search" + scrollBit + "  B Close",
                     "Tap chips / search / row   Scroll   Close");
             }
         }
@@ -650,6 +702,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             listOffset = Mathf.Clamp(listOffset, 0, Mathf.Max(0, visible.Count - MaxVisibleRows));
         }
 
+        static string BuildRowBadge(MobileTypes type)
+        {
+            BestiaryStore.CombatIntelTier rowTier = BestiaryStore.GetCombatIntelTier(type);
+            if (rowTier >= BestiaryStore.CombatIntelTier.Tier4)
+                return "Master";
+            if (rowTier >= BestiaryStore.CombatIntelTier.Tier3)
+                return "Field";
+            if (BestiaryStore.HasBookKnowledge(type))
+                return "Book";
+            if (BestiaryStore.IsNew(type))
+                return "New";
+            return string.Empty;
+        }
+
         void RebuildListRows()
         {
             for (int i = 0; i < rowButtons.Count; i++)
@@ -666,16 +732,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BestiaryStore.CreatureState state = BestiaryStore.GetState(type);
                 BestiaryStore.CombatIntelTier rowTier = BestiaryStore.GetCombatIntelTier(type);
                 string name = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), 11);
-                string badge;
-                if (rowTier >= BestiaryStore.CombatIntelTier.Tier4)
-                    badge = "Master";
-                else if (rowTier >= BestiaryStore.CombatIntelTier.Tier3)
-                    badge = "Field";
-                else if (BestiaryStore.HasBookKnowledge(type))
-                    badge = "Book";
-                else
-                    badge = "New";
-                string label = name + " [" + badge + "]";
+                string badge = BuildRowBadge(type);
+                string label = string.IsNullOrEmpty(badge) ? name : (name + " [" + badge + "]");
 
                 Button btn = ModernMenuStyle.MakeButton(
                     listHost,
@@ -751,45 +809,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (visible.Count == 0)
             {
+                lastDetailType = MobileTypes.None;
                 detailNameLabel.Text = "No matching foes";
+                detailNameLabel.TextScale = DetailTitleScale;
                 if (immunityPillLabel != null)
                     immunityPillLabel.Text = string.Empty;
                 detailBadgeLabel.Text = string.Empty;
                 detailTallyLabel.Text = string.Empty;
-                detailTierLabel.Text = string.Empty;
-                detailResistsLabel.Text = string.Empty;
-                detailNotesLabel.Text = string.Empty;
-                detailBodyLabel.Enabled = true;
-                detailTierLabel.Enabled = false;
-                detailResistsLabel.Enabled = false;
-                detailNotesLabel.Enabled = false;
-                detailBodyLabel.Text =
-                    "Creatures you encounter in the field appear here. Buy Book Knowledge from a scholar, then earn full weaknesses and combat profile through repeated fights.";
-                ClearTolerancePills();
-                SetCombatIntel(string.Empty, string.Empty, string.Empty, false);
                 SetPortrait(null);
+                detailScrollItems.Clear();
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Body,
+                    Text = "Creatures you encounter in the field appear here. Buy Book Knowledge from a scholar, then earn full weaknesses and combat profile through repeated fights.",
+                    Color = ModernMenuStyle.BodyText,
+                    Scale = DetailBodyScale,
+                });
+                ResetDetailScroll();
+                RelayoutDetailScroll();
                 return;
             }
 
             MobileTypes type = visible[focusIndex];
+            if (type != lastDetailType)
+            {
+                ResetDetailScroll();
+                lastDetailType = type;
+            }
+
+            // Selecting / viewing an entry clears [New] immediately and persists.
+            bool wasNew = BestiaryStore.IsNew(type);
+            BestiaryStore.MarkViewed(type);
+            if (wasNew)
+                RebuildListRows();
+
             BestiaryStore.CombatIntelTier intelTier = BestiaryStore.GetCombatIntelTier(type);
             bool mastered = intelTier >= BestiaryStore.CombatIntelTier.Tier4;
             bool fieldStudied = intelTier >= BestiaryStore.CombatIntelTier.Tier3;
             bool bookKnowledge = BestiaryStore.HasBookKnowledge(type);
 
             float nameWidth = detailPanel.Size.x - PortraitFrameSize - 14f;
-            // Fixed-width title left of portrait - truncate so names never touch the frame.
-            int maxChars = Mathf.Max(8, Mathf.FloorToInt(nameWidth / 4.2f));
+            int maxChars = Mathf.Max(8, Mathf.FloorToInt(nameWidth / 5.0f));
             string title = BestiaryData.Truncate(BestiaryData.GetDisplayName(type), mastered ? maxChars - 4 : maxChars);
             if (mastered)
                 title = BestiaryData.Truncate(title, maxChars - 10) + "  MASTERED";
             detailNameLabel.Text = title;
             detailNameLabel.TextColor = ModernMenuStyle.GoldSoft;
+            detailNameLabel.TextScale = DetailTitleScale;
 
             if (immunityPillLabel != null)
             {
                 // Exact immunity pill only once field combat reaches Tier 3+.
-                // Book Knowledge shows a softer weapon warning on the tiers line instead.
+                // Book Knowledge shows a softer weapon warning on the status line instead.
                 if (fieldStudied && BestiaryEnemyData.HasTrueImmunity(type))
                 {
                     immunityPillLabel.Text = BestiaryData.Truncate(BestiaryData.BuildImmunityPill(type), maxChars);
@@ -804,6 +875,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     immunityPillLabel.Text = string.Empty;
                 }
+                immunityPillLabel.TextScale = DetailStatusScale;
             }
 
             if (mastered)
@@ -826,159 +898,385 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBadgeLabel.Text = "UNSTUDIED";
                 detailBadgeLabel.TextColor = AmberText;
             }
+            detailBadgeLabel.TextScale = DetailStatusScale;
 
-            // Qualitative progress only - never numeric kill counters.
             detailTallyLabel.Text = BestiaryStore.GetFieldNotesLabel(type);
+            detailTallyLabel.TextScale = DetailFieldNotesScale;
 
-            // Portrait stays visible for Unstudied - you've seen them in the field.
             SetPortrait(BestiaryEnemyData.GetPortrait(type));
+            BuildDetailScrollItems(type, intelTier, mastered, fieldStudied, bookKnowledge);
+            RelayoutDetailScroll();
+        }
 
-            // Progressive Combat Intel (always shown for listed creatures).
-            string c1, c2, c3;
-            BestiaryData.BuildCombatIntelLines(type, intelTier, out c1, out c2, out c3);
-            SetCombatIntel(c1, c2, c3, true);
-
-            int noteCap = detailNotesLabel != null
-                ? Mathf.Max(28, Mathf.FloorToInt(detailNotesLabel.Size.x / 3.2f) * 2)
-                : 56;
+        void BuildDetailScrollItems(
+            MobileTypes type,
+            BestiaryStore.CombatIntelTier intelTier,
+            bool mastered,
+            bool fieldStudied,
+            bool bookKnowledge)
+        {
+            detailScrollItems.Clear();
 
             if (!bookKnowledge && !fieldStudied)
             {
-                detailBodyLabel.Enabled = true;
-                detailTierLabel.Enabled = false;
-                detailResistsLabel.Enabled = false;
-                detailNotesLabel.Enabled = false;
-                ClearTolerancePills();
-                detailTierLabel.Text = string.Empty;
-                detailNotesLabel.Text = string.Empty;
-                detailBodyLabel.Text = string.Format(
-                    "{0}. Book Knowledge locked - ask a Mages Guild, Temple, or Bookshop scholar. {1}.",
-                    BestiaryData.GetFamilyLabel(type),
-                    BestiaryData.GetCombatMasteryLockedHint());
-                return;
-            }
-
-            // Book Knowledge: Nature & Habitat, weapon warning, one broad hazard hint.
-            detailBodyLabel.Enabled = true;
-            detailTierLabel.Enabled = true;
-            detailResistsLabel.Enabled = false;
-            detailNotesLabel.Enabled = detailNotesLabel.Size.y >= 8f;
-
-            detailTierLabel.Text = BestiaryData.Truncate(BestiaryData.GetWeaponMaterialWarning(type), maxChars);
-
-            string nature = BestiaryData.GetNatureAndHabitatBlurb(type);
-            string hazard = BestiaryData.GetBroadHazardHint(type);
-            detailBodyLabel.Text = BestiaryData.Truncate(nature + " Hazard: " + hazard + ".", 96);
-
-            if (fieldStudied)
-            {
-                // Exact weaknesses / resists / immunities - combat Tier 3+ only.
-                ApplyTolerancePills(type);
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Body,
+                    Text = string.Format(
+                        "{0}. Book Knowledge locked - ask a Mages Guild, Temple, or Bookshop scholar. {1}.",
+                        BestiaryData.GetFamilyLabel(type),
+                        BestiaryData.GetCombatMasteryLockedHint()),
+                    Color = ModernMenuStyle.BodyText,
+                    Scale = DetailBodyScale,
+                });
             }
             else
             {
-                ClearTolerancePills();
-                if (detailImmuneLine != null)
+                detailScrollItems.Add(new DetailScrollItem
                 {
-                    detailImmuneLine.Enabled = true;
-                    detailImmuneLine.Text = BestiaryData.Truncate(BestiaryData.GetCombatMasteryLockedHint(), 52);
-                    detailImmuneLine.TextColor = ModernMenuStyle.MutedText;
+                    Kind = DetailScrollKind.Section,
+                    Text = "Book Knowledge",
+                    Color = ModernMenuStyle.GoldSoft,
+                    Scale = DetailSectionScale,
+                });
+
+                string nature = BestiaryData.GetNatureAndHabitatBlurb(type);
+                string hazard = BestiaryData.GetBroadHazardHint(type);
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Body,
+                    Text = nature + " Hazard: " + hazard + ".",
+                    Color = ModernMenuStyle.BodyText,
+                    Scale = DetailBodyScale,
+                });
+
+                string weapon = BestiaryData.GetWeaponMaterialWarning(type);
+                if (!string.IsNullOrEmpty(weapon))
+                {
+                    detailScrollItems.Add(new DetailScrollItem
+                    {
+                        Kind = DetailScrollKind.Line,
+                        Text = weapon,
+                        Color = ModernMenuStyle.GoldSoft,
+                        Scale = DetailLineScale,
+                    });
                 }
             }
 
-            if (mastered)
+            // Combat Intel section (progressive tiers).
+            string c1, c2, c3;
+            BestiaryData.BuildCombatIntelLines(type, intelTier, out c1, out c2, out c3);
+            detailScrollItems.Add(new DetailScrollItem
             {
-                // Tier 4: tactical counterplay and loot.
-                string loot = BestiaryData.GetLootSoulSummary(type);
-                string tactics = BestiaryData.BuildTacticalNotes(type);
-                string masteredNotes = tactics;
-                if (!string.IsNullOrEmpty(loot))
-                    masteredNotes = string.IsNullOrEmpty(tactics) ? loot : (tactics + " " + loot);
-                detailNotesLabel.Text = BestiaryData.Truncate(masteredNotes, noteCap);
+                Kind = DetailScrollKind.Section,
+                Text = "Combat Intel",
+                Color = ModernMenuStyle.GoldSoft,
+                Scale = DetailSectionScale,
+            });
+            if (!string.IsNullOrEmpty(c1))
+            {
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Line,
+                    Text = c1,
+                    Color = ModernMenuStyle.BodyText,
+                    Scale = DetailLineScale,
+                });
             }
-            else if (fieldStudied)
+            if (!string.IsNullOrEmpty(c2))
             {
-                detailNotesLabel.Text = BestiaryData.Truncate(
-                    "Combat profile unlocked. Master this foe in the field for tactics and loot.",
-                    noteCap);
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Line,
+                    Text = c2,
+                    Color = ModernMenuStyle.BodyText,
+                    Scale = DetailLineScale,
+                });
             }
-            else
+            if (!string.IsNullOrEmpty(c3))
             {
-                detailNotesLabel.Text = BestiaryData.Truncate(BestiaryData.GetCombatMasteryLockedHint(), noteCap);
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Line,
+                    Text = c3,
+                    Color = ModernMenuStyle.MutedText,
+                    Scale = DetailLineScale,
+                });
+            }
+
+            if (fieldStudied)
+            {
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Section,
+                    Text = mastered ? "Field Mastery" : "Field Study",
+                    Color = ModernMenuStyle.GoldSoft,
+                    Scale = DetailSectionScale,
+                });
+
+                string immune = BestiaryData.FormatNamedList("Immune", BestiaryData.GetImmunityLabels(type));
+                WeaponMaterialTypes metal = BestiaryData.GetMinMetal(type);
+                if (metal > WeaponMaterialTypes.Iron)
+                {
+                    string req = "Requires " + BestiaryData.FormatWeaponTier(metal);
+                    immune = string.IsNullOrEmpty(immune) ? req : (req + "  " + immune);
+                }
+                string resist = BestiaryData.FormatNamedList("Resist", BestiaryData.GetResistanceLabels(type));
+                string weak = BestiaryData.FormatNamedList("Weak", BestiaryData.GetWeaknessLabels(type));
+
+                if (!string.IsNullOrEmpty(immune))
+                {
+                    detailScrollItems.Add(new DetailScrollItem
+                    {
+                        Kind = DetailScrollKind.PillImmune,
+                        Text = immune,
+                        Color = ImmunePillColor,
+                        Scale = DetailLineScale,
+                    });
+                }
+                if (!string.IsNullOrEmpty(resist))
+                {
+                    detailScrollItems.Add(new DetailScrollItem
+                    {
+                        Kind = DetailScrollKind.PillResist,
+                        Text = resist,
+                        Color = ResistPillColor,
+                        Scale = DetailLineScale,
+                    });
+                }
+                if (!string.IsNullOrEmpty(weak))
+                {
+                    detailScrollItems.Add(new DetailScrollItem
+                    {
+                        Kind = DetailScrollKind.PillWeak,
+                        Text = weak,
+                        Color = WeakPillColor,
+                        Scale = DetailLineScale,
+                    });
+                }
+
+                if (mastered)
+                {
+                    string loot = BestiaryData.GetLootSoulSummary(type);
+                    string tactics = BestiaryData.BuildTacticalNotes(type);
+                    string masteredNotes = tactics;
+                    if (!string.IsNullOrEmpty(loot))
+                        masteredNotes = string.IsNullOrEmpty(tactics) ? loot : (tactics + " " + loot);
+                    if (!string.IsNullOrEmpty(masteredNotes))
+                    {
+                        detailScrollItems.Add(new DetailScrollItem
+                        {
+                            Kind = DetailScrollKind.Notes,
+                            Text = masteredNotes,
+                            Color = ModernMenuStyle.BodyText,
+                            Scale = DetailBodyScale,
+                        });
+                    }
+                }
+                else
+                {
+                    detailScrollItems.Add(new DetailScrollItem
+                    {
+                        Kind = DetailScrollKind.Notes,
+                        Text = "Combat profile unlocked. Master this foe in the field for tactics and loot.",
+                        Color = ModernMenuStyle.BodyText,
+                        Scale = DetailBodyScale,
+                    });
+                }
+            }
+            else if (bookKnowledge)
+            {
+                detailScrollItems.Add(new DetailScrollItem
+                {
+                    Kind = DetailScrollKind.Notes,
+                    Text = BestiaryData.GetCombatMasteryLockedHint(),
+                    Color = ModernMenuStyle.MutedText,
+                    Scale = DetailLineScale,
+                });
             }
         }
 
-        void ClearTolerancePills()
+        void ClearDetailScrollLabels()
         {
-            if (detailImmuneLine != null)
+            for (int i = 0; i < detailScrollLabels.Count; i++)
             {
-                detailImmuneLine.Enabled = false;
-                detailImmuneLine.Text = string.Empty;
+                if (detailScrollLabels[i] != null && detailPanel != null)
+                    detailPanel.Components.Remove(detailScrollLabels[i]);
             }
-            if (detailResistLine != null)
+            detailScrollLabels.Clear();
+        }
+
+        float MeasureDetailLabelHeight(string text, float contentW, int wrapW, float scale, float minH)
+        {
+            TextLabel probe = ModernMenuStyle.Label(
+                detailPanel,
+                new Vector2(-1000f, -1000f),
+                text,
+                ModernMenuStyle.BodyText,
+                scale);
+            probe.Size = new Vector2(contentW, 200f);
+            probe.MaxWidth = wrapW;
+            probe.WrapText = true;
+            probe.WrapWords = true;
+            probe.RefreshLayout();
+            float h = Mathf.Max(minH, probe.TextHeight);
+            if (detailPanel != null)
+                detailPanel.Components.Remove(probe);
+            return h;
+        }
+
+        void RelayoutDetailScroll()
+        {
+            if (detailPanel == null || detailViewport == null)
+                return;
+
+            ClearDetailScrollLabels();
+
+            float rightW = detailPanel.Size.x;
+            float contentW = detailViewport.Size.x;
+            int wrapW = Mathf.Max(40, (int)contentW);
+            float viewportH = Mathf.Max(12f, detailViewport.Size.y);
+
+            // Measure stack.
+            detailContentHeight = 0f;
+            for (int i = 0; i < detailScrollItems.Count; i++)
             {
-                detailResistLine.Enabled = false;
-                detailResistLine.Text = string.Empty;
+                DetailScrollItem item = detailScrollItems[i];
+                float minH = item.Kind == DetailScrollKind.Section ? 11f : 10f;
+                float h = MeasureDetailLabelHeight(item.Text ?? string.Empty, contentW, wrapW, item.Scale, minH);
+                item.Height = h;
+                detailScrollItems[i] = item;
+                detailContentHeight += h + (i + 1 < detailScrollItems.Count ? DetailSectionGap : 0f);
             }
-            if (detailWeakLine != null)
+
+            detailCanScroll = detailContentHeight > viewportH + 1f;
+            float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
+            detailScrollY = Mathf.Clamp(detailScrollY, 0f, maxScroll);
+
+            float cursorY = detailViewportTop - detailScrollY;
+            for (int i = 0; i < detailScrollItems.Count; i++)
             {
-                detailWeakLine.Enabled = false;
-                detailWeakLine.Text = string.Empty;
+                DetailScrollItem item = detailScrollItems[i];
+                float itemTop = cursorY;
+                float itemBottom = cursorY + item.Height;
+                bool visibleItem = itemBottom > detailViewportTop + 0.5f && itemTop < detailViewportBottom - 0.5f;
+
+                TextLabel label = ModernMenuStyle.Label(
+                    detailPanel,
+                    new Vector2(DetailPadX, itemTop),
+                    item.Text ?? string.Empty,
+                    item.Color,
+                    item.Scale);
+                label.Size = new Vector2(contentW, item.Height);
+                label.MaxWidth = wrapW;
+                label.WrapText = true;
+                label.WrapWords = true;
+                label.HorizontalAlignment = HorizontalAlignment.None;
+                // Clip against the viewport so larger fonts never bleed into the header / chrome.
+                label.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+                label.RestrictedRenderAreaCustomParent = detailViewport;
+                label.Enabled = visibleItem;
+                detailScrollLabels.Add(label);
+
+                cursorY += item.Height + DetailSectionGap;
+            }
+
+            RefreshDetailScrollChrome(maxScroll, viewportH);
+        }
+
+        void RefreshDetailScrollChrome(float maxScroll, float viewportH)
+        {
+            bool showChrome = detailCanScroll;
+            if (detailScrollTrack != null)
+                detailScrollTrack.Enabled = showChrome;
+            if (detailScrollThumb != null)
+            {
+                detailScrollThumb.Enabled = showChrome;
+                if (showChrome && maxScroll > 0.01f && detailContentHeight > 0.01f)
+                {
+                    float thumbH = Mathf.Clamp(viewportH * (viewportH / detailContentHeight), 10f, viewportH);
+                    float travel = Mathf.Max(0f, viewportH - thumbH);
+                    float t = maxScroll > 0.01f ? (detailScrollY / maxScroll) : 0f;
+                    detailScrollThumb.Size = new Vector2(detailScrollThumb.Size.x, thumbH);
+                    detailScrollThumb.Position = new Vector2(detailScrollThumb.Position.x, detailViewportTop + travel * t);
+                }
+            }
+
+            bool canUp = showChrome && detailScrollY > 0.5f;
+            bool canDown = showChrome && detailScrollY < maxScroll - 0.5f;
+            SetScrollButtonState(detailScrollUpBtn, canUp, showChrome);
+            SetScrollButtonState(detailScrollDownBtn, canDown, showChrome);
+
+            if (detailScrollHintLabel != null)
+            {
+                if (showChrome)
+                {
+                    detailScrollHintLabel.Enabled = true;
+                    detailScrollHintLabel.Text = canDown ? "v More  |  R-Stick Scroll" : "R-Stick Scroll";
+                }
+                else
+                {
+                    detailScrollHintLabel.Enabled = false;
+                    detailScrollHintLabel.Text = string.Empty;
+                }
             }
         }
 
-        void ApplyTolerancePills(MobileTypes type)
+        void ResetDetailScroll()
         {
-            string immune = BestiaryData.FormatNamedList("Immune", BestiaryData.GetImmunityLabels(type));
-            WeaponMaterialTypes metal = BestiaryData.GetMinMetal(type);
-            if (metal > WeaponMaterialTypes.Iron)
-            {
-                string req = "Requires " + BestiaryData.FormatWeaponTier(metal);
-                immune = string.IsNullOrEmpty(immune) ? req : (req + "  " + immune);
-            }
-
-            string resist = BestiaryData.FormatNamedList("Resist", BestiaryData.GetResistanceLabels(type));
-            string weak = BestiaryData.FormatNamedList("Weak", BestiaryData.GetWeaknessLabels(type));
-
-            if (detailImmuneLine != null)
-            {
-                detailImmuneLine.Enabled = !string.IsNullOrEmpty(immune);
-                detailImmuneLine.Text = immune;
-                detailImmuneLine.TextColor = ImmunePillColor;
-            }
-            if (detailResistLine != null)
-            {
-                detailResistLine.Enabled = !string.IsNullOrEmpty(resist);
-                detailResistLine.Text = resist;
-                detailResistLine.TextColor = ResistPillColor;
-            }
-            if (detailWeakLine != null)
-            {
-                detailWeakLine.Enabled = !string.IsNullOrEmpty(weak);
-                detailWeakLine.Text = weak;
-                detailWeakLine.TextColor = WeakPillColor;
-            }
+            detailScrollY = 0f;
+            detailDragging = false;
         }
 
-        void SetCombatIntel(string line1, string line2, string line3, bool visibleIntel)
+        void ScrollDetail(float delta)
         {
-            if (combatIntelHeader != null)
-                combatIntelHeader.Enabled = visibleIntel;
-            if (combatIntelLine1 != null)
+            if (!detailCanScroll || Mathf.Abs(delta) < 0.01f)
+                return;
+            float viewportH = detailViewport != null ? Mathf.Max(12f, detailViewport.Size.y) : 12f;
+            float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
+            float next = Mathf.Clamp(detailScrollY + delta, 0f, maxScroll);
+            if (Mathf.Abs(next - detailScrollY) < 0.01f)
+                return;
+            detailScrollY = next;
+            RelayoutDetailScroll();
+        }
+
+        void UpdateDetailScrolling()
+        {
+            if (!detailCanScroll)
+                return;
+
+            // Right Stick Y — invert so up stick scrolls content up (reveal lower text).
+            Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
+            if (Mathf.Abs(rightStick.y) > 0.25f)
+                ScrollDetail(-rightStick.y * 48f * Time.unscaledDeltaTime);
+
+            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            if (Mathf.Abs(wheel) > 0.01f)
+                ScrollDetail(-wheel * 40f);
+
+            if (detailPanel == null || detailViewport == null)
+                return;
+            Vector2 mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+            if (Input.GetMouseButtonDown(0))
             {
-                combatIntelLine1.Enabled = visibleIntel;
-                combatIntelLine1.Text = line1 ?? string.Empty;
+                Rect screen = detailViewport.Rectangle;
+                if (screen.Contains(mouse))
+                {
+                    detailDragging = true;
+                    detailDragLast = mouse;
+                }
             }
-            if (combatIntelLine2 != null)
+            else if (Input.GetMouseButton(0) && detailDragging)
             {
-                combatIntelLine2.Enabled = visibleIntel;
-                combatIntelLine2.Text = line2 ?? string.Empty;
+                float dy = mouse.y - detailDragLast.y;
+                float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
+                ScrollDetail(dy / nativeScale);
+                detailDragLast = mouse;
             }
-            if (combatIntelLine3 != null)
+            else if (Input.GetMouseButtonUp(0))
             {
-                string clipped = BestiaryData.Truncate(line3 ?? string.Empty, 42);
-                combatIntelLine3.Enabled = visibleIntel && !string.IsNullOrEmpty(clipped);
-                combatIntelLine3.Text = clipped;
+                detailDragging = false;
             }
         }
 
