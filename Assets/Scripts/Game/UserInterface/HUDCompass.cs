@@ -322,67 +322,28 @@ namespace DaggerfallWorkshop.Game.UserInterface
             DaggerfallUI.DrawTexture(markerRect, townWaypointDiamond, ScaleMode.StretchToFill, true);
 
             string distText = string.Format("{0:0}", Mathf.Round(distanceMeters));
-            string text = string.IsNullOrEmpty(label)
+            string primary = string.IsNullOrEmpty(label)
                 ? string.Format("{0}m", distText)
                 : string.Format("{0} ({1}m)", label, distText);
 
-            // Compact label pill, capped to compass width.
-            DaggerfallFont font = DaggerfallUI.DefaultFont;
-            if (font == null)
-                return;
-
-            Vector2 textScale = new Vector2(0.65f * Scale.x, 0.65f * Scale.y);
-            float textW = font.CalculateTextWidth(text, textScale);
-            float maxW = Size.x;
-            if (textW > maxW && text.Length > 8)
-            {
-                // Truncate name to fit: "The Odd..(42m)"
-                string suffix = string.Format(" ({0}m)", distText);
-                float suffixW = font.CalculateTextWidth(suffix, textScale);
-                float budget = Mathf.Max(8f, maxW - suffixW);
-                string name = label ?? string.Empty;
-                while (name.Length > 1 && font.CalculateTextWidth(name + "..", textScale) > budget)
-                    name = name.Substring(0, name.Length - 1);
-                text = name + ".." + suffix;
-                textW = font.CalculateTextWidth(text, textScale);
-            }
-
-            float padX = 3f * Scale.x;
-            float padY = 1.5f * Scale.y;
-            float labelW = Mathf.Min(maxW, textW + padX * 2f);
-            float labelH = font.GlyphHeight * textScale.y + padY * 2f;
-            float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
-            // Top-aligned (modern Android HUD): label below the compass bar.
-            // Bottom-aligned (classic HUD): label above the compass bar.
-            float labelY = isTopAligned
-                ? compassBoxRect.yMax + 2f * Scale.y
-                : compassBoxRect.y - labelH - 2f * Scale.y;
-
-            if (townWaypointLabelBg != null)
-            {
-                DaggerfallUI.DrawTexture(
-                    new Rect(labelX, labelY, labelW, labelH),
-                    townWaypointLabelBg,
-                    ScaleMode.StretchToFill,
-                    true);
-            }
-
-            font.DrawText(
-                text,
-                new Vector2(labelX + padX, labelY + padY),
-                textScale,
+            // Full name — widen/wrap, never ellipsis-truncate (Nick standing rule).
+            DrawCompassSubtitlePill(
+                compassBoxRect,
+                isTopAligned,
+                primary,
                 new Color(1f, 0.94f, 0.7f, 0.95f),
                 new Color(0f, 0f, 0f, 0.65f),
-                new Vector2(0.6f * Scale.x, 0.6f * Scale.y));
+                0.65f);
         }
 
         /// <summary>
-        /// Native-pixel height reserved below a top-aligned compass when a town waypoint pill is shown.
+        /// Native-pixel height reserved below a top-aligned compass when a town waypoint / contract
+        /// name pill is shown. Tall enough for a wrapped 2-line subtitle.
         /// Used by HUDQuestTracker so it sits cleanly under the waypoint label.
         /// </summary>
         public static float TownWaypointLabelNativeReserve
         {
-            get { return 12f; }
+            get { return 22f; }
         }
 
         /// <summary>
@@ -427,28 +388,79 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (string.IsNullOrEmpty(label))
                 return;
 
+            // Full camp/site name — widen/wrap, never "Bandit Camp southwest of D.."
+            DrawCompassSubtitlePill(
+                compassBoxRect,
+                isTopAligned,
+                label,
+                new Color(1f, 0.9f, 0.45f, 0.78f),
+                new Color(0f, 0f, 0f, 0.45f),
+                0.62f);
+        }
+
+        /// <summary>
+        /// Draw a compass subtitle pill under/above the strip. Widens past compass width and wraps
+        /// to a second line at a word boundary when needed — never truncates with ellipses.
+        /// </summary>
+        void DrawCompassSubtitlePill(
+            Rect compassBoxRect,
+            bool isTopAligned,
+            string text,
+            Color textColor,
+            Color shadowColor,
+            float scaleFactor)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+
             DaggerfallFont font = DaggerfallUI.DefaultFont;
             if (font == null)
                 return;
 
-            Vector2 textScale = new Vector2(0.62f * Scale.x, 0.62f * Scale.y);
-            float textW = font.CalculateTextWidth(label, textScale);
-            float maxW = Size.x;
-            string text = label;
-            if (textW > maxW && text.Length > 8)
+            Vector2 textScale = new Vector2(scaleFactor * Scale.x, scaleFactor * Scale.y);
+            // Allow ~2.8x compass width so full camp names fit; keep within ~55% of screen.
+            float maxW = Mathf.Max(Size.x, Mathf.Min(Size.x * 2.8f, AScreen.width * 0.55f));
+
+            string line1 = text;
+            string line2 = string.Empty;
+            float line1W = font.CalculateTextWidth(line1, textScale);
+            if (line1W > maxW && line1.Length > 8)
             {
-                string name = text;
-                while (name.Length > 1 && font.CalculateTextWidth(name + "..", textScale) > maxW)
-                    name = name.Substring(0, name.Length - 1);
-                text = name + "..";
-                textW = font.CalculateTextWidth(text, textScale);
+                // Wrap at the last space that still fits - never ellipsis.
+                int bestSplit = -1;
+                for (int i = 1; i < line1.Length; i++)
+                {
+                    if (line1[i] != ' ')
+                        continue;
+                    string candidate = line1.Substring(0, i);
+                    if (font.CalculateTextWidth(candidate, textScale) <= maxW)
+                        bestSplit = i;
+                    else
+                        break;
+                }
+                if (bestSplit > 0)
+                {
+                    line2 = line1.Substring(bestSplit + 1).TrimStart();
+                    line1 = line1.Substring(0, bestSplit).TrimEnd();
+                    line1W = font.CalculateTextWidth(line1, textScale);
+                }
             }
 
+            float line2W = string.IsNullOrEmpty(line2) ? 0f : font.CalculateTextWidth(line2, textScale);
+            float textW = Mathf.Max(line1W, line2W);
             float padX = 3f * Scale.x;
             float padY = 1.5f * Scale.y;
+            float lineH = font.GlyphHeight * textScale.y;
+            int lineCount = string.IsNullOrEmpty(line2) ? 1 : 2;
             float labelW = Mathf.Min(maxW, textW + padX * 2f);
-            float labelH = font.GlyphHeight * textScale.y + padY * 2f;
+            float labelH = lineH * lineCount + padY * 2f + (lineCount > 1 ? 1f * Scale.y : 0f);
             float labelX = compassBoxRect.x + Mathf.Max(0f, (Size.x - labelW) * 0.5f);
+            // Keep the pill on-screen if it grew wider than the compass.
+            if (labelX + labelW > AScreen.width)
+                labelX = Mathf.Max(0f, AScreen.width - labelW);
+            if (labelX < 0f)
+                labelX = 0f;
+
             float labelY = isTopAligned
                 ? compassBoxRect.yMax + 2f * Scale.y
                 : compassBoxRect.y - labelH - 2f * Scale.y;
@@ -462,13 +474,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     true);
             }
 
+            Vector2 shadowOffset = new Vector2(0.55f * Scale.x, 0.55f * Scale.y);
             font.DrawText(
-                text,
+                line1,
                 new Vector2(labelX + padX, labelY + padY),
                 textScale,
-                new Color(1f, 0.9f, 0.45f, 0.78f),
-                new Color(0f, 0f, 0f, 0.45f),
-                new Vector2(0.5f * Scale.x, 0.5f * Scale.y));
+                textColor,
+                shadowColor,
+                shadowOffset);
+            if (!string.IsNullOrEmpty(line2))
+            {
+                font.DrawText(
+                    line2,
+                    new Vector2(labelX + padX, labelY + padY + lineH + 1f * Scale.y),
+                    textScale,
+                    textColor,
+                    shadowColor,
+                    shadowOffset);
+            }
         }
 
         /// <summary>
