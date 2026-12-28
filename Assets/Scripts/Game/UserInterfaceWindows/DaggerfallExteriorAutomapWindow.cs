@@ -123,8 +123,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel controllerChromeLabel;
         Panel controllerLegendBar;
         Panel controllerLegendAccent;
-        TextLabel controllerLegendLabel;
-        TextLabel controllerLegendLabelRow2;
+        TextLabel controllerLegendRow1;
+        TextLabel controllerLegendRow2;
         bool controllerLegendAdded;
         bool lastControllerChromeGamepad;
 
@@ -680,18 +680,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (dummyPanelAutomap == null)
                 return;
 
-            // Gamepad: fill bottom chrome band (y=1..199) so map meets the letterbox legend
-            // with no second gray slab. Touch: restore y=1..169 for classic buttons.
-            if (gamepad)
-            {
-                dummyPanelAutomap.Position = new Vector2(1f, 1f);
-                dummyPanelAutomap.Size = new Vector2(318f, 198f);
-            }
-            else
-            {
-                dummyPanelAutomap.Position = new Vector2(1f, 1f);
-                dummyPanelAutomap.Size = new Vector2(318f, 169f);
-            }
+            // Keep map render area at y=1..169 in both modes so the vanilla bottom
+            // control strip (nativeY 170..200) is never drawn over by buildings.
+            // Gamepad mode covers that strip with a single ParentPanel legend bar instead.
+            dummyPanelAutomap.Position = new Vector2(1f, 1f);
+            dummyPanelAutomap.Size = new Vector2(318f, 169f);
 
             // Force ResizeGUIelementsOnDemand to resync panelRenderAutomap + render texture.
             oldPositionNativePanel = new Rect(0, 0, -1, -1);
@@ -709,8 +702,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 lastControllerChromeGamepad = gamepad;
             }
 
-            // Never enable the NativePanel chrome cover — that created a giant gray slab
-            // stacked with the letterbox legend and a gold line through the middle.
+            // Never enable the NativePanel chrome cover — that stacked a second gray bar
+            // with the letterbox legend and left a gold line through the middle.
             if (controllerChromeCover != null)
                 controllerChromeCover.Enabled = false;
             if (dummyPanelCompass != null)
@@ -741,58 +734,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     VerticalAlignment = VerticalAlignment.None
                 };
                 controllerLegendBar.Components.Add(controllerLegendAccent);
-                controllerLegendLabel = new TextLabel
+
+                Color promptColor = new Color(0.95f, 0.92f, 0.78f, 1f);
+                controllerLegendRow1 = new TextLabel
                 {
-                    TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                    TextColor = promptColor,
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.None,
                     Position = Vector2.zero
                 };
-                controllerLegendLabelRow2 = new TextLabel
+                controllerLegendRow2 = new TextLabel
                 {
-                    TextColor = new Color(0.95f, 0.92f, 0.78f, 1f),
+                    TextColor = promptColor,
                     ShadowColor = Color.clear,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.None,
                     Position = Vector2.zero
                 };
-                controllerLegendBar.Components.Add(controllerLegendLabel);
-                controllerLegendBar.Components.Add(controllerLegendLabelRow2);
+                controllerLegendBar.Components.Add(controllerLegendRow1);
+                controllerLegendBar.Components.Add(controllerLegendRow2);
                 ParentPanel.Components.Add(controllerLegendBar);
                 controllerLegendAdded = true;
             }
 
-            if (controllerLegendBar == null || controllerLegendLabel == null || controllerLegendLabelRow2 == null || ParentPanel == null)
+            if (controllerLegendBar == null || controllerLegendRow1 == null || controllerLegendRow2 == null || ParentPanel == null)
                 return;
 
-            float letterboxBelow = 0f;
             Rect parentR = ParentPanel.Rectangle;
             Rect nativeR = parentR;
             if (NativePanel != null)
             {
                 _ = NativePanel.Rectangle;
                 nativeR = NativePanel.Rectangle;
-                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
-            }
-
-            if (letterboxBelow < 18f)
-            {
-                controllerLegendBar.Enabled = false;
-                return;
             }
 
             float parentW = ParentPanel.Size.x;
             if (parentW < 8f)
                 parentW = parentR.width;
 
-            // Single compact bar: match letterbox, or cap ~38–46px at bottom if letterbox is taller.
-            float barH = letterboxBelow;
-            if (barH > 46f)
-                barH = 42f;
-            float barY = (nativeR.yMax - parentR.yMin) + (letterboxBelow - barH);
-            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
-            float contentH = Mathf.Max(8f, barH - accentH);
+            // Single seamless bar: top edge aligns with nativeY=170, extends to ParentPanel bottom.
+            // Covers vanilla 1996 buttons + GUILDS/SHOPS/TAVERNS strip as one dark charcoal panel.
+            float nativeTop170 = nativeR.yMin + (170f / 200f) * nativeR.height;
+            float barY = nativeTop170 - parentR.yMin;
+            float barH = Mathf.Max(24f, parentR.yMax - nativeTop170);
+            const float accentH = 2f;
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = new Color(0.07f, 0.07f, 0.09f, 1f);
@@ -802,33 +788,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             controllerLegendBar.Size = new Vector2(parentW, barH);
             if (controllerLegendAccent != null)
             {
+                // Gold accent strictly along the top edge — no second line mid-bar.
                 controllerLegendAccent.Position = Vector2.zero;
                 controllerLegendAccent.Size = new Vector2(parentW, accentH);
                 controllerLegendAccent.BackgroundColor = new Color(0.98f, 0.82f, 0.35f, 1f);
             }
 
-            const string promptRow1 =
-                "[D-Pad] List   [R-Stick] Pan   [LT/RT] Zoom   [A] Pin";
-            const string promptRow2 =
-                "[X] Clear   [LB/RB] Filter   [R3] Focus   [B] Back";
+            // Keep #94 prompt content (incl. [Select] World); enlarge with #95 height target.
+            const string row1Text =
+                "[D-Pad] List     [R-Stick] Pan     [LT/RT] Zoom     [LB/RB] Filter";
+            const string row2Text =
+                "[A] Pin     [X] Clear     [R3] Focus     [Select] World     [B] Back";
 
-            // Larger 2-row prompt: ~40% of content height per glyph row, clamped for crispness.
+            float contentH = Mathf.Max(8f, barH - accentH);
+            float maxW = Mathf.Max(8f, parentW - 24f);
             float maxScaleForHeight = Mathf.Max(1.1f, (contentH * 0.40f) / 7f);
             float textScale = Mathf.Clamp(maxScaleForHeight, 1.3f, 4.8f);
 
-            float maxW = Mathf.Max(8f, parentW - 24f);
+            // Fit both rows inside maxW — do NOT force Size.x = parentW so Center works.
             DaggerfallFont font = DaggerfallUI.DefaultFont;
             Vector2 scaleVec = new Vector2(textScale, textScale);
-
-            // Fit both rows horizontally so neither overflows.
             for (int pass = 0; pass < 4; pass++)
             {
                 float w1 = font != null
-                    ? font.CalculateTextWidth(promptRow1, scaleVec)
-                    : promptRow1.Length * 5.5f * textScale;
+                    ? font.CalculateTextWidth(row1Text, scaleVec)
+                    : row1Text.Length * 5.5f * textScale;
                 float w2 = font != null
-                    ? font.CalculateTextWidth(promptRow2, scaleVec)
-                    : promptRow2.Length * 5.5f * textScale;
+                    ? font.CalculateTextWidth(row2Text, scaleVec)
+                    : row2Text.Length * 5.5f * textScale;
                 float widest = Mathf.Max(w1, w2);
                 if (widest <= maxW || widest < 0.01f)
                     break;
@@ -838,25 +825,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 scaleVec = new Vector2(textScale, textScale);
             }
 
-            Color promptColor = new Color(0.95f, 0.92f, 0.78f, 1f);
-            float glyphH = (font != null ? font.GlyphHeight : 8f) * textScale;
+            Color promptTextColor = new Color(0.95f, 0.92f, 0.78f, 1f);
+            float glyphH = font != null ? font.GlyphHeight * textScale : 7f * textScale;
             // Row centers at ~30% / ~72% of content area for balanced breathing room.
-            float row1CenterY = accentH + contentH * 0.30f;
-            float row2CenterY = accentH + contentH * 0.72f;
+            float row1Y = accentH + contentH * 0.30f - glyphH * 0.5f;
+            float row2Y = accentH + contentH * 0.72f - glyphH * 0.5f;
 
-            controllerLegendLabel.TextColor = promptColor;
-            controllerLegendLabel.TextScale = textScale;
-            controllerLegendLabel.Text = promptRow1;
-            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            controllerLegendLabel.VerticalAlignment = VerticalAlignment.None;
-            controllerLegendLabel.Position = new Vector2(0f, row1CenterY - glyphH * 0.5f);
+            controllerLegendRow1.TextColor = promptTextColor;
+            controllerLegendRow1.ShadowColor = Color.clear;
+            controllerLegendRow1.TextScale = textScale;
+            controllerLegendRow1.Text = row1Text;
+            controllerLegendRow1.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendRow1.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendRow1.Position = new Vector2(0f, row1Y);
 
-            controllerLegendLabelRow2.TextColor = promptColor;
-            controllerLegendLabelRow2.TextScale = textScale;
-            controllerLegendLabelRow2.Text = promptRow2;
-            controllerLegendLabelRow2.HorizontalAlignment = HorizontalAlignment.Center;
-            controllerLegendLabelRow2.VerticalAlignment = VerticalAlignment.None;
-            controllerLegendLabelRow2.Position = new Vector2(0f, row2CenterY - glyphH * 0.5f);
+            controllerLegendRow2.TextColor = promptTextColor;
+            controllerLegendRow2.ShadowColor = Color.clear;
+            controllerLegendRow2.TextScale = textScale;
+            controllerLegendRow2.Text = row2Text;
+            controllerLegendRow2.HorizontalAlignment = HorizontalAlignment.Center;
+            controllerLegendRow2.VerticalAlignment = VerticalAlignment.None;
+            controllerLegendRow2.Position = new Vector2(0f, row2Y);
 
             // Keep legend above the modern top overlay in draw order.
             if (controllerLegendBar.Parent != null)
