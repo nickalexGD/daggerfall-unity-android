@@ -1,0 +1,2 @@
+{"utc":"2026-12-28T05:47:40.9878400Z","type":"android_exit_info","timestampMs":1798436850844,"reason":"USER_REQUESTED","reasonCode":10,"status":0,"description":"[FORCE STOP] stop net.dfworkshop.dfu due to pkg removed","pssKb":0,"rssKb":0}
+{"utc":"2026-12-28T05:47:40.9879410Z","type":"android_exit_info","timestampMs":1798436850639,"reason":"PACKAGE_UPDATED","reasonCode":16,"status":0,"description":"stop net.dfworkshop.dfu due to killDueToPackageUpdate","pssKb":0,"rssKb":1233340}
