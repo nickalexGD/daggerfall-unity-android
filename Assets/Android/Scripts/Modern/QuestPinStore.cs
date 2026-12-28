@@ -897,7 +897,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Contracts pin only when the player explicitly tracks them (Track on board / journal).
+            // Contracts pin on accept (board) or explicit Track (board / journal); never auto-pick an arbitrary posting.
         }
 
         public bool TryGetPinnedText(out string title, out string body)
