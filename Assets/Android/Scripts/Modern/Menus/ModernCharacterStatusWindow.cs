@@ -22,8 +22,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     {
         enum Tab { StatsSkills, Effects, Reputation }
 
-        const int VisibleBodyRows = 9;
-        const float BodyLineHeight = 12f;
+        const int VisibleBodyRows = 8;
+        const float BodyLineHeight = 11.5f;
+        const float HeaderScale = 0.85f;
+        const float TabScale = 0.74f;
+        const float VitalScale = 0.76f;
+        const float BodyScale = 0.75f;
+        const float ButtonScale = 0.72f;
+        const float PromptH = 16f;
+        const float TabH = 14f;
 
         struct BodyLine
         {
@@ -34,6 +41,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         Panel modernRoot;
         Panel card;
+        Panel bodyViewport;
+        Panel promptBar;
         TextLabel nameLabel;
         TextLabel promptLabel;
         Button closeBtn;
@@ -51,6 +60,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool modernBuilt;
         int scroll;
         int bodyLineCount;
+        float cardWidth;
+        float cardHeight;
+        float bodyTop;
+        float viewportW;
+        bool bodyDragging;
+        Vector2 bodyDragLast;
+        float nextStickScroll;
 
         public bool IsUsingClassicFallback
         {
@@ -60,6 +76,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public ModernCharacterStatusWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
         {
+        }
+
+        static bool IsControllerUiActive()
+        {
+            return GamepadMapInput.IsActive
+                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
+        }
+
+        static void ClipTo(BaseScreenComponent component, Panel viewport)
+        {
+            if (component == null || viewport == null)
+                return;
+            component.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            component.RestrictedRenderAreaCustomParent = viewport;
         }
 
         protected override void Setup()
@@ -107,8 +137,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(modernRoot);
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            float width = unfolded ? 310f : 300f;
-            float height = unfolded ? 175f : 168f;
+            cardWidth = unfolded ? 310f : 300f;
+            cardHeight = unfolded ? 175f : 168f;
+            float width = cardWidth;
+            float height = cardHeight;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             modernRoot.Components.Add(card);
@@ -116,11 +148,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             PlayerEntity pe = GameManager.Instance.PlayerEntity;
             nameLabel = ModernMenuStyle.Label(card, new Vector2(8, 3),
                 string.Format("{0}  Lvl {1}", pe != null ? pe.Name : "Character", pe != null ? pe.Level : 0),
-                ModernMenuStyle.GoldSoft, 0.72f);
+                ModernMenuStyle.GoldSoft, HeaderScale);
             nameLabel.MaxWidth = (int)(width - 62);
+            nameLabel.WrapText = true;
+            nameLabel.WrapWords = true;
+            nameLabel.RefreshLayout();
+            float nameH = Mathf.Max(12f, nameLabel.TextHeight);
 
-            closeBtn = ModernMenuStyle.MakeCloseButton(card, width, "X Close");
+            closeBtn = ModernMenuStyle.MakeButton(
+                card,
+                new Rect(width - 54, 3, 50, 13),
+                "X Close",
+                new Color(0.22f, 0.1f, 0.1f, 0.95f));
+            closeBtn.Label.TextScale = ButtonScale;
             closeBtn.OnMouseClick += (s, p) => CloseModern();
+            closeBtn.Enabled = !IsControllerUiActive();
 
             string[] tabNames = { "Stats & Skills", "Effects", "Reputation" };
             float tabGap = 3f;
@@ -130,17 +172,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int captured = i;
                 tabButtons[i] = ModernMenuStyle.MakeButton(
                     card,
-                    new Rect(8f + i * (tabW + tabGap), 15, tabW, 11),
+                    new Rect(8f + i * (tabW + tabGap), 3f + nameH + 2f, tabW, TabH),
                     tabNames[i],
                     new Color(0.1f, 0.12f, 0.18f, 0.95f));
-                tabButtons[i].Label.TextScale = 0.48f;
+                tabButtons[i].Label.TextScale = TabScale;
                 tabButtons[i].OnMouseClick += (s, p) => SelectTab((Tab)captured);
             }
 
             // Four equal vitals tracks on one row: HP / MP / FT / Enc (labeled underneath).
             float barGap = 4f;
             float barW = (width - 16f - barGap * 3f) / 4f;
-            float barY = 28f;
+            float tabY = 3f + nameH + 2f;
+            float barY = tabY + TabH + 2f;
             hpTrack = MakeTrack(card, new Vector2(8, barY), barW);
             hpFill = MakeFill(hpTrack, ModernMenuStyle.HpBar);
             mpTrack = MakeTrack(card, new Vector2(8 + (barW + barGap), barY), barW);
@@ -154,35 +197,110 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 vitalReadouts[i] = ModernMenuStyle.Label(
                     card,
-                    new Vector2(8f + i * (barW + barGap), 35f),
+                    new Vector2(8f + i * (barW + barGap), barY + 7f),
                     string.Empty,
                     ModernMenuStyle.MutedText,
-                    0.52f);
+                    VitalScale);
                 vitalReadouts[i].MaxWidth = (int)barW;
             }
 
-            float bodyTop = 46f;
-            float colGap = 10f;
+            bodyTop = barY + 7f + 12f;
             float scrollReserve = 18f;
-            float inner = width - 8f - scrollReserve;
-            float colW = (inner - colGap) * 0.5f;
+            viewportW = width - 8f - scrollReserve;
+            float viewportH = height - PromptH - bodyTop - 2f;
+            bodyViewport = new Panel
+            {
+                Position = new Vector2(8, bodyTop),
+                Size = new Vector2(viewportW, viewportH),
+                BackgroundColor = Color.clear
+            };
+            card.Components.Add(bodyViewport);
+
+            float colGap = 10f;
+            float colW = (viewportW - colGap) * 0.5f;
             for (int i = 0; i < VisibleBodyRows; i++)
             {
-                float y = bodyTop + i * BodyLineHeight;
-                bodyLeft[i] = ModernMenuStyle.Label(card, new Vector2(8, y), string.Empty, ModernMenuStyle.BodyText, 0.7f);
+                float y = i * BodyLineHeight;
+                bodyLeft[i] = ModernMenuStyle.Label(bodyViewport, new Vector2(0, y), string.Empty, ModernMenuStyle.BodyText, BodyScale);
                 bodyLeft[i].MaxWidth = (int)colW;
-                bodyRight[i] = ModernMenuStyle.Label(card, new Vector2(8 + colW + colGap, y), string.Empty, ModernMenuStyle.BodyText, 0.7f);
+                ClipTo(bodyLeft[i], bodyViewport);
+                bodyRight[i] = ModernMenuStyle.Label(bodyViewport, new Vector2(colW + colGap, y), string.Empty, ModernMenuStyle.BodyText, BodyScale);
                 bodyRight[i].MaxWidth = (int)colW;
+                ClipTo(bodyRight[i], bodyViewport);
             }
 
             scrollUpBtn = ModernMenuStyle.MakeScrollButton(card, new Rect(width - 20, bodyTop, 14, 14), "^");
+            scrollUpBtn.Label.TextScale = ButtonScale;
             scrollUpBtn.OnMouseClick += (s, p) => ScrollBody(-1);
 
-            scrollDownBtn = ModernMenuStyle.MakeScrollButton(card, new Rect(width - 20, height - 30, 14, 14), "v");
+            scrollDownBtn = ModernMenuStyle.MakeScrollButton(card, new Rect(width - 20, height - PromptH - 16f, 14, 14), "v");
+            scrollDownBtn.Label.TextScale = ButtonScale;
             scrollDownBtn.OnMouseClick += (s, p) => ScrollBody(1);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            promptBar = new Panel
+            {
+                Position = new Vector2(0, height - PromptH),
+                Size = new Vector2(width, PromptH),
+                BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 1f)
+            };
+            card.Components.Add(promptBar);
+            promptLabel = ModernMenuStyle.Label(promptBar, new Vector2(6, 3), string.Empty, ModernMenuStyle.MutedText, ButtonScale);
+            promptLabel.MaxWidth = (int)(width - 12);
             modernBuilt = true;
+        }
+
+        void LayoutHeaderChrome()
+        {
+            if (!modernBuilt || nameLabel == null || card == null)
+                return;
+
+            float width = cardWidth;
+            float height = cardHeight;
+            nameLabel.TextScale = HeaderScale;
+            nameLabel.MaxWidth = (int)(width - (IsControllerUiActive() ? 16f : 62f));
+            nameLabel.WrapText = true;
+            nameLabel.WrapWords = true;
+            nameLabel.RefreshLayout();
+            float nameH = Mathf.Max(12f, nameLabel.TextHeight);
+            nameLabel.Size = new Vector2(width - (IsControllerUiActive() ? 16f : 62f), nameH);
+
+            float tabY = 3f + nameH + 2f;
+            float tabGap = 3f;
+            float tabW = (width - 16f - tabGap * 2f) / 3f;
+            for (int i = 0; i < 3; i++)
+            {
+                if (tabButtons[i] == null)
+                    continue;
+                tabButtons[i].Position = new Vector2(8f + i * (tabW + tabGap), tabY);
+                tabButtons[i].Size = new Vector2(tabW, TabH);
+            }
+
+            float barGap = 4f;
+            float barW = (width - 16f - barGap * 3f) / 4f;
+            float barY = tabY + TabH + 2f;
+            if (hpTrack != null) hpTrack.Position = new Vector2(8, barY);
+            if (mpTrack != null) mpTrack.Position = new Vector2(8 + (barW + barGap), barY);
+            if (fatTrack != null) fatTrack.Position = new Vector2(8 + (barW + barGap) * 2f, barY);
+            if (encTrack != null) encTrack.Position = new Vector2(8 + (barW + barGap) * 3f, barY);
+            for (int i = 0; i < 4; i++)
+            {
+                if (vitalReadouts[i] == null)
+                    continue;
+                vitalReadouts[i].Position = new Vector2(8f + i * (barW + barGap), barY + 7f);
+                vitalReadouts[i].MaxWidth = (int)barW;
+            }
+
+            bodyTop = barY + 7f + 12f;
+            float viewportH = Mathf.Max(24f, height - PromptH - bodyTop - 2f);
+            if (bodyViewport != null)
+            {
+                bodyViewport.Position = new Vector2(8, bodyTop);
+                bodyViewport.Size = new Vector2(viewportW, viewportH);
+            }
+            if (scrollUpBtn != null)
+                scrollUpBtn.Position = new Vector2(width - 20, bodyTop);
+            if (scrollDownBtn != null)
+                scrollDownBtn.Position = new Vector2(width - 20, height - PromptH - 16f);
         }
 
         void SetClassicVisible(bool visible)
@@ -257,7 +375,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (classicMode)
             {
-                // Level-up just finished — switch to modern chrome
+                // Level-up just finished -- switch to modern chrome
                 classicMode = false;
                 if (!modernBuilt)
                     BuildModernOverlay();
@@ -270,6 +388,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshPrompt();
             RefreshTab();
             RefreshScrollButtons();
+            RefreshCloseVisibility();
+            UpdateBodyTouchScroll();
 
             if (AndroidXboxGamepadAdapter.IsTouchMode || AndroidXboxGamepadAdapter.HasRecentTouchActivity)
             {
@@ -295,11 +415,60 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ScrollBody(dy);
             }
 
+            Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
+            if (Time.unscaledTime >= nextStickScroll && Mathf.Abs(rightStick.y) >= 0.55f)
+            {
+                ScrollBody(rightStick.y > 0f ? -1 : 1);
+                nextStickScroll = Time.unscaledTime + 0.14f;
+            }
+
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB)
                 || (InputManager.Instance != null && InputManager.Instance.GetBackButtonDown()))
             {
                 ModernMenuStyle.ConsumeBAndBack();
                 CloseModern();
+            }
+        }
+
+        void RefreshCloseVisibility()
+        {
+            if (closeBtn != null)
+                closeBtn.Enabled = !IsControllerUiActive();
+        }
+
+        void UpdateBodyTouchScroll()
+        {
+            if (bodyViewport == null)
+                return;
+
+            float wheel = Input.GetAxis("Mouse ScrollWheel");
+            if (Mathf.Abs(wheel) > 0.01f)
+                ScrollBody(wheel > 0f ? -1 : 1);
+
+            Vector2 mouse = new Vector2(Input.mousePosition.x, AScreen.height - Input.mousePosition.y);
+            if (Input.GetMouseButtonDown(0))
+            {
+                Rect screen = bodyViewport.Rectangle;
+                if (screen.Contains(mouse))
+                {
+                    bodyDragging = true;
+                    bodyDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButton(0) && bodyDragging)
+            {
+                float dy = mouse.y - bodyDragLast.y;
+                float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
+                float nativeDy = dy / nativeScale;
+                if (Mathf.Abs(nativeDy) >= BodyLineHeight)
+                {
+                    ScrollBody(nativeDy > 0f ? -1 : 1);
+                    bodyDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButtonUp(0))
+            {
+                bodyDragging = false;
             }
         }
 
@@ -345,6 +514,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshBody();
             RefreshPrompt();
             RefreshScrollButtons();
+            RefreshCloseVisibility();
         }
 
         void RefreshVitals()
@@ -366,16 +536,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 xp = Mathf.Clamp01((float)(skillSum - prevThresh) / (nextThresh - prevThresh));
 
             if (nameLabel != null)
+            {
                 nameLabel.Text = string.Format("{0}  Lvl {1}  XP {2:0}%", pe.Name, pe.Level, xp * 100f);
+                LayoutHeaderChrome();
+            }
 
+            float barGap = 4f;
+            float barW = (cardWidth - 16f - barGap * 3f) / 4f;
             if (vitalReadouts[0] != null)
+            {
+                vitalReadouts[0].TextScale = VitalScale;
+                vitalReadouts[0].MaxWidth = (int)barW;
                 vitalReadouts[0].Text = string.Format("HP {0}/{1}", pe.CurrentHealth, pe.MaxHealth);
+            }
             if (vitalReadouts[1] != null)
+            {
+                vitalReadouts[1].TextScale = VitalScale;
+                vitalReadouts[1].MaxWidth = (int)barW;
                 vitalReadouts[1].Text = string.Format("MP {0}/{1}", pe.CurrentMagicka, pe.MaxMagicka);
+            }
             if (vitalReadouts[2] != null)
+            {
+                vitalReadouts[2].TextScale = VitalScale;
+                vitalReadouts[2].MaxWidth = (int)barW;
                 vitalReadouts[2].Text = string.Format("FT {0}/{1}", pe.CurrentFatigue, pe.MaxFatigue);
+            }
             if (vitalReadouts[3] != null)
+            {
+                vitalReadouts[3].TextScale = VitalScale;
+                vitalReadouts[3].MaxWidth = (int)barW;
                 vitalReadouts[3].Text = string.Format("Enc {0:0.#}/{1}", pe.CarriedWeight, pe.MaxEncumbrance);
+            }
         }
 
         void RefreshTab()
@@ -390,6 +581,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 tabButtons[i].Outline.Color = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.Gold;
                 tabButtons[i].BackgroundColor = on ? ModernMenuStyle.FocusFill : new Color(0.1f, 0.12f, 0.18f, 0.95f);
                 tabButtons[i].Label.TextColor = on ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+                tabButtons[i].Label.TextScale = TabScale;
             }
         }
 
@@ -419,7 +611,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int maxScroll = Mathf.Max(0, bodyLineCount - VisibleBodyRows);
             scroll = Mathf.Clamp(scroll, 0, maxScroll);
 
-            float fullWidth = card != null ? card.Size.x - 26f : 260f;
+            float fullWidth = viewportW;
             float colW = (fullWidth - 10f) * 0.5f;
             for (int i = 0; i < VisibleBodyRows; i++)
             {
@@ -428,6 +620,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TextLabel right = bodyRight[i];
                 if (left == null || right == null)
                     continue;
+                left.TextScale = BodyScale;
+                right.TextScale = BodyScale;
+                left.Position = new Vector2(0, i * BodyLineHeight);
+                right.Position = new Vector2(colW + 10f, i * BodyLineHeight);
                 if (idx < 0 || idx >= bodyLines.Count)
                 {
                     left.Text = string.Empty;
@@ -445,6 +641,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 right.TextColor = ModernMenuStyle.BodyText;
                 bool full = line.Header || string.IsNullOrEmpty(line.Right);
                 left.MaxWidth = (int)(full ? fullWidth : colW);
+                right.MaxWidth = (int)colW;
                 right.Enabled = !full;
             }
             RefreshScrollButtons();
@@ -544,7 +741,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 lines.Add(new BodyLine { Left = "Diseases", Header = true });
                 for (int i = 0; i < diseases.Length; i++)
-                    lines.Add(new BodyLine { Left = "  !! " + (diseases[i].name ?? "Disease") });
+                    lines.Add(new BodyLine { Left = "  - " + (diseases[i].name ?? "Disease") });
             }
             else lines.Add(new BodyLine { Left = "Diseases: none" });
 
@@ -555,7 +752,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 lines.Add(new BodyLine { Left = "Poisons", Header = true });
                 for (int i = 0; i < poisons.Length; i++)
-                    lines.Add(new BodyLine { Left = "  !! " + (poisons[i].name ?? "Poison") });
+                    lines.Add(new BodyLine { Left = "  - " + (poisons[i].name ?? "Poison") });
             }
             else lines.Add(new BodyLine { Left = "Poisons: none" });
 
