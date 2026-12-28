@@ -33,6 +33,10 @@ namespace DaggerfallWorkshop
         const int maxSynthSampleRate = 96000;
         const int polyphony = 100;
         const float synthRetryDelay = 10f;
+        const float fadeOutDuration = 1.0f;
+        const float fadeInDuration = 0.8f;
+        const float startFadeInDuration = 0.5f;
+        const float configChangeFadeInDuration = 0.3f;
 
         private static AudioMixerGroup _defaultAudioMixerGroup;
 
@@ -72,7 +76,34 @@ namespace DaggerfallWorkshop
         float oldGain;
 
         bool isImported;
-        bool isLoading;     
+        bool isLoading;
+
+        enum FadeState
+        {
+            Idle,
+            FadingOut,
+            FadingIn,
+        }
+
+        FadeState fadeState = FadeState.Idle;
+        SongFiles pendingSong = SongFiles.song_none;
+        SongFiles playingSong = SongFiles.song_none;
+        float fadeTimer = 0f;
+        float fadeDurationSeconds = 0f;
+        float fadeStartMultiplier = 1f;
+        float fadeEndMultiplier = 1f;
+        // Read by OnAudioFilterRead on the audio thread; written on the main thread only.
+        volatile float fadeMultiplier = 1f;
+        bool songEndedNaturally = false;
+
+        /// <summary>
+        /// True while a fade-out or fade-in transition is in progress.
+        /// SongManager uses this so it does not treat a crossfade as end-of-track.
+        /// </summary>
+        public bool IsFading
+        {
+            get { return fadeState != FadeState.Idle; }
+        }
 
         /// <summary>
         /// Gets peer AudioSource component.
@@ -80,6 +111,17 @@ namespace DaggerfallWorkshop
         public AudioSource AudioSource
         {
             get { return (audioSource) ? audioSource : GetComponent<AudioSource>(); }
+        }
+
+        /// <summary>
+        /// Consumes and returns whether the previous song reached end-of-track naturally.
+        /// </summary>
+        public bool ConsumeSongEndedNaturally()
+        {
+            if (!songEndedNaturally)
+                return false;
+            songEndedNaturally = false;
+            return true;
         }
 
         void Start()
@@ -100,19 +142,35 @@ namespace DaggerfallWorkshop
 
         void Update()
         {
+            UpdateFade();
+
             if (!isImported)
             {
-                // Update status
+                // Update status — stay "playing" through fade transitions so SongManager does not restart mid-crossfade
                 if (midiSequencer != null)
                 {
-                    IsPlaying = midiSequencer.IsPlaying;
+                    bool sequencerPlaying = midiSequencer.IsPlaying;
+                    IsPlaying = sequencerPlaying || IsFading;
                     CurrentTime = midiSequencer.CurrentTime;
                     EndTime = midiSequencer.EndTime;
+
+                    // Sequencer reached end-of-track on its own (playEnabled still set; Stop() clears it)
+                    if (playEnabled && !sequencerPlaying && !IsFading)
+                    {
+                        playEnabled = false;
+                        songEndedNaturally = true;
+                        IsPlaying = false;
+                        playingSong = SongFiles.song_none;
+                    }
+                }
+                else if (IsFading)
+                {
+                    IsPlaying = true;
                 }
 
                 // The sequencer only advances while the AudioSource is playing. If something stops the source
                 // (such as the audio output being reset), restart it rather than leaving the song stuck as playing.
-                if (playEnabled && IsPlaying && !audioSource.isPlaying)
+                if (playEnabled && (midiSequencer != null && midiSequencer.IsPlaying) && !audioSource.isPlaying)
                 {
                     if (!loggedSourceRestart)
                     {
@@ -132,11 +190,25 @@ namespace DaggerfallWorkshop
                 }
 
                 // Update status
-                IsPlaying = audioSource.isPlaying || isLoading;
+                bool importedPlaying = audioSource.isPlaying || isLoading;
+                IsPlaying = importedPlaying || IsFading;
                 CurrentTime = audioSource.timeSamples;
-                EndTime = audioSource.clip.samples;
+                EndTime = audioSource.clip != null ? audioSource.clip.samples : 0;
+
+                if (playEnabled && !importedPlaying && !IsFading)
+                {
+                    playEnabled = false;
+                    songEndedNaturally = true;
+                    IsPlaying = false;
+                    playingSong = SongFiles.song_none;
+                }
             }
-            audioSource.volume = IsMuted ? 0f : DaggerfallUnity.Settings.MusicVolume;
+
+            // MusicVolume is the user setting; fadeMultiplier is volatile and applied separately (imported via volume, MIDI via OnAudioFilterRead)
+            float volume = IsMuted ? 0f : DaggerfallUnity.Settings.MusicVolume;
+            if (isImported)
+                volume *= fadeMultiplier;
+            audioSource.volume = volume;
             if (!audioSource.outputAudioMixerGroup)
             {
                 if (!_defaultAudioMixerGroup)
@@ -182,31 +254,161 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>
-        /// Play current song.
+        /// Play current song. Crossfades when a different track is already audible.
         /// </summary>
         public void Play(SongFiles song)
         {
-            // Stop if playing another song
-            Stop();
+            if (song == SongFiles.song_none)
+                return;
+
+            songEndedNaturally = false;
+
+            // Rapid door/weather changes: retarget pending song and keep fading out
+            if (fadeState == FadeState.FadingOut)
+            {
+                pendingSong = song;
+                Song = song;
+                return;
+            }
+
+            bool somethingAudible = IsSongAudible();
+            if (somethingAudible || fadeState == FadeState.FadingIn)
+            {
+                // Already on this song (including mid fade-in) — nothing to do
+                if (playingSong == song && fadeState != FadeState.FadingOut)
+                    return;
+
+                pendingSong = song;
+                Song = song;
+                BeginFadeOut();
+                return;
+            }
+
+            // Nothing playing — start immediately with a gentle fade-in
+            PlayImmediate(song, startFadeInDuration);
+        }
+
+        /// <summary>
+        /// Stop playing song. Immediate — clears any pending fade target.
+        /// </summary>
+        public void Stop()
+        {
+            pendingSong = SongFiles.song_none;
+            playingSong = SongFiles.song_none;
+            fadeState = FadeState.Idle;
+            fadeTimer = 0f;
+            fadeMultiplier = 1f;
+            songEndedNaturally = false;
+            StopPlayback();
+        }
+
+        #region Private Methods
+
+        private bool IsSongAudible()
+        {
+            if (isImported)
+                return playEnabled && (audioSource.isPlaying || isLoading);
+            return playEnabled && midiSequencer != null && midiSequencer.IsPlaying;
+        }
+
+        private void BeginFadeOut()
+        {
+            fadeState = FadeState.FadingOut;
+            fadeTimer = 0f;
+            fadeDurationSeconds = fadeOutDuration;
+            fadeStartMultiplier = fadeMultiplier;
+            fadeEndMultiplier = 0f;
+        }
+
+        private void BeginFadeIn(float duration)
+        {
+            fadeState = FadeState.FadingIn;
+            fadeTimer = 0f;
+            fadeDurationSeconds = duration;
+            fadeStartMultiplier = 0f;
+            fadeEndMultiplier = 1f;
+            fadeMultiplier = 0f;
+        }
+
+        private void UpdateFade()
+        {
+            if (fadeState == FadeState.Idle)
+                return;
+
+            fadeTimer += Time.unscaledDeltaTime;
+            float t = fadeDurationSeconds > 0f ? Mathf.Clamp01(fadeTimer / fadeDurationSeconds) : 1f;
+            fadeMultiplier = Mathf.Lerp(fadeStartMultiplier, fadeEndMultiplier, t);
+
+            if (t < 1f)
+                return;
+
+            fadeMultiplier = fadeEndMultiplier;
+
+            if (fadeState == FadeState.FadingOut)
+            {
+                SongFiles next = pendingSong;
+                pendingSong = SongFiles.song_none;
+                // Clear fade-out before PlayImmediate; success starts fade-in, failure stays idle
+                fadeState = FadeState.Idle;
+                StopPlayback();
+                if (next != SongFiles.song_none)
+                {
+                    PlayImmediate(next, fadeInDuration);
+                    if (fadeState != FadeState.FadingIn)
+                    {
+                        // PlayImmediate failed (e.g. synth unavailable) — reset gain for the next retry
+                        fadeMultiplier = 1f;
+                        IsPlaying = false;
+                    }
+                }
+                else
+                {
+                    fadeMultiplier = 1f;
+                    IsPlaying = false;
+                }
+            }
+            else
+            {
+                fadeState = FadeState.Idle;
+                fadeMultiplier = 1f;
+            }
+        }
+
+        private void PlayImmediate(SongFiles song, float fadeInSeconds)
+        {
+            // Ensure any prior playback is fully stopped before loading the new track
+            StopPlayback();
+
+            Song = song;
+            playingSong = song;
+            songEndedNaturally = false;
 
             // Import custom song. Imported songs don't use the synth, so they still play if it couldn't start.
             AudioClip clip;
             if (isImported = SoundReplacement.TryImportSong(song, out clip))
             {
-                Song = song;
                 audioSource.clip = clip;
                 isLoading = true;
+                playEnabled = true;
+                IsPlaying = true;
+                BeginFadeIn(fadeInSeconds);
                 return;
             }
 
             if (!InitSynth())
+            {
+                playingSong = SongFiles.song_none;
                 return;
+            }
 
             // Load song data
             string filename = EnumToFilename(song);
             byte[] songData = LoadSong(filename);
             if (songData == null)
+            {
+                playingSong = SongFiles.song_none;
                 return;
+            }
 
             // Drop any samples left over from the previous song
             sampleBufferPosition = sampleBuffer.Length;
@@ -227,13 +429,15 @@ namespace DaggerfallWorkshop
                 currentMidiName = filename;
                 playEnabled = true;
                 IsPlaying = true;
+                BeginFadeIn(fadeInSeconds);
+            }
+            else
+            {
+                playingSong = SongFiles.song_none;
             }
         }
 
-        /// <summary>
-        /// Stop playing song.
-        /// </summary>
-        public void Stop()
+        private void StopPlayback()
         {
             if (!audioSource)
                 audioSource = GetComponent<AudioSource>();
@@ -242,23 +446,29 @@ namespace DaggerfallWorkshop
             if (isImported)
             {
                 isImported = false;
+                isLoading = false;
                 audioSource.Stop();
                 audioSource.clip = null;
                 audioSource.Play();
             }
 
-            // Stop if playing a song
+            // Stop if playing a song — playEnabled first so OnAudioFilterRead bails out
+            playEnabled = false;
             if (midiSequencer != null && midiSequencer.IsPlaying)
             {
                 midiSequencer.Stop();
-                midiSynthesizer.NoteOffAll(true);
-                midiSynthesizer.ResetSynthControls();
-                midiSynthesizer.ResetPrograms();
-                playEnabled = false;
+                if (midiSynthesizer != null)
+                {
+                    midiSynthesizer.NoteOffAll(true);
+                    midiSynthesizer.ResetSynthControls();
+                    midiSynthesizer.ResetPrograms();
+                }
+            }
+            else if (midiSequencer != null)
+            {
+                midiSequencer.Stop();
             }
         }
-
-        #region Private Methods
 
         private bool InitSynth()
         {
@@ -269,6 +479,9 @@ namespace DaggerfallWorkshop
                 DaggerfallUnity.LogMessage("DaggerfallSongPlayer: Could not find AudioSource component.");
                 return false;
             }
+
+            // Highest priority so UI / ambient / combat SFX never voice-steal the music stream
+            audioSource.priority = 0;
 
             // Create synthesizer and load bank
             if (midiSynthesizer == null)
@@ -443,8 +656,9 @@ namespace DaggerfallWorkshop
         }
 
         // Unity rebuilds the audio output when the output device or format changes, which stops AudioSources and can change
-        // the output sample rate. The synth is built for one sample rate, so rebuild it if that changed; SongManager restarts
-        // the song once IsPlaying drops. A stopped source at an unchanged rate is restarted in Update().
+        // the output sample rate. The synth is built for one sample rate, so rebuild it if that changed. When a song was
+        // playing, capture position, reinitalize at the new rate, seek back, and fade in so Bluetooth/route changes
+        // resume smoothly instead of restarting at 0:00. A stopped source at an unchanged rate is restarted in Update().
         private void AudioSettings_OnAudioConfigurationChanged(bool deviceWasChanged)
         {
             Debug.LogFormat("DaggerfallSongPlayer: Audio configuration changed (device changed: {0}). {1}", deviceWasChanged, GetAudioConfigurationString());
@@ -452,15 +666,90 @@ namespace DaggerfallWorkshop
             if (AudioSettings.outputSampleRate == synthOutputSampleRate)
                 return;
 
+            // Capture MIDI position before tearing down the synth (CurrentTime is in samples at the old synth rate)
+            bool resumeMidi = false;
+            SongFiles resumeSong = SongFiles.song_none;
+            double resumeSeconds = 0.0;
+            if (!isImported && playEnabled && midiSequencer != null && midiSequencer.IsPlaying && playingSong != SongFiles.song_none)
+            {
+                resumeMidi = true;
+                resumeSong = playingSong;
+                int oldRate = synthSampleRate > 0 ? synthSampleRate : fallbackSampleRate;
+                resumeSeconds = (double)midiSequencer.CurrentTime / oldRate;
+            }
+
+            // playEnabled first so OnAudioFilterRead bails before we null the synth
             playEnabled = false;
+            pendingSong = SongFiles.song_none;
+            fadeState = FadeState.Idle;
+            fadeMultiplier = 1f;
+            songEndedNaturally = false;
+
             if (!isImported)
             {
-                Stop();
+                if (midiSequencer != null)
+                    midiSequencer.Stop();
+                if (midiSynthesizer != null)
+                {
+                    midiSynthesizer.NoteOffAll(true);
+                    midiSynthesizer.ResetSynthControls();
+                    midiSynthesizer.ResetPrograms();
+                }
                 IsPlaying = false;
+                playingSong = SongFiles.song_none;
             }
+
             midiSynthesizer = null;
             midiSequencer = null;
             nextSynthRetryTime = 0; // retry a failed synth right away at the new rate
+
+            if (!resumeMidi)
+                return;
+
+            // Rebuild synth at the new rate, reload the same song, seek, and fade in
+            if (!InitSynth())
+                return;
+
+            Song = resumeSong;
+            playingSong = resumeSong;
+            string filename = EnumToFilename(resumeSong);
+            byte[] songData = LoadSong(filename);
+            if (songData == null)
+            {
+                playingSong = SongFiles.song_none;
+                return;
+            }
+
+            sampleBufferPosition = sampleBuffer.Length;
+            upsampleCounter = 0;
+            loggedSourceRestart = false;
+
+            MidiFile midiFile = new MidiFile(new MyMemoryFile(songData, filename));
+            if (!midiSequencer.LoadMidi(midiFile))
+            {
+                playingSong = SongFiles.song_none;
+                return;
+            }
+
+            // Clamp seek target within the track at the new sample rate
+            double trackSeconds = synthSampleRate > 0
+                ? (double)midiSequencer.EndTime / synthSampleRate
+                : 0.0;
+            if (trackSeconds > 0.0)
+                resumeSeconds = Math.Min(Math.Max(0.0, resumeSeconds), trackSeconds);
+            else
+                resumeSeconds = 0.0;
+
+            midiSequencer.Seek(TimeSpan.FromSeconds(resumeSeconds));
+
+            if (!audioSource.isPlaying)
+                audioSource.Play();
+
+            midiSequencer.Play();
+            currentMidiName = filename;
+            playEnabled = true;
+            IsPlaying = true;
+            BeginFadeIn(configChangeFadeInDuration);
         }
 
         private void DaggerfallVidPlayerWindow_OnVideoStart()
@@ -510,6 +799,8 @@ namespace DaggerfallWorkshop
                 // Update sequencing - must be playing a song
                 if (sequencer.IsMidiLoaded && sequencer.IsPlaying)
                 {
+                    // Gain is the base synth level; fadeMultiplier is a volatile [0..1] crossfade factor
+                    float gain = Gain * fadeMultiplier;
                     int frames = data.Length / channels;
                     for (int frame = 0; frame < frames; frame++)
                     {
@@ -524,7 +815,7 @@ namespace DaggerfallWorkshop
                         }
 
                         for (int channel = 0; channel < channels; channel++)
-                            data[frame * channels + channel] = channel < synthChannels ? sampleBuffer[sampleBufferPosition + channel] * Gain : 0f;
+                            data[frame * channels + channel] = channel < synthChannels ? sampleBuffer[sampleBufferPosition + channel] * gain : 0f;
 
                         if (++upsampleCounter >= synthUpsampleFactor)
                         {
