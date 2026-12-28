@@ -136,10 +136,30 @@ namespace DaggerfallWorkshop.Game
             pinnedQuestUid = 1;
             pinnedTitle = modernPinTitle;
             pinnedBody = modernPinBody;
+            // Clear previous arc before resolving so contract pins do not keep a stale arc id.
+            modernArcId = string.Empty;
+            hasModernBuildingTarget = false;
+            modernRequiredBuilding = DFLocation.BuildingTypes.None;
+            modernRequireAnyHouse = false;
             // Infer arc id from active arcs if title matches
             ResolveModernArcFromTitle(title);
             RefreshLiveObjectiveText();
             ScanNearestRequiredBuilding();
+        }
+
+        /// <summary>
+        /// True when a modern pin (Living Iliac Bay arc or Contract Board objective) matches this title.
+        /// Used by Chronicle Track/Untrack for accepted contracts.
+        /// </summary>
+        public bool IsModernObjectivePinned(string title)
+        {
+            if (!modernPinActive || string.IsNullOrEmpty(title))
+                return false;
+            if (string.Equals(modernPinTitle, title, System.StringComparison.Ordinal))
+                return true;
+            if (string.Equals(pinnedTitle, title, System.StringComparison.Ordinal))
+                return true;
+            return false;
         }
 
         public void PinModernArc(string arcId)
@@ -152,10 +172,11 @@ namespace DaggerfallWorkshop.Game
             var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
             if (state.Completed || state.StageId == "locked" || state.StageId == "done")
                 return;
-            modernArcId = arcId;
             PinModernObjective(
                 def.Title,
                 DynamicQuestDirector.FormatLivePin(arcId, state, def));
+            // PinModernObjective clears then resolves by title; force the known arc id.
+            modernArcId = arcId;
         }
 
         /// <summary>True when this Chronicle arc is the active modern compass pin.</summary>
