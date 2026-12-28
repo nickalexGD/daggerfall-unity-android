@@ -225,6 +225,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         static readonly Color32 IdentifyReticleIvory = new Color32(245, 240, 224, 235);
         static readonly Color32 IdentifyReticleGold = new Color32(235, 200, 95, 245);
         static readonly Color32 IdentifyReticleOutline = new Color32(12, 10, 8, 200);
+        // Region-view identify target — drawn as a fixed screen-space reticle (not zoomed bitmap).
+        bool hasRegionIdentifyTarget;
+        int identifyTargetRegion = -1;
+        int identifyTargetMapPixelX;
+        int identifyTargetMapPixelY;
+        Texture2D identifyReticlePixel;
         int lastHoveredIdentifyRegion = -1;
         // Local aim offset inside the zoomed viewport (native panel units)
         Vector2 zoomedAimOffset = Vector2.zero;
@@ -588,6 +594,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoMapPixelHoverLabel = string.Empty;
             ClearCampPixelSelection();
             ClearFocusCampPixel();
+            ClearRegionIdentifyTarget();
             distanceRegionName = null;
             distance = null;
             InvalidateTravelContractMarkerCache();
@@ -778,9 +785,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // Show/hide identify panel when identify is running, or soft province hover on continent.
+            // Overworld region-highlight flash / soft continent hover only.
+            // Region-view identify uses a fixed screen-space reticle in Draw() — never the zoomed bitmap overlay.
             bool softContinentHover = gamepadCursorActive && !RegionSelected && lastHoveredIdentifyRegion >= 0;
-            identifyOverlayPanel.Enabled = (identifying && identifyState) || softContinentHover;
+            identifyOverlayPanel.Enabled = (!RegionSelected && identifying && identifyState) || softContinentHover;
             AnimateIdentify();
             UpdateYouAndContractMarkers();
 
@@ -835,8 +843,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
                 OpenRegionPanel(mouseOverRegion);
                 CenterZoomOnWorldPixel(gotoMapPixel, mouseOverRegion);
-                UpdateIdentifyTextureForPosition(gotoMapPixel, mouseOverRegion);
                 StartIdentify();
+                UpdateIdentifyTextureForPosition(gotoMapPixel, mouseOverRegion);
                 // Durable focus + immediate selection so A fast-travels here — not a nearby dungeon.
                 string campLabel = !string.IsNullOrEmpty(gotoMapPixelHoverLabel)
                     ? gotoMapPixelHoverLabel
@@ -1440,73 +1448,103 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UpdateIdentifyTextureForPosition(pos.X, pos.Y, regionIndex);
         }
 
-        // Set location crosshair for identify overlay — compact open-center reticle (never full-screen red bars).
+        // Store region-view identify target for the fixed screen-space reticle in Draw().
+        // Do NOT plot into the low-res identifyPixelBuffer — that bitmap is cropped/magnified when zoomed.
         protected virtual void UpdateIdentifyTextureForPosition(int mapPixelX, int mapPixelY, int regionIndex)
         {
             // Only for regions
             if (!RegionSelected)
                 return;
 
-            // Clear existing pixel buffer
+            identifyTargetRegion = regionIndex;
+            identifyTargetMapPixelX = mapPixelX;
+            identifyTargetMapPixelY = mapPixelY;
+            hasRegionIdentifyTarget = true;
+
+            // Keep region-view overlay empty/disabled; overworld flash still owns identifyPixelBuffer.
             Array.Clear(identifyPixelBuffer, 0, identifyPixelBuffer.Length);
-
-            string mapName = selectedRegionMapNames[mapIndex];
-            Vector2 origin = offsetLookup[mapName];
-            float scale = GetRegionMapScale(regionIndex);
-
-            // Manually adjust Betony vertical offset
-            int yAdjust = 0;
-            if (regionIndex == betonyIndex)
-                yAdjust = -477;
-
-            int scaledX = (int)((mapPixelX - origin.x) * scale);
-            int scaledY = (int)((mapPixelY - origin.y) * scale) + regionPanelOffset + yAdjust;
-
-            int width = (int)regionTextureOverlayPanelRect.width;
-            int height = (int)regionTextureOverlayPanelRect.height;
-
-            // Thin open-center ticks + 1px dark outline. Gold when a destination is selected.
-            // Scale arm/gap by 1/zoom so Focus-on-Me flash stays compact when zoomed in
-            // (identify overlay is cropped with the map — unscaled ticks look huge).
-            bool gold = locationSelected || campPixelSelected || FindingLocation;
-            Color32 fill = gold ? IdentifyReticleGold : IdentifyReticleIvory;
-            float zoomScale = (zoom && smoothZoomFactor > 1.01f) ? smoothZoomFactor : 1f;
-            int arm = Mathf.Max(2, Mathf.RoundToInt(4f / zoomScale));
-            int gap = Mathf.Max(1, Mathf.RoundToInt(2f / zoomScale));
-            int cx = scaledX;
-            int cy = scaledY - regionPanelOffset;
-
-            // Four short ticks around an open center (location dots stay visible underneath).
-            PlotIdentifyReticleTick(width, height, cx, cy - gap - arm, cx, cy - gap - 1, fill); // N
-            PlotIdentifyReticleTick(width, height, cx, cy + gap + 1, cx, cy + gap + arm, fill); // S
-            PlotIdentifyReticleTick(width, height, cx - gap - arm, cy, cx - gap - 1, cy, fill); // W
-            PlotIdentifyReticleTick(width, height, cx + gap + 1, cy, cx + gap + arm, cy, fill); // E
-
-            identifyTexture.SetPixels32(identifyPixelBuffer);
-            identifyTexture.Apply();
-            identifyOverlayPanel.BackgroundTexture = identifyTexture;
+            identifyOverlayPanel.Enabled = false;
         }
 
-        void PlotIdentifyReticleTick(int width, int height, int x0, int y0, int x1, int y1, Color32 fill)
+        void ClearRegionIdentifyTarget()
         {
-            int minX = Mathf.Min(x0, x1);
-            int maxX = Mathf.Max(x0, x1);
-            int minY = Mathf.Min(y0, y1);
-            int maxY = Mathf.Max(y0, y1);
-            for (int px = minX - 1; px <= maxX + 1; px++)
-            {
-                for (int py = minY - 1; py <= maxY + 1; py++)
-                {
-                    if (px < 0 || px >= width || py < 0 || py >= height)
-                        continue;
-                    bool inTick = px >= minX && px <= maxX && py >= minY && py <= maxY;
-                    int dst = (height - py - 1) * width + px;
-                    if (inTick)
-                        identifyPixelBuffer[dst] = fill;
-                    else
-                        identifyPixelBuffer[dst] = IdentifyReticleOutline;
-                }
-            }
+            hasRegionIdentifyTarget = false;
+            identifyTargetRegion = -1;
+            identifyTargetMapPixelX = 0;
+            identifyTargetMapPixelY = 0;
+        }
+
+        void EnsureIdentifyReticlePixel()
+        {
+            if (identifyReticlePixel != null)
+                return;
+            identifyReticlePixel = DaggerfallUI.CreateSolidTexture(Color.white, 1);
+        }
+
+        /// <summary>
+        /// Compact fixed-screen-size open-center reticle for region identify / Focus-on-Me / Find.
+        /// Sized by NativePanel.LocalScale only — never by map zoom — so it stays crisp at every zoom level.
+        /// </summary>
+        void DrawRegionIdentifyScreenReticle()
+        {
+            if (!RegionSelected || !identifying || !identifyState || !hasRegionIdentifyTarget)
+                return;
+            if (identifyTargetRegion != selectedRegion)
+                return;
+            // Precision gamepad reticle owns the cross while active (except Find flash).
+            if (GamepadMapInput.IsActive && !FindingLocation)
+                return;
+
+            DFPosition target = new DFPosition(identifyTargetMapPixelX, identifyTargetMapPixelY);
+            Vector2 panelPos;
+            if (!TryMapPixelToPanel(target, identifyTargetRegion, out panelPos))
+                return;
+
+            EnsureIdentifyReticlePixel();
+
+            Rect nativeRect = NativePanel.Rectangle;
+            float sx = Mathf.Max(0.001f, NativePanel.LocalScale.x);
+            float sy = Mathf.Max(0.001f, NativePanel.LocalScale.y);
+            float cx = nativeRect.x + panelPos.x * sx;
+            float cy = nativeRect.y + panelPos.y * sy;
+
+            // Skip if outside the visible region map screen rect.
+            Rect mapScreen = regionTextureOverlayPanel.Rectangle;
+            if (cx < mapScreen.xMin || cx > mapScreen.xMax || cy < mapScreen.yMin || cy > mapScreen.yMax)
+                return;
+
+            // Native-pixel proportions → screen pixels via LocalScale (not map zoom).
+            float gap = 4.5f * sx;
+            float arm = 4.0f * sx;
+            float thick = Mathf.Max(1f, 1.1f * sx);
+            float outline = Mathf.Max(0.5f, 0.6f * sx);
+
+            bool gold = locationSelected || campPixelSelected || FindingLocation;
+            Color fill = gold ? (Color)IdentifyReticleGold : (Color)IdentifyReticleIvory;
+            Color outlineColor = IdentifyReticleOutline;
+
+            // N / S vertical ticks
+            DrawIdentifyReticleTickScreen(cx - thick * 0.5f, cy - gap - arm, thick, arm, fill, outlineColor, outline);
+            DrawIdentifyReticleTickScreen(cx - thick * 0.5f, cy + gap, thick, arm, fill, outlineColor, outline);
+            // W / E horizontal ticks
+            DrawIdentifyReticleTickScreen(cx - gap - arm, cy - thick * 0.5f, arm, thick, fill, outlineColor, outline);
+            DrawIdentifyReticleTickScreen(cx + gap, cy - thick * 0.5f, arm, thick, fill, outlineColor, outline);
+        }
+
+        void DrawIdentifyReticleTickScreen(float x, float y, float w, float h, Color fill, Color outlineColor, float outline)
+        {
+            DaggerfallUI.DrawTexture(
+                new Rect(x - outline, y - outline, w + outline * 2f, h + outline * 2f),
+                identifyReticlePixel, ScaleMode.StretchToFill, true, outlineColor);
+            DaggerfallUI.DrawTexture(
+                new Rect(x, y, w, h),
+                identifyReticlePixel, ScaleMode.StretchToFill, true, fill);
+        }
+
+        public override void Draw()
+        {
+            base.Draw();
+            DrawRegionIdentifyScreenReticle();
         }
 
         #endregion
@@ -2564,8 +2602,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
             CenterZoomOnWorldPixel(pos, selectedRegion);
-            UpdateIdentifyTextureForPosition(pos, selectedRegion);
             StartIdentify();
+            UpdateIdentifyTextureForPosition(pos, selectedRegion);
             UpdateRegionLabel();
         }
 
@@ -2583,8 +2621,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             DFPosition pos = TravelTimeCalculator.GetPlayerTravelPosition();
             CenterZoomOnWorldPixel(pos, region);
-            UpdateIdentifyTextureForPosition(pos, region);
             StartIdentify();
+            UpdateIdentifyTextureForPosition(pos, region);
             UpdateRegionLabel();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
@@ -2739,6 +2777,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             findButton.Enabled = false;
             zoom = false;
             zoomedAimOffset = Vector2.zero;
+            ClearRegionIdentifyTarget();
             if (reticleHoverLabel != null)
                 reticleHoverLabel.Enabled = false;
             ZoomMapTextures();
@@ -3494,6 +3533,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             identifyState = false;
             identifyChanges = 0;
             identifyLastChangeTime = 0;
+            ClearRegionIdentifyTarget();
         }
 
         // Animate region identification & location crosshair
