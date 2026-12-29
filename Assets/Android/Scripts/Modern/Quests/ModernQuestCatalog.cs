@@ -40,6 +40,10 @@ namespace DaggerfallWorkshop.Game
         public string WorldTitle;
         public int RepDelta;
         public string EndingId; // if set, completes arc
+        /// <summary>
+        /// Non-binary faction tradeoffs. When unset, Apply falls back to <see cref="RepDelta"/> mapping.
+        /// </summary>
+        public FactionRepProfile FactionDeltas;
     }
 
     public struct ModernQuestStage
@@ -157,7 +161,7 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0, string weapon2 = null)
+        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string armor = null, string title = null, int rep = 0, string weapon2 = null, FactionRepProfile factions = default(FactionRepProfile))
         {
             return new ModernQuestChoice
             {
@@ -171,7 +175,14 @@ namespace DaggerfallWorkshop.Game
                 RewardArmorId = armor,
                 WorldTitle = title,
                 RepDelta = rep,
+                FactionDeltas = factions,
             };
+        }
+
+        /// <summary>Shorthand for authored (C, M, N, S, U) faction tradeoffs.</summary>
+        static FactionRepProfile FD(int c, int m, int n, int s, int u, bool bayWide = false)
+        {
+            return ModernFactionStanding.Profile(c, m, n, s, u, bayWide);
         }
 
         static ModernQuestStage S(
@@ -248,9 +259,9 @@ namespace DaggerfallWorkshop.Game
                         "Enter a residence after nightfall",
                         new[]
                         {
-                            C("side_company", "Open the vault for the Company", "Pragmatic", "a3_company"),
-                            C("side_vayne", "Refuse them and warn House Vayne", "Defiance", "a3_vayne"),
-                            C("press", "Demand to know what is inside the vault", "Press for Truth", "a3_truth"),
+                            C("side_company", "Open the vault for the Company", "Pragmatic", "a3_company", factions: FD(0, 4, -3, 0, 2)),
+                            C("side_vayne", "Refuse them and warn House Vayne", "Defiance", "a3_vayne", factions: FD(0, -3, 4, 0, 0)),
+                            C("press", "Demand to know what is inside the vault", "Press for Truth", "a3_truth", factions: FD(2, 0, 0, 2, 0)),
                         },
                         requireAnyHouse: true, requireNight: true,
                         objectiveReadyToast: ""),
@@ -271,10 +282,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_company", "Take the vault blade and leave them to settle it", "Pragmatic", "done",
                                 ending: "ash_company", weapon: "ashblade_of_wayrest", armor: "cuirass_of_wayrest_debt",
-                                title: "Ash-Broker", rep: -5),
+                                title: "Ash-Broker", rep: -5, factions: FD(-4, 8, -6, 0, 6, true)),
                             C("end_spare", "Let the heir walk and take the court blade instead", "Mercy", "done",
                                 ending: "ash_spare", weapon: "court_of_venom", armor: "formal_cloak_of_venom_court",
-                                title: "Quiet Arbiter", rep: 5),
+                                title: "Quiet Arbiter", rep: 5, factions: FD(2, 6, 3, 0, -3, true)),
                         }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("a3_vayne", "House of Cinders",
                         "You hold the threshold until the collectors break. With his last breath, the captain laughs and drops a sealed deed: Vayne's own kin forged the debt to invite an occupation, and the heir knew all along. The relic was hush money.",
@@ -283,10 +294,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_justice", "Expose the heir and seize the relic for the Bay", "Defiance", "done",
                                 ending: "ash_justice", weapon: "ashblade_of_wayrest", armor: "buckler_of_broken_oaths",
-                                title: "Debtbreaker", rep: 8),
+                                title: "Debtbreaker", rep: 8, factions: FD(10, -4, -5, 4, -4, true)),
                             C("end_mercy_v", "Burn the forged deed and bury the scandal", "Mercy", "done",
                                 ending: "ash_mercy", weapon: "court_of_venom", armor: "cloak_of_harbor_fog",
-                                title: "Ash-Silent", rep: 2),
+                                title: "Ash-Silent", rep: 2, factions: FD(-3, 3, 8, -2, 3, true)),
                         }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                     S("a3_truth", "What Fire Remembers",
                         "Beside the steel sits a ledger listing half a dozen towns marked for quiet collection. House Vayne and the Ash-Crowned Company drew up the list together. With both sides exposed, the pages are yours to spend.",
@@ -295,10 +306,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_publish", "Hand the list to the magistrates", "Defiance", "done",
                                 ending: "ash_truth", weapon: "ashblade_of_wayrest", armor: "helm_of_iliac_watch",
-                                title: "Witness of Ash", rep: 10),
+                                title: "Witness of Ash", rep: 10, factions: FD(6, -4, 10, 3, -8, true)),
                             C("end_sell", "Sell your silence to both houses", "Pragmatic", "done",
                                 ending: "ash_sell", weapon: "court_of_venom", armor: "gauntlets_of_fair_coin",
-                                title: "Two-Faced Broker", rep: -8),
+                                title: "Two-Faced Broker", rep: -8, factions: FD(-6, 5, 4, -3, 12, true)),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Palace,
                         objectiveReadyToast: ""),
@@ -363,10 +374,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_vigil", "Take the knight's ceremonial blade", "Mercy", "done",
                                 ending: "vigil_kept", weapon: "vigil_of_saint_pelin", armor: "amulet_of_hollow_vigil",
-                                title: "Oathkeeper", rep: 6),
+                                title: "Oathkeeper", rep: 6, factions: FD(4, 0, 5, 8, -4, true)),
                             C("end_barrow", "Take the heavy barrow steel", "Pragmatic", "done",
                                 ending: "barrow_kept", weapon: "barrow_warden", armor: "bracer_of_barrow_dust",
-                                title: "Barrow Ally", rep: 3),
+                                title: "Barrow Ally", rep: 3, factions: FD(6, 0, -2, 4, 2, true)),
                         },
                         requireRest: true, objectiveReadyToast: ""),
                     S("h3_strike", "Hollow Victory",
@@ -376,10 +387,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_ruin_v", "Claim the order's blade and bear the blame", "Defiance", "done",
                                 ending: "vigil_broken", weapon: "vigil_of_saint_pelin", armor: "round_of_saint_pelin",
-                                title: "Vow-Slayer", rep: -6),
+                                title: "Vow-Slayer", rep: -6, factions: FD(-2, 0, -6, -6, 6, true)),
                             C("end_ruin_b", "Claim the barrow blade and embrace what woke", "Pragmatic", "done",
                                 ending: "barrow_broken", weapon: "barrow_warden", armor: "pauldron_left_oathbound",
-                                title: "Hollow Heir", rep: -10),
+                                title: "Hollow Heir", rep: -10, factions: FD(-8, 0, -8, -10, 10, true)),
                         }, combat: true, dungeon: true, requiredFoes: 3, objectiveReadyToast: ""),
                 }
             };
@@ -422,9 +433,9 @@ namespace DaggerfallWorkshop.Game
                         "Ask locals to track down the tipster",
                         new[]
                         {
-                            C("execute", "Put an end to the tipster", "Defiance", "p3"),
-                            C("use", "Force them to lure the Sovereign out", "Pragmatic", "p3"),
-                            C("forgive", "Let them go and find another angle", "Mercy", "p3b"),
+                            C("execute", "Put an end to the tipster", "Defiance", "p3", factions: FD(-2, 0, 3, 0, 4)),
+                            C("use", "Force them to lure the Sovereign out", "Pragmatic", "p3", factions: FD(0, 2, 0, 0, 3)),
+                            C("forgive", "Let them go and find another angle", "Mercy", "p3b", factions: FD(4, 0, -2, 2, -2)),
                         },
                         requireTalkNpc: true,
                         objectiveReadyToast: ""),
@@ -445,10 +456,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_winter", "Take the frost-etched blade from the Sovereign", "Defiance", "done",
                                 ending: "pale_winter", weapon: "winters_oath", armor: "kite_of_the_pale_ledger",
-                                title: "Ledger-Bane", rep: 12),
+                                title: "Ledger-Bane", rep: 12, factions: FD(10, 4, 6, 4, -8, true)),
                             C("end_tempest", "Take the storm-forged blade as your trophy", "Pragmatic", "done",
                                 ending: "pale_tempest", weapon: "tempests_reckoning", armor: "torc_of_tempest_claim",
-                                title: "Storm Debtor", rep: 8),
+                                title: "Storm Debtor", rep: 8, factions: FD(6, 2, 8, 2, -4, true)),
                         }, combat: true, requiredFoes: 3, objectiveReadyToast: ""),
                     S("p3b", "Borrowed Dawn",
                         "Sparing the tipster buys you a quiet route under the piers. The Sovereign still tracks you down, but with fewer blades at their back and no surprise left. Finish the fight beneath the docks.",
@@ -457,10 +468,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_winter_m", "Claim the frost-etched blade", "Mercy", "done",
                                 ending: "pale_winter_m", weapon: "winters_oath", armor: "helm_of_night_courier",
-                                title: "Pale Defiant", rep: 10),
+                                title: "Pale Defiant", rep: 10, factions: FD(8, 6, 4, 3, -6, true)),
                             C("end_tempest_m", "Claim the storm-forged blade", "Defiance", "done",
                                 ending: "pale_tempest_m", weapon: "tempests_reckoning", armor: "pauldron_right_ledger",
-                                title: "Unfiled", rep: 9),
+                                title: "Unfiled", rep: 9, factions: FD(4, 4, 6, 2, 4, true)),
                         }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                 }
             };
@@ -523,10 +534,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_vesper", "Take the violet-edged blade", "Mercy", "done",
                                 ending: "spire_vesper", weapon: "vespers_edge", armor: "ring_of_vesper_ink",
-                                title: "Spire-Warden", rep: 7),
+                                title: "Spire-Warden", rep: 7, factions: FD(4, 0, 4, 10, -4, true)),
                             C("end_oath_s", "Take the dark heavy blade", "Defiance", "done",
                                 ending: "spire_oath", weapon: "oathbreaker", armor: "mark_of_silent_spire",
-                                title: "Silence-Sworn", rep: 4),
+                                title: "Silence-Sworn", rep: 4, factions: FD(6, 0, 0, 6, 0, true)),
                         },
                         requireRest: true, objectiveReadyToast: ""),
                     S("s3_open", "The Throat Opens",
@@ -536,10 +547,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_vesper_o", "Take the violet-edged blade", "Pragmatic", "done",
                                 ending: "spire_open_v", weapon: "vespers_edge", armor: "amulet_of_ash_crowned",
-                                title: "Last Echo", rep: -4),
+                                title: "Last Echo", rep: -4, factions: FD(3, 3, -4, -8, 6, true)),
                             C("end_oath_o", "Take the dark heavy blade", "Defiance", "done",
                                 ending: "spire_open_o", weapon: "oathbreaker", armor: "ring_of_crimson_pact",
-                                title: "Throat-Opener", rep: -12),
+                                title: "Throat-Opener", rep: -12, factions: FD(-6, 0, -6, -12, 10, true)),
                         }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
                 }
             };
@@ -582,9 +593,9 @@ namespace DaggerfallWorkshop.Game
                         "Visit a Palace or Bank to check the magistrate's records",
                         new[]
                         {
-                            C("expose", "Expose the magistrate and protect the witness", "Mercy", "r3"),
-                            C("kill_w", "Silence the witness to buy peace", "Pragmatic", "r3b"),
-                            C("refuse", "Refuse the deal and finish the hunter", "Defiance", "r3c"),
+                            C("expose", "Expose the magistrate and protect the witness", "Mercy", "r3", factions: FD(4, 0, -4, 0, -3)),
+                            C("kill_w", "Silence the witness to buy peace", "Pragmatic", "r3b", factions: FD(-5, 0, 4, 0, 5)),
+                            C("refuse", "Refuse the deal and finish the hunter", "Defiance", "r3c", factions: FD(2, 0, 0, 2, 0)),
                         },
                         requiredBuilding: DFLocation.BuildingTypes.Palace,
                         objectiveReadyToast: ""),
@@ -603,10 +614,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_sirocco", "Claim the curved desert saber", "Mercy", "done",
                                 ending: "pact_sirocco", weapon: "siroccos_bite", armor: "boots_of_salt_and_sand",
-                                title: "Sand-Cleared", rep: 9),
+                                title: "Sand-Cleared", rep: 9, factions: FD(10, 2, -6, 4, -8, true)),
                             C("end_crimson", "Claim the crimson-wrapped katana", "Defiance", "done",
                                 ending: "pact_crimson", weapon: "crimson_vow", armor: "bracelet_of_red_pact",
-                                title: "Thread-Cutter", rep: 6),
+                                title: "Thread-Cutter", rep: 6, factions: FD(8, 0, -4, 2, -6, true)),
                         },
                         requireRest: true, objectiveReadyToast: ""),
                     S("r3b", "Bought Quiet",
@@ -616,10 +627,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_sirocco_b", "Take the curved saber and ride on", "Pragmatic", "done",
                                 ending: "pact_buy_s", weapon: "siroccos_bite", armor: "cloth_amulet_of_tide_luck",
-                                title: "Red Quiet", rep: -5),
+                                title: "Red Quiet", rep: -5, factions: FD(-6, 3, 6, -2, 10, true)),
                             C("end_crimson_b", "Take the crimson katana and own the bargain", "Pragmatic", "done",
                                 ending: "pact_buy_c", weapon: "crimson_vow", armor: "gauntlets_of_quiet_knives",
-                                title: "Pact-Touched", rep: -7),
+                                title: "Pact-Touched", rep: -7, factions: FD(-8, 2, 4, -3, 12, true)),
                         },
                         requireRest: true, objectiveReadyToast: ""),
                     S("r3c", "Hunter Hunted",
@@ -629,10 +640,10 @@ namespace DaggerfallWorkshop.Game
                         {
                             C("end_sirocco_c", "Take the curved desert saber", "Defiance", "done",
                                 ending: "pact_duel_s", weapon: "siroccos_bite", armor: "greaves_of_the_long_road",
-                                title: "Dune Duelist", rep: 5),
+                                title: "Dune Duelist", rep: 5, factions: FD(4, 2, 2, 3, -2, true)),
                             C("end_crimson_c", "Take the crimson katana", "Defiance", "done",
                                 ending: "pact_duel_c", weapon: "crimson_vow", armor: "cuirass_of_carry_toll",
-                                title: "Red Victor", rep: 5),
+                                title: "Red Victor", rep: 5, factions: FD(4, 2, 2, 3, -2, true)),
                         }, combat: true, requiredFoes: 3, objectiveReadyToast: ""),
                 }
             };
