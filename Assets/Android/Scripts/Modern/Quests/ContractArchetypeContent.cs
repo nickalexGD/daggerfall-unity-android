@@ -514,7 +514,10 @@ namespace DaggerfallWorkshop.Game
         {
             "ruin_outpost_01", "ruin_outpost_02", "ruin_outpost_03", "ruin_outpost_04",
             "hillside_fort_01", "hillside_fort_02", "hillside_fort_03", "hillside_fort_04",
-            "timber_bandit_01", "timber_bandit_03", "cultist_shrine_03"
+            "timber_bandit_01", "timber_bandit_03", "cultist_shrine_03",
+            "twostory_tollhouse_01", "twostory_signal_keep_02", "twostory_cloister_03",
+            "twostory_sawyard_04", "twostory_river_gate_05", "twostory_redoubt_06",
+            "twostory_coaching_yard_07", "twostory_barrow_terrace_08"
         };
     }
 }

@@ -186,6 +186,25 @@ namespace DaggerfallWorkshop.Game
         public bool ResolutionChosenInWorld;
         /// <summary>Stakeout/specialist: drop crate or target item was seized/recovered.</summary>
         public bool ItemRecovered;
+        /// <summary>
+        /// Anti-Oblivion threat tier (1 Local / 2 Seasoned / 3 Veteran / 4 Apex).
+        /// Older saves default to 0 — clamp via <see cref="DynamicQuestDirector.GetEffectiveThreatTier"/>.
+        /// </summary>
+        public int ThreatTier = 1;
+        /// <summary>
+        /// Kill / atmospheric foe count for this posting's tier. 0 on older saves —
+        /// <see cref="DynamicQuestDirector.GetContractKillTarget"/> falls back to venue baselines.
+        /// </summary>
+        public int TargetFoeCount;
+    }
+
+    /// <summary>Anti-Oblivion contract threat tiers (saved as int on <see cref="ModernContractState.ThreatTier"/>).</summary>
+    public static class ContractThreatTier
+    {
+        public const int Local = 1;
+        public const int Seasoned = 2;
+        public const int Veteran = 3;
+        public const int Apex = 4;
     }
 
     [Serializable]

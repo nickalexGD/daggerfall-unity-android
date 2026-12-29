@@ -3411,6 +3411,9 @@ namespace DaggerfallWorkshop.Game
                 int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) ^ 0x2c1b3);
                 System.Random rng = new System.Random(seed);
 
+                // ~70%: prefer empty wilderness; ~30%: allow dry rural/farm/tavern outskirts.
+                bool preferEmptyWilderness = rng.Next(0, 100) < 70;
+
                 // Prefer 2-6 map pixels away in a clear cardinal direction.
                 int[] dists = { 3, 4, 2, 5, 6 };
                 int[][] dirs =
@@ -3422,69 +3425,97 @@ namespace DaggerfallWorkshop.Game
 
                 // Pass 0: inland dry land (no ocean climate / low height / ocean neighbors).
                 // Pass 1: any dry land pixel (still never Ocean / submerged height).
+                // When preferEmptyWilderness: Pass 0a/1a empty-only, then Pass 0b/1b rural outskirts.
                 DFPosition fallbackPixel = origin;
                 string fallbackCardinal = "east";
                 bool haveFallback = false;
+                DFPosition emptyFallback = origin;
+                string emptyFallbackCardinal = "east";
+                bool haveEmptyFallback = false;
 
                 int startDir = rng.Next(0, dirs.Length);
                 for (int pass = 0; pass < 2; pass++)
                 {
-                    for (int d = 0; d < dists.Length; d++)
+                    // Sub-pass 0: empty wilderness only (when preferred). Sub-pass 1: allow rural.
+                    int subPassMax = preferEmptyWilderness ? 2 : 1;
+                    for (int sub = 0; sub < subPassMax; sub++)
                     {
-                        int dist = dists[d];
-                        for (int i = 0; i < dirs.Length; i++)
+                        bool emptyOnly = preferEmptyWilderness && sub == 0;
+                        for (int d = 0; d < dists.Length; d++)
                         {
-                            int di = (startDir + i) % dirs.Length;
-                            int x = origin.X + dirs[di][0] * dist;
-                            int y = origin.Y + dirs[di][1] * dist;
-                            if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
-                                continue;
-
-                            if (!IsDryCampMapPixel(maps, woods, x, y))
-                                continue;
-
-                            ContentReader.MapSummary summary;
-                            if (reader.HasLocation(x, y, out summary))
+                            int dist = dists[d];
+                            for (int i = 0; i < dirs.Length; i++)
                             {
-                                DFRegion.LocationTypes lt = summary.LocationType;
-                                if (lt == DFRegion.LocationTypes.DungeonKeep
-                                    || lt == DFRegion.LocationTypes.DungeonLabyrinth
-                                    || lt == DFRegion.LocationTypes.DungeonRuin
-                                    || lt == DFRegion.LocationTypes.Graveyard)
+                                int di = (startDir + i) % dirs.Length;
+                                int x = origin.X + dirs[di][0] * dist;
+                                int y = origin.Y + dirs[di][1] * dist;
+                                if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
                                     continue;
-                                // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
-                                if (lt == DFRegion.LocationTypes.TownCity)
+
+                                if (!IsDryCampMapPixel(maps, woods, x, y))
                                     continue;
-                            }
 
-                            string key = "camp:" + x + "," + y;
-                            if (usedTargets != null && usedTargets.Contains(key))
-                                continue;
-
-                            bool inland = IsInlandFromOcean(maps, woods, x, y);
-                            if (pass == 0 && !inland)
-                            {
-                                if (!haveFallback)
+                                ContentReader.MapSummary summary;
+                                bool hasLoc = reader.HasLocation(x, y, out summary);
+                                if (hasLoc)
                                 {
-                                    fallbackPixel = new DFPosition(x, y);
-                                    fallbackCardinal = dirNames[di];
-                                    haveFallback = true;
+                                    DFRegion.LocationTypes lt = summary.LocationType;
+                                    if (lt == DFRegion.LocationTypes.DungeonKeep
+                                        || lt == DFRegion.LocationTypes.DungeonLabyrinth
+                                        || lt == DFRegion.LocationTypes.DungeonRuin
+                                        || lt == DFRegion.LocationTypes.Graveyard)
+                                        continue;
+                                    // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
+                                    if (lt == DFRegion.LocationTypes.TownCity)
+                                        continue;
+                                    if (emptyOnly)
+                                        continue; // prefer pure empty wilderness this sub-pass
                                 }
-                                continue;
-                            }
 
-                            campPixel = new DFPosition(x, y);
-                            cardinal = dirNames[di];
-                            return true;
+                                string key = "camp:" + x + "," + y;
+                                if (usedTargets != null && usedTargets.Contains(key))
+                                    continue;
+
+                                bool inland = IsInlandFromOcean(maps, woods, x, y);
+                                if (pass == 0 && !inland)
+                                {
+                                    if (!hasLoc && !haveEmptyFallback)
+                                    {
+                                        emptyFallback = new DFPosition(x, y);
+                                        emptyFallbackCardinal = dirNames[di];
+                                        haveEmptyFallback = true;
+                                    }
+                                    if (!haveFallback)
+                                    {
+                                        fallbackPixel = new DFPosition(x, y);
+                                        fallbackCardinal = dirNames[di];
+                                        haveFallback = true;
+                                    }
+                                    continue;
+                                }
+
+                                campPixel = new DFPosition(x, y);
+                                cardinal = dirNames[di];
+                                return true;
+                            }
                         }
                     }
 
                     // After inland pass fails, accept the best dry coastal-adjacent fallback.
-                    if (pass == 0 && haveFallback)
+                    if (pass == 0)
                     {
-                        campPixel = fallbackPixel;
-                        cardinal = fallbackCardinal;
-                        return true;
+                        if (preferEmptyWilderness && haveEmptyFallback)
+                        {
+                            campPixel = emptyFallback;
+                            cardinal = emptyFallbackCardinal;
+                            return true;
+                        }
+                        if (haveFallback)
+                        {
+                            campPixel = fallbackPixel;
+                            cardinal = fallbackCardinal;
+                            return true;
+                        }
                     }
                 }
             }
@@ -4689,8 +4720,12 @@ namespace DaggerfallWorkshop.Game
                 return 3;
 
             int baseline;
-            // Venue-tailored kill counts (hideout / camp). Dungeon keeps classic type scaling.
-            if (c.VenueKind == ContractVenueKind.TownHideout)
+            // Prefer tier-authored TargetFoeCount when present (Phase 2B).
+            if (c.TargetFoeCount > 0)
+            {
+                baseline = c.TargetFoeCount;
+            }
+            else if (c.VenueKind == ContractVenueKind.TownHideout)
             {
                 // 2-3 foes — snappy indoor raid. Prefer investigate=2, others=3.
                 baseline = c.Type == "investigate" ? 2 : 3;
@@ -4997,11 +5032,42 @@ namespace DaggerfallWorkshop.Game
         /// Board / chronicle faction stakes line. Authored BoardStakesLine when present;
         /// classic templates derive from sponsor + optional Quiet Cut.
         /// </summary>
+        public static int GetEffectiveThreatTier(ModernContractState c)
+        {
+            if (c == null)
+                return ContractThreatTier.Local;
+            int tier = c.ThreatTier;
+            if (tier <= 0)
+                tier = ContractThreatTier.Local;
+            return Mathf.Clamp(tier, ContractThreatTier.Local, ContractThreatTier.Apex);
+        }
+
+        public static string FormatThreatTierBadge(int threatTier)
+        {
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
+            switch (tier)
+            {
+                case 2: return "Tier II - Seasoned";
+                case 3: return "Tier III - Veteran";
+                case 4: return "Tier IV - Apex";
+                default: return "Tier I - Local";
+            }
+        }
+
         public static string FormatContractStakesLine(ModernContractState c)
         {
             if (c == null)
                 return string.Empty;
 
+            string badge = FormatThreatTierBadge(GetEffectiveThreatTier(c));
+            string standing = FormatContractStandingOnly(c);
+            if (string.IsNullOrEmpty(standing))
+                return badge;
+            return badge + " | " + standing;
+        }
+
+        static string FormatContractStandingOnly(ModernContractState c)
+        {
             ContractTemplate t;
             bool hasTemplate = TryGetTemplateForContract(c, out t);
             if (hasTemplate && !string.IsNullOrEmpty(t.BoardStakesLine))
@@ -5032,6 +5098,78 @@ namespace DaggerfallWorkshop.Game
                     line += ", -" + ModernFactionStanding.GroupDisplayName(sponsor) + " -2";
             }
             return line;
+        }
+
+        /// <summary>Anti-Oblivion tier roll from player level. Lower tiers never vanish.</summary>
+        public static int RollThreatTierFromPlayerLevel(int playerLevel, System.Random rng)
+        {
+            int level = Mathf.Max(1, playerLevel);
+            int roll = rng != null ? rng.Next(0, 100) : UnityEngine.Random.Range(0, 100);
+            if (level <= 3)
+            {
+                if (roll < 85) return ContractThreatTier.Local;
+                return ContractThreatTier.Seasoned;
+            }
+            if (level <= 7)
+            {
+                if (roll < 40) return ContractThreatTier.Local;
+                if (roll < 85) return ContractThreatTier.Seasoned;
+                return ContractThreatTier.Veteran;
+            }
+            if (level <= 12)
+            {
+                if (roll < 25) return ContractThreatTier.Local;
+                if (roll < 60) return ContractThreatTier.Seasoned;
+                if (roll < 90) return ContractThreatTier.Veteran;
+                return ContractThreatTier.Apex;
+            }
+            // 13+
+            if (roll < 15) return ContractThreatTier.Local;
+            if (roll < 40) return ContractThreatTier.Seasoned;
+            if (roll < 75) return ContractThreatTier.Veteran;
+            return ContractThreatTier.Apex;
+        }
+
+        /// <summary>Tier foe-count range for camp (or hideout when <paramref name="townHideout"/>).</summary>
+        public static int RollTierEnemyCount(int threatTier, bool townHideout, System.Random rng)
+        {
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
+            int min;
+            int maxExclusive;
+            if (townHideout)
+            {
+                switch (tier)
+                {
+                    case 2: min = 3; maxExclusive = 5; break;
+                    case 3: min = 4; maxExclusive = 6; break;
+                    case 4: min = 5; maxExclusive = 6; break; // cap at 5
+                    default: min = 2; maxExclusive = 4; break;
+                }
+            }
+            else
+            {
+                switch (tier)
+                {
+                    case 2: min = 4; maxExclusive = 6; break;
+                    case 3: min = 5; maxExclusive = 7; break;
+                    case 4: min = 6; maxExclusive = 8; break;
+                    default: min = 3; maxExclusive = 5; break;
+                }
+            }
+            if (rng != null)
+                return rng.Next(min, maxExclusive);
+            return UnityEngine.Random.Range(min, maxExclusive);
+        }
+
+        public static float GetThreatTierGoldMultiplier(int threatTier)
+        {
+            switch (Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4))
+            {
+                case 2: return 1.9f;
+                case 3: return 3.4f;
+                case 4: return 6.0f;
+                default: return 1.0f;
+            }
         }
 
         static string FormatProfileStakesSummary(ContractTemplate t)
@@ -5757,11 +5895,13 @@ namespace DaggerfallWorkshop.Game
                 return title;
             const string high = "High-Stakes: ";
             const string apex = "Apex Bounty: ";
-            if (title.StartsWith(high, System.StringComparison.OrdinalIgnoreCase))
-                return title.Substring(high.Length).TrimStart();
-            if (title.StartsWith(apex, System.StringComparison.OrdinalIgnoreCase))
-                return title.Substring(apex.Length).TrimStart();
-            return title;
+            string result = title;
+            if (result.StartsWith(high, System.StringComparison.OrdinalIgnoreCase))
+                result = result.Substring(high.Length).TrimStart();
+            if (result.StartsWith(apex, System.StringComparison.OrdinalIgnoreCase))
+                result = result.Substring(apex.Length).TrimStart();
+            // Also strip Phase 2B lore tier prefixes for older-save title matching.
+            return ContractTierCopyRewriter.StripTierTitlePrefixes(result);
         }
 
         public static ContractArchetypeKind GetContractArchetype(ModernContractState c)
@@ -5876,15 +6016,40 @@ namespace DaggerfallWorkshop.Game
                 sponsor = ModernFactionStanding.ResolveSponsorGroup(template.Title);
             }
 
-            return new ModernContractState
+            int playerLevel = 1;
+            try
             {
-                ContractId = template.Type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                    playerLevel = Mathf.Max(1, GameManager.Instance.PlayerEntity.Level);
+            }
+            catch { /* player unavailable */ }
+
+            string contractId = template.Type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+            int seed = unchecked((contractId.GetHashCode() ^ 0x51ed) & 0x7fffffff);
+            var rng = new System.Random(seed);
+            int threatTier = RollThreatTierFromPlayerLevel(playerLevel, rng);
+            bool townHideout = template.PreferredVenue == ContractVenueKind.TownHideout;
+            float goldMult = GetThreatTierGoldMultiplier(threatTier);
+            int gold = Mathf.Max(1, Mathf.RoundToInt((template.Gold + rng.Next(0, 80)) * goldMult));
+            // Tier foe counts for ClassicKill + guard-bearing creative archetypes only.
+            // SceneDeduction / WardCleansing / RuinSurvey / SpecialistJob keep TargetFoeCount=0
+            // so SyncObjectiveFoeCount never rewrites clue/ward digit counts.
+            bool usesKillCount = template.Archetype == ContractArchetypeKind.ClassicKill
+                || template.Archetype == ContractArchetypeKind.CaptiveRescue
+                || template.Archetype == ContractArchetypeKind.NightfallStakeout;
+            int foeCount = usesKillCount
+                ? RollTierEnemyCount(threatTier, townHideout, rng)
+                : 0;
+
+            var contract = new ModernContractState
+            {
+                ContractId = contractId,
                 Title = title,
                 Body = body,
                 ObjectiveHint = string.Empty,
                 ObjectivePattern = pattern,
                 Type = template.Type,
-                GoldReward = template.Gold + Random.Range(0, 80),
+                GoldReward = gold,
                 RepDelta = template.Rep,
                 Active = true,
                 Completed = false,
@@ -5917,7 +6082,15 @@ namespace DaggerfallWorkshop.Game
                 ResolutionId = string.Empty,
                 ResolutionChosenInWorld = false,
                 ItemRecovered = false,
+                ThreatTier = threatTier,
+                TargetFoeCount = foeCount,
             };
+
+            // Lore-matched tier copy AFTER {town} substitution, BEFORE stake title prefixes.
+            ContractTierCopyRewriter.Apply(contract, contract.TargetFoeTheme);
+            contract.Title = SanitizeContractTemplateText(contract.Title);
+            contract.Body = SanitizeContractTemplateText(contract.Body);
+            return contract;
         }
 
         /// <summary>
