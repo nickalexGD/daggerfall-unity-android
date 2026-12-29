@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using DaggerfallConnect;
+using DaggerfallWorkshop;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -61,15 +62,25 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "Skar-Vahl's grief sharpens into a clear trail. The hunters' bolt-hole lies ahead."),
                     S("cw3", "Hunters' Bolt-Hole",
                         "You fight through the hunters' underground camp until their captain leans bleeding against a crate, half-scorched and unrepentant. The clutch-stone was leverage, he rasps, taken to end Skar-Vahl's yearly tribute of cattle and, three winters ago, a shepherd's boy. Both stories smell of ash and hard truth.",
-                        "Clear the camp and weigh both accounts",
+                        "Fight up the Wyrm-Hunters Boulder Caldera, disable their mid-basin snares from the rocky overlook, and defeat the Hunter-Captain in the crag amphitheater.",
                         new[]
                         {
                             C("side_dragon", "Side with the wyrm and reclaim the stone", "Mercy", "cw4"),
                             C("side_hunters", "Side with the hunters and keep the stone sealed", "Pragmatic", "cw4b"),
                             C("press_both", "Force both sides into a single reckoning", "Defiance", "cw4"),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "Scorched banners and blood trails meet here. The clutch-stone's fate is yours."),
+                        objectiveReadyToast: "Hunter-Captain defeated. Decide how to answer Skar-Vahl.",
+                        setPieceId: "qsp_fort_beast_caldera",
+                        setPieceSiteName: "Wyrm-Hunters Boulder Caldera",
+                        setPieceClueLines: new[] {
+                            "Snare Winch jammed -- the heavy iron chains slacken across the basin.",
+                            "Baited Iron Trap sprung safely -- the amphitheater floor is clear.",
+                            "Quarry Notes read -- the hunters bolt-hole maps every wyrm roost in Wrothgar."
+                        },
+                        setPieceBossName: "Iron-Hook Hunter Captain",
+                        setPieceBossType: MobileTypes.Warrior,
+                        setPieceGuardType: MobileTypes.Archer,
+                        setPiecePreBossToast: "Hunter snares disabled! The Captain ambush advantage is gone (-25% Boss HP)."),
                     S("cw4", "Clutch and Covenant",
                         "Skar-Vahl lowers her horned skull until the heat makes the air ripple around your gauntlets. In your pack, the clutch-stone pulses like a slow heartbeat. Hand it back and the mountain may hold its peace; keep it and the Bay inherits either a weapon or a long war.",
                         "Decide the clutch-stone's fate",
@@ -148,7 +159,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "The iron inscriptions yield their warning. The choir's true purpose is clear."),
                     S("dc4", "Silence or Song",
                         "Orel-Nai surfaces in the moonlit swell, immense and eerily tender, water sheeting off its ancient flanks. Your next word will either drown a stretch of coast or lock a lonely sea-god back in the dark forever.",
-                        "End the tide's hymn",
+                        "Breach the Choir Shattered Sanctum, shatter the three tidal ward stones in the courtyard, and defeat the High Cantor on the portico dais.",
                         new[]
                         {
                             C("end_rebinding", "Rebind Orel-Nai and spare the coastal towns", "Mercy", "done",
@@ -160,7 +171,19 @@ namespace DaggerfallWorkshop.Game
                             C("end_free_dark", "Break every chain and let the deep remember", "Defiance", "done",
                                 ending: "choir_free", weapon: "oathbreaker", armor: "torc_of_tempest_claim",
                                 title: "Choir-Opener", rep: -12, factions: FD(-10, -6, -6, -10, 10, true)),
-                        }),
+                        },
+                        objectiveReadyToast: "The High Cantor has fallen. Choose whether to silence or preserve the song.",
+                        setPieceId: "qsp_fort_coven_sanctum",
+                        setPieceSiteName: "Choir Shattered Sanctum",
+                        setPieceClueLines: new[] {
+                            "West Tidal Ward shattered -- the salt-hum around the dais falters.",
+                            "East Tidal Ward shattered -- the Cantor chorus cracks.",
+                            "Center Tidal Ward shattered -- the protective ward over the dais collapses!"
+                        },
+                        setPieceBossName: "High Cantor of the Brine",
+                        setPieceBossType: MobileTypes.Mage,
+                        setPieceGuardType: MobileTypes.Spellsword,
+                        setPiecePreBossToast: "Tidal wards shattered! The High Cantor arcane shield collapses (-25% Boss HP)."),
                     S("dc4b", "Half-Loosed Hymn",
                         "A single iron band snaps with a sound like a ship's mast giving way. The bay surges with sudden, hungry joy. You have one breath left to slam the ward shut again or siphon the wild tide-power before it swallows the quays.",
                         "Close or claim the breach",
@@ -474,14 +497,22 @@ namespace DaggerfallWorkshop.Game
                         }),
                     S("cc2", "Currency of Memory",
                         "They ask for a single cherished memory as entry fee. Refuse, and the polite clearing folds into cold subterranean halls where antlers scrape low stone ceilings and crow-masked dancers laugh without moving their lips.",
-                        "Endure the Court's trials in a dungeon",
+                        "Visit the Antlered Pilgrim Wayshrine, tend the offering braziers, and parley with the Court keeper.",
                         new[]
                         {
                             C("give_mem", "Surrender a smaller memory to buy passage", "Pragmatic", "cc3"),
                             C("refuse_mem", "Refuse to pay and take the hard road", "Defiance", "cc3"),
                         },
-                        requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "The porcelain mask inclines. Your first trial is marked paid."),
+                        objectiveReadyToast: "Wayshrine braziers lit and keeper heard. Choose your bargain.",
+                        setPieceId: "qsp_pilgrim_wayshrine",
+                        setPieceSiteName: "Antlered Pilgrim Wayshrine",
+                        setPieceNpcName: "Keeper of the Antlered Shrine",
+                        setPieceNpcLine: "Memory is the only coin that weighs the same for king and beggar. Light the offering braziers to prove you walk awake, then name your bargain.",
+                        setPieceClueLines: new[] {
+                            "West Brazier: Cedar smoke rises, carrying the faint sound of a childhood bell.",
+                            "East Brazier: Pale flame catches, revealing silver coins melted into the stone bowl.",
+                            "North Sanctum Brazier: Warm amber light settles across the hex shrine."
+                        }),
                     S("cc3", "Trials of Horn and Feather",
                         "Riddle-doors, phantom duels, and half-whispered clauses hissed between sword swings. Piece by piece, you win back the syllables of the child's true name, and the antlered host sounds almost pleased to have a worthy opponent.",
                         "Win the final audience in a dungeon",
@@ -559,14 +590,24 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "The Hollow King lowers his staff. The deeper vaults wait for your return."),
                     S("le3", "Shards of a Hollow Crown",
                         "Deeper barrows hold bone-shards that shriek whenever two edges touch. With each fragment seated, the rift narrows by a handspan, and the Lich-Lord recalls a scrap of the warm name he bore in life. For a moment, he looks almost human.",
-                        "Claim the last shards in a dungeon",
+                        "Assault the Sunken Barrow Citadel, relight the three sanctifying braziers in the courtyard, and defeat the Crown-Warden at the cloister altar.",
                         new[]
                         {
                             C("seal", "Bring the shards back to seal the breach", "Oath", "le4"),
                             C("tempt", "Study the crown's grip on the rift first", "Press for Truth", "le4"),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 4,
-                        objectiveReadyToast: "The phylactery shards ring in unison. The rift can now be closed or claimed."),
+                        objectiveReadyToast: "Crown-Warden vanquished and crown shard claimed!",
+                        setPieceId: "qsp_fort_barrow_citadel",
+                        setPieceSiteName: "Sunken Barrow Citadel",
+                        setPieceClueLines: new[] {
+                            "West Sanctifying Brazier lit -- pale frost retreats from the courtyard stones.",
+                            "East Sanctifying Brazier lit -- the barrow chill weakens.",
+                            "North Sanctifying Brazier lit -- golden light sears the Warden death-ward!"
+                        },
+                        setPieceBossName: "Warden of the Hollow Crown",
+                        setPieceBossType: MobileTypes.Wraith,
+                        setPieceGuardType: MobileTypes.SkeletalWarrior,
+                        setPiecePreBossToast: "Sanctifying braziers relit! The Crown-Warden death-ward cracks (-25% Boss HP)."),
                     S("le4", "Elegy at the Rift",
                         "With the breach held thin as a razor, three roads open: seal it beside him and let his spirit fade in peace, close it and grant him a warrior's clean end, or wrench the crown from his brow and bind the rift to yourself.",
                         "Choose the Hollow King's ending",
@@ -604,11 +645,21 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("so1", "Cold Chart",
                         "Two decades back, a famed company of scholars descended into a sunken star-vault and vanished without a courier. Yet their brass-bound chart still updates in damp ink, margin notes begging for help in handwriting that should have crumbled to dust.",
-                        "Follow the chart to the sunken vault",
+                        "Meet the field astronomer at the Ruined Abbey Dig-Site and inspect the fallen star-stone fragments.",
                         new[]
                         {
                             C("follow", "Follow the living chart straight down", "Press for Truth", "so2"),
                             C("ward", "Check your wards before descending", "Pragmatic", "so2"),
+                        },
+                        objectiveReadyToast: "Star-stone fragments logged. Open your Chronicle to chart your next move.",
+                        setPieceId: "qsp_scholar_digsite",
+                        setPieceSiteName: "Ruined Abbey Dig-Site",
+                        setPieceNpcName: "Astronomer Vaelen",
+                        setPieceNpcLine: "The impact shattered our survey lens, but three star-etched slabs still lie among the portico and cloister. Read them before you descend into the sunken observatory.",
+                        setPieceClueLines: new[] {
+                            "Portico Slab: A brass sighting ring fused into limestone, pointing down toward a drowned vault.",
+                            "Cloister Bench: Freshly rubbed charcoal charts showing a second tremor three nights ago.",
+                            "Archway Rubric: A warning scratched by an earlier surveyor -- the lens sings when carried underground."
                         }),
                     S("so2", "Sunken Observatory",
                         "Down in the drowned corridors, time skips like a worn gear. You pass translucent echoes of the scholars, still debating what fell from the sky twenty years ago, and one turns to greet you by name from 'next week.'",
@@ -676,14 +727,21 @@ namespace DaggerfallWorkshop.Game
                         }),
                     S("os2", "Bone-Harvest Trail",
                         "Together you trace the cult into corridors thick with sweet incense and the rasp of iron saws. Vel-Kora's banter dies when she spots kin-bone stacked like cordwood. By the second chamber, she is calling you 'little spark' without much malice left.",
-                        "Push toward the cult sanctum in a dungeon",
+                        "Reconstruct the ambush at the Burned Bone-Harvest Site by examining the physical clues left among the wreckage.",
                         new[]
                         {
                             C("burn_path", "Carve straight through beside her", "Defiance", "os3"),
                             C("stealth", "Flush the sentries toward her waiting fire", "Pragmatic", "os3"),
                         },
-                        requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "Vel-Kora spreads her wings in the vault. The inner sanctum doors lie ahead."),
+                        objectiveReadyToast: "Ambush reconstructed. You know who staged the harvest.",
+                        setPieceId: "qsp_ambush_forensics",
+                        setPieceSiteName: "Burned Bone-Harvest Ambush",
+                        setPieceClueLines: new[] {
+                            "Arrow Fletching: Broadhead shafts bound with bronze wire -- poacher work, not local bandits.",
+                            "Pry-Bar Marks: Heavy iron levers forced open the relic crate from the inside rim.",
+                            "Dropped Wax Signet: Half-melted crest of a disgraced bone-broker from the coast.",
+                            "Dragged Boot Trail: Two laden sledges pulled north toward the high crags."
+                        }),
                     S("os3", "Respect in the Ash",
                         "Catching breath between waves, she admits mortals are sturdier than her elders claimed, and you admit dragons ruin every quiet camp. Ahead, the chanting swells around a weapon of bronze and marrow that is nearly finished.",
                         "Storm the final sanctum",
