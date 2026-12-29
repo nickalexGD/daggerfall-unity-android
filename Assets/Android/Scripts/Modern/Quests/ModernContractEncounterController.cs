@@ -463,30 +463,80 @@ namespace DaggerfallWorkshop.Game
             if (!hasBounds)
                 return false;
 
+            // Never start above the exterior roof (bounds.max.y + …) — that lands foes on the roof.
+            // Cast from inside the interior near the player's floor / upper story, strictly below the roof.
+            float roofCap = bounds.max.y - 0.5f;
+            float[] castHeights =
+            {
+                Mathf.Min(playerPos.y + 1.2f, roofCap),
+                Mathf.Min(playerPos.y + 1.5f, roofCap),
+                Mathf.Min(playerPos.y + 4.0f, roofCap)
+            };
+
             int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) * 397) ^ (index * 7919);
             System.Random rng = new System.Random(seed);
-            for (int attempt = 0; attempt < 14; attempt++)
+
+            // Prefer spots clear of the entry door; then accept any valid floor on the player's level.
+            if (TrySampleInteriorFloorPass(bounds, playerPos, castHeights, roofCap, rng, 14, true, out result))
+                return true;
+            return TrySampleInteriorFloorPass(bounds, playerPos, castHeights, roofCap, rng, 10, false, out result);
+        }
+
+        bool TrySampleInteriorFloorPass(
+            Bounds bounds,
+            Vector3 playerPos,
+            float[] castHeights,
+            float roofCap,
+            System.Random rng,
+            int attempts,
+            bool requireDoorClearance,
+            out Vector3 result)
+        {
+            result = Vector3.zero;
+            for (int attempt = 0; attempt < attempts; attempt++)
             {
                 float u = (float)rng.NextDouble();
                 float v = (float)rng.NextDouble();
                 float x = Mathf.Lerp(bounds.min.x, bounds.max.x, u);
                 float z = Mathf.Lerp(bounds.min.z, bounds.max.z, v);
-                Vector3 top = new Vector3(x, bounds.max.y + 1.5f, z);
+                float height = castHeights[attempt % castHeights.Length];
+                if (height < bounds.min.y + 0.5f)
+                    continue;
+
+                Vector3 origin = new Vector3(x, height, z);
+                float maxDist = Mathf.Max(2f, height - bounds.min.y + 2f);
                 RaycastHit hit;
-                if (!Physics.Raycast(top, Vector3.down, out hit, bounds.size.y + 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!Physics.Raycast(origin, Vector3.down, out hit, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                     continue;
 
-                Vector3 cand = hit.point;
-                Vector3 flatDelta = cand - playerPos;
+                // Reject roof / exterior / void: candidate must sit near the player's floor band
+                // and have a ceiling/interior collider above it.
+                if (hit.point.y > roofCap)
+                    continue;
+                if (Mathf.Abs(hit.point.y - playerPos.y) >= 4.5f)
+                    continue;
+
+                RaycastHit ceilingHit;
+                Vector3 ceilingOrigin = hit.point + Vector3.up * 0.3f;
+                if (!Physics.Raycast(ceilingOrigin, Vector3.up, out ceilingHit, 8f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    continue;
+
+                Vector3 flatDelta = hit.point - playerPos;
                 flatDelta.y = 0f;
-                if (flatDelta.magnitude < InteriorDoorClearance)
+                if (requireDoorClearance && flatDelta.magnitude < InteriorDoorClearance)
                     continue;
 
-                Vector3 sphereCenter = cand + Vector3.up * 0.9f;
+                Vector3 sphereCenter = hit.point + Vector3.up * 0.9f;
                 if (Physics.CheckSphere(sphereCenter, 0.45f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                     continue;
 
-                result = cand;
+                // Capsule clearance inside the room (player-sized footprint).
+                Vector3 capsuleBottom = hit.point + Vector3.up * 0.35f;
+                Vector3 capsuleTop = hit.point + Vector3.up * 1.55f;
+                if (Physics.CheckCapsule(capsuleBottom, capsuleTop, 0.28f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    continue;
+
+                result = hit.point;
                 return true;
             }
             return false;

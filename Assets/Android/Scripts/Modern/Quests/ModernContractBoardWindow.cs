@@ -173,7 +173,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailObjectiveLabel.WrapWords = true;
             detailObjectiveLabel.MaxWidth = detailWrapWidth;
 
-            float actionY = bodyTop + bodyH - 16f;
+            // Action row sits near the bottom edge so status has breathing room above Track.
+            float actionY = bodyTop + bodyH - 10f;
             float actionW = (detailW - 6f) / 3f;
             acceptBtn = ModernMenuStyle.MakeButton(panel, new Rect(10f + listW, actionY, actionW, 13f),
                 "Accept", new Color(0.1f, 0.16f, 0.12f, 0.95f));
@@ -195,15 +196,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             turnInBtn.OnMouseClick += (s, p) => DoTurnIn();
             actionButtons.Add(turnInBtn);
 
+            // Centered status line above the action row (matches centered Track), readable + wrapping.
+            const float statusPadAboveActions = 16f;
             boardStatusLabel = DaggerfallUI.AddTextLabel(
                 DaggerfallUI.DefaultFont,
-                new Vector2(10f + listW, actionY - 10f),
+                new Vector2(10f + listW, actionY - statusPadAboveActions),
                 string.Empty,
                 panel);
             boardStatusLabel.TextColor = new Color(0.98f, 0.86f, 0.45f);
             boardStatusLabel.ShadowColor = Color.clear;
-            boardStatusLabel.TextScale = 0.62f;
+            boardStatusLabel.TextScale = 0.80f;
+            boardStatusLabel.WrapText = true;
+            boardStatusLabel.WrapWords = true;
             boardStatusLabel.MaxWidth = (int)detailW;
+            boardStatusLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Center;
+            boardStatusLabel.Size = new Vector2(detailW, 14f);
 
             scrollUpBtn = ModernMenuStyle.MakeButton(panel,
                 new Rect(listW - 2f, bodyTop + 1f, 10f, 10f),
@@ -445,8 +452,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
-            // Title -> Meta -> Story -> Objective with generous spacing; never overlap Accept/Track.
-            const float bottomSafe = 4f;
+            // Title -> Meta -> Story -> Objective with generous spacing; leave room for status + Accept/Track.
+            const float bottomSafe = 22f;
             float y = 4f;
             if (detailTitleLabel != null)
             {

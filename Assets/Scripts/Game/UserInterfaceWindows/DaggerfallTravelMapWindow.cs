@@ -70,6 +70,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Place gotoPlace; // Used by journal click-through to fast travel to a specific quest location
         // Lightweight focus target for modern contracts (no Place/Quest resource required).
         protected bool hasGotoLocation;
+        /// <summary>
+        /// When true, GotoLocation only pans/highlights — StopIdentify must not auto-open
+        /// the travel confirmation popup (Quick-Travel drawer browsing).
+        /// </summary>
+        protected bool gotoLocationBrowseOnly;
         protected int gotoLocationRegionIndex = -1;
         protected string gotoLocationRegionName;
         protected int gotoLocationMapId;
@@ -334,6 +339,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             gotoPlace = place;
             hasGotoLocation = false;
+            gotoLocationBrowseOnly = false;
             gotoLocationName = null;
         }
 
@@ -341,10 +347,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// Focus Travel Map on a region + location by name (modern contracts / journal).
         /// Opens the region panel and runs the same Find path as GotoPlace.
         /// </summary>
-        public void GotoLocation(int regionIndex, string regionName, int mapId, string locationName)
+        /// <param name="browseOnly">
+        /// When true (Quick-Travel drawer focus), only pan/highlight — never auto-open
+        /// CreateConfirmationPopUp when the identify flash ends. Confirmation requires
+        /// an explicit A / click.
+        /// </param>
+        public void GotoLocation(int regionIndex, string regionName, int mapId, string locationName, bool browseOnly = false)
         {
             gotoPlace = null;
             hasGotoLocation = !string.IsNullOrEmpty(locationName);
+            gotoLocationBrowseOnly = browseOnly && hasGotoLocation;
             gotoLocationRegionIndex = regionIndex;
             gotoLocationRegionName = regionName ?? string.Empty;
             gotoLocationMapId = mapId;
@@ -590,6 +602,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             findingLocation = false;
             gotoPlace = null;
             hasGotoLocation = false;
+            gotoLocationBrowseOnly = false;
             gotoLocationName = null;
             gotoLocationRegionName = null;
             gotoLocationRegionIndex = -1;
@@ -618,8 +631,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             cachedTravelMarkerRegion = int.MinValue;
         }
 
-        // Smooth gamepad zoom level (1 = fully zoomed out crop factor; higher = closer)
-        protected float smoothZoomFactor = 2f;
+        // Smooth gamepad zoom level (1 = fully zoomed out crop factor; higher = closer).
+        // Must start at 1 so the first zoom-in scales from 1.0x with no snap to ~2x.
+        protected float smoothZoomFactor = 1f;
 
         public override void Update()
         {
@@ -701,7 +715,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         }
                         else
                         {
-                            zoom = true;
+                            if (!zoom)
+                            {
+                                zoom = true;
+                                // Entering zoom from the unzoomed view — start at 1.0x, not a stale 2x.
+                                smoothZoomFactor = 1f;
+                            }
                             smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.0f, 6f);
                             zoomfactor = Mathf.Max(1, Mathf.RoundToInt(smoothZoomFactor));
                             SyncZoomCameraToCursorMapPos();
@@ -770,16 +789,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     zoomPosition = currentMousePos;
                     ZoomMapTextures();
                 }
-                if (DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.TravelMapList).IsUpWith(keyModifiers))
+                // Quick-Travel drawer owns D-Up / D-Down for list navigation — never open the
+                // classic regional TravelMapList picker (or Find) while the drawer is focused.
+                bool drawerOwnsListKeys = ModernWorldMapSidebar.IsExpanded
+                    || ModernWorldMapSidebar.SidebarOwnsInput;
+                if (!drawerOwnsListKeys
+                    && DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.TravelMapList).IsUpWith(keyModifiers))
                 {
-
                     if (!RegionSelected || currentDFRegion.LocationCount < 1)
                         return;
 
                     string[] locations = GetCurrentRegionLocalizedMapNames().OrderBy(p => p).ToArray();
                     ShowLocationPicker(locations, true);
                 }
-                else if (DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.TravelMapFind).IsUpWith(keyModifiers))
+                else if (!drawerOwnsListKeys
+                         && DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.TravelMapFind).IsUpWith(keyModifiers))
                     FindlocationButtonClickHandler(null, Vector2.zero);
             }
             else
@@ -824,12 +848,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
 
                 // Open region and search for localizedGotoPlaceName
+                bool browseOnly = gotoLocationBrowseOnly && gotoPlace == null;
                 mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
                 OpenRegionPanel(mouseOverRegion);
                 UpdateRegionLabel();
                 HandleLocationFindEvent(null, localizedGotoPlaceName);
+                // Drawer browse: keep reticle/highlight, but do not auto-confirm travel when flash ends.
+                if (browseOnly)
+                    findingLocation = false;
                 gotoPlace = null;
                 hasGotoLocation = false;
+                gotoLocationBrowseOnly = false;
                 gotoLocationName = null;
             }
             else if (hasGotoMapPixel)
@@ -1837,6 +1866,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (!zoom)
                     {
                         zoom = true;
+                        // First zoom-in from the unzoomed view must start at 1.0x (no snap to 2x).
+                        smoothZoomFactor = 1f;
                         EnsureGamepadCursorMapPos();
                         gamepadCursorMapPos = new Vector2(lastMousePos.x, lastMousePos.y);
                         zoomPosition = gamepadCursorMapPos;
@@ -2855,6 +2886,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             verticalArrowButton.Enabled = false;
             findButton.Enabled = false;
             zoom = false;
+            smoothZoomFactor = 1f;
             zoomedAimOffset = Vector2.zero;
             ClearRegionIdentifyTarget();
             if (reticleHoverLabel != null)
