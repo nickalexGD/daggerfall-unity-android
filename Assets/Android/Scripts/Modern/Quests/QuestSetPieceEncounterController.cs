@@ -11,6 +11,7 @@ using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.Serialization;
+using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
@@ -1229,7 +1230,7 @@ namespace DaggerfallWorkshop.Game
                 }
                 try
                 {
-                    DaggerfallUI.Instance.PlayOneShot(SoundClips.EnemyWasHit);
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.Hit1);
                 }
                 catch { /* audio optional */ }
             }
