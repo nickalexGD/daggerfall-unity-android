@@ -2286,7 +2286,7 @@ namespace DaggerfallWorkshop.Game
                     UniqueLootManager.Instance.GrantArmorToPlayer(choice.RewardArmorId);
                 if (!string.IsNullOrEmpty(choice.WorldTitle))
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
-                ApplyRep(choice.RepDelta);
+                ApplyFactionRep(choice);
 
                 ModernQuestStateStore.Instance.CompleteArc(
                     arcId,
@@ -2302,7 +2302,7 @@ namespace DaggerfallWorkshop.Game
             var arcState = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
             ResetStageObjectiveTracking(arcState);
             ModernQuestStateStore.Instance.Save();
-            ApplyRep(choice.RepDelta);
+            ApplyFactionRep(choice);
 
             ModernQuestArc def;
             if (ModernQuestCatalog.TryGetArc(arcId, out def))
@@ -2370,7 +2370,13 @@ namespace DaggerfallWorkshop.Game
             if (!string.IsNullOrEmpty(choice.WorldTitle))
                 summary.WorldTitle = choice.WorldTitle;
 
-            if (choice.RepDelta != 0)
+            // Preview the faction lines that ApplyFactionRep will write (without mutating state).
+            FactionRepProfile profile = ModernFactionStanding.ResolveChoiceProfile(choice);
+            if (profile.IsSet && profile.HasAnyDelta)
+            {
+                AppendFactionPreviewLines(summary, profile);
+            }
+            else if (choice.RepDelta != 0)
             {
                 string delta = FormatRepDelta(choice.RepDelta);
                 string region = ResolveCurrentRegionName();
@@ -2380,6 +2386,28 @@ namespace DaggerfallWorkshop.Game
             }
 
             return summary;
+        }
+
+        static void AppendFactionPreviewLines(ModernQuestCompletionSummary summary, FactionRepProfile profile)
+        {
+            if (summary == null || !profile.HasAnyDelta)
+                return;
+            AppendOneFactionLine(summary, ModernFactionGroup.Commonfolk, profile.Commonfolk, profile.IsBayWide);
+            AppendOneFactionLine(summary, ModernFactionGroup.Merchants, profile.Merchants, profile.IsBayWide);
+            AppendOneFactionLine(summary, ModernFactionGroup.Nobility, profile.Nobility, profile.IsBayWide);
+            AppendOneFactionLine(summary, ModernFactionGroup.Scholars, profile.Scholars, profile.IsBayWide);
+            AppendOneFactionLine(summary, ModernFactionGroup.Underworld, profile.Underworld, profile.IsBayWide);
+        }
+
+        static void AppendOneFactionLine(ModernQuestCompletionSummary summary, ModernFactionGroup group, int delta, bool bayWide)
+        {
+            if (delta == 0 || summary == null)
+                return;
+            string line = "- " + ModernFactionStanding.GroupDisplayName(group) + ": "
+                + ModernFactionStanding.FormatDelta(delta);
+            if (bayWide)
+                line += " (Bay-wide ripple)";
+            summary.ReputationLines.Add(line);
         }
 
         static void AddRewardItemName(ModernQuestCompletionSummary summary, string lootId, bool weapon)
@@ -2430,35 +2458,28 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Legacy scalar rep helper — routes through the non-binary faction standing mapper
+        /// (positive → Commonfolk / Nobility, negative → Underworld / civic hit).
+        /// </summary>
         public static void ApplyRep(int delta)
         {
-            if (delta == 0 || GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
+            if (delta == 0)
                 return;
+            bool unused;
+            ModernFactionStanding.Apply(
+                ModernFactionStanding.FromLegacyRepDelta(delta, false),
+                out unused);
+        }
 
-            PlayerEntity pe = GameManager.Instance.PlayerEntity;
-
-            try
-            {
-                pe.FactionData.ChangeReputation(
-                    (int)FactionFile.FactionIDs.Generic_Knightly_Order, delta, false);
-            }
-            catch { /* faction table may omit id */ }
-
-            try
-            {
-                if (GameManager.Instance.PlayerGPS != null)
-                {
-                    int idx = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-                    if (idx >= 0 && pe.RegionData != null && idx < pe.RegionData.Length)
-                    {
-                        int next = pe.RegionData[idx].LegalRep + delta;
-                        if (next > 100) next = 100;
-                        if (next < -100) next = -100;
-                        pe.RegionData[idx].LegalRep = (short)next;
-                    }
-                }
-            }
-            catch { /* region data may be unavailable mid-transition */ }
+        /// <summary>Apply authored FactionDeltas, or fall back to scalar RepDelta mapping.</summary>
+        public static void ApplyFactionRep(ModernQuestChoice choice)
+        {
+            FactionRepProfile profile = ModernFactionStanding.ResolveChoiceProfile(choice);
+            if (!profile.IsSet || !profile.HasAnyDelta)
+                return;
+            bool unused;
+            ModernFactionStanding.Apply(profile, out unused);
         }
 
         #endregion
@@ -2772,14 +2793,9 @@ namespace DaggerfallWorkshop.Game
                 list.Add(contract);
             }
 
-            if (UniqueLootManager.Instance != null && list.Count > 0)
-            {
-                int armored = Random.Range(0, list.Count);
-                string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
-                if (!string.IsNullOrEmpty(aid))
-                    list[armored].ArmorRewardId = aid;
-            }
-
+            // Keep Playtest Lab's 1 Town / 1 Camp / 1 Dungeon mix; still allow one High-Stakes / Apex.
+            ApplyContractStakeTiers(list);
+            AssignBoardArmorRewards(list);
             return list;
         }
 
@@ -2866,15 +2882,70 @@ namespace DaggerfallWorkshop.Game
                 list.Add(contract);
             }
 
-            if (UniqueLootManager.Instance != null && list.Count > 0)
-            {
-                int armored = Random.Range(0, list.Count);
-                string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
-                if (!string.IsNullOrEmpty(aid))
-                    list[armored].ArmorRewardId = aid;
-            }
-
+            ApplyContractStakeTiers(list);
+            AssignBoardArmorRewards(list);
             return list;
+        }
+
+        /// <summary>
+        /// High-Stakes (Nobility/Renown 25+) and Apex Bounty (80+) — at most one elevated slot.
+        /// Playtest Lab's 1 Town / 1 Camp / 1 Dungeon venue mix is preserved elsewhere.
+        /// </summary>
+        void ApplyContractStakeTiers(List<ModernContractState> list)
+        {
+            if (list == null || list.Count == 0)
+                return;
+
+            int nobility = ModernFactionStanding.GetEffectiveStanding(ModernFactionGroup.Nobility);
+            int renown = ModernFactionStanding.GetRegionalRenownScore();
+            int gate = Mathf.Max(nobility, renown);
+
+            int stakeSlot = Random.Range(0, list.Count);
+            ModernContractState elevated = list[stakeSlot];
+            if (elevated == null)
+                return;
+
+            if (gate >= 80)
+            {
+                elevated.ContractStakeTier = 2; // Apex
+                elevated.ExtraKillBonus = Random.Range(2, 4); // +2..3
+                elevated.GoldReward = Mathf.Max(1, Mathf.RoundToInt(elevated.GoldReward * 1.75f));
+                if (!string.IsNullOrEmpty(elevated.Title)
+                    && elevated.Title.IndexOf("Apex", System.StringComparison.OrdinalIgnoreCase) < 0)
+                    elevated.Title = "Apex Bounty: " + elevated.Title;
+            }
+            else if (gate >= 25)
+            {
+                elevated.ContractStakeTier = 1; // High-Stakes
+                elevated.ExtraKillBonus = Random.Range(1, 3); // +1..2
+                elevated.GoldReward = Mathf.Max(1, Mathf.RoundToInt(elevated.GoldReward * 1.35f));
+                if (!string.IsNullOrEmpty(elevated.Title)
+                    && elevated.Title.IndexOf("High-Stakes", System.StringComparison.OrdinalIgnoreCase) < 0)
+                    elevated.Title = "High-Stakes: " + elevated.Title;
+            }
+        }
+
+        void AssignBoardArmorRewards(List<ModernContractState> list)
+        {
+            if (list == null || list.Count == 0 || UniqueLootManager.Instance == null)
+                return;
+
+            // Prefer elevating the High-Stakes / Apex slot when present.
+            int armored = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].ContractStakeTier > 0)
+                {
+                    armored = i;
+                    break;
+                }
+            }
+            if (armored < 0)
+                armored = Random.Range(0, list.Count);
+
+            string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
+            if (!string.IsNullOrEmpty(aid))
+                list[armored].ArmorRewardId = aid;
         }
 
         /// <summary>
@@ -4400,31 +4471,34 @@ namespace DaggerfallWorkshop.Game
             if (c == null)
                 return 3;
 
+            int baseline;
             // Venue-tailored kill counts (hideout / camp). Dungeon keeps classic type scaling.
             if (c.VenueKind == ContractVenueKind.TownHideout)
             {
                 // 2-3 foes — snappy indoor raid. Prefer investigate=2, others=3.
-                if (c.Type == "investigate")
-                    return 2;
-                return 3;
+                baseline = c.Type == "investigate" ? 2 : 3;
             }
-            if (c.VenueKind == ContractVenueKind.WildernessCamp)
+            else if (c.VenueKind == ContractVenueKind.WildernessCamp)
             {
                 // 3-5 foes — open-air skirmish.
                 if (c.Type == "investigate")
-                    return 3;
-                if (c.Type == "hunt")
-                    return 5;
-                return 4;
+                    baseline = 3;
+                else if (c.Type == "hunt")
+                    baseline = 5;
+                else
+                    baseline = 4;
             }
+            else if (c.Type == "hunt")
+                baseline = 6;
+            else if (c.Type == "investigate")
+                baseline = 2;
+            else if (c.Type == "bounty")
+                baseline = 4;
+            else
+                baseline = 3;
 
-            if (c.Type == "hunt")
-                return 6;
-            if (c.Type == "investigate")
-                return 2;
-            if (c.Type == "bounty")
-                return 4;
-            return 3;
+            int extra = c.ExtraKillBonus > 0 ? c.ExtraKillBonus : 0;
+            return baseline + extra;
         }
 
         /// <summary>ASCII venue location line for board / chronicle detail.</summary>
@@ -4794,6 +4868,7 @@ namespace DaggerfallWorkshop.Game
             public ContractVenueKind PreferredVenue;
             public string FoeTheme;
             public string CampLabel;
+            public ModernFactionGroup SponsorGroup;
         }
 
         /// <summary>
@@ -4811,67 +4886,67 @@ namespace DaggerfallWorkshop.Game
                 T("bounty", "Stolen Plate from the Armorer",
                     "A crew of local thieves broke into the armorer's cellar in {town} and hauled off five crates of tempered plate. Neighbors traced their boots to a rented house nearby - clear them out and recover the armorer's standing.",
                     "Deal with the 3 plate thieves inside {site} in {town}, then return to turn in",
-                    185, 3, ContractVenueKind.TownHideout, "thieves"),
+                    185, 3, ContractVenueKind.TownHideout, "thieves", null, ModernFactionGroup.Merchants),
                 T("bounty", "The Bleeding Ledger",
                     "A debtor skipped three banks in {town} and left a clerk bleeding on the steps. Their hired thugs are holed up in a house nearby waiting for the heat to die down.",
                     "Eliminate the 3 hired thugs inside {site} in {town}, then return to turn in",
-                    240, 3, ContractVenueKind.TownHideout, "thieves"),
+                    240, 3, ContractVenueKind.TownHideout, "thieves", null, ModernFactionGroup.Merchants),
                 T("investigate", "The Forged Guild Seal",
                     "Apprentices swear a counterfeit guild seal is buying quiet favors across {town}. Two rogues are running their press out of a shuttered house - break the ring.",
                     "Take down the 2 seal forgers inside {site} in {town}, then return to turn in",
-                    230, 5, ContractVenueKind.TownHideout, "thieves"),
+                    230, 5, ContractVenueKind.TownHideout, "thieves", null, ModernFactionGroup.Nobility),
                 T("investigate", "The Bookseller's Lost Hours",
                     "Shoppers leave the bookseller in {town} smiling with whole hours missing from their memory. Two rogue mages are casting mind spells out of a nearby house - put an end to their hold.",
                     "Slay the 2 rogue mages inside {site} in {town}, then return to turn in",
-                    215, 5, ContractVenueKind.TownHideout, "cultists"),
+                    215, 5, ContractVenueKind.TownHideout, "cultists", null, ModernFactionGroup.Scholars),
                 T("bounty", "A Quiet Political Favor",
                     "A rival's hired assassins slipped into {town} ahead of the council vote. Put them out of commission before they reach their mark, then decide how to settle the ledger on turn-in.",
                     "Eliminate the 3 hired assassins inside {site} in {town}, then return to turn in",
-                    280, 2, ContractVenueKind.TownHideout, "thieves"),
+                    280, 2, ContractVenueKind.TownHideout, "thieves", null, ModernFactionGroup.Nobility),
 
                 // --- Open Camp ---
                 T("hunt", "Beast Beyond the Gate",
                     "A watchman vanished past the gate of {town}, leaving only a torn cloak and deep tracks in the mud. Follow the trail to the pack's lair and put the beasts down.",
                     "Slay the 5 wild beasts stalking {town} at {site}, then return to {town}",
-                    180, 3, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
+                    180, 3, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair", ModernFactionGroup.Commonfolk),
                 T("investigate", "The Missing Caravan",
                     "Silk and salt vanished on the {town} road, and the escort guards were paid to look away. The raiders who took the wagons are camped just outside town - flush them out.",
                     "Eliminate the 3 caravan raiders at {site}, then return to {town}",
-                    220, 4, ContractVenueKind.WildernessCamp, "raiders", "Raider Camp"),
+                    220, 4, ContractVenueKind.WildernessCamp, "raiders", "Raider Camp", ModernFactionGroup.Merchants),
                 T("bounty", "The Moonlit Highwaymen",
                     "Masked riders have been taxing travelers along the {town} roads after dusk. They've pitched a camp off the main trail - scatter the crew and make the road safe again.",
                     "Take down the 4 highwaymen at {site}, then return to {town}",
-                    250, 4, ContractVenueKind.WildernessCamp, "raiders", "Highwaymen's Camp"),
+                    250, 4, ContractVenueKind.WildernessCamp, "raiders", "Highwaymen's Camp", ModernFactionGroup.Merchants),
                 T("investigate", "Poison in the Market Well",
                     "Livestock fell ill after drinking from the square cistern in {town}. Scouts spotted a camp of dark cultists fouling the upstream spring - end them before the blight spreads.",
                     "Slay the 3 cultists fouling the spring at {site}, then return to {town}",
-                    190, 5, ContractVenueKind.WildernessCamp, "cultists", "Saboteurs' Camp"),
+                    190, 5, ContractVenueKind.WildernessCamp, "cultists", "Saboteurs' Camp", ModernFactionGroup.Commonfolk),
                 T("hunt", "Claws on the Night Tide",
                     "Every night tide leaves fresh claw marks along the {town} piers. The dockhands traced the prowlers to a coastal den outside town and want steel between them and the dark.",
                     "Slay the 5 prowling beasts at {site}, then return to {town}",
-                    210, 4, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
+                    210, 4, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair", ModernFactionGroup.Commonfolk),
 
                 // --- Dungeon ---
                 T("bounty", "The Storm-Selling Mage",
                     "A hedge wizard is selling storm spells to raiders around {town} from a hidden delve. The council wants the mage's circle broken before another caravan burns.",
                     "Slay the 4 rogue mages inside {site}, then return to {town}",
-                    260, 5, ContractVenueKind.Dungeon, "cultists"),
+                    260, 5, ContractVenueKind.Dungeon, "cultists", null, ModernFactionGroup.Scholars),
                 T("hunt", "Scuttlers Under the Crypts",
                     "Something with too many legs has overrun the old crypts outside {town}. Clear the brood out before pilgrims and mourners wander into the dark.",
                     "Clear the 6 crypt beasts inside {site}, then return to {town}",
-                    200, 4, ContractVenueKind.Dungeon, "beasts"),
+                    200, 4, ContractVenueKind.Dungeon, "beasts", null, ModernFactionGroup.Commonfolk),
                 T("investigate", "The Whispering Idol",
                     "An illicit auction in {town} moved a humming relic that gives buyers nightmares of drowning. Undead guardians have claimed it inside a nearby ruin - cut them down and end the curse.",
                     "Destroy the 2 undead guardians inside {site}, then return to {town}",
-                    270, 6, ContractVenueKind.Dungeon, "undead"),
+                    270, 6, ContractVenueKind.Dungeon, "undead", null, ModernFactionGroup.Scholars),
                 T("hunt", "Pit Under the Ruins",
                     "Illegal fighting beasts escaped an underground ring outside {town} and claimed the lower halls of a nearby ruin. Put the beasts down before they spill onto the road.",
                     "Slay the 6 escaped pit beasts inside {site}, then return to {town}",
-                    225, 3, ContractVenueKind.Dungeon, "beasts"),
+                    225, 3, ContractVenueKind.Dungeon, "beasts", null, ModernFactionGroup.Commonfolk),
                 T("bounty", "The Two-Faced Magistrate",
                     "Two warrants name the same magistrate in {town}, and only one of them is flesh. The impostor's cabal of dark mages is hiding out in a nearby delve - cut through them and expose the fraud.",
                     "Slay the 4 cabal mages inside {site}, then return to {town}",
-                    300, 6, ContractVenueKind.Dungeon, "cultists"),
+                    300, 6, ContractVenueKind.Dungeon, "cultists", null, ModernFactionGroup.Nobility),
             };
         }
 
@@ -4884,7 +4959,8 @@ namespace DaggerfallWorkshop.Game
             int rep,
             ContractVenueKind preferredVenue,
             string foeTheme,
-            string campLabel = null)
+            string campLabel = null,
+            ModernFactionGroup sponsorGroup = ModernFactionGroup.Commonfolk)
         {
             return new ContractTemplate
             {
@@ -4897,6 +4973,7 @@ namespace DaggerfallWorkshop.Game
                 PreferredVenue = preferredVenue,
                 FoeTheme = foeTheme ?? string.Empty,
                 CampLabel = campLabel ?? string.Empty,
+                SponsorGroup = sponsorGroup,
             };
         }
 
@@ -4988,6 +5065,15 @@ namespace DaggerfallWorkshop.Game
             // Keep {site}/{town} in the pattern until venue assignment fills ObjectiveHint.
             string pattern = template.ObjectivePattern ?? string.Empty;
 
+            ModernFactionGroup sponsor = template.SponsorGroup;
+            // Older / ad-hoc callers may omit SponsorGroup — infer from title.
+            if (sponsor == ModernFactionGroup.Commonfolk
+                && !string.IsNullOrEmpty(template.Title)
+                && ModernFactionStanding.ResolveSponsorGroup(template.Title) != ModernFactionGroup.Commonfolk)
+            {
+                sponsor = ModernFactionStanding.ResolveSponsorGroup(template.Title);
+            }
+
             return new ModernContractState
             {
                 ContractId = template.Type + "_" + System.Guid.NewGuid().ToString("N").Substring(0, 8),
@@ -5014,10 +5100,18 @@ namespace DaggerfallWorkshop.Game
                 TargetMapPixelY = -1,
                 TargetFoeTheme = template.FoeTheme ?? string.Empty,
                 CampLabel = template.CampLabel ?? string.Empty,
+                SponsorGroup = (int)sponsor,
+                ContractStakeTier = 0,
+                ExtraKillBonus = 0,
             };
         }
 
-        public bool TurnInContract(ModernContractState contract, bool spareTwist, out ContractTurnInPayout payout)
+        /// <summary>
+        /// Turn in a completed contract. <paramref name="shadyTwist"/> takes the quiet cut
+        /// (Underworld payout bonus + Underworld rep / Nobility hit) when available.
+        /// Legacy <c>spareTwist</c> callers map to standard turn-in via the bool overload.
+        /// </summary>
+        public bool TurnInContract(ModernContractState contract, bool shadyTwist, out ContractTurnInPayout payout)
         {
             payout = new ContractTurnInPayout();
             if (contract == null || ModernQuestStateStore.Instance == null)
@@ -5025,16 +5119,56 @@ namespace DaggerfallWorkshop.Game
             if (!CanTurnInContract(contract))
                 return false;
 
-            PlayerEntity pe = GameManager.Instance.PlayerEntity;
-            int gold = spareTwist ? contract.GoldReward / 2 : contract.GoldReward;
-            int rep = spareTwist ? contract.RepDelta + 2 : contract.RepDelta;
-            pe.GoldPieces += gold;
-            ApplyRep(rep);
+            // Prefer title-based sponsor (covers older saves where SponsorGroup defaulted to 0).
+            ModernFactionGroup sponsor = ModernFactionStanding.ResolveSponsorGroup(contract.Title);
+            if (contract.SponsorGroup > 0 && contract.SponsorGroup <= 4)
+                sponsor = (ModernFactionGroup)contract.SponsorGroup;
 
-            string twist = spareTwist ? "spare_tip" : "full_bounty";
+            PlayerEntity pe = GameManager.Instance.PlayerEntity;
+            int baseGold = contract.GoldReward;
+            int gold;
+            int rep = contract.RepDelta;
+            string twist;
+            float armorChance;
+
+            if (shadyTwist && ModernFactionStanding.CanOfferShadyTurnIn(contract))
+            {
+                int underworld = ModernFactionStanding.GetEffectiveStanding(ModernFactionGroup.Underworld);
+                float shadyBonus = ModernFactionStanding.GetShadyPayoutBonus(underworld);
+                // Morally gray contracts can take the quiet cut even below Underworld 10 (0% bonus).
+                gold = Mathf.Max(1, Mathf.RoundToInt(baseGold * (1f + shadyBonus)));
+                twist = "shady_cut";
+                armorChance = contract.ContractStakeTier >= 2 ? 0.75f
+                    : (contract.ContractStakeTier >= 1 ? 0.55f : 0.35f);
+
+                // +Underworld 4, −Nobility 3, and −2 SponsorGroup if different from those.
+                ModernFactionStanding.ApplySingleGroup(ModernFactionGroup.Underworld, 4);
+                ModernFactionStanding.ApplySingleGroup(ModernFactionGroup.Nobility, -3);
+                if (sponsor != ModernFactionGroup.Underworld && sponsor != ModernFactionGroup.Nobility)
+                    ModernFactionStanding.ApplySingleGroup(sponsor, -2);
+                rep = 4; // reported underworld gain for UI
+            }
+            else
+            {
+                int sponsorStanding = ModernFactionStanding.GetEffectiveStanding(sponsor);
+                int nobilityStanding = ModernFactionStanding.GetEffectiveStanding(ModernFactionGroup.Nobility);
+                float payoutBonus = ModernFactionStanding.GetContractPayoutBonus(sponsorStanding, nobilityStanding);
+                gold = Mathf.Max(1, Mathf.RoundToInt(baseGold * (1f + payoutBonus)));
+                twist = "full_bounty";
+                armorChance = contract.ContractStakeTier >= 2 ? 0.75f
+                    : (contract.ContractStakeTier >= 1 ? 0.55f : 0.35f);
+
+                // Standard turn-in grants SponsorGroup rep (+template.Rep).
+                int grant = Mathf.Max(1, contract.RepDelta);
+                ModernFactionStanding.ApplySingleGroup(sponsor, grant);
+                rep = grant;
+            }
+
+            pe.GoldPieces += gold;
+
             string bonusArmorName = string.Empty;
             if (!string.IsNullOrEmpty(contract.ArmorRewardId) && UniqueLootManager.Instance != null
-                && Random.value < (spareTwist ? 0.55f : 0.35f))
+                && Random.value < armorChance)
             {
                 if (UniqueLootManager.Instance.GrantArmorToPlayer(contract.ArmorRewardId))
                 {
@@ -5047,8 +5181,8 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            string confirmation = spareTwist
-                ? ("Quieter path - +" + gold + " gold" + (!string.IsNullOrEmpty(bonusArmorName) ? (" & " + bonusArmorName) : string.Empty))
+            string confirmation = shadyTwist
+                ? ("Quiet cut - +" + gold + " gold" + (!string.IsNullOrEmpty(bonusArmorName) ? (" & " + bonusArmorName) : string.Empty))
                 : FormatContractTurnInConfirmation(gold, bonusArmorName);
 
             ModernQuestStateStore.Instance.CompleteContract(contract.ContractId, twist);
@@ -5071,10 +5205,10 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>Convenience overload when callers ignore payout details.</summary>
-        public bool TurnInContract(ModernContractState contract, bool spareTwist)
+        public bool TurnInContract(ModernContractState contract, bool shadyTwist)
         {
             ContractTurnInPayout unused;
-            return TurnInContract(contract, spareTwist, out unused);
+            return TurnInContract(contract, shadyTwist, out unused);
         }
 
         #endregion
@@ -5145,8 +5279,10 @@ namespace DaggerfallWorkshop.Game
 
             TryRelicDropDiscovery();
 
+            // Scholars 80+: relic vault-cache drop chance doubles (4% → 8%).
+            float relicChance = ModernFactionStanding.HasBoostedRelicDropChance() ? 0.08f : 0.04f;
             if (GameManager.Instance.IsPlayerInsideDungeon && UniqueLootManager.Instance != null
-                && Random.value < 0.04f)
+                && Random.value < relicChance)
             {
                 string wid = UniqueLootManager.Instance.PickRandomUndiscoveredWeaponId();
                 if (!string.IsNullOrEmpty(wid) && UniqueLootManager.Instance.GrantWeaponToPlayer(wid))

@@ -7,6 +7,7 @@ using System.Text;
 using UnityEngine;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Questing;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Utility;
@@ -2403,16 +2404,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             string lawStanding = FormatLegalStanding(legalRep);
+            string renownTitle = ModernFactionStanding.GetRegionalRenownTitle();
+            string infamyTitle = ModernFactionStanding.GetRegionalInfamyTitle();
+            int infamyScore = ModernFactionStanding.GetRegionalInfamyScore();
+
+            var standingLines = new List<string>
+            {
+                "Current Region: " + region,
+                "Regional Renown: " + renownTitle,
+            };
+            if (infamyScore >= 10 && !string.IsNullOrEmpty(infamyTitle))
+                standingLines.Add("Regional Infamy: " + infamyTitle);
+            standingLines.Add("Regional Law Standing: " + lawStanding);
+            standingLines.Add("Faction Standings in " + region + ":");
+            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Commonfolk));
+            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Merchants));
+            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Nobility));
+            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Scholars));
+            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Underworld));
+            standingLines.Add("Earned Titles: " + titles);
+
             AddStatusCategory(
                 "standing_law",
                 "Standing & Law",
-                new[]
-                {
-                    "Current Region: " + region,
-                    "Regional Law Standing: " + lawStanding,
-                    "How guards and courts view you in this region",
-                    "Earned Titles: " + titles,
-                });
+                standingLines.ToArray());
 
             AddStatusCategory(
                 "stories_quests",
@@ -2505,6 +2520,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (rep < -10) word = "A scoundrel";
             else word = "Undependable";
             return word + " (" + rep + ")";
+        }
+
+        static string FormatFactionStandingLine(ModernFactionGroup group)
+        {
+            int score = ModernFactionStanding.GetEffectiveStanding(group);
+            string tier = ModernFactionStanding.GetFactionTierTitle(group, score);
+            string perk = ModernFactionStanding.GetActivePerkSummary(group, score);
+            return ModernFactionStanding.GroupDisplayName(group) + ": " + tier
+                + " (" + score + ") — " + perk;
+        }
+
+        void FinishChronicleContractTurnIn(ModernContractState captured, bool shady)
+        {
+            DynamicQuestDirector.ContractTurnInPayout payout;
+            if (DynamicQuestDirector.Instance == null
+                || !DynamicQuestDirector.Instance.TurnInContract(captured, shady, out payout))
+            {
+                inlineStatus = "Not ready to turn in.";
+                if (detailStatusLine != null)
+                    detailStatusLine.Text = inlineStatus;
+                return;
+            }
+            // Banner in the open journal; HUD toast already fired from TurnInContract.
+            inlineStatus = payout.Confirmation;
+            if (detailStatusLine != null)
+                detailStatusLine.Text = inlineStatus;
+            RebuildTab();
         }
 
         void ShowStatusDetail(string categoryId = null, string categoryLabel = null)
@@ -2605,11 +2647,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Panel host = detailViewportPanel != null ? detailViewportPanel : detailPanel;
                 float statusContentH = 0f;
 
+                bool standingLaw = resolvedId != null
+                    && resolvedId.IndexOf("standing_law", System.StringComparison.Ordinal) >= 0;
                 for (int i = 0; i < lines.Length; i++)
                 {
                     string line = lines[i] ?? string.Empty;
                     bool isExplanation = i > 0 && !line.Contains(":");
-                    float scale = isExplanation ? 0.72f : 0.86f;
+                    // Standing & Law: larger readable font, full wrap, no ellipsis truncation.
+                    float scale = standingLaw
+                        ? (isExplanation ? 0.84f : 1.0f)
+                        : (isExplanation ? 0.72f : 0.86f);
                     float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
                     cachedDetailScrollItems.Add(new ScrollItem
                     {
@@ -2836,20 +2883,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernContractState captured = c;
                 SetPrimaryAction("Turn In  [A]", () =>
                 {
-                    DynamicQuestDirector.ContractTurnInPayout payout;
-                    if (DynamicQuestDirector.Instance == null
-                        || !DynamicQuestDirector.Instance.TurnInContract(captured, false, out payout))
+                    if (ModernFactionStanding.CanOfferShadyTurnIn(captured))
                     {
-                        inlineStatus = "Not ready to turn in.";
-                        if (detailStatusLine != null)
-                            detailStatusLine.Text = inlineStatus;
+                        var box = new DaggerfallMessageBox(uiManager, this);
+                        box.SetText(new[]
+                        {
+                            "How do you settle this contract?",
+                            "Yes = Standard Turn-In (sponsor standing).",
+                            "No = Quiet Cut (extra gold, Underworld favor).",
+                        });
+                        box.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+                        box.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+                        box.OnButtonClick += (sender, button) =>
+                        {
+                            sender.CloseWindow();
+                            bool shady = button == DaggerfallMessageBox.MessageBoxButtons.No;
+                            if (button == DaggerfallMessageBox.MessageBoxButtons.Yes
+                                || button == DaggerfallMessageBox.MessageBoxButtons.No)
+                            {
+                                FinishChronicleContractTurnIn(captured, shady);
+                            }
+                        };
+                        uiManager.PushWindow(box);
                         return;
                     }
-                    // Banner in the open journal; HUD toast already fired from TurnInContract.
-                    inlineStatus = payout.Confirmation;
-                    if (detailStatusLine != null)
-                        detailStatusLine.Text = inlineStatus;
-                    RebuildTab();
+                    FinishChronicleContractTurnIn(captured, false);
                 });
             }
             else if (objectiveMet && !atOrigin && primaryActionBtn != null)

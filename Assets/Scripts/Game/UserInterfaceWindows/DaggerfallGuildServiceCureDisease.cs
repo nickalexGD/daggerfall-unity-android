@@ -16,6 +16,7 @@ using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Formulas;
 using DaggerfallWorkshop.Game.Guilds;
 using DaggerfallWorkshop.Game.UserInterface;
+using UnityEngine;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
@@ -90,6 +91,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 // Apply bargaining to get final price
                 curingCost = FormulaHelper.CalculateTradePrice(costBeforeBargaining, buildingDiscoveryData.quality, false);
+
+                // Scholars & Temples standing: discount / free disease cures.
+                bool freeCures;
+                float cureMult = DaggerfallWorkshop.Game.ModernFactionStanding.GetTempleCureCostMult(out freeCures);
+                if (freeCures)
+                {
+                    GameManager.Instance.PlayerEffectManager.CureAllDiseases();
+                    playerEntity.TimeToBecomeVampireOrWerebeast = 0;
+                    SetText(TextManager.Instance.GetLocalizedText("freeHolidayCuring"), this);
+                    ClickAnywhereToClose = true;
+                    return;
+                }
+                curingCost = Mathf.Max(1, Mathf.RoundToInt(curingCost * cureMult));
 
                 // Index correct message
                 int msgOffset = 0;

@@ -196,8 +196,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
+                bool freeFromStanding;
+                float innMult = DaggerfallWorkshop.Game.ModernFactionStanding.GetInnRoomCostMult(out freeFromStanding);
+                if (freeFromStanding)
+                {
+                    // Commonfolk 50+: free inn rooms alongside the Knightly Order check above.
+                    DaggerfallUI.MessageBox(TextManager.Instance.GetLocalizedText("roomFreeForKnightSuchAsYou"));
+                    RentRoom();
+                    return;
+                }
+
                 int cost = FormulaHelper.CalculateRoomCost(daysToRent);
                 tradePrice = FormulaHelper.CalculateTradePrice(cost, buildingData.quality, false);
+                tradePrice = Mathf.Max(1, Mathf.RoundToInt(tradePrice * innMult));
 
                 DaggerfallMessageBox messageBox = new DaggerfallMessageBox(uiManager, this);
                 TextFile.Token[] tokens = DaggerfallUnity.Instance.TextProvider.GetRandomTokens(offerPriceId);

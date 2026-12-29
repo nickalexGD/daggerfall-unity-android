@@ -507,8 +507,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 messageBox.ClickAnywhereToClose = true;
                 messageBox.Show();
             }
-            // Check for free healing (Temple members)
-            if (guild.FreeHealing())
+            // Check for free healing (Temple members) or Scholars & Temples standing 50+.
+            if (guild.FreeHealing() || DaggerfallWorkshop.Game.ModernFactionStanding.HasFreeTempleHealing())
             {
                 // Free heal
                 if (playerEntity.CurrentHealth < playerEntity.MaxHealth)

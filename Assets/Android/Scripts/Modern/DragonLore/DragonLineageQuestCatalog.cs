@@ -58,9 +58,9 @@ namespace DaggerfallWorkshop.Game
                         "Recover the Pact-Stone shard in a dungeon",
                         new[]
                         {
-                            C("confess_shame", "Confess your family's shame aloud", "Mercy", "dsl4_confess"),
-                            C("justify_bargain", "Defend the bargain as hard survival", "Pragmatic", "dsl4_justify"),
-                            C("hide_ledger", "Conceal the ledger and keep the shard", "Defiance", "dsl4_hide"),
+                            C("confess_shame", "Confess your family's shame aloud", "Mercy", "dsl4_confess", factions: FD(3, 0, -3, 3, -2)),
+                            C("justify_bargain", "Defend the bargain as hard survival", "Pragmatic", "dsl4_justify", factions: FD(0, 0, 3, -2, 2)),
+                            C("hide_ledger", "Conceal the ledger and keep the shard", "Defiance", "dsl4_hide", factions: FD(-2, 2, 0, -3, 4)),
                         },
                         combat: true, requiresDungeon: true, requiredFoes: 3,
                         objectiveReadyToast: "The shard warms against your palm. The Circle will know what you chose before dawn."),
@@ -71,9 +71,9 @@ namespace DaggerfallWorkshop.Game
                         "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers", factions: FD(2, 0, 2, 4, -2)),
+                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash", factions: FD(2, 0, -4, -2, 4)),
+                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third", factions: FD(3, 2, 0, 2, 0)),
                         },
                         requireTalkNpc: true, requireNight: true,
                         objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
@@ -82,9 +82,9 @@ namespace DaggerfallWorkshop.Game
                         "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith and the Keepers", "Mercy", "dsl5_keepers", factions: FD(2, 0, 2, 4, -2)),
+                            C("side_ashborn", "Stand with Skor-Morn and the Ashborn", "Defiance", "dsl5_ash", factions: FD(2, 0, -4, -2, 4)),
+                            C("third_path", "Refuse both Circles and walk alone", "Pragmatic", "dsl5_third", factions: FD(3, 2, 0, 2, 0)),
                         },
                         requireTalkNpc: true, requireNight: true,
                         objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
@@ -93,9 +93,9 @@ namespace DaggerfallWorkshop.Game
                         "Meet the Twin Voices after nightfall",
                         new[]
                         {
-                            C("side_keepers", "Stand with Vaelith anyway", "Mercy", "dsl5_keepers"),
-                            C("side_ashborn", "Stand with Skor-Morn anyway", "Defiance", "dsl5_ash"),
-                            C("third_path", "Refuse both and hunt the copyist", "Pragmatic", "dsl5_third"),
+                            C("side_keepers", "Stand with Vaelith anyway", "Mercy", "dsl5_keepers", factions: FD(2, 0, 2, 4, -2)),
+                            C("side_ashborn", "Stand with Skor-Morn anyway", "Defiance", "dsl5_ash", factions: FD(2, 0, -4, -2, 4)),
+                            C("third_path", "Refuse both and hunt the copyist", "Pragmatic", "dsl5_third", factions: FD(3, 2, 0, 2, 0)),
                         },
                         requireTalkNpc: true, requireNight: true,
                         objectiveReadyToast: "The night air tastes of woodsmoke and ozone. The Twin Voices wait for your word."),
@@ -142,11 +142,11 @@ namespace DaggerfallWorkshop.Game
                         new[]
                         {
                             C("end_renew", "Renew the oath and forge Oathscale in peace", "Mercy", "done",
-                                ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 12),
+                                ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 12, factions: FD(8, 2, 8, 10, -6, true)),
                             C("end_broker", "Split the stone to broker a harder truce", "Pragmatic", "done",
-                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5),
+                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5, factions: FD(6, 4, 4, 4, 2, true)),
                             C("end_dark", "Seize the forge and break Vaelith's trust", "Defiance", "done",
-                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
+                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12, factions: FD(-8, 2, -8, -10, 12, true)),
                         }),
                     S("dsl6_ash", "Oathscale Forge: Ashborn Path",
                         "Skor-Morn feeds shattered Pact-Stone into the coals until the chamber roars white-hot. Burn the old hypocrisy to the roots and carry ash as honesty, or pull back toward a truce the Ashborn will never forgive.",
@@ -154,11 +154,11 @@ namespace DaggerfallWorkshop.Game
                         new[]
                         {
                             C("end_ash", "Burn the pact and forge Oathscale in ash", "Defiance", "done",
-                                ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -4),
+                                ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -4, factions: FD(4, -2, -8, -6, 8, true)),
                             C("end_broker", "Split the stone and force a ceasefire", "Pragmatic", "done",
-                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5),
+                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 5, factions: FD(6, 2, 2, 4, 2, true)),
                             C("end_dark", "Seize the forge and betray the Ashborn too", "Defiance", "done",
-                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
+                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12, factions: FD(-8, 2, -8, -10, 12, true)),
                         }),
                     S("dsl6_third", "Oathscale Forge: Third Path",
                         "Both Circles pour into the forge chamber with steel bared. You stand between them holding a stolen ledger and a turncoat's map. Split the Pact-Stone into a Speaker's blade, or claim the hearth alone and let the Bay choke on its own myths.",
@@ -166,19 +166,19 @@ namespace DaggerfallWorkshop.Game
                         new[]
                         {
                             C("end_broker", "Split the stone and bind both Circles to truce", "Pragmatic", "done",
-                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 6),
+                                ending: "scales_between", weapon: RewardWeaponId, title: "Scales-Between", rep: 6, factions: FD(8, 4, 4, 6, 0, true)),
                             C("end_renew", "Force a renewed oath on your own terms", "Mercy", "done",
-                                ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 8),
+                                ending: "oath_renewed", weapon: RewardWeaponId, title: "Dragon-Speaker of the Bay", rep: 8, factions: FD(6, 2, 6, 8, -3, true)),
                             C("end_ash", "Let the Ashborn burn what remains", "Defiance", "done",
-                                ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -2),
+                                ending: "ash_covenant", weapon: RewardWeaponId, title: "Ash-Tongued Vincent", rep: -2, factions: FD(-4, 0, 4, -4, 4, true)),
                             C("end_dark", "Seize the forge for yourself alone", "Defiance", "done",
-                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12),
+                                ending: "blood_betrayed", weapon: RewardWeaponId, title: "Oath-Thief", rep: -12, factions: FD(-8, 2, -8, -10, 12, true)),
                         }),
                 }
             };
         }
 
-        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string title = null, int rep = 0)
+        static ModernQuestChoice C(string id, string label, string tone, string next, string ending = null, string weapon = null, string title = null, int rep = 0, FactionRepProfile factions = default(FactionRepProfile))
         {
             return new ModernQuestChoice
             {
@@ -190,7 +190,14 @@ namespace DaggerfallWorkshop.Game
                 RewardWeaponId = weapon,
                 WorldTitle = title,
                 RepDelta = rep,
+                FactionDeltas = factions,
             };
+        }
+
+        /// <summary>Shorthand for authored (C, M, N, S, U) faction tradeoffs.</summary>
+        static FactionRepProfile FD(int c, int m, int n, int s, int u, bool bayWide = false)
+        {
+            return ModernFactionStanding.Profile(c, m, n, s, u, bayWide);
         }
 
         static ModernQuestStage S(
