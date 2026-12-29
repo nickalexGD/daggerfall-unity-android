@@ -439,9 +439,14 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Concise Playtest Lab telemetry for open-camp spawn results
-        /// (target count, spawned count, fallback/skip reason).
+        /// (target count, spawned count, fallback/skip reason, layout id/theme).
         /// </summary>
-        public static void LogCampSpawn(int targetCount, int spawnedCount, string reason = null)
+        public static void LogCampSpawn(
+            int targetCount,
+            int spawnedCount,
+            string reason = null,
+            string layoutId = null,
+            string theme = null)
         {
             if (Instance == null || !IsRecording)
                 return;
@@ -451,6 +456,10 @@ namespace DaggerfallWorkshop.Game
                 AppendNumber(sb, "spawned", spawnedCount, 0);
                 if (!string.IsNullOrEmpty(reason))
                     AppendField(sb, "reason", reason);
+                if (!string.IsNullOrEmpty(layoutId))
+                    AppendField(sb, "layoutId", layoutId);
+                if (!string.IsNullOrEmpty(theme))
+                    AppendField(sb, "theme", theme);
             });
         }
 

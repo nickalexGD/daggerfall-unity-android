@@ -9,6 +9,7 @@ using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.Items;
 using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
@@ -27,20 +28,12 @@ namespace DaggerfallWorkshop.Game
         const float CampLeaveMeters = 180f;
         const float InteriorDoorClearance = 4.0f;
         const float CampPollSeconds = 0.55f;
-        /// <summary>TEXTURE.205 — grounded outdoor clutter (bags, chests, baskets, wheelbarrows).</summary>
-        const int ClutterArchive = 205;
         /// <summary>Unified team for all contract camp/hideout foes so mixed careers never infight.</summary>
         const MobileTeams ContractFoeTeam = MobileTeams.Criminals;
 
         // TEXTURE.210 grounded outdoor fire props ONLY: 0 = standing brazier, 1 = campfire.
         // Do NOT include 3 (candle), 8/11 (hanging lanterns / "floating cauldron"), etc.
         static readonly int[] LightBrazierRecords = { 0, 1 };
-        // TEXTURE.205 ground-resting outdoor clutter — baskets 8-10, grain bags 17-20,
-        // chests 21-26, wheelbarrows 27-28, buckets 29-30.
-        // NEVER TEXTURE.200 records 7-10 (hanging chain lanterns).
-        static readonly int[] MiscCrateBarrelRecords = { 8, 9, 10, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30 };
-        static readonly int[] NatureRockRecords = { 20, 21, 22, 23 };
-        static readonly int[] NatureShrubRecords = { 10, 11, 12, 13 };
 
         static readonly MobileTypes[] HideoutThiefFoes =
         {
@@ -93,6 +86,11 @@ namespace DaggerfallWorkshop.Game
         float campLightPhase;
         int campResolveFailStreak;
         const int CampResolveFailTolerance = 3;
+        // Active tactical layout (PR: 24 verified ARCH3D Open Camp blueprints).
+        OpenCampLayoutCatalog.OpenCampLayout activeCampLayout;
+        float activeCampYawDegrees;
+        string activeCampLayoutId = string.Empty;
+        string activeCampLayoutTheme = string.Empty;
         // Fast-travel approach: land this far from the camp center, facing inward.
         public const float CampApproachMetersMin = 45f;
         public const float CampApproachMetersMax = 55f;
@@ -787,8 +785,44 @@ namespace DaggerfallWorkshop.Game
             campSpawned = true;
             campResolveFailStreak = 0;
 
+            // Deterministic tactical layout from contract seed + foe archetype theme.
+            activeCampLayout = OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
+            activeCampLayoutId = activeCampLayout != null ? activeCampLayout.Id : string.Empty;
+            activeCampLayoutTheme = activeCampLayout != null ? activeCampLayout.Theme : string.Empty;
+            activeCampYawDegrees = ComputeCampYawFacingPlayer(firePos);
+
             SpawnCampProps(contract, firePos);
             SpawnCampEnemies(contract, firePos, "initial");
+        }
+
+        /// <summary>
+        /// Orient local South (0, -1) toward the player arrival vector so south-facing
+        /// cover sits between the player and the camp interior.
+        /// </summary>
+        static float ComputeCampYawFacingPlayer(Vector3 campCenter)
+        {
+            Vector3 playerPos = campCenter + Vector3.forward * 40f;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerObject != null)
+                    playerPos = GameManager.Instance.PlayerObject.transform.position;
+            }
+            catch { /* player mid-transition */ }
+
+            Vector3 towardPlayer = playerPos - campCenter;
+            towardPlayer.y = 0f;
+            if (towardPlayer.sqrMagnitude < 0.01f)
+                towardPlayer = -Vector3.forward;
+            towardPlayer.Normalize();
+            // Local south (0,0,-1) rotated by yaw Y should equal towardPlayer.
+            return Mathf.Atan2(towardPlayer.x, -towardPlayer.z) * Mathf.Rad2Deg;
+        }
+
+        Vector3 TransformCampLocal(float localX, float localZ, Vector3 campCenter)
+        {
+            Quaternion yaw = Quaternion.Euler(0f, activeCampYawDegrees, 0f);
+            Vector3 offset = yaw * new Vector3(localX, 0f, localZ);
+            return campCenter + offset;
         }
 
         /// <summary>
@@ -848,10 +882,11 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Spawn remaining camp foes on a ring around the fire. Falls back to a guaranteed
-        /// 5–12 m dry ring when the first 12 random samples fail so camps are never empty.
+        /// Spawn remaining camp foes on tactical layout slots (patrol / lookout / fire_guard).
+        /// Falls back to a guaranteed 5–12 m dry ring when layout placement fails so camps
+        /// are never empty. Preserves empty-camp refill + camp_spawn telemetry.
         /// </summary>
-        void SpawnCampEnemies(ModernContractState contract, Vector3 firePos, string reasonTag)
+        void SpawnCampEnemies(ModernContractState contract, Vector3 campCenter, string reasonTag)
         {
             if (contract == null)
                 return;
@@ -860,7 +895,8 @@ namespace DaggerfallWorkshop.Game
             int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
             if (remaining <= 0)
             {
-                PlaytestTelemetryLogger.LogCampSpawn(0, 0, reasonTag + ":no_kills_remaining");
+                PlaytestTelemetryLogger.LogCampSpawn(
+                    0, 0, reasonTag + ":no_kills_remaining", activeCampLayoutId, activeCampLayoutTheme);
                 return;
             }
 
@@ -869,25 +905,76 @@ namespace DaggerfallWorkshop.Game
             string skipReason = null;
             bool usedFallback = false;
 
+            OpenCampLayoutCatalog.OpenCampLayout layout = activeCampLayout
+                ?? OpenCampLayoutCatalog.GetById(activeCampLayoutId)
+                ?? OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
+            OpenCampLayoutCatalog.CampEnemySlot[] slots = layout != null ? layout.Enemies : null;
+            int slotCount = slots != null ? slots.Length : 0;
+            Vector3 fireWorld = campCenter;
+            if (layout != null)
+                fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+
             for (int i = 0; i < remaining; i++)
             {
-                float angle = (i * (360f / remaining) + HashPick(contract.ContractId, 70) * 13f) * Mathf.Deg2Rad;
-                float radius = 4f + (HashPick(contract.ContractId, 80 + i) % 51) * 0.1f; // 4-9
-                Vector3 foeApprox = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
                 Vector3 foePos;
-                if (!TryFindDryGroundNear(foeApprox, 10f, 12, out foePos))
+                OpenCampLayoutCatalog.CampEnemySlot slot = default(OpenCampLayoutCatalog.CampEnemySlot);
+                bool haveSlot = false;
+
+                if (slotCount > 0)
                 {
-                    // Guaranteed fallback ring 5–12 m around the campfire on valid terrain.
-                    if (!TryFallbackCampFoeRing(firePos, i, remaining, out foePos))
+                    int slotIndex = i % slotCount;
+                    slot = slots[slotIndex];
+                    haveSlot = true;
+                    float localX = slot.LocalX;
+                    float localZ = slot.LocalZ;
+                    // Cycle with slight safe offsets when more foes than blueprint slots.
+                    if (i >= slotCount)
                     {
-                        skipReason = "dry_spot_and_fallback_failed";
-                        continue;
+                        int cycle = i / slotCount;
+                        float ang = (cycle * 73f + HashPick(contract.ContractId, 120 + i)) * Mathf.Deg2Rad;
+                        localX += Mathf.Cos(ang) * 0.85f;
+                        localZ += Mathf.Sin(ang) * 0.85f;
                     }
-                    usedFallback = true;
+
+                    Vector3 approx = TransformCampLocal(localX, localZ, campCenter);
+                    if (!TryFindDryGroundNear(approx, 6f, 10, out foePos))
+                    {
+                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        {
+                            skipReason = "dry_spot_and_fallback_failed";
+                            continue;
+                        }
+                        usedFallback = true;
+                        haveSlot = false;
+                    }
+                }
+                else
+                {
+                    float angle = (i * (360f / remaining) + HashPick(contract.ContractId, 70) * 13f) * Mathf.Deg2Rad;
+                    float radius = 4f + (HashPick(contract.ContractId, 80 + i) % 51) * 0.1f;
+                    Vector3 foeApprox = campCenter + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                    if (!TryFindDryGroundNear(foeApprox, 10f, 12, out foePos))
+                    {
+                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        {
+                            skipReason = "dry_spot_and_fallback_failed";
+                            continue;
+                        }
+                        usedFallback = true;
+                    }
                 }
 
                 MobileTypes foe = pool[HashPick(contract.ContractId, 90 + i) % pool.Length];
-                if (TryPlaceTaggedFoe(foePos, foe, contract.ContractId))
+                OpenCampLayoutCatalog.EnemyRole role = OpenCampLayoutCatalog.EnemyRole.FireGuard;
+                Vector3 facing = Vector3.forward;
+                Vector3[] worldWps = null;
+                if (haveSlot)
+                {
+                    role = slot.Role;
+                    ResolveSlotFacingAndWaypoints(slot, campCenter, fireWorld, out facing, out worldWps);
+                }
+
+                if (TryPlaceTaggedCampFoe(foePos, foe, contract.ContractId, role, facing, worldWps, campCenter))
                     spawned++;
                 else
                     skipReason = "place_failed";
@@ -901,7 +988,47 @@ namespace DaggerfallWorkshop.Game
             else if (spawned >= remaining)
                 reason += ":ok";
 
-            PlaytestTelemetryLogger.LogCampSpawn(remaining, spawned, reason);
+            PlaytestTelemetryLogger.LogCampSpawn(
+                remaining, spawned, reason, activeCampLayoutId, activeCampLayoutTheme);
+        }
+
+        void ResolveSlotFacingAndWaypoints(
+            OpenCampLayoutCatalog.CampEnemySlot slot,
+            Vector3 campCenter,
+            Vector3 fireWorld,
+            out Vector3 facing,
+            out Vector3[] worldWps)
+        {
+            worldWps = null;
+            if (slot.Role == OpenCampLayoutCatalog.EnemyRole.Lookout)
+            {
+                Vector3 outward = TransformCampLocal(slot.LocalX, slot.LocalZ, campCenter) - campCenter;
+                outward.y = 0f;
+                facing = outward.sqrMagnitude > 0.01f ? outward.normalized : -Vector3.forward;
+            }
+            else if (slot.Role == OpenCampLayoutCatalog.EnemyRole.FireGuard)
+            {
+                Vector3 toFire = fireWorld - TransformCampLocal(slot.LocalX, slot.LocalZ, campCenter);
+                toFire.y = 0f;
+                facing = toFire.sqrMagnitude > 0.01f ? toFire.normalized : Vector3.forward;
+            }
+            else
+            {
+                facing = Vector3.forward;
+            }
+
+            if (slot.Role == OpenCampLayoutCatalog.EnemyRole.Patrol
+                && slot.Waypoints != null
+                && slot.Waypoints.Length >= 2)
+            {
+                worldWps = new Vector3[slot.Waypoints.Length];
+                for (int w = 0; w < slot.Waypoints.Length; w++)
+                {
+                    Vector3 wp = TransformCampLocal(slot.Waypoints[w].x, slot.Waypoints[w].y, campCenter);
+                    float gy = SampleTerrainHeight(wp.x, wp.z);
+                    worldWps[w] = new Vector3(wp.x, gy > float.MinValue * 0.5f ? gy : campCenter.y, wp.z);
+                }
+            }
         }
 
         /// <summary>
@@ -938,101 +1065,193 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Authentic DFU billboard camp cluster: campfire/brazier + warm light, crates/barrels/sacks,
-        /// and a few nature rocks/shrubs. Never Unity primitives. Cleaned up via DespawnCamp.
+        /// Spawn verified 3D ARCH3D structures, grounded campfire (TEXTURE.210 0/1 only),
+        /// lootable stashes, and warm camp light. Preserves PR #132 lighting/terrain rules.
         /// </summary>
-        void SpawnCampProps(ModernContractState contract, Vector3 firePos)
+        void SpawnCampProps(ModernContractState contract, Vector3 campCenter)
         {
             if (contract == null || activeCampRoot == null)
                 return;
 
-            // Campfire / brazier billboard (TEXTURE.210 lights archive).
+            OpenCampLayoutCatalog.OpenCampLayout layout = activeCampLayout
+                ?? OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
+            activeCampLayout = layout;
+            if (layout != null)
+            {
+                activeCampLayoutId = layout.Id;
+                activeCampLayoutTheme = layout.Theme;
+            }
+
+            Vector3 fireWorld = campCenter;
+            if (layout != null)
+                fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+
+            // Snap fire to terrain so the blaze never floats on hillsides.
+            float fireY = SampleTerrainHeight(fireWorld.x, fireWorld.z);
+            if (fireY > float.MinValue * 0.5f)
+                fireWorld.y = fireY;
+            else
+                fireWorld.y = campCenter.y;
+
+            // Campfire / brazier billboard ONLY (TEXTURE.210 record 0 or 1 — never hanging lanterns).
             int fireRec = LightBrazierRecords[HashPick(contract.ContractId, 3) % LightBrazierRecords.Length];
             TrySpawnGroundedBillboard(
-                TextureReader.LightsTextureArchive, fireRec, firePos, activeCampRoot.transform);
+                TextureReader.LightsTextureArchive, fireRec, fireWorld, activeCampRoot.transform);
 
             // Warm point light with gentle flicker driven from Update.
             GameObject lightGo = new GameObject("CampfireLight");
             lightGo.transform.SetParent(activeCampRoot.transform, false);
-            lightGo.transform.position = firePos + Vector3.up * 1.15f;
+            lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
             campfireLight = lightGo.AddComponent<Light>();
             campfireLight.type = LightType.Point;
-            // Long range so the blaze reads from the ~50m stealth approach distance.
             campfireLight.range = 48f;
             campfireLight.intensity = 1.15f;
             campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
             campLightPhase = HashPick(contract.ContractId, 9) * 0.17f;
 
-            bool beastLair = IsBeastLairTheme(contract.TargetFoeTheme);
-            // Native clutter ring (archive 200 crates/barrels/sacks) — denser for human camps.
-            int clutterCount = beastLair
-                ? (3 + (HashPick(contract.ContractId, 5) % 3))   // 3-5 (sparse loot scraps)
-                : (8 + (HashPick(contract.ContractId, 5) % 4));  // 8-11 (wagon-camp clutter)
-            for (int i = 0; i < clutterCount; i++)
-            {
-                float angle = (i * (360f / clutterCount) + HashPick(contract.ContractId, 17) * 7f) * Mathf.Deg2Rad;
-                float radius = 2.2f + (HashPick(contract.ContractId, 20 + i) % 36) * 0.1f; // 2.2-5.7
-                Vector3 approx = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
-                Vector3 propPos;
-                if (!TryFindDryGroundNear(approx, 6f, 8, out propPos))
-                    continue;
+            if (layout == null)
+                return;
 
-                int rec = MiscCrateBarrelRecords[HashPick(contract.ContractId, 40 + i) % MiscCrateBarrelRecords.Length];
-                TrySpawnGroundedBillboard(ClutterArchive, rec, propPos, activeCampRoot.transform);
+            // Native 3D cover / overlooks (MeshCollider for LOS + climbable stairs 21027).
+            if (layout.Structures != null)
+            {
+                for (int i = 0; i < layout.Structures.Length; i++)
+                    TrySpawnCampStructure(layout.Structures[i], campCenter);
             }
 
-            // Nature rocks / shrubs as a living camp edge (climate nature archive when available).
-            // Beast lairs lean heavier on rocks/brush so the clearing reads as a den from afar.
-            int natureArchive = ResolveNatureArchiveNearPlayer();
-            if (natureArchive > 0)
+            // Lootable treasure chests / supply crates behind cover.
+            if (layout.Loot != null)
             {
-                int natureCount = beastLair
-                    ? (6 + (HashPick(contract.ContractId, 11) % 4))  // 6-9
-                    : (3 + (HashPick(contract.ContractId, 11) % 3)); // 3-5
-                for (int i = 0; i < natureCount; i++)
-                {
-                    float angle = (55f + i * (beastLair ? 42f : 70f) + HashPick(contract.ContractId, 33) * 5f) * Mathf.Deg2Rad;
-                    float radius = 5.5f + (HashPick(contract.ContractId, 50 + i) % 25) * 0.1f;
-                    Vector3 approx = firePos + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
-                    Vector3 propPos;
-                    if (!TryFindDryGroundNear(approx, 8f, 8, out propPos))
-                        continue;
-
-                    bool rock = beastLair
-                        ? (HashPick(contract.ContractId, 60 + i) % 3) != 0  // mostly rocks
-                        : (HashPick(contract.ContractId, 60 + i) % 2) == 0;
-                    int[] pool = rock ? NatureRockRecords : NatureShrubRecords;
-                    int rec = pool[HashPick(contract.ContractId, 70 + i) % pool.Length];
-                    TrySpawnGroundedBillboard(natureArchive, rec, propPos, activeCampRoot.transform);
-                }
-            }
-
-            // Extra torch / lantern opposite the fire so the camp reads as occupied at night.
-            float torchAngle = (HashPick(contract.ContractId, 88) % 360) * Mathf.Deg2Rad;
-            Vector3 torchApprox = firePos + new Vector3(Mathf.Cos(torchAngle) * 3.4f, 0f, Mathf.Sin(torchAngle) * 3.4f);
-            Vector3 torchPos;
-            if (TryFindDryGroundNear(torchApprox, 5f, 6, out torchPos))
-            {
-                int torchRec = LightBrazierRecords[HashPick(contract.ContractId, 91) % LightBrazierRecords.Length];
-                TrySpawnGroundedBillboard(
-                    TextureReader.LightsTextureArchive, torchRec, torchPos, activeCampRoot.transform);
+                for (int i = 0; i < layout.Loot.Length; i++)
+                    TrySpawnCampLoot(layout.Loot[i], campCenter, contract, i);
             }
         }
 
-        static int ResolveNatureArchiveNearPlayer()
+        bool TrySpawnCampStructure(OpenCampLayoutCatalog.CampPlacement placement, Vector3 campCenter)
         {
             try
             {
-                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
-                    return (int)DFLocation.ClimateTextureSet.Nature_TemperateWoodland;
-                int climate = GameManager.Instance.PlayerGPS.CurrentClimateIndex;
-                var settings = MapsFile.GetWorldClimateSettings(climate);
-                return settings.NatureArchive;
+                Vector3 xz = TransformCampLocal(placement.LocalX, placement.LocalZ, campCenter);
+                float terrainY = SampleTerrainHeight(xz.x, xz.z);
+                if (terrainY <= float.MinValue * 0.5f)
+                    terrainY = campCenter.y;
+
+                // Stairs stay flush; other meshes seat slightly to avoid hillside float.
+                float seat = placement.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId ? 0f : 0.08f;
+                float y = terrainY + placement.GroundOffsetY - seat;
+
+                GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
+                    placement.ModelId,
+                    activeCampRoot.transform,
+                    makeStatic: false,
+                    useExistingObject: null,
+                    ignoreCollider: false,
+                    convexCollider: false);
+                if (go == null)
+                    return false;
+
+                go.transform.position = new Vector3(xz.x, y, xz.z);
+                go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + placement.RotYDegrees, 0f);
+                return true;
             }
-            catch
+            catch (System.Exception ex)
             {
-                return (int)DFLocation.ClimateTextureSet.Nature_TemperateWoodland;
+                Debug.LogWarning("ModernContractEncounterController: structure "
+                    + placement.ModelId + " failed - " + ex.Message);
+                return false;
             }
+        }
+
+        bool TrySpawnCampLoot(
+            OpenCampLayoutCatalog.CampPlacement placement,
+            Vector3 campCenter,
+            ModernContractState contract,
+            int lootIndex)
+        {
+            try
+            {
+                Vector3 xz = TransformCampLocal(placement.LocalX, placement.LocalZ, campCenter);
+                float terrainY = SampleTerrainHeight(xz.x, xz.z);
+                if (terrainY <= float.MinValue * 0.5f)
+                    terrainY = campCenter.y;
+                float y = terrainY + placement.GroundOffsetY;
+
+                GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
+                    placement.ModelId,
+                    activeCampRoot.transform,
+                    makeStatic: false,
+                    useExistingObject: null,
+                    ignoreCollider: false,
+                    convexCollider: false);
+                if (go == null)
+                    return false;
+
+                go.transform.position = new Vector3(xz.x, y, xz.z);
+                go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + placement.RotYDegrees, 0f);
+                go.name = "OpenCampLoot_" + placement.ModelId;
+
+                DaggerfallLoot loot = go.GetComponent<DaggerfallLoot>();
+                if (loot == null)
+                    loot = go.AddComponent<DaggerfallLoot>();
+                loot.ContainerType = LootContainerTypes.RandomTreasure;
+                loot.ContainerImage = InventoryContainerImages.Chest;
+                loot.customDrop = true;
+                FillCampLoot(loot, contract, lootIndex);
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernContractEncounterController: loot "
+                    + placement.ModelId + " failed - " + ex.Message);
+                return false;
+            }
+        }
+
+        static void FillCampLoot(DaggerfallLoot loot, ModernContractState contract, int lootIndex)
+        {
+            if (loot == null || loot.Items == null)
+                return;
+            loot.Items.Clear();
+
+            int level = 1;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
+                    level = Mathf.Max(1, GameManager.Instance.PlayerEntity.Level);
+            }
+            catch { /* player unavailable */ }
+
+            int seed = HashPick(contract != null ? contract.ContractId : null, 200 + lootIndex);
+            int gold = 15 + (seed % (20 + level * 8));
+            loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+
+            int extras = 1 + (seed % 2); // 1–2 practical supplies
+            for (int i = 0; i < extras; i++)
+            {
+                int pick = HashPick(contract != null ? contract.ContractId : null, 310 + lootIndex * 3 + i) % 3;
+                if (pick == 0)
+                    loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
+                else if (pick == 1)
+                    loot.Items.AddItem(ItemBuilder.CreateRandomGem());
+                else
+                    loot.Items.AddItem(ItemBuilder.CreateRandomIngredient());
+            }
+        }
+
+        /// <summary>Sample terrain height at world XZ via corporeal raycast (no allocations).</summary>
+        static float SampleTerrainHeight(float worldX, float worldZ)
+        {
+            RaycastHit hit;
+            Vector3 origin = new Vector3(worldX, 5000f, worldZ);
+            // Prefer a high cast so hillside camps still hit terrain under floating props.
+            if (Physics.Raycast(origin, Vector3.down, out hit, 10000f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                return hit.point.y;
+            origin.y = 200f;
+            if (Physics.Raycast(origin, Vector3.down, out hit, 400f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                return hit.point.y;
+            return float.MinValue;
         }
 
         static bool TrySpawnGroundedBillboard(int archive, int record, Vector3 groundPos, Transform parent)
@@ -1085,13 +1304,6 @@ namespace DaggerfallWorkshop.Game
                 mesh.bounds = b;
                 mf.sharedMesh = mesh;
             }
-        }
-
-        static bool IsBeastLairTheme(string theme)
-        {
-            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
-            return t.Contains("beast") || t.Contains("creature") || t.Contains("wildlife")
-                || t.Contains("lair");
         }
 
         bool TryFindFlatCampGround(Vector3 approx, ModernContractState contract, out Vector3 result)
@@ -1214,14 +1426,56 @@ namespace DaggerfallWorkshop.Game
             activeCampWorldPos = Vector3.zero;
             campSpawned = false;
             campResolveFailStreak = 0;
+            activeCampLayout = null;
+            activeCampYawDegrees = 0f;
+            activeCampLayoutId = string.Empty;
+            activeCampLayoutTheme = string.Empty;
         }
 
         #endregion
 
         #region Shared helpers
 
+        bool TryPlaceTaggedCampFoe(
+            Vector3 position,
+            MobileTypes foeType,
+            string contractId,
+            OpenCampLayoutCatalog.EnemyRole role,
+            Vector3 facing,
+            Vector3[] worldWaypoints,
+            Vector3 campCenter)
+        {
+            GameObject go;
+            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+                return false;
+
+            // Camp-only tactical overlay (sight/hearing caps + patrol). Never used for hideouts.
+            OpenCampEnemyTactics tactics = go.AddComponent<OpenCampEnemyTactics>();
+            tactics.Configure(role, worldWaypoints, facing, campCenter);
+            if (facing.sqrMagnitude > 0.001f)
+            {
+                Vector3 flat = facing;
+                flat.y = 0f;
+                if (flat.sqrMagnitude > 0.001f)
+                    go.transform.rotation = Quaternion.LookRotation(flat.normalized, Vector3.up);
+            }
+
+            go.SetActive(true);
+            return true;
+        }
+
         bool TryPlaceTaggedFoe(Vector3 position, MobileTypes foeType, string contractId)
         {
+            GameObject go;
+            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+                return false;
+            go.SetActive(true);
+            return true;
+        }
+
+        bool TryCreateTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, out GameObject go)
+        {
+            go = null;
             try
             {
                 Vector3 spawnPos = position;
@@ -1236,7 +1490,7 @@ namespace DaggerfallWorkshop.Game
                 GameObject[] foes = GameObjectHelper.CreateFoeGameObjects(spawnPos, foeType, 1);
                 if (foes == null || foes.Length == 0 || foes[0] == null)
                     return false;
-                GameObject go = foes[0];
+                go = foes[0];
                 // CreateFoeGameObjects already AlignControllerToGround — NEVER overwrite Y with the
                 // raw ground-surface hit (that buries enemy centers half below terrain).
                 CharacterController cc = go.GetComponent<CharacterController>();
@@ -1257,12 +1511,12 @@ namespace DaggerfallWorkshop.Game
                 ApplyContractFoeTeam(go);
                 ModernContractTargetTag tag = go.AddComponent<ModernContractTargetTag>();
                 tag.Bind(contractId);
-                go.SetActive(true);
                 return true;
             }
             catch (System.Exception ex)
             {
                 Debug.LogWarning("ModernContractEncounterController: foe spawn failed - " + ex.Message);
+                go = null;
                 return false;
             }
         }
