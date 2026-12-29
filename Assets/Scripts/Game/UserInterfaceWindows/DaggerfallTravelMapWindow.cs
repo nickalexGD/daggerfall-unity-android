@@ -72,13 +72,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected bool hasGotoLocation;
         /// <summary>
         /// When true, GotoLocation only pans/highlights — StopIdentify must not auto-open
-        /// the travel confirmation popup (Quick-Travel drawer browsing).
+        /// the travel confirmation popup (Quick-Travel drawer browsing / contract Travel Map).
         /// </summary>
         protected bool gotoLocationBrowseOnly;
         protected int gotoLocationRegionIndex = -1;
         protected string gotoLocationRegionName;
         protected int gotoLocationMapId;
         protected string gotoLocationName;
+        /// <summary>Browse-only flag for <see cref="GotoMapPixel"/> (open camps).</summary>
+        protected bool gotoMapPixelBrowseOnly;
 
         protected DFBitmap regionPickerBitmap;
         protected DFRegion currentDFRegion;
@@ -375,12 +377,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// Focus Travel Map on a wilderness map pixel (open contract camps).
         /// Opens the region panel and centers/zooms on the pixel so the player can fast-travel.
         /// </summary>
-        public void GotoMapPixel(int regionIndex, string regionName, DFPosition mapPixel, string hoverLabel)
+        /// <param name="browseOnly">
+        /// When true, only pan/highlight — never auto-open travel confirmation.
+        /// Confirmation requires an explicit A / click.
+        /// </param>
+        public void GotoMapPixel(int regionIndex, string regionName, DFPosition mapPixel, string hoverLabel, bool browseOnly = false)
         {
             gotoPlace = null;
             hasGotoLocation = false;
+            gotoLocationBrowseOnly = false;
             gotoLocationName = null;
             hasGotoMapPixel = true;
+            gotoMapPixelBrowseOnly = browseOnly;
             gotoMapPixel = mapPixel;
             gotoMapPixelRegionIndex = regionIndex;
             gotoMapPixelRegionName = regionName ?? string.Empty;
@@ -608,6 +616,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoLocationRegionIndex = -1;
             gotoLocationMapId = 0;
             hasGotoMapPixel = false;
+            gotoMapPixelBrowseOnly = false;
             gotoMapPixelHoverLabel = string.Empty;
             ClearCampPixelSelection();
             ClearFocusCampPixel();
@@ -852,10 +861,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
                 OpenRegionPanel(mouseOverRegion);
                 UpdateRegionLabel();
-                HandleLocationFindEvent(null, localizedGotoPlaceName);
-                // Drawer browse: keep reticle/highlight, but do not auto-confirm travel when flash ends.
                 if (browseOnly)
-                    findingLocation = false;
+                {
+                    // Quick-Travel / Contract Travel Map browse: resolve exact pixel — NEVER fuzzy
+                    // FindLocation (which can open DaggerfallListPickerWindow before browseOnly is applied).
+                    FocusLocationBrowse(
+                        gotoLocationMapId, localizedGotoPlaceName, mouseOverRegion);
+                }
+                else
+                {
+                    HandleLocationFindEvent(null, localizedGotoPlaceName);
+                }
                 gotoPlace = null;
                 hasGotoLocation = false;
                 gotoLocationBrowseOnly = false;
@@ -863,6 +879,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (hasGotoMapPixel)
             {
+                bool browseOnly = gotoMapPixelBrowseOnly;
                 int regionIndex = gotoMapPixelRegionIndex;
                 string regionName = gotoMapPixelRegionName;
                 if (regionIndex < 0)
@@ -878,6 +895,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 mouseOverRegion = MapsFile.PatchRegionIndex(regionIndex, regionName);
                 OpenRegionPanel(mouseOverRegion);
                 CenterZoomOnWorldPixel(gotoMapPixel, mouseOverRegion);
+                // Browse never sets findingLocation — StopIdentify must not CreateConfirmationPopUp.
+                findingLocation = false;
                 StartIdentify();
                 UpdateIdentifyTextureForPosition(gotoMapPixel, mouseOverRegion);
                 // Durable focus + immediate selection so A fast-travels here — not a nearby dungeon.
@@ -893,6 +912,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                     UpdateRegionLabel();
                 hasGotoMapPixel = false;
+                gotoMapPixelBrowseOnly = false;
+                // Explicit: browse-only camp focus never auto-opens travel popups.
+                if (browseOnly)
+                    findingLocation = false;
             }
         }
 
@@ -1590,17 +1613,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// Compact fixed-screen-size open-center reticle for region identify / Focus-on-Me / Find.
-        /// Sized by NativePanel.LocalScale only — never by map zoom — so it stays crisp at every zoom level.
+        /// Compact fixed-screen-size open-center reticle for region identify / Focus-on-Me / Find /
+        /// Quick-Travel drawer browse. Sized by NativePanel.LocalScale only — never by map zoom.
         /// </summary>
         void DrawRegionIdentifyScreenReticle()
         {
-            if (!RegionSelected || !identifying || !identifyState || !hasRegionIdentifyTarget)
+            if (!RegionSelected || !hasRegionIdentifyTarget)
                 return;
             if (identifyTargetRegion != selectedRegion)
                 return;
-            // Precision gamepad reticle owns the cross while active (except Find flash).
-            if (GamepadMapInput.IsActive && !FindingLocation)
+
+            // Show during identify flash OR while a browsed/selected destination is focused.
+            bool flashOn = identifying && identifyState;
+            bool browseHighlight = locationSelected || campPixelSelected;
+            if (!flashOn && !browseHighlight)
+                return;
+
+            // Precision gamepad cursor owns the empty-map cross — but never hide a Find flash
+            // or a browsed Quick-Travel / camp highlight just because !FindingLocation.
+            if (GamepadMapInput.IsActive && !FindingLocation && !browseHighlight)
                 return;
 
             DFPosition target = new DFPosition(identifyTargetMapPixelX, identifyTargetMapPixelY);
@@ -1892,12 +1923,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             UpdateReticleHoverLabel(hoverName);
             ApplyReticleHoverColor(locationSelected || campPixelSelected);
 
-            // Do not paint the classic identify cross while the precision reticle is active.
-            if (campPixelSelected && !GamepadMapInput.IsActive)
+            // Keep screen-space identify reticle target in sync for selected destinations
+            // (mouse and gamepad) so Quick-Travel browse highlights stay visible.
+            if (campPixelSelected)
             {
                 UpdateIdentifyTextureForPosition(selectedCampPixel, selectedRegion);
             }
-            else if (locationSelected && !campPixelSelected && !GamepadMapInput.IsActive)
+            else if (locationSelected && !campPixelSelected)
             {
                 DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
                 UpdateIdentifyTextureForPosition(pos, selectedRegion);
@@ -3345,6 +3377,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 { //place flashing crosshair over location
                     locationSelected = true;
                     findingLocation = true;
+                    DFPosition pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+                    CenterZoomOnWorldPixel(pos, selectedRegion >= 0 ? selectedRegion : locationSummary.RegionIndex);
                     StartIdentify();
                     UpdateCrosshair();
                 }
@@ -3362,6 +3396,83 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 uiManager.PushWindow(messageBox);
                 return;
             }
+        }
+
+        /// <summary>
+        /// Browse/focus a named location by exact mapId (or exact name) — NEVER fuzzy FindLocation,
+        /// NEVER open <see cref="DaggerfallListPickerWindow"/>, NEVER set findingLocation
+        /// (so StopIdentify cannot CreateConfirmationPopUp / CreatePopUpWindow).
+        /// Pans via <see cref="CenterZoomOnWorldPixel"/> and draws the identify reticle.
+        /// </summary>
+        void FocusLocationBrowse(int mapId, string locationName, int regionIndex)
+        {
+            findingLocation = false;
+            ClearCampPixelSelection();
+
+            ContentReader.MapSummary summary;
+            DFPosition pos = new DFPosition(0, 0);
+            bool resolved = false;
+
+            // Prefer exact mapId → pixel (works for undiscovered / quest sites the drawer already knows).
+            if (mapId != 0)
+            {
+                pos = MapsFile.GetPixelFromPixelID(mapId & 0x000fffff);
+                if (DaggerfallUnity.ContentReader.HasLocation(pos.X, pos.Y, out summary))
+                {
+                    locationSummary = summary;
+                    resolved = true;
+                }
+            }
+
+            // Exact localized/canonical name in the open region (no fuzzy multi-match picker).
+            if (!resolved && !string.IsNullOrEmpty(locationName) && RegionSelected)
+            {
+                string[] names = GetCurrentRegionLocalizedMapNames();
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (!string.Equals(names[i], locationName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!localizedMapNameLookup.ContainsKey(names[i]))
+                        continue;
+                    int index = localizedMapNameLookup[names[i]];
+                    DFRegion.RegionMapTable locationInfo = currentDFRegion.MapTable[index];
+                    pos = MapsFile.LongitudeLatitudeToMapPixel((int)locationInfo.Longitude, (int)locationInfo.Latitude);
+                    if (DaggerfallUnity.ContentReader.HasLocation(pos.X, pos.Y, out summary))
+                    {
+                        locationSummary = summary;
+                        resolved = true;
+                    }
+                    break;
+                }
+            }
+
+            if (!resolved)
+            {
+                // Still pan to mapId pixel when known so the drawer always moves the map.
+                if (mapId != 0)
+                {
+                    pos = MapsFile.GetPixelFromPixelID(mapId & 0x000fffff);
+                    int region = regionIndex >= 0 ? regionIndex : selectedRegion;
+                    CenterZoomOnWorldPixel(pos, region);
+                    StartIdentify();
+                    UpdateIdentifyTextureForPosition(pos, region);
+                }
+                return;
+            }
+
+            locationSelected = true;
+            findingLocation = false; // browse: flash highlight only — no auto travel confirm
+            int focusRegion = regionIndex >= 0 ? regionIndex : locationSummary.RegionIndex;
+            if (selectedRegion != focusRegion && focusRegion >= 0)
+            {
+                mouseOverRegion = focusRegion;
+                OpenRegionPanel(focusRegion);
+            }
+            pos = MapsFile.GetPixelFromPixelID(locationSummary.ID);
+            CenterZoomOnWorldPixel(pos, selectedRegion >= 0 ? selectedRegion : focusRegion);
+            StartIdentify();
+            UpdateIdentifyTextureForPosition(pos, selectedRegion >= 0 ? selectedRegion : focusRegion);
+            UpdateRegionLabel();
         }
 
         // Get localized names of all locations in current region with fallback to canonical name
@@ -3650,6 +3761,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Stop region identification & location crosshair
         void StopIdentify(bool createPopUp = true)
         {
+            // Only auto-confirm when Find set findingLocation — browse/focus never does.
             if (FindingLocation && createPopUp)
                 CreateConfirmationPopUp();
 
@@ -3657,7 +3769,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             identifyState = false;
             identifyChanges = 0;
             identifyLastChangeTime = 0;
-            ClearRegionIdentifyTarget();
+            // Keep browsed/selected destination highlight after the flash ends.
+            if (!locationSelected && !campPixelSelected)
+                ClearRegionIdentifyTarget();
         }
 
         // Animate region identification & location crosshair

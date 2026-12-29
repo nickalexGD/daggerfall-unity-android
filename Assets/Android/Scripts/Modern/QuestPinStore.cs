@@ -1303,8 +1303,9 @@ namespace DaggerfallWorkshop.Game
 
             if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
             {
+                // browseOnly: center + highlight — never auto-trigger fast travel when flash ends.
                 DaggerfallUI.Instance.DfTravelMapWindow.GotoLocation(
-                    regionIndex, regionName ?? string.Empty, mapId, locationName);
+                    regionIndex, regionName ?? string.Empty, mapId, locationName, true);
             }
 
             DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
@@ -1339,11 +1340,13 @@ namespace DaggerfallWorkshop.Game
 
                 if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
                 {
+                    // browseOnly: center + highlight — never auto-trigger fast travel.
                     DaggerfallUI.Instance.DfTravelMapWindow.GotoMapPixel(
                         contract.TargetRegionIndex,
                         regionName,
                         new DFPosition(contract.TargetMapPixelX, contract.TargetMapPixelY),
-                        "Contract Camp: " + (contract.Title ?? "Contract"));
+                        "Contract Camp: " + (contract.Title ?? "Contract"),
+                        true);
                 }
                 DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
                 DaggerfallUI.AddHUDText("Find: " + (contract.TargetLocationName ?? "Open Camp"));

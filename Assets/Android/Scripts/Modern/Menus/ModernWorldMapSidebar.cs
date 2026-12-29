@@ -1199,8 +1199,9 @@ namespace DaggerfallWorkshop.Game
                             }
                         }
                     }
+                    // browseOnly: pan + highlight only — never auto-open travel confirmation.
                     bound.GotoMapPixel(regionIndex, e.RegionName, new DFPosition(e.MapPixelX, e.MapPixelY),
-                        e.LocationName ?? "Open Camp");
+                        e.LocationName ?? "Open Camp", true);
                     return;
                 }
 

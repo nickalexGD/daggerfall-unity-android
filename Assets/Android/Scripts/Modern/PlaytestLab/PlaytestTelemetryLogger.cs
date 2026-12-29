@@ -437,6 +437,23 @@ namespace DaggerfallWorkshop.Game
             Instance.Flush();
         }
 
+        /// <summary>
+        /// Concise Playtest Lab telemetry for open-camp spawn results
+        /// (target count, spawned count, fallback/skip reason).
+        /// </summary>
+        public static void LogCampSpawn(int targetCount, int spawnedCount, string reason = null)
+        {
+            if (Instance == null || !IsRecording)
+                return;
+            Instance.WriteEvent("camp_spawn", sb =>
+            {
+                AppendNumber(sb, "target", targetCount, 0);
+                AppendNumber(sb, "spawned", spawnedCount, 0);
+                if (!string.IsNullOrEmpty(reason))
+                    AppendField(sb, "reason", reason);
+            });
+        }
+
         /// <summary>Force-flush the active session writer to disk.</summary>
         public static void FlushNow()
         {
