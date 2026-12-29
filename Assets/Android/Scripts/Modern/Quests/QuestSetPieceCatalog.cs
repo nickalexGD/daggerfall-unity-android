@@ -135,6 +135,15 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
+            // Phase 2 open-world zones can be adapted as set-pieces for quest stages.
+            QuestSetPieceLayout adapted = OpenCampLayoutCatalog.TryAdaptAsSetPiece(id);
+            if (adapted != null)
+            {
+                OpenCampLayoutCatalog.RecordZoneVisited(id);
+                layout = adapted;
+                return true;
+            }
+
             layout = null;
             return false;
         }

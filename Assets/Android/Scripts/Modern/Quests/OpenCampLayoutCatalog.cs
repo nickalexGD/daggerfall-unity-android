@@ -2,19 +2,19 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Verified 3D Open Camp tactical layouts extracted from ARCH3D.BSA.
-    /// Local XZ meters; rot = Y degrees; dy = groundOffsetY. Geometry-validated:
-    /// zero overlaps, corridors &gt;= 2.2 m walkable.
+    /// Phase 2 open-world zone catalog loaded from Resources JSON via JsonUtility.
+    /// Local XZ meters; rot = Y degrees; dy = groundOffsetY.
     /// </summary>
     public static class OpenCampLayoutCatalog
     {
-        public const int LayoutCount = 32;
+        public const int LayoutCount = 44;
         public const uint ClimbableStairsModelId = 21027;
 
         public const string ThemeRuinedStoneOutpost = "ruined_stone_outpost";
@@ -24,11 +24,23 @@ namespace DaggerfallWorkshop.Game
         public const string ThemeHillsideWatchtower = "hillside_watchtower";
         public const string ThemeRockyBeastDen = "rocky_beast_den";
 
+        public const string ZoneClassFortifiedCompound = "fortified_compound";
+        public const string ZoneClassTemporaryCamp = "temporary_camp";
+        public const string ZoneClassNoncombatHybrid = "noncombat_hybrid";
+
+        const string ResourceName = "OpenWorldZonesPhase2";
+        const string VisitCountsKey = "OpenZone_VisitCounts_v2";
+        const string RecentRingKey = "OpenZone_RecentRing_v2";
+        const int RecentRingCap = 30;
+        const int RecentExcludeWindow = 24;
+        const int DefaultPickSalt = 41;
+
         public enum EnemyRole
         {
             FireGuard = 0,
             Lookout = 1,
             Patrol = 2,
+            Commander = 3,
         }
 
         public struct CampPlacement
@@ -38,6 +50,9 @@ namespace DaggerfallWorkshop.Game
             public float LocalZ;
             public float RotYDegrees;
             public float GroundOffsetY;
+            public string Tag;
+            public string Category;
+            public string Tier;
 
             public CampPlacement(uint modelId, float localX, float localZ, float rotYDegrees, float groundOffsetY)
             {
@@ -46,6 +61,29 @@ namespace DaggerfallWorkshop.Game
                 LocalZ = localZ;
                 RotYDegrees = rotYDegrees;
                 GroundOffsetY = groundOffsetY;
+                Tag = string.Empty;
+                Category = string.Empty;
+                Tier = string.Empty;
+            }
+
+            public CampPlacement(
+                uint modelId,
+                float localX,
+                float localZ,
+                float rotYDegrees,
+                float groundOffsetY,
+                string tag,
+                string category,
+                string tier = null)
+            {
+                ModelId = modelId;
+                LocalX = localX;
+                LocalZ = localZ;
+                RotYDegrees = rotYDegrees;
+                GroundOffsetY = groundOffsetY;
+                Tag = tag ?? string.Empty;
+                Category = category ?? string.Empty;
+                Tier = tier ?? string.Empty;
             }
         }
 
@@ -55,14 +93,117 @@ namespace DaggerfallWorkshop.Game
             public float LocalX;
             public float LocalZ;
             public Vector2[] Waypoints;
+            public float YOffset;
+            public float FacingYaw;
 
             public CampEnemySlot(EnemyRole role, float localX, float localZ, Vector2[] waypoints)
             {
                 Role = role;
                 LocalX = localX;
                 LocalZ = localZ;
-                Waypoints = waypoints ?? System.Array.Empty<Vector2>();
+                Waypoints = waypoints ?? Array.Empty<Vector2>();
+                YOffset = 0f;
+                FacingYaw = 0f;
             }
+
+            public CampEnemySlot(
+                EnemyRole role,
+                float localX,
+                float localZ,
+                Vector2[] waypoints,
+                float yOffset,
+                float facingYaw)
+            {
+                Role = role;
+                LocalX = localX;
+                LocalZ = localZ;
+                Waypoints = waypoints ?? Array.Empty<Vector2>();
+                YOffset = yOffset;
+                FacingYaw = facingYaw;
+            }
+        }
+
+        public struct CampDoor
+        {
+            public uint ModelId;
+            public float LocalX;
+            public float LocalZ;
+            public float RotYDegrees;
+            public float GroundOffsetY;
+            public string Category;
+            public string Tag;
+            public bool Locked;
+            public int LockpickingDC;
+            public string HingeSide;
+        }
+
+        public struct CampLadder
+        {
+            public uint ModelId;
+            public float LocalX;
+            public float LocalZ;
+            public float RotYDegrees;
+            public float GroundOffsetY;
+            public string Category;
+            public string Tag;
+            public float TopX;
+            public float TopZ;
+            public float TopY;
+        }
+
+        public struct CampNote
+        {
+            public string Title;
+            public string Text;
+            public float LocalX;
+            public float LocalZ;
+            public float YOffset;
+            public uint SurfaceModelId;
+        }
+
+        public struct CampVaultProp
+        {
+            public uint ModelId;
+            public float LocalX;
+            public float LocalZ;
+            public float RotYDegrees;
+            public string Tag;
+        }
+
+        public sealed class CampCellar
+        {
+            public uint RoomModelId;
+            public float DepthOffsetY;
+            public string Title;
+            public string NoteTitle;
+            public string NoteText;
+            public bool HasGuardian;
+            public string GuardianRole;
+            public uint ReturnLadderModelId;
+            public CampVaultProp[] VaultProps;
+        }
+
+        public sealed class CampCellarHatch
+        {
+            public uint ModelId;
+            public float LocalX;
+            public float LocalZ;
+            public float RotYDegrees;
+            public float GroundOffsetY;
+            public string Category;
+            public string Tag;
+            public CampCellar Cellar;
+        }
+
+        public sealed class CampQuestLead
+        {
+            public string ObjectLabel;
+            public string RumorText;
+            public string HookCategory;
+            public uint PropModelId;
+            public float LocalX;
+            public float LocalZ;
+            public float YOffset;
         }
 
         public sealed class OpenCampLayout
@@ -70,22 +211,223 @@ namespace DaggerfallWorkshop.Game
             public string Id;
             public string Theme;
             public string DisplayName;
+            public string ZoneClass;
             public float Radius;
             public Vector2 FireLocalXZ;
             public CampPlacement[] Structures;
+            public CampPlacement[] Props;
+            public CampDoor[] Doors;
+            public CampLadder[] Ladders;
+            public CampPlacement[] Chests;
             public CampPlacement[] Loot;
+            public CampNote[] Notes;
+            public CampCellarHatch CellarHatch;
+            public CampQuestLead QuestLead;
             public CampEnemySlot[] Enemies;
         }
+
+        #region JsonUtility DTOs (field names match JSON camelCase exactly)
+
+        [Serializable]
+        public class OpenWorldZoneDatabase
+        {
+            public string version;
+            public int zoneCount;
+            public OpenWorldZoneDto[] zones;
+        }
+
+        [Serializable]
+        public class OpenWorldZoneDto
+        {
+            public string id;
+            public string displayName;
+            public string zoneClass;
+            public string theme;
+            public string footprint;
+            public float radius;
+            public OpenWorldVec2Dto fireLocalXZ;
+            public OpenWorldEntryRouteDto[] entryRoutes;
+            public OpenWorldPlacementDto[] structures;
+            public OpenWorldPlacementDto[] props;
+            public OpenWorldDoorDto[] doors;
+            public OpenWorldLadderDto[] ladders;
+            public OpenWorldChestDto[] chests;
+            public OpenWorldNoteDto[] notes;
+            public OpenWorldCellarHatchDto cellarHatch;
+            public OpenWorldQuestLeadDto questLead;
+            public OpenWorldEnemyDto[] enemies;
+            public OpenWorldZoneStatsDto stats;
+        }
+
+        [Serializable]
+        public class OpenWorldVec2Dto
+        {
+            public float x;
+            public float y;
+        }
+
+        [Serializable]
+        public class OpenWorldEntryRouteDto
+        {
+            public string type;
+            public string label;
+            public float x;
+            public float z;
+            public float approachX;
+            public float approachZ;
+        }
+
+        [Serializable]
+        public class OpenWorldPlacementDto
+        {
+            public int modelId;
+            public float x;
+            public float z;
+            public float rotY;
+            public float groundOffsetY;
+            public string category;
+            public string tag;
+        }
+
+        [Serializable]
+        public class OpenWorldDoorDto
+        {
+            public int modelId;
+            public float x;
+            public float z;
+            public float rotY;
+            public float groundOffsetY;
+            public string category;
+            public string tag;
+            public bool locked;
+            public int lockpickingDC;
+            public string hingeSide;
+        }
+
+        [Serializable]
+        public class OpenWorldLadderDto
+        {
+            public int modelId;
+            public float x;
+            public float z;
+            public float rotY;
+            public float groundOffsetY;
+            public string category;
+            public string tag;
+            public float topX;
+            public float topZ;
+            public float topY;
+        }
+
+        [Serializable]
+        public class OpenWorldChestDto
+        {
+            public int modelId;
+            public float x;
+            public float z;
+            public float rotY;
+            public float groundOffsetY;
+            public string category;
+            public string tag;
+            public string tier;
+        }
+
+        [Serializable]
+        public class OpenWorldNoteDto
+        {
+            public string title;
+            public string text;
+            public float x;
+            public float z;
+            public float yOffset;
+            public int surfaceModelId;
+        }
+
+        [Serializable]
+        public class OpenWorldCellarHatchDto
+        {
+            public int modelId;
+            public float x;
+            public float z;
+            public float rotY;
+            public float groundOffsetY;
+            public string category;
+            public string tag;
+            public OpenWorldCellarDto cellar;
+        }
+
+        [Serializable]
+        public class OpenWorldCellarDto
+        {
+            public int roomModelId;
+            public float depthOffsetY;
+            public string title;
+            public string noteTitle;
+            public string noteText;
+            public bool hasGuardian;
+            public string guardianRole;
+            public int returnLadderModelId;
+            public OpenWorldVaultPropDto[] vaultProps;
+        }
+
+        [Serializable]
+        public class OpenWorldVaultPropDto
+        {
+            public int modelId;
+            public float localX;
+            public float localZ;
+            public float rotY;
+            public string tag;
+        }
+
+        [Serializable]
+        public class OpenWorldQuestLeadDto
+        {
+            public string objectLabel;
+            public string rumorText;
+            public string hookCategory;
+            public int propModelId;
+            public float x;
+            public float z;
+            public float yOffset;
+        }
+
+        [Serializable]
+        public class OpenWorldEnemyDto
+        {
+            public string role;
+            public float x;
+            public float z;
+            public float yOffset;
+            public float facingYaw;
+            public OpenWorldVec2Dto[] waypoints;
+        }
+
+        [Serializable]
+        public class OpenWorldZoneStatsDto
+        {
+            public int structureCount;
+            public int propCount;
+            public int totalObjects;
+            public int enemySlots;
+        }
+
+        #endregion
 
         static readonly OpenCampLayout[] Layouts;
         static readonly Dictionary<string, List<int>> ThemeIndexCache;
 
         static OpenCampLayoutCatalog()
         {
-            Layouts = BuildLayouts();
+            Layouts = LoadLayoutsFromResources();
             ThemeIndexCache = new Dictionary<string, List<int>>();
+            if (Layouts == null)
+                return;
+
             for (int i = 0; i < Layouts.Length; i++)
             {
+                if (Layouts[i] == null || string.IsNullOrEmpty(Layouts[i].Theme))
+                    continue;
                 string theme = Layouts[i].Theme;
                 List<int> list;
                 if (!ThemeIndexCache.TryGetValue(theme, out list))
@@ -95,6 +437,293 @@ namespace DaggerfallWorkshop.Game
                 }
                 list.Add(i);
             }
+        }
+
+        static OpenCampLayout[] LoadLayoutsFromResources()
+        {
+            try
+            {
+                TextAsset asset = Resources.Load<TextAsset>(ResourceName);
+                if (asset == null || string.IsNullOrEmpty(asset.text))
+                {
+                    Debug.LogError("[OpenCampLayoutCatalog] Failed to load Resources/" + ResourceName);
+                    return Array.Empty<OpenCampLayout>();
+                }
+
+                OpenWorldZoneDatabase db = JsonUtility.FromJson<OpenWorldZoneDatabase>(asset.text);
+                if (db == null || db.zones == null || db.zones.Length == 0)
+                {
+                    Debug.LogError("[OpenCampLayoutCatalog] OpenWorldZonesPhase2 JSON parsed empty.");
+                    return Array.Empty<OpenCampLayout>();
+                }
+
+                var layouts = new OpenCampLayout[db.zones.Length];
+                for (int i = 0; i < db.zones.Length; i++)
+                    layouts[i] = ConvertZone(db.zones[i]);
+                return layouts;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[OpenCampLayoutCatalog] Exception loading Phase 2 zones: " + ex.Message);
+                return Array.Empty<OpenCampLayout>();
+            }
+        }
+
+        static OpenCampLayout ConvertZone(OpenWorldZoneDto dto)
+        {
+            if (dto == null)
+                return null;
+
+            CampPlacement[] chests = ConvertChests(dto.chests);
+            return new OpenCampLayout
+            {
+                Id = dto.id ?? string.Empty,
+                Theme = dto.theme ?? string.Empty,
+                DisplayName = dto.displayName ?? string.Empty,
+                ZoneClass = dto.zoneClass ?? string.Empty,
+                Radius = dto.radius,
+                FireLocalXZ = dto.fireLocalXZ != null
+                    ? new Vector2(dto.fireLocalXZ.x, dto.fireLocalXZ.y)
+                    : Vector2.zero,
+                Structures = ConvertPlacements(dto.structures),
+                Props = ConvertPlacements(dto.props),
+                Doors = ConvertDoors(dto.doors),
+                Ladders = ConvertLadders(dto.ladders),
+                Chests = chests,
+                Loot = chests,
+                Notes = ConvertNotes(dto.notes),
+                CellarHatch = ConvertCellarHatch(dto.cellarHatch),
+                QuestLead = ConvertQuestLead(dto.questLead),
+                Enemies = ConvertEnemies(dto.enemies),
+            };
+        }
+
+        static CampPlacement[] ConvertPlacements(OpenWorldPlacementDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampPlacement>();
+            var dst = new CampPlacement[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldPlacementDto p = src[i];
+                if (p == null)
+                    continue;
+                dst[i] = new CampPlacement(
+                    (uint)Mathf.Max(0, p.modelId),
+                    p.x,
+                    p.z,
+                    p.rotY,
+                    p.groundOffsetY,
+                    p.tag,
+                    p.category);
+            }
+            return dst;
+        }
+
+        static CampPlacement[] ConvertChests(OpenWorldChestDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampPlacement>();
+            var dst = new CampPlacement[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldChestDto p = src[i];
+                if (p == null)
+                    continue;
+                dst[i] = new CampPlacement(
+                    (uint)Mathf.Max(0, p.modelId),
+                    p.x,
+                    p.z,
+                    p.rotY,
+                    p.groundOffsetY,
+                    p.tag,
+                    p.category,
+                    p.tier);
+            }
+            return dst;
+        }
+
+        static CampDoor[] ConvertDoors(OpenWorldDoorDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampDoor>();
+            var dst = new CampDoor[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldDoorDto p = src[i];
+                if (p == null)
+                    continue;
+                dst[i] = new CampDoor
+                {
+                    ModelId = (uint)Mathf.Max(0, p.modelId),
+                    LocalX = p.x,
+                    LocalZ = p.z,
+                    RotYDegrees = p.rotY,
+                    GroundOffsetY = p.groundOffsetY,
+                    Category = p.category ?? string.Empty,
+                    Tag = p.tag ?? string.Empty,
+                    Locked = p.locked,
+                    LockpickingDC = p.lockpickingDC,
+                    HingeSide = p.hingeSide ?? string.Empty,
+                };
+            }
+            return dst;
+        }
+
+        static CampLadder[] ConvertLadders(OpenWorldLadderDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampLadder>();
+            var dst = new CampLadder[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldLadderDto p = src[i];
+                if (p == null)
+                    continue;
+                dst[i] = new CampLadder
+                {
+                    ModelId = (uint)Mathf.Max(0, p.modelId),
+                    LocalX = p.x,
+                    LocalZ = p.z,
+                    RotYDegrees = p.rotY,
+                    GroundOffsetY = p.groundOffsetY,
+                    Category = p.category ?? string.Empty,
+                    Tag = p.tag ?? string.Empty,
+                    TopX = p.topX,
+                    TopZ = p.topZ,
+                    TopY = p.topY,
+                };
+            }
+            return dst;
+        }
+
+        static CampNote[] ConvertNotes(OpenWorldNoteDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampNote>();
+            var dst = new CampNote[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldNoteDto n = src[i];
+                if (n == null)
+                    continue;
+                dst[i] = new CampNote
+                {
+                    Title = n.title ?? string.Empty,
+                    Text = n.text ?? string.Empty,
+                    LocalX = n.x,
+                    LocalZ = n.z,
+                    YOffset = n.yOffset,
+                    SurfaceModelId = (uint)Mathf.Max(0, n.surfaceModelId),
+                };
+            }
+            return dst;
+        }
+
+        static CampCellarHatch ConvertCellarHatch(OpenWorldCellarHatchDto src)
+        {
+            if (src == null)
+                return null;
+
+            CampVaultProp[] vault = Array.Empty<CampVaultProp>();
+            CampCellar cellar = null;
+            if (src.cellar != null)
+            {
+                if (src.cellar.vaultProps != null && src.cellar.vaultProps.Length > 0)
+                {
+                    vault = new CampVaultProp[src.cellar.vaultProps.Length];
+                    for (int i = 0; i < src.cellar.vaultProps.Length; i++)
+                    {
+                        OpenWorldVaultPropDto v = src.cellar.vaultProps[i];
+                        if (v == null)
+                            continue;
+                        vault[i] = new CampVaultProp
+                        {
+                            ModelId = (uint)Mathf.Max(0, v.modelId),
+                            LocalX = v.localX,
+                            LocalZ = v.localZ,
+                            RotYDegrees = v.rotY,
+                            Tag = v.tag ?? string.Empty,
+                        };
+                    }
+                }
+
+                cellar = new CampCellar
+                {
+                    RoomModelId = (uint)Mathf.Max(0, src.cellar.roomModelId),
+                    DepthOffsetY = src.cellar.depthOffsetY,
+                    Title = src.cellar.title ?? string.Empty,
+                    NoteTitle = src.cellar.noteTitle ?? string.Empty,
+                    NoteText = src.cellar.noteText ?? string.Empty,
+                    HasGuardian = src.cellar.hasGuardian,
+                    GuardianRole = src.cellar.guardianRole ?? string.Empty,
+                    ReturnLadderModelId = (uint)Mathf.Max(0, src.cellar.returnLadderModelId),
+                    VaultProps = vault,
+                };
+            }
+
+            return new CampCellarHatch
+            {
+                ModelId = (uint)Mathf.Max(0, src.modelId),
+                LocalX = src.x,
+                LocalZ = src.z,
+                RotYDegrees = src.rotY,
+                GroundOffsetY = src.groundOffsetY,
+                Category = src.category ?? string.Empty,
+                Tag = src.tag ?? string.Empty,
+                Cellar = cellar,
+            };
+        }
+
+        static CampQuestLead ConvertQuestLead(OpenWorldQuestLeadDto src)
+        {
+            if (src == null)
+                return null;
+            return new CampQuestLead
+            {
+                ObjectLabel = src.objectLabel ?? string.Empty,
+                RumorText = src.rumorText ?? string.Empty,
+                HookCategory = src.hookCategory ?? string.Empty,
+                PropModelId = (uint)Mathf.Max(0, src.propModelId),
+                LocalX = src.x,
+                LocalZ = src.z,
+                YOffset = src.yOffset,
+            };
+        }
+
+        static CampEnemySlot[] ConvertEnemies(OpenWorldEnemyDto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<CampEnemySlot>();
+            var dst = new CampEnemySlot[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                OpenWorldEnemyDto e = src[i];
+                if (e == null)
+                    continue;
+                dst[i] = new CampEnemySlot(
+                    ParseRole(e.role),
+                    e.x,
+                    e.z,
+                    ConvertWaypoints(e.waypoints),
+                    e.yOffset,
+                    e.facingYaw);
+            }
+            return dst;
+        }
+
+        static Vector2[] ConvertWaypoints(OpenWorldVec2Dto[] src)
+        {
+            if (src == null || src.Length == 0)
+                return Array.Empty<Vector2>();
+            var dst = new Vector2[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                if (src[i] == null)
+                    continue;
+                dst[i] = new Vector2(src[i].x, src[i].y);
+            }
+            return dst;
         }
 
         public static OpenCampLayout GetByIndex(int index)
@@ -112,35 +741,325 @@ namespace DaggerfallWorkshop.Game
                 return null;
             for (int i = 0; i < Layouts.Length; i++)
             {
-                if (Layouts[i].Id == layoutId)
+                if (Layouts[i] != null && Layouts[i].Id == layoutId)
                     return Layouts[i];
             }
             return null;
         }
 
         /// <summary>
-        /// Deterministic layout pick from contract seed, filtered by foe archetype theme.
+        /// Primary Phase 2 layout pick with anti-repeat visit tracking.
+        /// Two-arg callers bind here (preferNonCombat / preferredZoneClass defaults).
         /// </summary>
-        public static OpenCampLayout PickLayout(string contractId, string foeTheme, int salt = 41)
+        public static OpenCampLayout PickLayout(
+            string seedId,
+            string foeTheme,
+            bool preferNonCombat = false,
+            string preferredZoneClass = null)
         {
+            return PickLayoutInternal(seedId, foeTheme, preferNonCombat, preferredZoneClass, DefaultPickSalt);
+        }
+
+        /// <summary>
+        /// Legacy salt overload. No default on <paramref name="salt"/> so two-arg calls
+        /// bind to the bool-overload primary API instead.
+        /// </summary>
+        public static OpenCampLayout PickLayout(string seedId, string foeTheme, int salt)
+        {
+            return PickLayoutInternal(seedId, foeTheme, false, null, salt);
+        }
+
+        static OpenCampLayout PickLayoutInternal(
+            string seedId,
+            string foeTheme,
+            bool preferNonCombat,
+            string preferredZoneClass,
+            int salt)
+        {
+            if (Layouts == null || Layouts.Length == 0)
+                return null;
+
+            List<int> candidates = BuildCandidateIndices(foeTheme, preferNonCombat, preferredZoneClass);
+            if (candidates.Count == 0)
+            {
+                for (int i = 0; i < Layouts.Length; i++)
+                    candidates.Add(i);
+            }
+
+            Dictionary<string, int> visits = LoadVisitCounts();
+            List<string> recent = LoadRecentRing();
+            List<int> filtered = ExcludeRecent(candidates, recent, RecentExcludeWindow);
+            if (filtered.Count > 0)
+                candidates = filtered;
+
+            int minVisits = int.MaxValue;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                OpenCampLayout layout = Layouts[candidates[i]];
+                string id = layout != null ? layout.Id : string.Empty;
+                int count = 0;
+                if (!string.IsNullOrEmpty(id))
+                    visits.TryGetValue(id, out count);
+                if (count < minVisits)
+                    minVisits = count;
+            }
+
+            List<int> lowest = new List<int>(candidates.Count);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                OpenCampLayout layout = Layouts[candidates[i]];
+                string id = layout != null ? layout.Id : string.Empty;
+                int count = 0;
+                if (!string.IsNullOrEmpty(id))
+                    visits.TryGetValue(id, out count);
+                if (count == minVisits)
+                    lowest.Add(candidates[i]);
+            }
+
+            if (lowest.Count == 0)
+                lowest = candidates;
+
+            int pick = HashPick(seedId, salt) % lowest.Count;
+            return Layouts[lowest[pick]];
+        }
+
+        static List<int> BuildCandidateIndices(string foeTheme, bool preferNonCombat, string preferredZoneClass)
+        {
+            var candidates = new List<int>(Layouts.Length);
+
+            if (preferNonCombat)
+            {
+                for (int i = 0; i < Layouts.Length; i++)
+                {
+                    if (Layouts[i] != null && Layouts[i].ZoneClass == ZoneClassNoncombatHybrid)
+                        candidates.Add(i);
+                }
+                return candidates;
+            }
+
+            if (!string.IsNullOrEmpty(preferredZoneClass))
+            {
+                for (int i = 0; i < Layouts.Length; i++)
+                {
+                    if (Layouts[i] != null && Layouts[i].ZoneClass == preferredZoneClass)
+                        candidates.Add(i);
+                }
+                return candidates;
+            }
+
             string[] themes = ResolveThemePool(foeTheme);
-            List<int> pool = new List<int>(8);
             if (themes != null)
             {
                 for (int t = 0; t < themes.Length; t++)
                 {
                     List<int> idxs;
-                    if (ThemeIndexCache.TryGetValue(themes[t], out idxs) && idxs != null)
-                        pool.AddRange(idxs);
+                    if (!ThemeIndexCache.TryGetValue(themes[t], out idxs) || idxs == null)
+                        continue;
+                    for (int j = 0; j < idxs.Count; j++)
+                    {
+                        int idx = idxs[j];
+                        OpenCampLayout layout = Layouts[idx];
+                        if (layout == null)
+                            continue;
+                        // Combat primary: fortified + temporary. Hybrid only via fallback.
+                        if (IsPrimaryCombatZoneClass(layout.ZoneClass))
+                            candidates.Add(idx);
+                    }
+                }
+
+                // Theme match without class filter (allows hybrid when appropriate).
+                if (candidates.Count == 0)
+                {
+                    for (int t = 0; t < themes.Length; t++)
+                    {
+                        List<int> idxs;
+                        if (ThemeIndexCache.TryGetValue(themes[t], out idxs) && idxs != null)
+                            candidates.AddRange(idxs);
+                    }
                 }
             }
-            if (pool.Count == 0)
+
+            if (candidates.Count == 0)
             {
                 for (int i = 0; i < Layouts.Length; i++)
-                    pool.Add(i);
+                {
+                    if (Layouts[i] != null && IsPrimaryCombatZoneClass(Layouts[i].ZoneClass))
+                        candidates.Add(i);
+                }
             }
-            int pick = HashPick(contractId, salt) % pool.Count;
-            return Layouts[pool[pick]];
+
+            if (candidates.Count == 0)
+            {
+                for (int i = 0; i < Layouts.Length; i++)
+                    candidates.Add(i);
+            }
+
+            return candidates;
+        }
+
+        static bool IsPrimaryCombatZoneClass(string zoneClass)
+        {
+            return zoneClass == ZoneClassFortifiedCompound
+                || zoneClass == ZoneClassTemporaryCamp;
+        }
+
+        static List<int> ExcludeRecent(List<int> candidates, List<string> recent, int window)
+        {
+            if (candidates == null || candidates.Count == 0 || recent == null || recent.Count == 0)
+                return candidates;
+
+            var excluded = new HashSet<string>();
+            int start = Mathf.Max(0, recent.Count - window);
+            for (int i = start; i < recent.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(recent[i]))
+                    excluded.Add(recent[i]);
+            }
+
+            if (excluded.Count == 0)
+                return candidates;
+
+            var kept = new List<int>(candidates.Count);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                OpenCampLayout layout = Layouts[candidates[i]];
+                string id = layout != null ? layout.Id : null;
+                if (string.IsNullOrEmpty(id) || !excluded.Contains(id))
+                    kept.Add(candidates[i]);
+            }
+            return kept;
+        }
+
+        public static void RecordZoneVisited(string layoutId)
+        {
+            if (string.IsNullOrEmpty(layoutId))
+                return;
+
+            Dictionary<string, int> visits = LoadVisitCounts();
+            int count;
+            visits.TryGetValue(layoutId, out count);
+            visits[layoutId] = count + 1;
+            SaveVisitCounts(visits);
+
+            List<string> recent = LoadRecentRing();
+            recent.Add(layoutId);
+            while (recent.Count > RecentRingCap)
+                recent.RemoveAt(0);
+            SaveRecentRing(recent);
+        }
+
+        public static bool IsPhase2Layout(OpenCampLayout layout)
+        {
+            if (layout == null || string.IsNullOrEmpty(layout.ZoneClass))
+                return false;
+            return layout.ZoneClass == ZoneClassFortifiedCompound
+                || layout.ZoneClass == ZoneClassTemporaryCamp
+                || layout.ZoneClass == ZoneClassNoncombatHybrid;
+        }
+
+        /// <summary>
+        /// Adapts a Phase 2 open-world zone into a QuestSetPieceLayout for catalog fallback.
+        /// </summary>
+        public static QuestSetPieceLayout TryAdaptAsSetPiece(string zoneId)
+        {
+            OpenCampLayout camp = GetById(zoneId);
+            if (camp == null || !IsPhase2Layout(camp))
+                return null;
+            return AdaptAsSetPiece(camp);
+        }
+
+        public static QuestSetPieceLayout AdaptAsSetPiece(OpenCampLayout camp)
+        {
+            if (camp == null)
+                return null;
+
+            bool hasCommander = false;
+            Vector2 bossPos = Vector2.zero;
+            if (camp.Enemies != null)
+            {
+                for (int i = 0; i < camp.Enemies.Length; i++)
+                {
+                    if (camp.Enemies[i].Role == EnemyRole.Commander)
+                    {
+                        hasCommander = true;
+                        bossPos = new Vector2(camp.Enemies[i].LocalX, camp.Enemies[i].LocalZ);
+                        break;
+                    }
+                }
+            }
+
+            bool hasEnemies = camp.Enemies != null && camp.Enemies.Length > 0;
+            QuestSetPieceKind kind = (hasEnemies || hasCommander)
+                ? QuestSetPieceKind.StrongholdBoss
+                : QuestSetPieceKind.SocialInvestigation;
+
+            int structCount = camp.Structures != null ? camp.Structures.Length : 0;
+            int propCount = camp.Props != null ? camp.Props.Length : 0;
+            var structures = new QuestSetPiecePlacement[structCount + propCount];
+            int w = 0;
+            if (camp.Structures != null)
+            {
+                for (int i = 0; i < camp.Structures.Length; i++)
+                    structures[w++] = ToSetPiecePlacement(camp.Structures[i]);
+            }
+            if (camp.Props != null)
+            {
+                for (int i = 0; i < camp.Props.Length; i++)
+                    structures[w++] = ToSetPiecePlacement(camp.Props[i]);
+            }
+
+            CampPlacement[] chestSrc = camp.Chests ?? camp.Loot;
+            QuestSetPiecePlacement[] loot = Array.Empty<QuestSetPiecePlacement>();
+            if (chestSrc != null && chestSrc.Length > 0)
+            {
+                loot = new QuestSetPiecePlacement[chestSrc.Length];
+                for (int i = 0; i < chestSrc.Length; i++)
+                    loot[i] = ToSetPiecePlacement(chestSrc[i]);
+            }
+
+            QuestSetPieceEnemyPost[] enemies = Array.Empty<QuestSetPieceEnemyPost>();
+            if (camp.Enemies != null && camp.Enemies.Length > 0)
+            {
+                enemies = new QuestSetPieceEnemyPost[camp.Enemies.Length];
+                for (int i = 0; i < camp.Enemies.Length; i++)
+                {
+                    CampEnemySlot slot = camp.Enemies[i];
+                    enemies[i] = new QuestSetPieceEnemyPost(
+                        slot.Role.ToString(),
+                        slot.LocalX,
+                        slot.LocalZ,
+                        slot.Waypoints);
+                }
+            }
+
+            return new QuestSetPieceLayout
+            {
+                Id = camp.Id,
+                Kind = kind,
+                DisplayName = camp.DisplayName,
+                Theme = camp.Theme,
+                HalfX = camp.Radius,
+                HalfZ = camp.Radius,
+                Fires = new[] { camp.FireLocalXZ },
+                Structures = structures,
+                Npcs = Array.Empty<QuestSetPieceNpcPost>(),
+                Activities = Array.Empty<QuestSetPieceActivityPost>(),
+                Loot = loot,
+                Enemies = enemies,
+                HasBoss = hasCommander,
+                DefaultBossLabel = hasCommander ? "Commander" : null,
+                BossPos = bossPos,
+            };
+        }
+
+        static QuestSetPiecePlacement ToSetPiecePlacement(CampPlacement p)
+        {
+            return new QuestSetPiecePlacement(
+                (int)p.ModelId,
+                p.LocalX,
+                p.LocalZ,
+                p.RotYDegrees,
+                p.GroundOffsetY);
         }
 
         public static string[] ResolveThemePool(string foeTheme)
@@ -158,7 +1077,6 @@ namespace DaggerfallWorkshop.Game
             {
                 return new[] { ThemeRuinedStoneOutpost, ThemeWagonAmbush, ThemeTimberPalisadeCamp, ThemeHillsideWatchtower };
             }
-            // Fallback: any of the 24 layouts.
             return null;
         }
 
@@ -188,1000 +1106,82 @@ namespace DaggerfallWorkshop.Game
 
         static EnemyRole ParseRole(string role)
         {
-            if (role == "lookout") return EnemyRole.Lookout;
-            if (role == "patrol") return EnemyRole.Patrol;
+            if (string.IsNullOrEmpty(role))
+                return EnemyRole.FireGuard;
+            string r = role.Trim().ToLowerInvariant();
+            if (r == "lookout")
+                return EnemyRole.Lookout;
+            if (r == "patrol")
+                return EnemyRole.Patrol;
+            if (r == "commander")
+                return EnemyRole.Commander;
             return EnemyRole.FireGuard;
         }
 
-        static OpenCampLayout[] BuildLayouts()
+        static Dictionary<string, int> LoadVisitCounts()
         {
-            return new OpenCampLayout[]
+            var map = new Dictionary<string, int>();
+            string raw = PlayerPrefs.GetString(VisitCountsKey, string.Empty);
+            if (string.IsNullOrEmpty(raw))
+                return map;
+
+            string[] entries = raw.Split('|');
+            for (int i = 0; i < entries.Length; i++)
             {
-                new OpenCampLayout
-                {
-                    Id = "ruin_outpost_01",
-                    Theme = "ruined_stone_outpost",
-                    DisplayName = "Watchman's Breach",
-                    Radius = 14.5f,
-                    FireLocalXZ = new Vector2(0.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43413, -3.5f, -8.2f, 8.0f, 1.6f),
-                        new CampPlacement(43413, 4.8f, -8.2f, 350.0f, 1.6f),
-                        new CampPlacement(43402, -9.8f, -3.0f, 20.0f, 0.735f),
-                        new CampPlacement(43511, -10.5f, 4.2f, 5.0f, 1.359f),
-                        new CampPlacement(43514, 0.0f, 9.5f, 90.0f, 1.385f),
-                        new CampPlacement(21027, 9.5f, 2.0f, 0.0f, -0.05f),
-                        new CampPlacement(43402, 8.5f, 9.5f, 180.0f, 0.735f),
-                        new CampPlacement(41834, -6.5f, 6.8f, 15.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -7.2f, 3.8f, 90.0f, 0.32f),
-                        new CampPlacement(41827, 5.5f, 7.2f, 20.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, 1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.2f, -1.4f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 5.8f, -4.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.0f, -4.5f, new Vector2[] { new Vector2(-5.5f, -4.5f), new Vector2(-5.5f, 2.5f), new Vector2(1.5f, 5.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "ruin_outpost_02",
-                    Theme = "ruined_stone_outpost",
-                    DisplayName = "Twin-Courtyard Keep",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, 3.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43514, 0.0f, -7.5f, 90.0f, 1.385f),
-                        new CampPlacement(43511, -8.5f, -5.0f, 25.0f, 1.359f),
-                        new CampPlacement(43511, 8.5f, -5.0f, 335.0f, 1.359f),
-                        new CampPlacement(21027, -8.5f, 3.5f, 90.0f, -0.05f),
-                        new CampPlacement(43413, 9.8f, 4.5f, 90.0f, 1.6f),
-                        new CampPlacement(43402, 6.5f, 10.5f, 160.0f, 0.735f),
-                        new CampPlacement(43402, -6.5f, 10.5f, 200.0f, 0.735f),
-                        new CampPlacement(41834, 5.8f, 6.2f, 340.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 0.0f, 10.2f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -4.5f, 8.2f, 45.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -3.5f, -3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, 4.5f, -2.5f, new Vector2[] { new Vector2(4.5f, -2.5f), new Vector2(4.5f, 4.0f), new Vector2(-1.0f, 7.2f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.0f, 4.5f, new Vector2[] { new Vector2(-4.0f, 4.5f), new Vector2(-4.0f, -2.0f), new Vector2(3.5f, -3.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "ruin_outpost_03",
-                    Theme = "ruined_stone_outpost",
-                    DisplayName = "Broken Bastion",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.5f, -0.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43408, -8.5f, -5.5f, 15.0f, 2.795f),
-                        new CampPlacement(43413, 1.5f, -9.2f, 354.0f, 1.6f),
-                        new CampPlacement(43512, 9.2f, -5.0f, 325.0f, 1.161f),
-                        new CampPlacement(43511, -10.2f, 4.0f, 10.0f, 1.359f),
-                        new CampPlacement(21027, 9.0f, 4.5f, 180.0f, -0.05f),
-                        new CampPlacement(43413, 0.0f, 10.2f, 0.0f, 1.6f),
-                        new CampPlacement(41313, -5.0f, 6.5f, 15.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -8.0f, 7.8f, 45.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 0.0f, 2.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 5.2f, -5.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.2f, -3.5f, new Vector2[] { new Vector2(-4.2f, -3.5f), new Vector2(4.5f, -3.5f), new Vector2(4.5f, 3.8f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 0.5f, 5.5f, new Vector2[] { new Vector2(0.5f, 5.5f), new Vector2(5.5f, 5.5f), new Vector2(5.5f, -1.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "ruin_outpost_04",
-                    Theme = "ruined_stone_outpost",
-                    DisplayName = "Sunken Gatehouse",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(1.0f, 1.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43512, -2.5f, -8.5f, 90.0f, 1.161f),
-                        new CampPlacement(43512, 4.5f, -8.5f, 90.0f, 1.161f),
-                        new CampPlacement(21027, -9.8f, -1.5f, 180.0f, -0.05f),
-                        new CampPlacement(43511, 9.8f, -2.0f, 10.0f, 1.359f),
-                        new CampPlacement(43511, 9.5f, 5.5f, 345.0f, 1.359f),
-                        new CampPlacement(43413, 1.0f, 10.5f, 0.0f, 1.6f),
-                        new CampPlacement(43402, -7.0f, 8.5f, 270.0f, 0.735f),
-                        new CampPlacement(41834, 5.5f, 7.2f, 30.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -3.0f, 8.2f, 170.0f, 0.32f),
-                        new CampPlacement(41827, 6.2f, 3.8f, 0.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.5f, -1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.5f, 2.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 6.0f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.0f, -4.5f, new Vector2[] { new Vector2(-5.0f, -4.5f), new Vector2(-5.0f, 4.5f), new Vector2(3.5f, 5.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "wagon_ambush_01",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Crescent Caravan Circle",
-                    Radius = 14.0f,
-                    FireLocalXZ = new Vector2(0.0f, 0.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41239, -3.8f, -7.8f, 65.0f, 0.905f),
-                        new CampPlacement(41239, 4.2f, -7.5f, 300.0f, 0.905f),
-                        new CampPlacement(41214, -9.2f, -1.5f, 20.0f, 0.86f),
-                        new CampPlacement(41214, 9.2f, -1.0f, 335.0f, 0.86f),
-                        new CampPlacement(41200, -7.8f, 5.5f, 45.0f, 0.75f),
-                        new CampPlacement(41200, 7.8f, 5.5f, 315.0f, 0.75f),
-                        new CampPlacement(41313, 0.0f, 9.0f, 0.0f, -0.0f),
-                        new CampPlacement(41834, -4.2f, 7.2f, 15.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 3.8f, 7.8f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -5.8f, -3.8f, 30.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.6f, 2.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.0f, -0.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, -4.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.5f, 1.5f, new Vector2[] { new Vector2(-5.5f, 1.5f), new Vector2(0.0f, 5.0f), new Vector2(5.5f, 1.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "wagon_ambush_02",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Crossroad Choke",
-                    Radius = 14.5f,
-                    FireLocalXZ = new Vector2(-1.0f, 1.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41239, -1.5f, -8.5f, 85.0f, 0.905f),
-                        new CampPlacement(41200, 5.5f, -7.5f, 340.0f, 0.75f),
-                        new CampPlacement(41200, -8.0f, -5.0f, 35.0f, 0.75f),
-                        new CampPlacement(41214, 6.8f, -1.0f, 10.0f, 0.86f),
-                        new CampPlacement(41239, -7.5f, 3.5f, 15.0f, 0.905f),
-                        new CampPlacement(41313, 4.8f, 7.5f, 345.0f, -0.0f),
-                        new CampPlacement(41834, -2.5f, 8.0f, 5.0f, 0.65f),
-                        new CampPlacement(41204, 9.8f, 3.5f, 15.0f, 0.891f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -5.5f, 8.0f, 120.0f, 0.32f),
-                        new CampPlacement(41827, 7.2f, 4.2f, 350.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.2f, 1.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -4.5f, -4.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, 2.5f, -4.2f, new Vector2[] { new Vector2(2.5f, -4.2f), new Vector2(2.5f, 3.8f), new Vector2(-3.8f, 4.8f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.0f, 0.0f, new Vector2[] { new Vector2(-4.0f, 0.0f), new Vector2(1.5f, -3.5f), new Vector2(3.5f, 2.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "wagon_ambush_03",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Overturned Toll-Gate",
-                    Radius = 14.5f,
-                    FireLocalXZ = new Vector2(0.0f, 1.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41702, 0.0f, -8.5f, 0.0f, 1.65f),
-                        new CampPlacement(41239, -6.2f, -7.0f, 35.0f, 0.905f),
-                        new CampPlacement(41239, 6.2f, -7.0f, 325.0f, 0.905f),
-                        new CampPlacement(41206, -9.8f, 0.0f, 5.0f, 0.947f),
-                        new CampPlacement(41206, 9.8f, 0.0f, 355.0f, 0.947f),
-                        new CampPlacement(41834, -4.8f, 2.5f, 25.0f, 0.65f),
-                        new CampPlacement(41834, 4.8f, 2.5f, 335.0f, 0.65f),
-                        new CampPlacement(41214, 0.0f, 9.0f, 90.0f, 0.86f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -4.2f, 8.2f, 160.0f, 0.32f),
-                        new CampPlacement(41827, 4.5f, 8.0f, 15.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 0.0f, 3.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -3.0f, -4.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 3.2f, -4.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -7.6f, -1.5f, new Vector2[] { new Vector2(-7.6f, -1.5f), new Vector2(-7.6f, 5.8f), new Vector2(0.0f, 6.2f), new Vector2(7.6f, 5.8f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "wagon_ambush_04",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Smuggler's Staging Yard",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, -1.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41200, 0.0f, -9.0f, 0.0f, 0.75f),
-                        new CampPlacement(41239, -7.2f, -5.5f, 5.0f, 0.905f),
-                        new CampPlacement(41239, 7.2f, -5.5f, 355.0f, 0.905f),
-                        new CampPlacement(41214, -7.5f, 3.5f, 350.0f, 0.86f),
-                        new CampPlacement(41214, 7.5f, 3.5f, 10.0f, 0.86f),
-                        new CampPlacement(41313, 0.0f, 7.8f, 0.0f, -0.0f),
-                        new CampPlacement(41834, -4.5f, 8.5f, 20.0f, 0.65f),
-                        new CampPlacement(41834, 4.5f, 8.5f, 340.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 0.0f, 11.2f, 180.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, -2.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 0.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, -5.5f, new Vector2[] { new Vector2(-3.5f, -5.5f), new Vector2(-3.5f, 3.8f), new Vector2(3.5f, 3.8f), new Vector2(3.5f, -5.5f) }),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, 3.5f, System.Array.Empty<Vector2>()),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "timber_bandit_01",
-                    Theme = "timber_palisade_camp",
-                    DisplayName = "Stockade Clearing",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41702, 0.0f, -9.8f, 0.0f, 1.65f),
-                        new CampPlacement(41204, -5.5f, -8.5f, 65.0f, 0.891f),
-                        new CampPlacement(41204, 5.5f, -8.5f, 295.0f, 0.891f),
-                        new CampPlacement(41204, -9.8f, -2.5f, 10.0f, 0.891f),
-                        new CampPlacement(41204, -9.5f, 4.5f, 345.0f, 0.891f),
-                        new CampPlacement(41204, -5.0f, 9.2f, 65.0f, 0.891f),
-                        new CampPlacement(41204, 5.0f, 9.2f, 295.0f, 0.891f),
-                        new CampPlacement(21027, 9.5f, 1.0f, 180.0f, -0.05f),
-                        new CampPlacement(41313, -4.8f, 4.2f, 20.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -5.8f, 7.0f, 130.0f, 0.32f),
-                        new CampPlacement(41827, 4.8f, 6.2f, 340.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.5f, 1.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, -1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 4.2f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.2f, -4.5f, new Vector2[] { new Vector2(-5.2f, -4.5f), new Vector2(4.5f, -4.5f), new Vector2(5.2f, 3.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "timber_bandit_02",
-                    Theme = "timber_palisade_camp",
-                    DisplayName = "Twin-Gate Raider Hold",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, -2.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41204, -4.5f, -9.2f, 90.0f, 0.891f),
-                        new CampPlacement(41204, 4.5f, -9.2f, 90.0f, 0.891f),
-                        new CampPlacement(41702, -9.8f, -1.5f, 90.0f, 1.65f),
-                        new CampPlacement(41702, 9.8f, -1.5f, 90.0f, 1.65f),
-                        new CampPlacement(41204, -7.8f, 6.5f, 325.0f, 0.891f),
-                        new CampPlacement(41204, 7.8f, 6.5f, 35.0f, 0.891f),
-                        new CampPlacement(41200, 0.0f, 9.8f, 0.0f, 0.75f),
-                        new CampPlacement(41313, 0.0f, 4.5f, 0.0f, -0.0f),
-                        new CampPlacement(41834, 5.5f, 2.5f, 345.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -4.5f, 7.5f, 145.0f, 0.32f),
-                        new CampPlacement(41827, 4.2f, 7.5f, 30.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, -2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 5.8f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -5.8f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.0f, 1.2f, new Vector2[] { new Vector2(-5.0f, 1.2f), new Vector2(0.0f, -6.0f), new Vector2(5.0f, -2.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "timber_bandit_03",
-                    Theme = "timber_palisade_camp",
-                    DisplayName = "Timber Overlook Camp",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, 0.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41200, -3.5f, -8.5f, 12.0f, 0.75f),
-                        new CampPlacement(41200, 3.5f, -8.5f, 348.0f, 0.75f),
-                        new CampPlacement(41204, -9.2f, -3.5f, 15.0f, 0.891f),
-                        new CampPlacement(41204, -9.2f, 3.5f, 345.0f, 0.891f),
-                        new CampPlacement(41206, 9.2f, -3.5f, 345.0f, 0.947f),
-                        new CampPlacement(41206, 9.2f, 3.5f, 15.0f, 0.947f),
-                        new CampPlacement(21027, 1.8f, 9.8f, 90.0f, -0.05f),
-                        new CampPlacement(41313, -6.2f, 6.8f, 20.0f, -0.0f),
-                        new CampPlacement(41214, 5.5f, 5.5f, 330.0f, 0.86f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -6.5f, 3.0f, 90.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.5f, 1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.5f, -1.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, -5.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.2f, -4.0f, new Vector2[] { new Vector2(-5.2f, -4.0f), new Vector2(-5.2f, 1.0f), new Vector2(5.2f, 1.0f), new Vector2(5.2f, -4.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "timber_bandit_04",
-                    Theme = "timber_palisade_camp",
-                    DisplayName = "Highwayman's Compound",
-                    Radius = 14.5f,
-                    FireLocalXZ = new Vector2(1.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41204, 0.0f, -9.0f, 90.0f, 0.891f),
-                        new CampPlacement(41206, -6.8f, -7.2f, 55.0f, 0.947f),
-                        new CampPlacement(41206, 6.8f, -7.2f, 305.0f, 0.947f),
-                        new CampPlacement(41204, -9.5f, 1.0f, 5.0f, 0.891f),
-                        new CampPlacement(41204, 9.5f, 1.0f, 355.0f, 0.891f),
-                        new CampPlacement(41200, -4.5f, 8.5f, 15.0f, 0.75f),
-                        new CampPlacement(41200, 4.5f, 8.5f, 345.0f, 0.75f),
-                        new CampPlacement(41214, -4.8f, 2.5f, 30.0f, 0.86f),
-                        new CampPlacement(41834, 5.5f, 4.5f, 340.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -1.0f, 7.8f, 180.0f, 0.32f),
-                        new CampPlacement(41827, 5.8f, -2.5f, 10.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.5f, 2.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -4.0f, -4.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, 4.5f, -4.0f, new Vector2[] { new Vector2(4.5f, -4.0f), new Vector2(4.5f, 1.5f), new Vector2(-1.0f, 4.8f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.8f, -1.8f, new Vector2[] { new Vector2(-5.8f, -1.8f), new Vector2(0.0f, -5.0f), new Vector2(5.5f, -4.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "cultist_shrine_01",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Circle of Six Monoliths",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, -5.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41220, 0.0f, 1.5f, 0.0f, 0.576f),
-                        new CampPlacement(43512, 0.0f, -9.8f, 90.0f, 1.161f),
-                        new CampPlacement(43512, 0.0f, 11.2f, 90.0f, 1.161f),
-                        new CampPlacement(41723, -8.0f, -4.5f, 15.0f, -0.0f),
-                        new CampPlacement(41723, 8.0f, -4.5f, 345.0f, -0.0f),
-                        new CampPlacement(41723, -9.5f, 2.5f, 0.0f, -0.0f),
-                        new CampPlacement(41723, 9.5f, 2.5f, 0.0f, -0.0f),
-                        new CampPlacement(41723, -6.8f, 8.5f, 30.0f, -0.0f),
-                        new CampPlacement(41723, 6.8f, 8.5f, 330.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -4.0f, 9.8f, 160.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -2.2f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.2f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, 7.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.8f, -1.0f, new Vector2[] { new Vector2(-5.8f, -1.0f), new Vector2(-5.8f, 5.5f), new Vector2(5.8f, 5.5f), new Vector2(5.8f, -1.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "cultist_shrine_02",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Sanctuary of the Breached Arch",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, -2.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43514, 0.0f, -8.5f, 90.0f, 1.385f),
-                        new CampPlacement(41222, 0.0f, 4.0f, 0.0f, 0.662f),
-                        new CampPlacement(43402, -9.0f, -3.5f, 25.0f, 0.735f),
-                        new CampPlacement(43402, 9.0f, -3.5f, 335.0f, 0.735f),
-                        new CampPlacement(41723, -8.2f, 4.5f, 10.0f, -0.0f),
-                        new CampPlacement(41723, 8.2f, 4.5f, 350.0f, -0.0f),
-                        new CampPlacement(43413, 0.0f, 11.2f, 0.0f, 1.6f),
-                        new CampPlacement(41723, -4.8f, 9.2f, 0.0f, -0.0f),
-                        new CampPlacement(41723, 4.8f, 9.2f, 0.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 0.0f, 9.2f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -6.5f, 7.5f, 35.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -2.5f, -2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 4.8f, -4.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.2f, 0.5f, new Vector2[] { new Vector2(-5.2f, 0.5f), new Vector2(-5.2f, 7.6f), new Vector2(5.2f, 7.6f), new Vector2(5.2f, 0.5f) }),
-                        new CampEnemySlot(EnemyRole.FireGuard, 4.2f, 3.5f, System.Array.Empty<Vector2>()),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "cultist_shrine_03",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Twin-Altar Processional",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, -3.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43512, 0.0f, -9.5f, 90.0f, 1.161f),
-                        new CampPlacement(41723, -5.0f, -7.0f, 0.0f, -0.0f),
-                        new CampPlacement(41723, 5.0f, -7.0f, 0.0f, -0.0f),
-                        new CampPlacement(41723, -5.5f, -1.0f, 0.0f, -0.0f),
-                        new CampPlacement(41723, 5.5f, -1.0f, 0.0f, -0.0f),
-                        new CampPlacement(41222, 0.0f, 5.5f, 180.0f, 0.662f),
-                        new CampPlacement(21027, -9.8f, 4.0f, 90.0f, -0.05f),
-                        new CampPlacement(43511, 9.8f, 4.0f, 0.0f, 1.359f),
-                        new CampPlacement(43413, 0.0f, 11.8f, 0.0f, 1.6f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 6.2f, 8.8f, 225.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -2.0f, -3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.0f, -3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, 1.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.0f, 4.5f, new Vector2[] { new Vector2(-5.0f, 4.5f), new Vector2(-5.0f, 9.5f), new Vector2(4.5f, 9.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "cultist_shrine_04",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Shadowed Cairn Ring",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, -5.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(41220, 0.0f, 1.8f, 30.0f, 0.576f),
-                        new CampPlacement(42000, -5.2f, -8.5f, 20.0f, 2.455f),
-                        new CampPlacement(42000, 5.2f, -8.5f, 325.0f, 2.455f),
-                        new CampPlacement(41723, -9.8f, -1.0f, 0.0f, -0.0f),
-                        new CampPlacement(41723, 9.8f, -1.0f, 0.0f, -0.0f),
-                        new CampPlacement(42000, -8.2f, 7.5f, 45.0f, 2.455f),
-                        new CampPlacement(42000, 8.2f, 7.5f, 315.0f, 2.455f),
-                        new CampPlacement(41723, 0.0f, 10.5f, 0.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -3.2f, 9.5f, 150.0f, 0.32f),
-                        new CampPlacement(41827, 3.5f, 9.2f, 340.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 0.0f, -3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -6.2f, -3.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 6.2f, -3.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.8f, 1.2f, new Vector2[] { new Vector2(-5.8f, 1.2f), new Vector2(-4.6f, 4.5f), new Vector2(0.0f, 6.8f), new Vector2(4.6f, 4.5f), new Vector2(5.8f, 1.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "hillside_fort_01",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Twin-Tower Redoubt",
-                    Radius = 16.0f,
-                    FireLocalXZ = new Vector2(0.0f, -1.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43408, -8.8f, -7.0f, 15.0f, 2.795f),
-                        new CampPlacement(43408, 8.8f, -7.0f, 255.0f, 2.795f),
-                        new CampPlacement(43413, 0.0f, -9.8f, 0.0f, 1.6f),
-                        new CampPlacement(21027, 0.0f, 6.5f, 0.0f, -0.05f),
-                        new CampPlacement(43511, -10.5f, 2.5f, 5.0f, 1.359f),
-                        new CampPlacement(43511, 10.5f, 2.5f, 355.0f, 1.359f),
-                        new CampPlacement(41834, -6.5f, 8.2f, 20.0f, 0.65f),
-                        new CampPlacement(41834, 6.5f, 8.2f, 340.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 0.0f, 11.2f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -7.0f, 4.2f, 0.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -2.0f, -1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.0f, -1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -4.5f, -5.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, 5.0f, -4.5f, new Vector2[] { new Vector2(5.0f, -4.5f), new Vector2(5.5f, 2.5f), new Vector2(-5.5f, 2.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "hillside_fort_02",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Switchback Rampart",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(1.5f, 1.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43413, -2.5f, -9.5f, 5.0f, 1.6f),
-                        new CampPlacement(43413, 4.5f, -4.8f, 355.0f, 1.6f),
-                        new CampPlacement(21027, -9.5f, -1.5f, 0.0f, -0.05f),
-                        new CampPlacement(43408, 9.5f, 4.5f, 175.0f, 2.795f),
-                        new CampPlacement(43514, -1.5f, 9.8f, 90.0f, 1.385f),
-                        new CampPlacement(41200, 7.5f, -8.5f, 325.0f, 0.75f),
-                        new CampPlacement(41313, -5.2f, 5.5f, 10.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 5.2f, 8.2f, 215.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.5f, 3.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 3.2f, -7.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.5f, -5.5f, new Vector2[] { new Vector2(-4.5f, -5.5f), new Vector2(-4.5f, 0.5f), new Vector2(4.5f, 0.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 0.5f, 6.2f, new Vector2[] { new Vector2(0.5f, 6.2f), new Vector2(5.2f, 4.5f), new Vector2(5.2f, -1.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "hillside_fort_03",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Citadel Outpost",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43514, 0.0f, -9.0f, 90.0f, 1.385f),
-                        new CampPlacement(43408, -9.2f, -2.5f, 0.0f, 2.795f),
-                        new CampPlacement(43511, 9.5f, -3.5f, 345.0f, 1.359f),
-                        new CampPlacement(43511, 9.5f, 4.0f, 15.0f, 1.359f),
-                        new CampPlacement(21027, 0.0f, 9.8f, 180.0f, -0.05f),
-                        new CampPlacement(41313, -5.5f, 6.2f, 20.0f, -0.0f),
-                        new CampPlacement(41834, 5.5f, 6.5f, 335.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -5.2f, 9.8f, 160.0f, 0.32f),
-                        new CampPlacement(41827, 5.5f, 2.0f, 15.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, -1.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, 1.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 5.2f, -5.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.5f, -5.0f, new Vector2[] { new Vector2(-4.5f, -5.0f), new Vector2(4.5f, -5.0f), new Vector2(4.5f, 3.5f), new Vector2(-1.0f, 5.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "hillside_fort_04",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Watchman's Ridge",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(-1.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43413, -4.5f, -8.8f, 12.0f, 1.6f),
-                        new CampPlacement(43413, 4.5f, -8.8f, 348.0f, 1.6f),
-                        new CampPlacement(43402, -9.8f, 0.5f, 10.0f, 0.735f),
-                        new CampPlacement(21027, 9.2f, 3.5f, 180.0f, -0.05f),
-                        new CampPlacement(43413, -2.0f, 9.8f, 0.0f, 1.6f),
-                        new CampPlacement(41214, 4.5f, -2.5f, 340.0f, 0.86f),
-                        new CampPlacement(41834, -6.0f, 6.5f, 15.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -2.5f, 7.8f, 175.0f, 0.32f),
-                        new CampPlacement(41827, 4.8f, 7.5f, 350.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.5f, 2.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -5.5f, -4.5f, new Vector2[] { new Vector2(-5.5f, -4.5f), new Vector2(-5.5f, 2.5f), new Vector2(3.5f, 4.5f) }),
-                        new CampEnemySlot(EnemyRole.Lookout, 4.2f, 2.5f, System.Array.Empty<Vector2>()),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "rocky_den_01",
-                    Theme = "rocky_beast_den",
-                    DisplayName = "Crag Basin",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, 0.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(42000, -4.5f, -8.5f, 15.0f, 2.455f),
-                        new CampPlacement(42000, 4.8f, -8.2f, 330.0f, 2.455f),
-                        new CampPlacement(41707, -10.0f, 0.0f, 25.0f, -0.0f),
-                        new CampPlacement(41707, 10.0f, 0.5f, 340.0f, -0.0f),
-                        new CampPlacement(42000, -6.5f, 8.5f, 40.0f, 2.455f),
-                        new CampPlacement(42000, 6.5f, 8.5f, 320.0f, 2.455f),
-                        new CampPlacement(41723, 0.0f, 10.5f, 0.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 0.0f, 8.2f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -3.5f, 6.2f, 35.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 0.0f, 2.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, -4.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.8f, -2.5f, new Vector2[] { new Vector2(-3.8f, -2.5f), new Vector2(-3.8f, 4.2f), new Vector2(3.8f, 4.2f), new Vector2(3.8f, -2.5f) }),
-                        new CampEnemySlot(EnemyRole.FireGuard, 3.2f, -1.5f, System.Array.Empty<Vector2>()),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "rocky_den_02",
-                    Theme = "rocky_beast_den",
-                    DisplayName = "Split-Rock Gorge",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.5f, 1.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(42000, -1.5f, -9.2f, 30.0f, 2.455f),
-                        new CampPlacement(41707, -9.5f, -4.5f, 10.0f, -0.0f),
-                        new CampPlacement(42000, 8.0f, -5.5f, 340.0f, 2.455f),
-                        new CampPlacement(42000, -7.8f, 4.0f, 50.0f, 2.455f),
-                        new CampPlacement(41707, 9.5f, 4.5f, 345.0f, -0.0f),
-                        new CampPlacement(42000, 0.0f, 10.2f, 15.0f, 2.455f),
-                        new CampPlacement(41723, -3.5f, 8.5f, 0.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 4.5f, 8.2f, 210.0f, 0.32f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 0.5f, 3.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 3.2f, -4.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.0f, -3.8f, new Vector2[] { new Vector2(-4.0f, -3.8f), new Vector2(3.5f, -1.5f), new Vector2(-2.5f, 4.8f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 4.2f, 1.2f, new Vector2[] { new Vector2(4.2f, 1.2f), new Vector2(4.2f, -3.5f), new Vector2(-3.2f, -3.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "rocky_den_03",
-                    Theme = "rocky_beast_den",
-                    DisplayName = "Collapsed Cairn Hollow",
-                    Radius = 15.0f,
-                    FireLocalXZ = new Vector2(0.0f, 0.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43402, -4.5f, -8.5f, 20.0f, 0.735f),
-                        new CampPlacement(42000, 4.8f, -8.2f, 335.0f, 2.455f),
-                        new CampPlacement(42000, -9.2f, 0.5f, 35.0f, 2.455f),
-                        new CampPlacement(43402, 9.2f, 1.0f, 210.0f, 0.735f),
-                        new CampPlacement(41707, -4.5f, 9.5f, 15.0f, -0.0f),
-                        new CampPlacement(42000, 5.5f, 8.5f, 350.0f, 2.455f),
-                        new CampPlacement(41723, 0.5f, 6.8f, 0.0f, -0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -5.0f, 4.5f, 110.0f, 0.32f),
-                        new CampPlacement(41827, 5.2f, 3.8f, 330.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.8f, -1.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.0f, 1.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.2f, -5.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.8f, -3.2f, new Vector2[] { new Vector2(-4.8f, -3.2f), new Vector2(4.5f, -3.2f), new Vector2(4.5f, 2.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "rocky_den_04",
-                    Theme = "rocky_beast_den",
-                    DisplayName = "Lair of the Broken Arch",
-                    Radius = 15.5f,
-                    FireLocalXZ = new Vector2(0.0f, 0.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(43512, 0.0f, -9.0f, 90.0f, 1.161f),
-                        new CampPlacement(42000, -6.5f, -7.8f, 15.0f, 2.455f),
-                        new CampPlacement(42000, 6.5f, -7.8f, 345.0f, 2.455f),
-                        new CampPlacement(41707, -9.8f, 2.5f, 20.0f, -0.0f),
-                        new CampPlacement(41707, 9.8f, 2.5f, 340.0f, -0.0f),
-                        new CampPlacement(42000, -4.5f, 9.8f, 40.0f, 2.455f),
-                        new CampPlacement(42000, 4.5f, 9.8f, 320.0f, 2.455f),
-                        new CampPlacement(41834, 0.0f, 8.5f, 0.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -3.8f, 5.2f, 130.0f, 0.32f),
-                        new CampPlacement(41827, 3.8f, 5.2f, 230.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, -1.5f, 2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.0f, -4.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.6f, -1.5f, new Vector2[] { new Vector2(-3.6f, -1.5f), new Vector2(3.6f, -1.5f), new Vector2(3.6f, 2.8f) }),
-                    },
-                },
-                // --- Two-story / balcony camps (verified ARCH3D, stairs 21027 + pavilion/deck) ---
-                new OpenCampLayout
-                {
-                    Id = "twostory_tollhouse_01",
-                    Theme = "ruined_stone_outpost",
-                    DisplayName = "Abandoned Customs Tollhouse",
-                    Radius = 17.0f,
-                    FireLocalXZ = new Vector2(0.0f, 2.2f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -2.6f, -3.5f, 0.0f, -0.05f),
-                        new CampPlacement(41313, 0.75f, -6.65f, 0.0f, 0.0f),
-                        new CampPlacement(43514, -8.2f, -5.8f, 15.0f, 1.385f),
-                        new CampPlacement(43413, 8.6f, -6.5f, 165.0f, 1.6f),
-                        new CampPlacement(41214, -7.4f, 4.8f, 35.0f, 0.86f),
-                        new CampPlacement(41834, 7.8f, 3.6f, 200.0f, 0.65f),
-                        new CampPlacement(43402, 6.2f, 9.5f, 220.0f, 0.735f),
-                        new CampPlacement(41206, -5.5f, 10.4f, 85.0f, 0.947f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 3.8f, -9.5f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -4.8f, 4.5f, 40.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.75f, -6.65f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(4.2f, 0.5f), new Vector2(4.2f, -2.2f), new Vector2(-2.5f, -0.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 4.8f, 5.5f, new Vector2[] { new Vector2(4.8f, 5.5f), new Vector2(-2.8f, 7.2f), new Vector2(1.5f, 8.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_signal_keep_02",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Ruined Two-Story Signal Keep",
-                    Radius = 17.5f,
-                    FireLocalXZ = new Vector2(0.5f, 2.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -3.2f, -2.8f, 0.0f, -0.05f),
-                        new CampPlacement(41313, 0.15f, -5.95f, 0.0f, 0.0f),
-                        new CampPlacement(43502, 7.4f, -8.8f, 15.0f, 2.795f),
-                        new CampPlacement(43511, -8.8f, -3.5f, 20.0f, 1.359f),
-                        new CampPlacement(43413, 8.8f, 1.5f, 85.0f, 1.6f),
-                        new CampPlacement(43402, -7.4f, 6.8f, 40.0f, 0.735f),
-                        new CampPlacement(41834, 5.0f, 8.6f, 170.0f, 0.65f),
-                        new CampPlacement(42000, -1.5f, 10.8f, 10.0f, 2.455f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 4.6f, -4.0f, 210.0f, 0.32f),
-                        new CampPlacement(41827, -4.2f, 7.2f, 30.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 2.2f, 3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.15f, -5.95f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.2f, 2.0f, new Vector2[] { new Vector2(-4.2f, 2.0f), new Vector2(4.5f, 1.5f), new Vector2(4.5f, -1.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 2.0f, 6.5f, new Vector2[] { new Vector2(2.0f, 6.5f), new Vector2(-4.5f, 4.5f), new Vector2(-1.0f, 1.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_cloister_03",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Collapsed Cloister & Upper Gallery",
-                    Radius = 18.5f,
-                    FireLocalXZ = new Vector2(0.2f, 1.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -4.2f, -3.8f, 0.0f, -0.05f),
-                        new CampPlacement(41313, -0.85f, -6.95f, 0.0f, 0.0f),
-                        new CampPlacement(43109, 7.4f, -6.2f, 30.0f, 2.22f),
-                        new CampPlacement(43202, -16.8f, -1.5f, 0.0f, 0.05f),
-                        new CampPlacement(41220, 6.8f, 5.5f, 0.0f, 0.576f),
-                        new CampPlacement(41723, 0.8f, 10.5f, 0.0f, 0.0f),
-                        new CampPlacement(41723, -4.2f, 11.2f, 25.0f, 0.0f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 2.8f, -9.8f, 175.0f, 0.32f),
-                        new CampPlacement(41827, 2.5f, 7.8f, 330.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 1.8f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -0.85f, -6.95f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, 2.2f, -2.5f, new Vector2[] { new Vector2(2.2f, -2.5f), new Vector2(2.2f, 4.5f), new Vector2(-2.5f, 5.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, -2.0f, 6.5f, new Vector2[] { new Vector2(-2.0f, 6.5f), new Vector2(3.5f, 1.0f), new Vector2(1.5f, -3.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_sawyard_04",
-                    Theme = "timber_palisade_camp",
-                    DisplayName = "Timber Logging & Sawyard Outpost",
-                    Radius = 17.0f,
-                    FireLocalXZ = new Vector2(0.0f, 2.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -3.0f, -3.0f, 0.0f, -0.05f),
-                        new CampPlacement(41314, 0.7f, -6.15f, 0.0f, 0.0f),
-                        new CampPlacement(41702, -8.8f, -5.2f, 20.0f, 1.65f),
-                        new CampPlacement(41204, 7.8f, -5.5f, 15.0f, 0.891f),
-                        new CampPlacement(41239, 8.0f, 2.8f, 170.0f, 0.905f),
-                        new CampPlacement(41834, -7.8f, 3.5f, 15.0f, 0.65f),
-                        new CampPlacement(41200, -4.5f, 9.8f, 170.0f, 0.75f),
-                        new CampPlacement(41204, 4.8f, 9.5f, 85.0f, 0.891f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 4.5f, -8.8f, 200.0f, 0.32f),
-                        new CampPlacement(41827, -4.8f, 5.2f, 25.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 3.2f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.7f, -6.15f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(3.5f, 1.0f), new Vector2(3.5f, -2.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 3.2f, 6.2f, new Vector2[] { new Vector2(3.2f, 6.2f), new Vector2(-3.2f, 6.5f), new Vector2(-3.2f, 2.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_river_gate_05",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Smuggler's Ruined River-Gate",
-                    Radius = 17.5f,
-                    FireLocalXZ = new Vector2(0.0f, 2.0f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -2.8f, -3.2f, 0.0f, -0.05f),
-                        new CampPlacement(41313, 0.55f, -6.35f, 0.0f, 0.0f),
-                        new CampPlacement(43512, -8.6f, -6.2f, 85.0f, 1.161f),
-                        new CampPlacement(43512, 7.6f, -6.2f, 95.0f, 1.161f),
-                        new CampPlacement(41239, -7.8f, 3.2f, 25.0f, 0.905f),
-                        new CampPlacement(41214, 7.6f, 3.8f, 330.0f, 0.86f),
-                        new CampPlacement(41834, -4.4f, 9.5f, 10.0f, 0.65f),
-                        new CampPlacement(43413, 4.4f, 9.8f, 175.0f, 1.6f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -8.2f, -9.2f, 145.0f, 0.32f),
-                        new CampPlacement(41827, 4.2f, 6.0f, 210.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.55f, -6.35f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.0f, new Vector2[] { new Vector2(-3.5f, 1.0f), new Vector2(3.8f, 1.0f), new Vector2(3.8f, -2.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 0.0f, 6.2f, new Vector2[] { new Vector2(0.0f, 6.2f), new Vector2(-4.0f, 5.5f), new Vector2(3.5f, 4.5f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_redoubt_06",
-                    Theme = "hillside_watchtower",
-                    DisplayName = "Hilltop Stone Redoubt",
-                    Radius = 18.5f,
-                    FireLocalXZ = new Vector2(0.0f, 2.2f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -5.2f, -2.8f, 0.0f, -0.05f),
-                        new CampPlacement(41314, -1.5f, -5.95f, 0.0f, 0.0f),
-                        new CampPlacement(43508, 8.6f, -4.8f, 220.0f, 0.856f),
-                        new CampPlacement(43408, -9.6f, 4.8f, 30.0f, 2.795f),
-                        new CampPlacement(43413, -3.2f, 10.5f, 175.0f, 1.6f),
-                        new CampPlacement(41707, 8.5f, 7.2f, 20.0f, 0.0f),
-                        new CampPlacement(41834, -1.5f, -11.2f, 10.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 8.6f, -4.8f, 180.0f, 0.32f),
-                        new CampPlacement(41827, -5.4f, 6.8f, 45.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.0f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -1.5f, -5.95f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -4.2f, 2.5f, new Vector2[] { new Vector2(-4.2f, 2.5f), new Vector2(2.5f, 1.5f), new Vector2(2.5f, -2.5f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 2.5f, 5.0f, new Vector2[] { new Vector2(2.5f, 5.0f), new Vector2(-3.5f, 5.8f), new Vector2(-1.0f, 1.2f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_coaching_yard_07",
-                    Theme = "wagon_ambush",
-                    DisplayName = "Wayfarer's Ruined Coaching Inn Yard",
-                    Radius = 17.5f,
-                    FireLocalXZ = new Vector2(0.0f, 2.5f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -3.0f, -3.2f, 0.0f, -0.05f),
-                        new CampPlacement(41313, 0.35f, -6.35f, 0.0f, 0.0f),
-                        new CampPlacement(43405, 7.4f, -6.4f, 10.0f, 2.795f),
-                        new CampPlacement(41239, -8.6f, -1.2f, 15.0f, 0.905f),
-                        new CampPlacement(41214, 7.8f, 3.8f, 340.0f, 0.86f),
-                        new CampPlacement(41206, -7.6f, 8.2f, 70.0f, 0.947f),
-                        new CampPlacement(41206, 4.8f, 9.8f, 95.0f, 0.947f),
-                        new CampPlacement(41834, -1.5f, 9.8f, 0.0f, 0.65f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, 3.8f, -9.5f, 195.0f, 0.32f),
-                        new CampPlacement(41827, -4.5f, 4.8f, 20.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, 0.35f, -6.35f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(3.8f, 1.5f), new Vector2(3.8f, -2.0f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 2.2f, 6.5f, new Vector2[] { new Vector2(2.2f, 6.5f), new Vector2(-3.8f, 6.2f), new Vector2(-2.0f, 2.0f) }),
-                    },
-                },
-                new OpenCampLayout
-                {
-                    Id = "twostory_barrow_terrace_08",
-                    Theme = "cultist_shrine_ring",
-                    DisplayName = "Sunken Barrow Watch-Terrace",
-                    Radius = 18.5f,
-                    FireLocalXZ = new Vector2(0.0f, 1.8f),
-                    Structures = new CampPlacement[]
-                    {
-                        new CampPlacement(21027, -3.5f, -3.0f, 0.0f, -0.05f),
-                        new CampPlacement(41313, -0.15f, -6.15f, 0.0f, 0.0f),
-                        new CampPlacement(43509, 9.2f, -6.8f, 25.0f, 4.762f),
-                        new CampPlacement(74082, -8.2f, 3.2f, 0.0f, 0.65f),
-                        new CampPlacement(43512, 7.8f, 3.8f, 15.0f, 1.161f),
-                        new CampPlacement(41723, -3.2f, 9.8f, 0.0f, 0.0f),
-                        new CampPlacement(41723, 3.2f, 9.8f, 20.0f, 0.0f),
-                        new CampPlacement(42000, -10.5f, -6.2f, 35.0f, 2.455f),
-                    },
-                    Loot = new CampPlacement[]
-                    {
-                        new CampPlacement(41812, -8.2f, 7.2f, 120.0f, 0.32f),
-                        new CampPlacement(41827, 4.2f, 6.5f, 240.0f, 0.3f),
-                    },
-                    Enemies = new CampEnemySlot[]
-                    {
-                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 2.5f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Lookout, -0.15f, -6.15f, System.Array.Empty<Vector2>()),
-                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 2.0f, new Vector2[] { new Vector2(-3.5f, 2.0f), new Vector2(3.5f, 1.5f), new Vector2(3.5f, -2.0f) }),
-                        new CampEnemySlot(EnemyRole.Patrol, 0.0f, 6.5f, new Vector2[] { new Vector2(0.0f, 6.5f), new Vector2(-4.2f, 5.5f), new Vector2(3.8f, 4.5f) }),
-                    },
-                }
-            };
+                if (string.IsNullOrEmpty(entries[i]))
+                    continue;
+                int colon = entries[i].IndexOf(':');
+                if (colon <= 0 || colon >= entries[i].Length - 1)
+                    continue;
+                string id = entries[i].Substring(0, colon);
+                int count;
+                if (int.TryParse(entries[i].Substring(colon + 1), out count) && count > 0)
+                    map[id] = count;
+            }
+            return map;
+        }
+
+        static void SaveVisitCounts(Dictionary<string, int> map)
+        {
+            if (map == null || map.Count == 0)
+            {
+                PlayerPrefs.SetString(VisitCountsKey, string.Empty);
+                return;
+            }
+
+            var parts = new List<string>(map.Count);
+            foreach (KeyValuePair<string, int> kv in map)
+            {
+                if (!string.IsNullOrEmpty(kv.Key) && kv.Value > 0)
+                    parts.Add(kv.Key + ":" + kv.Value);
+            }
+            PlayerPrefs.SetString(VisitCountsKey, string.Join("|", parts.ToArray()));
+        }
+
+        static List<string> LoadRecentRing()
+        {
+            var ring = new List<string>(RecentRingCap);
+            string raw = PlayerPrefs.GetString(RecentRingKey, string.Empty);
+            if (string.IsNullOrEmpty(raw))
+                return ring;
+
+            string[] parts = raw.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(parts[i]))
+                    ring.Add(parts[i]);
+            }
+            return ring;
+        }
+
+        static void SaveRecentRing(List<string> ring)
+        {
+            if (ring == null || ring.Count == 0)
+            {
+                PlayerPrefs.SetString(RecentRingKey, string.Empty);
+                return;
+            }
+            PlayerPrefs.SetString(RecentRingKey, string.Join(",", ring.ToArray()));
         }
     }
 }

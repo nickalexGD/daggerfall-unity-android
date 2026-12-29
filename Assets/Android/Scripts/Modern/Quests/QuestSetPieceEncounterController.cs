@@ -925,6 +925,9 @@ namespace DaggerfallWorkshop.Game
                 return OpenCampLayoutCatalog.EnemyRole.Lookout;
             if (IsPatrolRole(role))
                 return OpenCampLayoutCatalog.EnemyRole.Patrol;
+            if (!string.IsNullOrEmpty(role)
+                && role.IndexOf("Commander", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return OpenCampLayoutCatalog.EnemyRole.Commander;
             return OpenCampLayoutCatalog.EnemyRole.FireGuard;
         }
 
