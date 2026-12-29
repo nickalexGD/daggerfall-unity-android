@@ -14,7 +14,7 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class OpenCampLayoutCatalog
     {
-        public const int LayoutCount = 24;
+        public const int LayoutCount = 32;
         public const uint ClimbableStairsModelId = 21027;
 
         public const string ThemeRuinedStoneOutpost = "ruined_stone_outpost";
@@ -932,6 +932,253 @@ namespace DaggerfallWorkshop.Game
                         new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 2.5f, System.Array.Empty<Vector2>()),
                         new CampEnemySlot(EnemyRole.Lookout, 0.0f, -4.5f, System.Array.Empty<Vector2>()),
                         new CampEnemySlot(EnemyRole.Patrol, -3.6f, -1.5f, new Vector2[] { new Vector2(-3.6f, -1.5f), new Vector2(3.6f, -1.5f), new Vector2(3.6f, 2.8f) }),
+                    },
+                },
+                // --- Two-story / balcony camps (verified ARCH3D, stairs 21027 + pavilion/deck) ---
+                new OpenCampLayout
+                {
+                    Id = "twostory_tollhouse_01",
+                    Theme = "ruined_stone_outpost",
+                    DisplayName = "Abandoned Customs Tollhouse",
+                    Radius = 17.0f,
+                    FireLocalXZ = new Vector2(0.0f, 2.2f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -2.6f, -3.5f, 0.0f, -0.05f),
+                        new CampPlacement(41313, 0.75f, -6.65f, 0.0f, 0.0f),
+                        new CampPlacement(43514, -8.2f, -5.8f, 15.0f, 1.385f),
+                        new CampPlacement(43413, 8.6f, -6.5f, 165.0f, 1.6f),
+                        new CampPlacement(41214, -7.4f, 4.8f, 35.0f, 0.86f),
+                        new CampPlacement(41834, 7.8f, 3.6f, 200.0f, 0.65f),
+                        new CampPlacement(43402, 6.2f, 9.5f, 220.0f, 0.735f),
+                        new CampPlacement(41206, -5.5f, 10.4f, 85.0f, 0.947f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 3.8f, -9.5f, 180.0f, 0.32f),
+                        new CampPlacement(41827, -4.8f, 4.5f, 40.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.8f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, 0.75f, -6.65f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(4.2f, 0.5f), new Vector2(4.2f, -2.2f), new Vector2(-2.5f, -0.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 4.8f, 5.5f, new Vector2[] { new Vector2(4.8f, 5.5f), new Vector2(-2.8f, 7.2f), new Vector2(1.5f, 8.2f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_signal_keep_02",
+                    Theme = "hillside_watchtower",
+                    DisplayName = "Ruined Two-Story Signal Keep",
+                    Radius = 17.5f,
+                    FireLocalXZ = new Vector2(0.5f, 2.5f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -3.2f, -2.8f, 0.0f, -0.05f),
+                        new CampPlacement(41313, 0.15f, -5.95f, 0.0f, 0.0f),
+                        new CampPlacement(43502, 7.4f, -8.8f, 15.0f, 2.795f),
+                        new CampPlacement(43511, -8.8f, -3.5f, 20.0f, 1.359f),
+                        new CampPlacement(43413, 8.8f, 1.5f, 85.0f, 1.6f),
+                        new CampPlacement(43402, -7.4f, 6.8f, 40.0f, 0.735f),
+                        new CampPlacement(41834, 5.0f, 8.6f, 170.0f, 0.65f),
+                        new CampPlacement(42000, -1.5f, 10.8f, 10.0f, 2.455f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 4.6f, -4.0f, 210.0f, 0.32f),
+                        new CampPlacement(41827, -4.2f, 7.2f, 30.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 2.2f, 3.5f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, 0.15f, -5.95f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -4.2f, 2.0f, new Vector2[] { new Vector2(-4.2f, 2.0f), new Vector2(4.5f, 1.5f), new Vector2(4.5f, -1.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 2.0f, 6.5f, new Vector2[] { new Vector2(2.0f, 6.5f), new Vector2(-4.5f, 4.5f), new Vector2(-1.0f, 1.0f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_cloister_03",
+                    Theme = "cultist_shrine_ring",
+                    DisplayName = "Collapsed Cloister & Upper Gallery",
+                    Radius = 18.5f,
+                    FireLocalXZ = new Vector2(0.2f, 1.5f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -4.2f, -3.8f, 0.0f, -0.05f),
+                        new CampPlacement(41313, -0.85f, -6.95f, 0.0f, 0.0f),
+                        new CampPlacement(43109, 7.4f, -6.2f, 30.0f, 2.22f),
+                        new CampPlacement(43202, -16.8f, -1.5f, 0.0f, 0.05f),
+                        new CampPlacement(41220, 6.8f, 5.5f, 0.0f, 0.576f),
+                        new CampPlacement(41723, 0.8f, 10.5f, 0.0f, 0.0f),
+                        new CampPlacement(41723, -4.2f, 11.2f, 25.0f, 0.0f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 2.8f, -9.8f, 175.0f, 0.32f),
+                        new CampPlacement(41827, 2.5f, 7.8f, 330.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 1.8f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, -0.85f, -6.95f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, 2.2f, -2.5f, new Vector2[] { new Vector2(2.2f, -2.5f), new Vector2(2.2f, 4.5f), new Vector2(-2.5f, 5.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, -2.0f, 6.5f, new Vector2[] { new Vector2(-2.0f, 6.5f), new Vector2(3.5f, 1.0f), new Vector2(1.5f, -3.5f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_sawyard_04",
+                    Theme = "timber_palisade_camp",
+                    DisplayName = "Timber Logging & Sawyard Outpost",
+                    Radius = 17.0f,
+                    FireLocalXZ = new Vector2(0.0f, 2.5f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -3.0f, -3.0f, 0.0f, -0.05f),
+                        new CampPlacement(41314, 0.7f, -6.15f, 0.0f, 0.0f),
+                        new CampPlacement(41702, -8.8f, -5.2f, 20.0f, 1.65f),
+                        new CampPlacement(41204, 7.8f, -5.5f, 15.0f, 0.891f),
+                        new CampPlacement(41239, 8.0f, 2.8f, 170.0f, 0.905f),
+                        new CampPlacement(41834, -7.8f, 3.5f, 15.0f, 0.65f),
+                        new CampPlacement(41200, -4.5f, 9.8f, 170.0f, 0.75f),
+                        new CampPlacement(41204, 4.8f, 9.5f, 85.0f, 0.891f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 4.5f, -8.8f, 200.0f, 0.32f),
+                        new CampPlacement(41827, -4.8f, 5.2f, 25.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.8f, 3.2f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, 0.7f, -6.15f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(3.5f, 1.0f), new Vector2(3.5f, -2.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 3.2f, 6.2f, new Vector2[] { new Vector2(3.2f, 6.2f), new Vector2(-3.2f, 6.5f), new Vector2(-3.2f, 2.5f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_river_gate_05",
+                    Theme = "wagon_ambush",
+                    DisplayName = "Smuggler's Ruined River-Gate",
+                    Radius = 17.5f,
+                    FireLocalXZ = new Vector2(0.0f, 2.0f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -2.8f, -3.2f, 0.0f, -0.05f),
+                        new CampPlacement(41313, 0.55f, -6.35f, 0.0f, 0.0f),
+                        new CampPlacement(43512, -8.6f, -6.2f, 85.0f, 1.161f),
+                        new CampPlacement(43512, 7.6f, -6.2f, 95.0f, 1.161f),
+                        new CampPlacement(41239, -7.8f, 3.2f, 25.0f, 0.905f),
+                        new CampPlacement(41214, 7.6f, 3.8f, 330.0f, 0.86f),
+                        new CampPlacement(41834, -4.4f, 9.5f, 10.0f, 0.65f),
+                        new CampPlacement(43413, 4.4f, 9.8f, 175.0f, 1.6f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, -8.2f, -9.2f, 145.0f, 0.32f),
+                        new CampPlacement(41827, 4.2f, 6.0f, 210.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.0f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, 0.55f, -6.35f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.0f, new Vector2[] { new Vector2(-3.5f, 1.0f), new Vector2(3.8f, 1.0f), new Vector2(3.8f, -2.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 0.0f, 6.2f, new Vector2[] { new Vector2(0.0f, 6.2f), new Vector2(-4.0f, 5.5f), new Vector2(3.5f, 4.5f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_redoubt_06",
+                    Theme = "hillside_watchtower",
+                    DisplayName = "Hilltop Stone Redoubt",
+                    Radius = 18.5f,
+                    FireLocalXZ = new Vector2(0.0f, 2.2f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -5.2f, -2.8f, 0.0f, -0.05f),
+                        new CampPlacement(41314, -1.5f, -5.95f, 0.0f, 0.0f),
+                        new CampPlacement(43508, 8.6f, -4.8f, 220.0f, 0.856f),
+                        new CampPlacement(43408, -9.6f, 4.8f, 30.0f, 2.795f),
+                        new CampPlacement(43413, -3.2f, 10.5f, 175.0f, 1.6f),
+                        new CampPlacement(41707, 8.5f, 7.2f, 20.0f, 0.0f),
+                        new CampPlacement(41834, -1.5f, -11.2f, 10.0f, 0.65f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 8.6f, -4.8f, 180.0f, 0.32f),
+                        new CampPlacement(41827, -5.4f, 6.8f, 45.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.0f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, -1.5f, -5.95f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -4.2f, 2.5f, new Vector2[] { new Vector2(-4.2f, 2.5f), new Vector2(2.5f, 1.5f), new Vector2(2.5f, -2.5f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 2.5f, 5.0f, new Vector2[] { new Vector2(2.5f, 5.0f), new Vector2(-3.5f, 5.8f), new Vector2(-1.0f, 1.2f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_coaching_yard_07",
+                    Theme = "wagon_ambush",
+                    DisplayName = "Wayfarer's Ruined Coaching Inn Yard",
+                    Radius = 17.5f,
+                    FireLocalXZ = new Vector2(0.0f, 2.5f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -3.0f, -3.2f, 0.0f, -0.05f),
+                        new CampPlacement(41313, 0.35f, -6.35f, 0.0f, 0.0f),
+                        new CampPlacement(43405, 7.4f, -6.4f, 10.0f, 2.795f),
+                        new CampPlacement(41239, -8.6f, -1.2f, 15.0f, 0.905f),
+                        new CampPlacement(41214, 7.8f, 3.8f, 340.0f, 0.86f),
+                        new CampPlacement(41206, -7.6f, 8.2f, 70.0f, 0.947f),
+                        new CampPlacement(41206, 4.8f, 9.8f, 95.0f, 0.947f),
+                        new CampPlacement(41834, -1.5f, 9.8f, 0.0f, 0.65f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, 3.8f, -9.5f, 195.0f, 0.32f),
+                        new CampPlacement(41827, -4.5f, 4.8f, 20.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 3.5f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, 0.35f, -6.35f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 1.5f, new Vector2[] { new Vector2(-3.5f, 1.5f), new Vector2(3.8f, 1.5f), new Vector2(3.8f, -2.0f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 2.2f, 6.5f, new Vector2[] { new Vector2(2.2f, 6.5f), new Vector2(-3.8f, 6.2f), new Vector2(-2.0f, 2.0f) }),
+                    },
+                },
+                new OpenCampLayout
+                {
+                    Id = "twostory_barrow_terrace_08",
+                    Theme = "cultist_shrine_ring",
+                    DisplayName = "Sunken Barrow Watch-Terrace",
+                    Radius = 18.5f,
+                    FireLocalXZ = new Vector2(0.0f, 1.8f),
+                    Structures = new CampPlacement[]
+                    {
+                        new CampPlacement(21027, -3.5f, -3.0f, 0.0f, -0.05f),
+                        new CampPlacement(41313, -0.15f, -6.15f, 0.0f, 0.0f),
+                        new CampPlacement(43509, 9.2f, -6.8f, 25.0f, 4.762f),
+                        new CampPlacement(74082, -8.2f, 3.2f, 0.0f, 0.65f),
+                        new CampPlacement(43512, 7.8f, 3.8f, 15.0f, 1.161f),
+                        new CampPlacement(41723, -3.2f, 9.8f, 0.0f, 0.0f),
+                        new CampPlacement(41723, 3.2f, 9.8f, 20.0f, 0.0f),
+                        new CampPlacement(42000, -10.5f, -6.2f, 35.0f, 2.455f),
+                    },
+                    Loot = new CampPlacement[]
+                    {
+                        new CampPlacement(41812, -8.2f, 7.2f, 120.0f, 0.32f),
+                        new CampPlacement(41827, 4.2f, 6.5f, 240.0f, 0.3f),
+                    },
+                    Enemies = new CampEnemySlot[]
+                    {
+                        new CampEnemySlot(EnemyRole.FireGuard, 1.6f, 2.5f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Lookout, -0.15f, -6.15f, System.Array.Empty<Vector2>()),
+                        new CampEnemySlot(EnemyRole.Patrol, -3.5f, 2.0f, new Vector2[] { new Vector2(-3.5f, 2.0f), new Vector2(3.5f, 1.5f), new Vector2(3.5f, -2.0f) }),
+                        new CampEnemySlot(EnemyRole.Patrol, 0.0f, 6.5f, new Vector2[] { new Vector2(0.0f, 6.5f), new Vector2(-4.2f, 5.5f), new Vector2(3.8f, 4.5f) }),
                     },
                 }
             };
