@@ -148,6 +148,25 @@ namespace DaggerfallWorkshop.Game
     {
         public int MapId;
         public double LastRefreshGameSeconds;
+        /// <summary>
+        /// In-game world seconds when this town's board may next restock (top up).
+        /// 0 on older saves / never-rolled towns — treated as "no restock schedule yet".
+        /// </summary>
+        public double NextRestockGameSeconds;
+    }
+
+    /// <summary>
+    /// Per-town board restock schedule. Kept as a dedicated serializable entry so older
+    /// saves that only have <see cref="TownBoardStamp"/> remain valid; new fields are
+    /// also mirrored onto <see cref="TownBoardStamp.NextRestockGameSeconds"/>.
+    /// </summary>
+    [Serializable]
+    public class TownBoardRestockStamp
+    {
+        /// <summary>Town scope key — DFU map id (same as contract OriginMapId).</summary>
+        public int TownScopeKey;
+        /// <summary>World clock seconds (DaggerfallDateTime.ToSeconds) when restock is allowed.</summary>
+        public double NextRestockWorldSeconds;
     }
 
     [Serializable]
@@ -157,6 +176,11 @@ namespace DaggerfallWorkshop.Game
         public List<ModernQuestArcState> Arcs = new List<ModernQuestArcState>();
         public List<ModernContractState> Contracts = new List<ModernContractState>();
         public List<TownBoardStamp> BoardStamps = new List<TownBoardStamp>();
+        /// <summary>
+        /// Per-town next-restock timestamps. Older saves omit this list — treat as empty
+        /// and fall back to <see cref="TownBoardStamp.NextRestockGameSeconds"/>.
+        /// </summary>
+        public List<TownBoardRestockStamp> BoardRestockStamps = new List<TownBoardRestockStamp>();
         public List<string> DiscoveredLootIds = new List<string>();
         public List<string> WorldTitles = new List<string>();
         public List<string> TriggeredHooks = new List<string>();
@@ -795,6 +819,83 @@ namespace DaggerfallWorkshop.Game
             {
                 MapId = mapId,
                 LastRefreshGameSeconds = gameSeconds
+            });
+        }
+
+        /// <summary>
+        /// Next in-game restock time for a town board, or 0 when never scheduled (older saves /
+        /// first visit). Prefers <see cref="ModernQuestSaveBlob.BoardRestockStamps"/>, then
+        /// falls back to <see cref="TownBoardStamp.NextRestockGameSeconds"/>.
+        /// </summary>
+        public double GetBoardNextRestockSeconds(int mapId)
+        {
+            if (mapId <= 0)
+                return 0;
+            if (blob.BoardRestockStamps != null)
+            {
+                for (int i = 0; i < blob.BoardRestockStamps.Count; i++)
+                {
+                    TownBoardRestockStamp stamp = blob.BoardRestockStamps[i];
+                    if (stamp != null && stamp.TownScopeKey == mapId)
+                        return stamp.NextRestockWorldSeconds;
+                }
+            }
+            if (blob.BoardStamps != null)
+            {
+                for (int i = 0; i < blob.BoardStamps.Count; i++)
+                {
+                    TownBoardStamp stamp = blob.BoardStamps[i];
+                    if (stamp != null && stamp.MapId == mapId)
+                        return stamp.NextRestockGameSeconds;
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// Persists the next restock time for a town board on both stamp lists so older and
+        /// newer save readers stay in sync.
+        /// </summary>
+        public void SetBoardNextRestockSeconds(int mapId, double worldSeconds)
+        {
+            if (mapId <= 0)
+                return;
+
+            if (blob.BoardRestockStamps == null)
+                blob.BoardRestockStamps = new List<TownBoardRestockStamp>();
+            bool foundRestock = false;
+            for (int i = 0; i < blob.BoardRestockStamps.Count; i++)
+            {
+                if (blob.BoardRestockStamps[i] != null && blob.BoardRestockStamps[i].TownScopeKey == mapId)
+                {
+                    blob.BoardRestockStamps[i].NextRestockWorldSeconds = worldSeconds;
+                    foundRestock = true;
+                    break;
+                }
+            }
+            if (!foundRestock)
+            {
+                blob.BoardRestockStamps.Add(new TownBoardRestockStamp
+                {
+                    TownScopeKey = mapId,
+                    NextRestockWorldSeconds = worldSeconds
+                });
+            }
+
+            if (blob.BoardStamps == null)
+                blob.BoardStamps = new List<TownBoardStamp>();
+            for (int i = 0; i < blob.BoardStamps.Count; i++)
+            {
+                if (blob.BoardStamps[i] != null && blob.BoardStamps[i].MapId == mapId)
+                {
+                    blob.BoardStamps[i].NextRestockGameSeconds = worldSeconds;
+                    return;
+                }
+            }
+            blob.BoardStamps.Add(new TownBoardStamp
+            {
+                MapId = mapId,
+                NextRestockGameSeconds = worldSeconds
             });
         }
 

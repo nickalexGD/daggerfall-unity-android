@@ -2489,10 +2489,21 @@ namespace DaggerfallWorkshop.Game
         const int BoardTargetPostings = 3;
         const double BoardPostingMinDays = 2.0;
         const double BoardPostingMaxDays = 5.0;
+        /// <summary>Inclusive min restock delay in in-game days (Unity int Range max is exclusive).</summary>
+        const int BoardRestockMinDays = 5;
+        /// <summary>Exclusive max for <see cref="UnityEngine.Random.Range(int,int)"/> → 5–10 days inclusive.</summary>
+        const int BoardRestockMaxDaysExclusive = 11;
+
+        enum BoardTownSize
+        {
+            Small = 0,
+            Medium = 1,
+            Major = 2,
+        }
 
         void MaybeRefreshContractBoard()
         {
-            // Poll / time-advance: purge expired unaccepted postings and top up the current town board.
+            // Poll / time-advance: purge expired unaccepted postings; restock only when due.
             if (!TryGetCurrentTownScope(out string town, out string region, out int mapId))
                 return;
             RefreshBoardContractsForTown(town, region, mapId, force: false);
@@ -2506,9 +2517,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Ensures up to three open (unaccepted) notices exist for a town board.
-        /// Purges unaccepted postings whose in-game board expiry has passed, then tops up
-        /// with fresh random templates. Never touches accepted contracts.
+        /// Refreshes a town's contract board. Playtest Lab always keeps a 1/1/1 venue mix.
+        /// Normal gameplay uses town-size scarcity and a 5–10 day restock cooldown — completing,
+        /// abandoning, or expiring a contract never instantly refills empty slots.
         /// </summary>
         public void RefreshBoardContractsForTown(string townName, string regionName, int mapId, bool force = false)
         {
@@ -2516,47 +2527,175 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             double now = GetWorldSeconds();
+            bool playtestLab = ModernQuestStateStore.IsEphemeralPreviewSession;
+
+            // Playtest Lab: bypass scarcity and restock cooldowns entirely.
+            if (playtestLab)
+            {
+                RefreshPlaytestLabBoardContracts(townName, regionName, mapId, force, now);
+                return;
+            }
+
+            bool purged = PurgeExpiredUnacceptedPostingsForTown(mapId, now);
+            int open = CountOpenPostedForTown(mapId);
+            double nextRestock = ModernQuestStateStore.Instance.GetBoardNextRestockSeconds(mapId);
+
+            // First visit / older save with no restock stamp: roll initial scarce count and schedule.
+            if (nextRestock <= 0)
+            {
+                int target = RollScarceBoardTargetCount(ClassifyCurrentTownSize());
+                int needed = Mathf.Clamp(target, 0, BoardTargetPostings) - open;
+                if (needed > 0)
+                    TopUpBoardContractsForScope(townName, regionName, mapId, needed);
+                else
+                    BackfillMissingContractTargetsForTown(mapId);
+                ScheduleBoardRestock(mapId, now);
+                if (now > 0)
+                {
+                    ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                    ModernQuestStateStore.Instance.Save();
+                }
+                return;
+            }
+
+            // Still on cooldown, or world clock unavailable: purge only — never top up empty slots.
+            if (now <= 0 || now < nextRestock)
+            {
+                BackfillMissingContractTargetsForTown(mapId);
+                if (purged && now > 0)
+                {
+                    ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                    ModernQuestStateStore.Instance.Save();
+                }
+                return;
+            }
+
+            // Restock window reached: roll a fresh target, top up only the shortfall, advance cooldown.
+            {
+                int target = RollScarceBoardTargetCount(ClassifyCurrentTownSize());
+                int needed = Mathf.Clamp(target, 0, BoardTargetPostings) - open;
+                if (needed > 0)
+                    TopUpBoardContractsForScope(townName, regionName, mapId, needed);
+                else
+                    BackfillMissingContractTargetsForTown(mapId);
+                ScheduleBoardRestock(mapId, now);
+                ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
+                ModernQuestStateStore.Instance.Save();
+            }
+        }
+
+        /// <summary>
+        /// Playtest Lab board path: always guarantee 1 Town Hideout + 1 Open Camp + 1 Dungeon.
+        /// </summary>
+        void RefreshPlaytestLabBoardContracts(
+            string townName, string regionName, int mapId, bool force, double now)
+        {
             bool purged = PurgeExpiredUnacceptedPostingsForTown(mapId, now);
             int open = CountOpenPostedForTown(mapId);
             int needed = BoardTargetPostings - open;
-            bool playtestLab = ModernQuestStateStore.IsEphemeralPreviewSession;
 
-            // Always refill missing slots (expiry / accept / complete). Full rebuild only when forced
-            // or the board is empty after a long stale interval.
             bool fullRebuild = force && open == 0;
             if (!fullRebuild && needed <= 0 && !purged)
             {
-                // Older saves / prior board posts may lack TargetLocationName — backfill in place.
                 BackfillMissingContractTargetsForTown(mapId);
-                // Playtest Lab: repair venue mix even when the board is already full.
-                if (playtestLab)
-                    EnsurePlaytestLabVenueMix(townName, regionName, mapId);
+                EnsurePlaytestLabVenueMix(townName, regionName, mapId);
                 return;
             }
 
             if (fullRebuild)
-            {
-                if (playtestLab)
-                    UpsertPlaytestLabContractsForScope(townName, regionName, mapId);
-                else
-                    UpsertFreshContractsForScope(townName, regionName, mapId, BoardTargetPostings);
-            }
+                UpsertPlaytestLabContractsForScope(townName, regionName, mapId);
             else if (needed > 0)
-            {
-                if (playtestLab)
-                    EnsurePlaytestLabVenueMix(townName, regionName, mapId);
-                else
-                    TopUpBoardContractsForScope(townName, regionName, mapId, needed);
-            }
-
-            if (playtestLab)
                 EnsurePlaytestLabVenueMix(townName, regionName, mapId);
+
+            EnsurePlaytestLabVenueMix(townName, regionName, mapId);
 
             if (now > 0)
             {
                 ModernQuestStateStore.Instance.SetBoardLastRefreshSeconds(mapId, now);
                 ModernQuestStateStore.Instance.Save();
             }
+        }
+
+        /// <summary>
+        /// Classifies the player's current settlement for board scarcity.
+        /// TownCity → Major, TownHamlet → Medium, Village / other settlements → Small.
+        /// Falls back to Medium when GPS / location data is unavailable.
+        /// </summary>
+        static BoardTownSize ClassifyCurrentTownSize()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return BoardTownSize.Medium;
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                if (!gps.HasCurrentLocation || !gps.CurrentLocation.Loaded)
+                    return BoardTownSize.Medium;
+
+                DFRegion.LocationTypes locType = gps.CurrentLocation.MapTableData.LocationType;
+                switch (locType)
+                {
+                    case DFRegion.LocationTypes.TownCity:
+                        return BoardTownSize.Major;
+                    case DFRegion.LocationTypes.TownHamlet:
+                        // DFU "Town" tier (medium settlement). Spec's TownTown maps here.
+                        return BoardTownSize.Medium;
+                    case DFRegion.LocationTypes.TownVillage:
+                    case DFRegion.LocationTypes.HomeFarms:
+                    case DFRegion.LocationTypes.HomeWealthy:
+                    case DFRegion.LocationTypes.HomePoor:
+                    case DFRegion.LocationTypes.ReligionTemple:
+                    case DFRegion.LocationTypes.ReligionCult:
+                    case DFRegion.LocationTypes.Tavern:
+                        return BoardTownSize.Small;
+                    default:
+                        return BoardTownSize.Small;
+                }
+            }
+            catch
+            {
+                return BoardTownSize.Medium;
+            }
+        }
+
+        /// <summary>
+        /// Rolls a scarce board posting target (0–3) from the town-size distribution.
+        /// Venue selection among the rolled count stays fully random (no forced 1/1/1 split).
+        /// </summary>
+        static int RollScarceBoardTargetCount(BoardTownSize size)
+        {
+            float roll = Random.value;
+            switch (size)
+            {
+                case BoardTownSize.Major:
+                    // 30% → 1, 50% → 2, 20% → 3
+                    if (roll < 0.30f) return 1;
+                    if (roll < 0.80f) return 2;
+                    return 3;
+                case BoardTownSize.Medium:
+                    // 15% → 0, 50% → 1, 35% → 2
+                    if (roll < 0.15f) return 0;
+                    if (roll < 0.65f) return 1;
+                    return 2;
+                case BoardTownSize.Small:
+                default:
+                    // 40% → 0, 45% → 1, 15% → 2
+                    if (roll < 0.40f) return 0;
+                    if (roll < 0.85f) return 1;
+                    return 2;
+            }
+        }
+
+        /// <summary>
+        /// Schedules the next board restock 5–10 in-game days from <paramref name="nowSeconds"/>.
+        /// No-ops when the world clock is unavailable.
+        /// </summary>
+        static void ScheduleBoardRestock(int mapId, double nowSeconds)
+        {
+            if (ModernQuestStateStore.Instance == null || mapId <= 0 || nowSeconds <= 0)
+                return;
+            int days = Random.Range(BoardRestockMinDays, BoardRestockMaxDaysExclusive);
+            double next = nowSeconds + days * (double)DaggerfallDateTime.SecondsPerDay;
+            ModernQuestStateStore.Instance.SetBoardNextRestockSeconds(mapId, next);
         }
 
         /// <summary>

@@ -385,15 +385,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RenderEmptyDetail()
         {
+            ResolveScope(out string town, out string region, out int mapId);
+            _ = region;
+            _ = mapId;
+            string townName = string.IsNullOrEmpty(town) ? "this town" : town;
+
+            // TextLabel ignores '\n' — split the exact empty-board copy across title + body
+            // so both lines wrap cleanly with no ellipsis truncation.
             if (detailTitleLabel != null)
-                detailTitleLabel.Text = "No notices pinned for this town.";
+                detailTitleLabel.Text = "No new contracts are posted in " + townName + " right now.";
             if (detailMetaLabel != null)
                 detailMetaLabel.Text = string.Empty;
             if (detailBodyLabel != null)
-                detailBodyLabel.Text = "Check back after sundown.";
+                detailBodyLabel.Text = "Check back in a few days or try another town.";
             if (detailObjectiveLabel != null)
                 detailObjectiveLabel.Text = string.Empty;
             LayoutDetailLabels();
+            RefreshActionButtons();
         }
 
         void RenderContractDetail(ModernContractState c)
@@ -864,7 +872,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool canTurnIn = has && DynamicQuestDirector.CanTurnInContract(c);
             if (acceptBtn != null)
             {
-                // When ready to turn in, Accept becomes a Turn In shortcut (A matches Y).
+                // Hide Accept / Track / Turn In cleanly when no contract is selected (empty board).
                 acceptBtn.Enabled = has && (!c.Accepted || canTurnIn);
                 acceptBtn.Label.Text = canTurnIn ? "Turn In" : "Accept";
             }
