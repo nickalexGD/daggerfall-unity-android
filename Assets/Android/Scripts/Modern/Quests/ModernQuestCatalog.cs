@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using DaggerfallConnect;
+using DaggerfallWorkshop;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -71,6 +72,15 @@ namespace DaggerfallWorkshop.Game
         public bool RequireTalkNpc;
         /// <summary>Finish a rest (DaggerfallRestWindow.OnRestFinished).</summary>
         public bool RequireRest;
+        public string SetPieceId;
+        public string SetPieceSiteName;
+        public string SetPieceNpcName;
+        public string SetPieceNpcLine;
+        public string[] SetPieceClueLines;
+        public string SetPieceBossName;
+        public MobileTypes SetPieceBossType;
+        public MobileTypes SetPieceGuardType;
+        public string SetPiecePreBossToast;
     }
 
     public struct ModernQuestArc
@@ -200,7 +210,16 @@ namespace DaggerfallWorkshop.Game
             bool requireAnyHouse = false,
             bool requireNight = false,
             bool requireTalkNpc = false,
-            bool requireRest = false)
+            bool requireRest = false,
+            string setPieceId = null,
+            string setPieceSiteName = null,
+            string setPieceNpcName = null,
+            string setPieceNpcLine = null,
+            string[] setPieceClueLines = null,
+            string setPieceBossName = null,
+            MobileTypes setPieceBossType = 0,
+            MobileTypes setPieceGuardType = 0,
+            string setPiecePreBossToast = null)
         {
             return new ModernQuestStage
             {
@@ -219,6 +238,15 @@ namespace DaggerfallWorkshop.Game
                 RequireNight = requireNight,
                 RequireTalkNpc = requireTalkNpc,
                 RequireRest = requireRest,
+                SetPieceId = setPieceId,
+                SetPieceSiteName = setPieceSiteName,
+                SetPieceNpcName = setPieceNpcName,
+                SetPieceNpcLine = setPieceNpcLine,
+                SetPieceClueLines = setPieceClueLines,
+                SetPieceBossName = setPieceBossName,
+                SetPieceBossType = setPieceBossType,
+                SetPieceGuardType = setPieceGuardType,
+                SetPiecePreBossToast = setPiecePreBossToast,
             };
         }
 
@@ -256,15 +284,22 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: ""),
                     S("a2", "Ash at the Gate",
                         "Three sellswords in soot-dark cloaks wait near the lane. Their captain speaks plainly: Vayne's debt isn't measured in gold, and they'll pay well if you slip into the family residence tonight and open the vault from the inside.",
-                        "Enter a residence after nightfall",
+                        "Meet the Ash-Crowned Company captain at their Parley Bivouac outside town and inspect their requisition crates.",
                         new[]
                         {
                             C("side_company", "Open the vault for the Company", "Pragmatic", "a3_company", factions: FD(0, 4, -3, 0, 2)),
                             C("side_vayne", "Refuse them and warn House Vayne", "Defiance", "a3_vayne", factions: FD(0, -3, 4, 0, 0)),
                             C("press", "Demand to know what is inside the vault", "Press for Truth", "a3_truth", factions: FD(2, 0, 0, 2, 0)),
                         },
-                        requireAnyHouse: true, requireNight: true,
-                        objectiveReadyToast: ""),
+                        objectiveReadyToast: "Parley concluded. Open your Chronicle to choose your side.",
+                        setPieceId: "qsp_parley_bivouac",
+                        setPieceSiteName: "Ash-Crowned Parley Bivouac",
+                        setPieceNpcName: "Captain Varek of the Ash-Crowned",
+                        setPieceNpcLine: "No drawn steel under truce banners, traveler. Read our requisition manifest if you want proof that House Vayne owes more than coin.",
+                        setPieceClueLines: new[] {
+                            "Requisition Manifest: Lists six frontier grain shipments diverted into Vayne private vaults.",
+                            "Banner Truce Writ: Stamped with Wayrest wax, authorizing seizure at dawn if Vayne defaults."
+                        }),
                     S("a2b", "Cellar Shadows",
                         "You move the clerk to a quiet back room. Once the door is barred, he admits the truth: the Company never wanted coin. They are hunting a relic blade smuggled out of Wayrest, and they already know you've been asking questions.",
                         "Check a quiet house for Vayne's contact",
@@ -451,7 +486,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: ""),
                     S("p3", "Against the Ledger",
                         "The Sovereign arrives after dark with hired steel at their heels. There is no talking your way out of the Ledger once your name is written. Cut through their retinue and settle the score.",
-                        "Defeat the Sovereign's retinue (3 foes)",
+                        "Infiltrate the Pale Sovereign Toll Fortress, sabotage their courtyard ledgers and supply crates, and defeat the Pale Sovereign in the inner keep.",
                         new[]
                         {
                             C("end_winter", "Take the frost-etched blade from the Sovereign", "Defiance", "done",
@@ -460,7 +495,19 @@ namespace DaggerfallWorkshop.Game
                             C("end_tempest", "Take the storm-forged blade as your trophy", "Pragmatic", "done",
                                 ending: "pale_tempest", weapon: "tempests_reckoning", armor: "torc_of_tempest_claim",
                                 title: "Storm Debtor", rep: 8, factions: FD(6, 2, 8, 2, -4, true)),
-                        }, combat: true, requiredFoes: 3, objectiveReadyToast: ""),
+                        },
+                        objectiveReadyToast: "The Pale Sovereign is down. Settle the fate of the Pale Ledger.",
+                        setPieceId: "qsp_fort_syndicate_depot",
+                        setPieceSiteName: "Pale Sovereign Toll Fortress",
+                        setPieceClueLines: new[] {
+                            "Toll Ledger Strongbox torched -- hired blades scatter without their pay tally.",
+                            "Powder Crate sabotaged -- smoke blinds the upper pavilion.",
+                            "Signal Cart disabled -- the inner keep is cut off from reserves!"
+                        },
+                        setPieceBossName: "The Pale Sovereign",
+                        setPieceBossType: MobileTypes.Assassin,
+                        setPieceGuardType: MobileTypes.Rogue,
+                        setPiecePreBossToast: "Depot sabotaged! The Pale Sovereign inner guard is rattled (-25% Boss HP)."),
                     S("p3b", "Borrowed Dawn",
                         "Sparing the tipster buys you a quiet route under the piers. The Sovereign still tracks you down, but with fewer blades at their back and no surprise left. Finish the fight beneath the docks.",
                         "Win the final fight (2 foes)",
@@ -601,12 +648,21 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: ""),
                     S("r2b", "Camp of Red Thread",
                         "Outside town, the Pact's coastal camp sits stocked with the magistrate's own silver chests. The hunter steps out of the brush with a tight smile: you walked straight into the trap, and now steel decides who leaves.",
-                        "Clear out the Pact's ambushers (2 foes)",
+                        "Meet the Red Pact hunter at their Coastal River-Cove and inspect the magistrate silver manifest.",
                         new[]
                         {
                             C("burn_camp", "Burn the camp and free the marked prisoners", "Defiance", "r3"),
                             C("deal_camp", "Strike a deal: the magistrate falls, you walk", "Pragmatic", "r3b"),
-                        }, combat: true, requiredFoes: 2, objectiveReadyToast: ""),
+                        },
+                        objectiveReadyToast: "Cove ledger inspected. Decide how to settle the Red Pact.",
+                        setPieceId: "qsp_smuggler_rendezvous",
+                        setPieceSiteName: "Pact Coastal River-Cove",
+                        setPieceNpcName: "Red Pact Hunter Zafir",
+                        setPieceNpcLine: "Look around the cove -- the magistrate own silver chests sit right under our arches. Check the shipping manifest, then decide if we settle this with ink or steel.",
+                        setPieceClueLines: new[] {
+                            "Shipping Manifest: Lists harbor bribes paid directly from the magistrate court treasury.",
+                            "Marked Silver Strongbox: Stamped with the coastal magistrate seal and tied with red thread."
+                        }),
                     S("r3", "Clear Horizon",
                         "Once the magistrate's ledgers hit the harbor, the judge flees before sundown and the Pact pulls its blades back to the dunes. A fine desert weapon lies wrapped in red cloth outside your door, half apology and half warning.",
                         "Rest and let the harbor settle",

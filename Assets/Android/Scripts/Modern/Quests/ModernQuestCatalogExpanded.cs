@@ -110,14 +110,21 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "Midnight settles over the roofs. A single candle flickers in a house that should be dark."),
                     S("mt2", "Soft Knock",
                         "A trembling neighbor finally leans through a crack in the shutter: low chanting rises from beneath an ordinary townhouse down the lane, and the hooded men who enter smell of damp lime and cellar mold.",
-                        "Talk to locals and enter a residence",
+                        "Question the fleeing witnesses at the Wayfarer Refugee Caravan and inspect their camp clues.",
                         new[]
                         {
                             C("enter", "Force the cellar latch at once", "Defiance", "mt3"),
                             C("listen", "Listen at the floorboards before going down", "Pragmatic", "mt3"),
                         },
-                        requireTalkNpc: true, requireAnyHouse: true,
-                        objectiveReadyToast: "The cellar door opens onto dressed stone steps, far older than the house above."),
+                        objectiveReadyToast: "Caravan testimony gathered. Ready to track the kidnappers.",
+                        setPieceId: "qsp_refugee_caravan",
+                        setPieceSiteName: "Wayfarer Refugee Caravan",
+                        setPieceNpcName: "Caravan Elder Tovin",
+                        setPieceNpcLine: "They knocked softly at the twelfth bell and took two of our young drivers. My witness by the cart saw which road their lantern-bearers took.",
+                        setPieceClueLines: new[] {
+                            "Torn Travel Writ: Waxed with pale tallow that smells of cellar damp and crushed nightshade.",
+                            "Bootprint Ledger: Heavy iron-shod tracks leading north from the wagon circle toward old ruins."
+                        }),
                     S("mt3", "Cult Below",
                         "The steps drop into a wet subterranean shrine lit by tallow stubs. Bound townsfolk mutter behind an iron grate while a masked celebrant turns, offering you a robe in the circle or a shallow trench beside the missing.",
                         "Clear the cult shrine in a dungeon",
@@ -228,7 +235,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "The cellar hatch groans open onto a smugglers' road into the deep."),
                     S("sc3", "Cursed Freight",
                         "The tunnel widens into a subterranean staging room stacked with humming bronze idols, wax-sealed urns, and nervous sellswords. Their captain lowers his blade just enough to offer you a quiet share of the fog trade.",
-                        "Clear the smuggler vault in a dungeon",
+                        "Track the cursed shipment to the Smuggler Ruined River-Cove, inspect the cargo crates, and parley with the broker.",
                         new[]
                         {
                             C("end_burn", "Torch the cursed freight and spare the porters", "Mercy", "done",
@@ -238,8 +245,15 @@ namespace DaggerfallWorkshop.Game
                             C("end_crush", "Break the entire ring without mercy", "Defiance", "done",
                                 ending: "sc_crush", title: "Tunnel-Breaker", rep: 9),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "The staging vault falls quiet. The cursed crates await your word."),
+                        objectiveReadyToast: "Cursed freight verified. Decide its fate with the broker.",
+                        setPieceId: "qsp_smuggler_rendezvous",
+                        setPieceSiteName: "Smuggler Ruined River-Cove",
+                        setPieceNpcName: "Cove Broker Renn",
+                        setPieceNpcLine: "I haul silk and salt, not whispering reliquaries. The crates are humming under the arches -- inspect them yourself and tell me how we get rid of this freight.",
+                        setPieceClueLines: new[] {
+                            "Waterproof Manifest: Shows the cargo was rerouted three times to hide the temple it came from.",
+                            "Cursed Strongbox: Cold brine beads on the iron lock despite the dry air."
+                        }),
                 }
             };
         }

@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using DaggerfallConnect;
+using DaggerfallWorkshop;
 
 namespace DaggerfallWorkshop.Game
 {
@@ -327,15 +328,22 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "The bone dice stall mid-tumble. Both heralds know you are watching."),
                     S("hw2", "Temple as Neutral File",
                         "Priests admit both envoys once knelt in this nave as rival messengers. Their surviving relics clash even in storage: one preaches order through conquest, the other peace through erasure. The clergy beg you to stay neutral, then beg you to pick a side before the roofs catch fire.",
-                        "Inspect the twin relics at a temple",
+                        "Parley with the rival envoys at the Twin-Throne Truce Bivouac and examine their sealed dispatches.",
                         new[]
                         {
                             C("silver", "Examine the silver herald's doctrine", "Oath", "hw3"),
                             C("black", "Examine the black herald's doctrine", "Pragmatic", "hw3"),
                             C("neither", "Reject both banners and seek a third move", "Defiance", "hw3"),
                         },
-                        requiredBuilding: DFLocation.BuildingTypes.Temple,
-                        objectiveReadyToast: "Two censers ring in competing pitches. The next square on the board is clear."),
+                        objectiveReadyToast: "Envoy writs examined. Decide how to play the next move.",
+                        setPieceId: "qsp_parley_bivouac",
+                        setPieceSiteName: "Twin-Throne Truce Bivouac",
+                        setPieceNpcName: "Herald Envoy Darian",
+                        setPieceNpcLine: "Both thrones agreed to camp outside the walls until a third hand reads the tally. Inspect the writs on the crates and tell us which court broke truce first.",
+                        setPieceClueLines: new[] {
+                            "Sealed Requisition: Troop rations signed three days before the truce was even declared.",
+                            "Banner Truce Writ: Clauses rewritten in fresh ink to strip the town neutral charter."
+                        }),
                     S("hw3", "Vault of Captured Moves",
                         "Deep in a subterranean vault, chalk maps redraw the town's lanes on their own, rubbing out names and swapping allegiances overnight. Twin silhouettes step out of the torch-smoke, offering you a piece's rank or daring you to flip the whole table.",
                         "Confront the heralds in a dungeon vault",
@@ -422,14 +430,22 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "Heavy iron keys turn in old oil. The crypt of the Blind Seers stands unbarred."),
                     S("bs3", "Night Above the Crypt",
                         "The crypt door only yields after sundown. Cold night wind carries the faint shuffle of blindfolded processions long turned to dust. Her voice arrives ahead of the stairs: I have already seen you sell me, spare me, and replace me. Decide which vision you mean to break.",
-                        "Approach the crypt after nightfall",
+                        "Visit the Abbey Ruins Above the Crypt, speak with the blind acolyte, and trace the three carved visions.",
                         new[]
                         {
                             C("enter", "Step inside before dawn breaks", "Oath", "bs4"),
                             C("delay", "Wait and look for an unwritten fourth path", "Press for Truth", "bs4b"),
                         },
-                        requireNight: true,
-                        objectiveReadyToast: "Night settles over the stone mouth. The last oracle is listening."),
+                        objectiveReadyToast: "Carved visions traced. Ready to decide your path below.",
+                        setPieceId: "qsp_scholar_digsite",
+                        setPieceSiteName: "Abbey Ruins Above the Crypt",
+                        setPieceNpcName: "Acolyte Maren",
+                        setPieceNpcLine: "We carved the visions in stone outside the crypt so no guild censor could burn them. Trace all three, then decide whose sight you trust.",
+                        setPieceClueLines: new[] {
+                            "First Carving: Three empty chairs around a sealed well, dated the winter the guild looked away.",
+                            "Second Carving: Hands pressing wax over an open eye, signed with an old magistrate cipher.",
+                            "Third Carving: A lantern held at the crypt stair, lighting two different doors."
+                        }),
                     S("bs4", "Eyes That Never Opened",
                         "In the deep chamber, the last Blind Oracle sits motionless among sightless stone busts. She lays out three futures without anger: free her and carry her quiet vigil, silence her to protect the guilds' fragile peace, or take her sight and wear the Order's ruin as power.",
                         "Face the Blind Oracle in a dungeon",
@@ -555,7 +571,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "The tide-stain aligns with the rocks. The ghost-ship's sea-cave lies open."),
                     S("hl3", "Crew That Won't Dock",
                         "Inside the cavern, drowned sailors haul crates that drip black seawater onto the stone. Their captain offers you the salvage if you quench the false beacon for good, or hints at a steadier income if you leave the lamp lit for future wrecks.",
-                        "Settle the phantom crew's bargain in a dungeon",
+                        "Ascend the Shattered Cliffside Watch-Fort, extinguish the false beacon on the mid-terrace, and defeat the Spectral Captain beneath the tall watch-keep.",
                         new[]
                         {
                             C("end_quench", "Quench the false beacon and free the crew", "Mercy", "done",
@@ -565,8 +581,17 @@ namespace DaggerfallWorkshop.Game
                             C("end_sink", "Scuttle the phantom hull and smash the lamp", "Defiance", "done",
                                 ending: "hl_sink", title: "Harbor Closer", rep: 4),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "Wet hemp falls slack across the stone. The dead captain waits on your word."),
+                        objectiveReadyToast: "Spectral Captain laid to rest. Resolve the watch-fort legacy.",
+                        setPieceId: "qsp_fort_coastal_watch",
+                        setPieceSiteName: "Shattered Cliffside Watch-Fort",
+                        setPieceClueLines: new[] {
+                            "False Lighthouse Beacon doused -- the phantom fog thins around the keep!",
+                            "Stranded Sailor freed -- they point out the Captain anchor-post by the redoubt."
+                        },
+                        setPieceBossName: "Captain of the Drowned Watch",
+                        setPieceBossType: MobileTypes.Ghost,
+                        setPieceGuardType: MobileTypes.Zombie,
+                        setPiecePreBossToast: "False beacon extinguished! The Spectral Captain fog-ward breaks (-25% Boss HP)."),
                 }
             };
         }
@@ -827,7 +852,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "Scorched bone-ink curls in the grate. The shrine below lies open."),
                     S("pc3", "Shrine of Names",
                         "Inside the damp dungeon shrine, dozens of carved names hang over a shallow basin of black oil. Smash the basin to spare everyone listed, sell the fever-script to a ruthless buyer, or bind the truthful crow to your own shoulder.",
-                        "End the plague-song in a dungeon",
+                        "Travel to the Wayshrine of the Plague Names, tend the three ritual braziers, and confront the shrine keeper.",
                         new[]
                         {
                             C("end_break", "Shatter the shrine and free every name", "Mercy", "done",
@@ -838,8 +863,16 @@ namespace DaggerfallWorkshop.Game
                             C("end_bind", "Bind the crow as your own watcher", "Defiance", "done",
                                 ending: "pc_bind", title: "Crow-Binder", rep: 1),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 2,
-                        objectiveReadyToast: "Feathers and ash drift over the basin. The shrine waits on your verdict."),
+                        objectiveReadyToast: "Shrine braziers tended. Ready to pass final judgment.",
+                        setPieceId: "qsp_pilgrim_wayshrine",
+                        setPieceSiteName: "Wayshrine of the Plague Names",
+                        setPieceNpcName: "Sister Orla of the Scales",
+                        setPieceNpcLine: "Every name carved on these stones was spared when the fever passed. Tend the braziers so the air clears, then tell me whether this ledger deserves mercy or fire.",
+                        setPieceClueLines: new[] {
+                            "West Brazier: Dried sage flares cleanly, cutting the bitter smell of old poultices.",
+                            "East Brazier: A list of quarantine dates is etched around the iron rim.",
+                            "North Sanctum Brazier: The flame reveals who paid to keep the fever quiet."
+                        }),
                 }
             };
         }
@@ -872,7 +905,7 @@ namespace DaggerfallWorkshop.Game
                         objectiveReadyToast: "A smudged receipt smells of cellar mold. The banner sits underground."),
                     S("ob2", "Collector's Hole",
                         "The trail ends in a bandit-held trophy vault where cutthroats have nailed the clan standard over a card table as a lucky rag. Fight it free and decide whether honor outweighs what the woven wards are worth.",
-                        "Recover the banner in a dungeon",
+                        "Storm the War-Collector Ruined Keep, free the bound banner-bearer in the mid-courtyard, and defeat the War-Collector in the inner redoubt.",
                         new[]
                         {
                             C("end_return", "Return the banner whole with full honor", "Mercy", "done",
@@ -882,8 +915,17 @@ namespace DaggerfallWorkshop.Game
                             C("end_keep", "Claim the war banner for yourself", "Defiance", "done",
                                 ending: "ob_keep", weapon: "ashblade_of_wayrest", title: "Banner-Thief", rep: -8),
                         },
-                        combat: true, requiresDungeon: true, requiredFoes: 3,
-                        objectiveReadyToast: "Trophy cords drop to the floor. The ancestral banner is within reach."),
+                        objectiveReadyToast: "War-Collector Ghorak defeated! Decide the fate of the exiled banner.",
+                        setPieceId: "qsp_fort_warlord_keep",
+                        setPieceSiteName: "War-Collector Ruined Keep",
+                        setPieceClueLines: new[] {
+                            "Bound Banner-Bearer freed! They shout the War-Collector weak flank as they rally.",
+                            "War-Horn Signal Brazier toppled! No outer reinforcements will answer the inner keep."
+                        },
+                        setPieceBossName: "War-Collector Ghorak",
+                        setPieceBossType: MobileTypes.OrcWarlord,
+                        setPieceGuardType: MobileTypes.OrcSergeant,
+                        setPiecePreBossToast: "Mid-courtyard disrupted! War-Collector Ghorak guard is broken (-25% Boss HP)."),
                 }
             };
         }
@@ -1117,7 +1159,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("rn1", "Soap and Coronet",
                         "The new kitchen hand has spotless court diction and fingers stained with fine ink rather than lye. Escort them home for noble favor, slip them out the back lane with a cloak, or sell both rival houses a different false trail.",
-                        "Find the runaway at a tavern",
+                        "Find the runaway noble at the Roadside Wayfarer Camp, check their belongings, and decide how to handle their flight.",
                         new[]
                         {
                             C("end_return", "Escort the heir safely back to their house", "Mercy", "done",
@@ -1127,8 +1169,15 @@ namespace DaggerfallWorkshop.Game
                             C("end_sell", "Sell false leads to both houses for coin", "Pragmatic", "done",
                                 ending: "rn_sell", title: "Two-House Liar", rep: -4),
                         },
-                        requiredBuilding: DFLocation.BuildingTypes.Tavern, requireTalkNpc: true,
-                        objectiveReadyToast: "Dishwater stills in the tub. The runaway heir watches your face."),
+                        objectiveReadyToast: "You have the full story. Decide how to settle the runaway fate.",
+                        setPieceId: "qsp_refugee_caravan",
+                        setPieceSiteName: "Roadside Wayfarer Camp",
+                        setPieceNpcName: "Corin in Scullery Disguise",
+                        setPieceNpcLine: "Keep your voice down. If my uncle riders find me before the caravan moves at dawn, I will be wed by week end. Check my satchel if you doubt who I am.",
+                        setPieceClueLines: new[] {
+                            "Torn Travel Writ: A forged scullery contract folded around a genuine silver signet.",
+                            "Bootprint Ledger: Scuff marks show hired riders already scouted this bend in the road."
+                        }),
                 }
             };
         }
@@ -1434,7 +1483,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     S("fc1", "Blue Lips, Sealed Words",
                         "With blackened fingers, the dying courier presses a cold leather pouch into your palm and whispers an urgent recipient. Carry the dispatch faithfully, sell its contents to the rival waiting in the shadows, or burn the grim news and write something kinder.",
-                        "Take the dying courier's pouch at a tavern after nightfall",
+                        "Inspect the Frost-Bitten Roadside Ambush to learn who intercepted the dying courier before deciding who receives the pouch.",
                         new[]
                         {
                             C("end_true", "Deliver the sealed dispatch faithfully", "Oath", "done",
@@ -1444,8 +1493,15 @@ namespace DaggerfallWorkshop.Game
                             C("end_burn", "Burn the harsh news and send a kinder lie", "Mercy", "done",
                                 ending: "fc_burn", title: "Kind Liar", rep: 1),
                         },
-                        requiredBuilding: DFLocation.BuildingTypes.Tavern, requireNight: true, requireTalkNpc: true,
-                        objectiveReadyToast: "Frost melts off the red wax seal. The dispatch is yours to finish."),
+                        objectiveReadyToast: "Ambush evidence gathered. Decide where the sealed dispatch belongs.",
+                        setPieceId: "qsp_ambush_forensics",
+                        setPieceSiteName: "Frost-Bitten Roadside Ambush",
+                        setPieceClueLines: new[] {
+                            "Frost-Rimed Fletching: Pale-feathered bolts tipped with alchemical rime-salt.",
+                            "Shattered Satchel Clasp: Cut cleanly with a thin stiletto rather than a roadman blade.",
+                            "Wax Signet Fragment: Matches a rival merchant house bidding for the same winter contract.",
+                            "Bootprints in Sleet: Riders doubled back toward town after leaving the courier for dead."
+                        }),
                 }
             };
         }

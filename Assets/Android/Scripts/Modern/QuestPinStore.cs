@@ -340,6 +340,49 @@ namespace DaggerfallWorkshop.Game
                     out needBuilding, out needHouse, out needTalk, out needRest);
                 modernRequiredBuilding = needBuilding;
                 modernRequireAnyHouse = needHouse;
+
+                // Outdoor Quest Set-Piece: cache map pixel so Travel Map / compass can guide there.
+                if (!string.IsNullOrEmpty(stage.SetPieceId)
+                    && state.AssignedSetPiecePixelX >= 0
+                    && state.AssignedSetPiecePixelY >= 0)
+                {
+                    contractTargetLocationName = !string.IsNullOrEmpty(state.AssignedSetPieceName)
+                        ? state.AssignedSetPieceName
+                        : (!string.IsNullOrEmpty(stage.SetPieceSiteName) ? stage.SetPieceSiteName : stage.Title);
+                    contractTargetRegionName = state.AssignedSetPieceRegion ?? string.Empty;
+                    contractTargetRegionIndex = -1;
+                    contractTargetMapId = 0;
+                    hasContractMapTarget = true;
+                    cachedTargetMapPixel = new DFPosition(state.AssignedSetPiecePixelX, state.AssignedSetPiecePixelY);
+                    hasCachedTargetMapPixel = true;
+                    cachedVenueKind = ContractVenueKind.WildernessCamp;
+                    cachedObjectiveMet = DynamicQuestDirector.IsSetPieceObjectiveMet(state, stage);
+                    cachedAtOrigin = false;
+                    cachedBearingLabel = contractTargetLocationName;
+                    // World hint for nearby camping: pixel offset like wilderness contracts.
+                    try
+                    {
+                        if (GameManager.Instance != null
+                            && GameManager.Instance.PlayerObject != null
+                            && GameManager.Instance.PlayerGPS != null)
+                        {
+                            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                            Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+                            int dx = state.AssignedSetPiecePixelX - playerPixel.X;
+                            int dy = state.AssignedSetPiecePixelY - playerPixel.Y;
+                            float dim = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+                            cachedCampWorldHint = playerPos + new Vector3(
+                                dx * dim + state.AssignedSetPieceOffsetX,
+                                0f,
+                                -dy * dim + state.AssignedSetPieceOffsetZ);
+                            hasCachedCampWorldHint = true;
+                        }
+                    }
+                    catch
+                    {
+                        hasCachedCampWorldHint = false;
+                    }
+                }
             }
             else
             {
@@ -1284,12 +1327,41 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            // Outdoor Quest Set-Piece / wilderness camp: center Travel Map on the map pixel.
+            if (hasContractMapTarget
+                && hasCachedTargetMapPixel
+                && cachedVenueKind == ContractVenueKind.WildernessCamp
+                && !string.IsNullOrEmpty(modernArcId))
+            {
+                string regionName = contractTargetRegionName;
+                if (string.IsNullOrEmpty(regionName)
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                int regionIndex = contractTargetRegionIndex;
+                if (regionIndex < 0
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+
+                if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
+                {
+                    DaggerfallUI.Instance.DfTravelMapWindow.GotoMapPixel(
+                        regionIndex,
+                        regionName,
+                        cachedTargetMapPixel,
+                        contractTargetLocationName,
+                        true);
+                }
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiOpenTravelMapWindow);
+                DaggerfallUI.AddHUDText(string.Format("Find: {0}", contractTargetLocationName));
+                return;
+            }
+
             string locName = hasContractMapTarget ? contractTargetLocationName : destLocationName;
-            string regionName = hasContractMapTarget ? contractTargetRegionName : destRegionName;
-            int regionIndex = hasContractMapTarget ? contractTargetRegionIndex : -1;
+            string regionName2 = hasContractMapTarget ? contractTargetRegionName : destRegionName;
+            int regionIndex2 = hasContractMapTarget ? contractTargetRegionIndex : -1;
             int mapId = hasContractMapTarget ? contractTargetMapId : 0;
 
-            OpenTravelMapFocused(regionIndex, regionName, mapId, locName);
+            OpenTravelMapFocused(regionIndex2, regionName2, mapId, locName);
         }
 
         /// <summary>Open Travel Map focused on a contract target site (region + location find).</summary>
