@@ -1082,13 +1082,12 @@ namespace DaggerfallWorkshop.Game
                     role = slot.Role;
                     spawnYOffset = slot.YOffset;
                     ResolveSlotFacingAndWaypoints(slot, campCenter, fireWorld, out facing, out worldWps);
-                    // Phase 2 authored yOffset places lookouts/commanders on decks.
-                    if (spawnYOffset >= 1.5f)
+                    // Phase 2/v3 authored yOffset seats lookouts/commanders on elevated slabs.
+                    // Anchor to compound baseTerrainY (camp center) so multi-tier decks stay aligned.
+                    if (spawnYOffset >= 2.5f)
                     {
-                        float terrainY = SampleTerrainHeight(foePos.x, foePos.z);
-                        if (terrainY <= float.MinValue * 0.5f)
-                            terrainY = campCenter.y;
-                        foePos = new Vector3(foePos.x, terrainY + spawnYOffset, foePos.z);
+                        float baseTerrainY = campCenter.y;
+                        foePos = new Vector3(foePos.x, baseTerrainY + spawnYOffset + 0.10f, foePos.z);
                     }
                     else if (role == OpenCampLayoutCatalog.EnemyRole.Lookout)
                     {
@@ -1342,20 +1341,22 @@ namespace DaggerfallWorkshop.Game
                     continue;
 
                 Vector3 baseXz = TransformCampLocal(ladder.LocalX, ladder.LocalZ, campCenter);
-                float baseY = SampleTerrainHeight(baseXz.x, baseXz.z);
-                if (baseY <= float.MinValue * 0.5f)
-                    baseY = campCenter.y;
+                // Compound baseTerrainY keeps multi-tier ladders (0→3.2→6.4→9.6) aligned.
+                float baseTerrainY = campCenter.y;
 
                 // 1.1 m in front of ladder base (local +Z relative to ladder yaw).
                 Quaternion yaw = Quaternion.Euler(0f, activeCampYawDegrees + ladder.RotYDegrees, 0f);
                 Vector3 front = yaw * Vector3.forward * 1.1f;
-                Vector3 bottomPos = new Vector3(baseXz.x + front.x, baseY, baseXz.z + front.z);
+                Vector3 bottomPos = new Vector3(
+                    baseXz.x + front.x,
+                    baseTerrainY + ladder.BaseY + 0.10f,
+                    baseXz.z + front.z);
 
                 Vector3 topXz = TransformCampLocal(ladder.TopX, ladder.TopZ, campCenter);
-                float topTerrain = SampleTerrainHeight(topXz.x, topXz.z);
-                if (topTerrain <= float.MinValue * 0.5f)
-                    topTerrain = campCenter.y;
-                Vector3 topPos = new Vector3(topXz.x, topTerrain + ladder.TopY + 0.95f, topXz.z);
+                Vector3 topPos = new Vector3(
+                    topXz.x,
+                    baseTerrainY + ladder.TopY + 0.15f,
+                    topXz.z);
 
                 BoxCollider box = go.GetComponent<BoxCollider>();
                 if (box == null)
@@ -1792,6 +1793,9 @@ namespace DaggerfallWorkshop.Game
             return tag == "watch_deck"
                 || tag == "watch_deck_2"
                 || tag == "elevated_prop"
+                || tag == "elevated_slab"
+                || tag == "tier2_deck"
+                || tag == "tier3_deck"
                 || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase);
         }
 
@@ -1801,8 +1805,8 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Spawn an ARCH3D mesh seated on terrain. Elevated tags (watch_deck / elevated_prop)
-        /// apply groundOffsetY directly above local terrain so decks/chests sit flush at ~3.2 m.
+        /// Spawn an ARCH3D mesh seated on the zone compound baseTerrainY + groundOffsetY.
+        /// Upper slabs/pillars are never tilted by terrain normals so multi-tier bridges align.
         /// </summary>
         GameObject SpawnCampMesh(
             OpenCampLayoutCatalog.CampPlacement placement,
@@ -1812,18 +1816,19 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 Vector3 xz = TransformCampLocal(placement.LocalX, placement.LocalZ, campCenter);
-                float terrainY = SampleTerrainHeight(xz.x, xz.z);
-                if (terrainY <= float.MinValue * 0.5f)
-                    terrainY = campCenter.y;
+                // Anchor every structure to the compound baseTerrainY (camp center),
+                // not per-XZ terrain samples, so 3.2/6.4/9.6 m tiers stay flush.
+                float baseTerrainY = campCenter.y;
 
-                bool elevated = IsElevatedPlacementTag(placement.Tag);
+                bool elevated = IsElevatedPlacementTag(placement.Tag)
+                    || placement.GroundOffsetY >= 2.5f;
                 float seat = 0f;
                 if (!elevated)
                 {
                     // Stairs stay flush; other meshes seat slightly to avoid hillside float.
                     seat = placement.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId ? 0f : 0.08f;
                 }
-                float y = terrainY + placement.GroundOffsetY - seat;
+                float y = baseTerrainY + placement.GroundOffsetY - seat;
 
                 GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
                     placement.ModelId,
@@ -1836,6 +1841,7 @@ namespace DaggerfallWorkshop.Game
                     return null;
 
                 go.transform.position = new Vector3(xz.x, y, xz.z);
+                // Yaw only — never tilt upper slabs / pillars by terrain normal.
                 go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + placement.RotYDegrees, 0f);
                 if (!string.IsNullOrEmpty(objectName))
                     go.name = objectName;
@@ -2283,9 +2289,9 @@ namespace DaggerfallWorkshop.Game
             if (!TryCreateTaggedFoe(position, foeType, contractId, guard, out go))
                 return false;
 
-            // Lookouts on two-story decks: AlignControllerToGround may have snapped to terrain.
+            // Elevated lookouts/commanders: AlignControllerToGround may have snapped to terrain.
             // Re-seat on the elevated deck by raycasting onto camp structure colliders.
-            if (role == OpenCampLayoutCatalog.EnemyRole.Lookout || spawnYOffset >= 1.5f)
+            if (role == OpenCampLayoutCatalog.EnemyRole.Lookout || spawnYOffset >= 2.5f)
                 ReseatCampFoeOnElevatedDeck(go, position);
 
             // Commander: +25% HP when no distinct elite variant was available.
@@ -2332,15 +2338,18 @@ namespace DaggerfallWorkshop.Game
             float terrainY = SampleTerrainHeight(requestedPos.x, requestedPos.z);
             if (terrainY <= float.MinValue * 0.5f)
                 terrainY = requestedPos.y;
-            if (requestedPos.y < terrainY + 1.5f)
+            if (requestedPos.y < terrainY + 2.5f)
                 return; // not an elevated lookout seat
 
             RaycastHit hit;
-            Vector3 origin = new Vector3(requestedPos.x, terrainY + 6.0f, requestedPos.z);
-            if (!Physics.Raycast(origin, Vector3.down, out hit, 8.0f,
+            // Cast from above the requested seat so 6.4 m / 9.6 m slabs are reachable.
+            float castFrom = Mathf.Max(requestedPos.y + 1.2f, terrainY + 12.0f);
+            Vector3 origin = new Vector3(requestedPos.x, castFrom, requestedPos.z);
+            float castDist = castFrom - terrainY + 1.0f;
+            if (!Physics.Raycast(origin, Vector3.down, out hit, castDist,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 return;
-            if (hit.point.y < terrainY + 1.5f)
+            if (hit.point.y < terrainY + 2.5f)
                 return;
 
             CharacterController cc = go.GetComponent<CharacterController>();

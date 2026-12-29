@@ -177,6 +177,23 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Outdoor combat/ambush Chronicle stages that should resolve a Phase 2 open-world zone
+        /// (no dungeon / building / house gate, combat implied).
+        /// </summary>
+        public static bool StageUsesOpenWorldZone(ModernQuestStage stage)
+        {
+            if (stage.RequiresDungeon)
+                return false;
+            if (stage.RequiredBuilding != DFLocation.BuildingTypes.None)
+                return false;
+            if (stage.RequireAnyHouse)
+                return false;
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+                return true;
+            return stage.RequiredFoes > 0 || stage.IsCombatHint;
+        }
+
+        /// <summary>
         /// Outdoor set-piece completion gates. Social camps need NPC talk + activities;
         /// forensic scenes need clue inspections; strongholds need the named boss slain.
         /// </summary>
@@ -1000,6 +1017,7 @@ namespace DaggerfallWorkshop.Game
             arcState.AssignedSetPieceOffsetZ = 0f;
             arcState.AssignedSetPieceRegion = string.Empty;
             arcState.AssignedSetPieceName = string.Empty;
+            arcState.AssignedOpenZoneId = string.Empty;
 
             ModernQuestStage stage = default(ModernQuestStage);
             bool haveStage = false;
@@ -1130,58 +1148,237 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Lazily assign a deterministic open-wilderness map pixel for an outdoor Quest Set-Piece stage.
-        /// Reuses the contract wilderness camp pixel picker so sites never land in water or city walls.
+        /// Lazily assign a deterministic open-wilderness map pixel and Phase 2 v3 open-world zone
+        /// for outdoor Set-Piece stages and outdoor combat/ambush Chronicle stages.
+        /// Town/building and dungeon stages are left untouched.
         /// </summary>
         void EnsureAssignedSetPiece(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
         {
-            if (arcState == null || !StageUsesSetPiece(stage))
+            if (arcState == null || !StageUsesOpenWorldZone(stage))
                 return;
-            if (arcState.AssignedSetPiecePixelX >= 0 && arcState.AssignedSetPiecePixelY >= 0)
+
+            bool needPixel = arcState.AssignedSetPiecePixelX < 0 || arcState.AssignedSetPiecePixelY < 0;
+            bool needZone = string.IsNullOrEmpty(arcState.AssignedOpenZoneId);
+
+            if (!needPixel && !needZone)
             {
-                // Keep display name fresh if the stage was re-authored.
                 if (string.IsNullOrEmpty(arcState.AssignedSetPieceName)
                     && !string.IsNullOrEmpty(stage.SetPieceSiteName))
                     arcState.AssignedSetPieceName = stage.SetPieceSiteName;
                 return;
             }
 
-            DFPosition originPixel = new DFPosition(0, 0);
-            try
+            if (needPixel)
             {
-                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-                    originPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                DFPosition originPixel = new DFPosition(0, 0);
+                try
+                {
+                    if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                        originPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                }
+                catch { /* GPS mid-transition */ }
+
+                string seedKey = (arcState.ArcId ?? string.Empty) + ":" + (stage.Id ?? string.Empty)
+                    + ":" + (stage.SetPieceId ?? string.Empty);
+                DFPosition campPixel;
+                string cardinal;
+                if (!TryPickWildernessCampPixel(originPixel, seedKey, null, out campPixel, out cardinal))
+                    return;
+
+                arcState.AssignedSetPiecePixelX = campPixel.X;
+                arcState.AssignedSetPiecePixelY = campPixel.Y;
+                int h = unchecked(seedKey.GetHashCode());
+                arcState.AssignedSetPieceOffsetX = ((h & 0xFF) / 255f - 0.5f) * 70f;
+                arcState.AssignedSetPieceOffsetZ = (((h >> 8) & 0xFF) / 255f - 0.5f) * 70f;
+                arcState.AssignedSetPieceName = !string.IsNullOrEmpty(stage.SetPieceSiteName)
+                    ? stage.SetPieceSiteName
+                    : stage.Title;
+
+                try
+                {
+                    if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                        arcState.AssignedSetPieceRegion = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                }
+                catch
+                {
+                    arcState.AssignedSetPieceRegion = string.Empty;
+                }
             }
-            catch { /* GPS mid-transition */ }
-
-            string seedKey = (arcState.ArcId ?? string.Empty) + ":" + (stage.Id ?? string.Empty)
-                + ":" + (stage.SetPieceId ?? string.Empty);
-            DFPosition campPixel;
-            string cardinal;
-            if (!TryPickWildernessCampPixel(originPixel, seedKey, null, out campPixel, out cardinal))
-                return;
-
-            arcState.AssignedSetPiecePixelX = campPixel.X;
-            arcState.AssignedSetPiecePixelY = campPixel.Y;
-            int h = unchecked(seedKey.GetHashCode());
-            arcState.AssignedSetPieceOffsetX = ((h & 0xFF) / 255f - 0.5f) * 70f;
-            arcState.AssignedSetPieceOffsetZ = (((h >> 8) & 0xFF) / 255f - 0.5f) * 70f;
-            arcState.AssignedSetPieceName = !string.IsNullOrEmpty(stage.SetPieceSiteName)
-                ? stage.SetPieceSiteName
-                : stage.Title;
-
-            try
+            else if (string.IsNullOrEmpty(arcState.AssignedSetPieceName)
+                && !string.IsNullOrEmpty(stage.SetPieceSiteName))
             {
-                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
-                    arcState.AssignedSetPieceRegion = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                arcState.AssignedSetPieceName = stage.SetPieceSiteName;
             }
-            catch
-            {
-                arcState.AssignedSetPieceRegion = string.Empty;
-            }
+
+            if (needZone)
+                EnsureAssignedOpenZone(arcState, stage, arc);
 
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        /// <summary>
+        /// Resolve and persist <see cref="ModernQuestArcState.AssignedOpenZoneId"/> via
+        /// thematic role/theme selection against the unified 64-zone library.
+        /// </summary>
+        void EnsureAssignedOpenZone(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (arcState == null || !string.IsNullOrEmpty(arcState.AssignedOpenZoneId))
+                return;
+
+            int stageIndex = 0;
+            if (arc.Stages != null)
+            {
+                for (int i = 0; i < arc.Stages.Length; i++)
+                {
+                    if (arc.Stages[i].Id == stage.Id)
+                    {
+                        stageIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            bool preferNonCombat = InferPreferNonCombat(stage);
+            string themeTag = InferQuestThemeTag(arc, stage);
+            string roleTag = InferQuestRoleTag(arc, stage, stageIndex, preferNonCombat);
+
+            OpenCampLayoutCatalog.OpenWorldZoneDto zone = OpenCampLayoutCatalog.PickZoneForQuestStage(
+                arcState.ArcId,
+                stage.Id,
+                themeTag,
+                roleTag,
+                preferNonCombat);
+            if (zone == null || string.IsNullOrEmpty(zone.id))
+                return;
+
+            arcState.AssignedOpenZoneId = zone.id;
+            OpenCampLayoutCatalog.RecordZoneVisited(zone.id);
+
+            if (string.IsNullOrEmpty(arcState.AssignedSetPieceName)
+                && !string.IsNullOrEmpty(zone.displayName))
+                arcState.AssignedSetPieceName = zone.displayName;
+        }
+
+        static bool InferPreferNonCombat(ModernQuestStage stage)
+        {
+            if (stage.RequiredFoes > 0)
+                return false;
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+            {
+                QuestSetPieceLayout layout;
+                if (QuestSetPieceCatalog.TryGet(stage.SetPieceId, out layout) && layout != null)
+                {
+                    if (layout.Kind == QuestSetPieceKind.SocialInvestigation)
+                        return true;
+                    if (layout.Kind == QuestSetPieceKind.StrongholdBoss)
+                        return false;
+                }
+            }
+            return stage.RequireTalkNpc && stage.RequiredFoes == 0 && !stage.IsCombatHint;
+        }
+
+        /// <summary>
+        /// Map arc/stage structural keywords onto a canonical open-zone theme tag (zero spoilers).
+        /// </summary>
+        public static string InferQuestThemeTag(ModernQuestArc arc, ModernQuestStage stage)
+        {
+            if (InferPreferNonCombat(stage))
+                return OpenCampLayoutCatalog.ThemeTagNoncombatSocial;
+
+            string hay = ((arc.Id ?? string.Empty) + " "
+                + (arc.Title ?? string.Empty) + " "
+                + (stage.Title ?? string.Empty) + " "
+                + (stage.Body ?? string.Empty)).ToLowerInvariant();
+
+            if (ContainsAnyKeyword(hay,
+                "spire", "vigil", "pact", "coven", "seer", "starfall", "ward", "ritual",
+                "cult", "arcane", "shrine", "prophecy", "oracle"))
+            {
+                return ContainsAnyKeyword(hay, "lich", "pale", "necromanc", "bone", "grave")
+                    ? OpenCampLayoutCatalog.ThemeTagNecromancer
+                    : OpenCampLayoutCatalog.ThemeTagCultistArcane;
+            }
+
+            if (ContainsAnyKeyword(hay,
+                "lich", "pale", "ghost", "barrow", "crypt", "hollow", "ash", "elegy",
+                "grave", "wraith", "bone"))
+                return OpenCampLayoutCatalog.ThemeTagUndeadBarrow;
+
+            if (ContainsAnyKeyword(hay,
+                "forged", "heist", "smuggl", "mimic", "guild", "debt", "coin", "broker",
+                "whispering", "shadow", "ledger", "toll"))
+            {
+                return ContainsAnyKeyword(hay, "smuggl", "toll", "ledger", "broker")
+                    ? OpenCampLayoutCatalog.ThemeTagSmuggler
+                    : OpenCampLayoutCatalog.ThemeTagSyndicateThief;
+            }
+
+            if (ContainsAnyKeyword(hay,
+                "crown", "heir", "throne", "herald", "banner", "knight", "order", "watch",
+                "garrison", "dragon", "lineage", "citadel"))
+            {
+                return ContainsAnyKeyword(hay, "watch", "garrison", "border", "citadel")
+                    ? OpenCampLayoutCatalog.ThemeTagBorderFort
+                    : OpenCampLayoutCatalog.ThemeTagNobleKnight;
+            }
+
+            if (ContainsAnyKeyword(hay,
+                "wyrm", "frost", "cinder", "beast", "hound", "hunt", "fang", "claw", "wild", "crag"))
+            {
+                return ContainsAnyKeyword(hay, "hunt", "hound", "hunter")
+                    ? OpenCampLayoutCatalog.ThemeTagHunter
+                    : OpenCampLayoutCatalog.ThemeTagWildBeast;
+            }
+
+            return OpenCampLayoutCatalog.ThemeTagBanditRaider;
+        }
+
+        /// <summary>
+        /// Select preferred open-zone role for a quest stage (camp / outpost / tall landmark / noncombat).
+        /// </summary>
+        public static string InferQuestRoleTag(
+            ModernQuestArc arc,
+            ModernQuestStage stage,
+            int stageIndex,
+            bool preferNonCombat)
+        {
+            if (preferNonCombat)
+                return OpenCampLayoutCatalog.RoleTagNoncombatSite;
+
+            bool stronghold = false;
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+            {
+                QuestSetPieceLayout layout;
+                if (QuestSetPieceCatalog.TryGet(stage.SetPieceId, out layout) && layout != null)
+                    stronghold = layout.Kind == QuestSetPieceKind.StrongholdBoss;
+            }
+
+            bool climax = false;
+            if (arc.Stages != null && arc.Stages.Length > 0)
+                climax = stageIndex >= arc.Stages.Length - 1;
+
+            if (stronghold
+                || (arc.Tier == ModernQuestTier.Epic && stageIndex >= 1)
+                || climax)
+                return OpenCampLayoutCatalog.RoleTagTallLandmarkBoss;
+
+            if (stageIndex == 0 && arc.Tier == ModernQuestTier.Small)
+                return OpenCampLayoutCatalog.RoleTagSmallCamp;
+
+            return OpenCampLayoutCatalog.RoleTagFortifiedOutpost;
+        }
+
+        static bool ContainsAnyKeyword(string haystack, params string[] needles)
+        {
+            if (string.IsNullOrEmpty(haystack) || needles == null)
+                return false;
+            for (int i = 0; i < needles.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(needles[i]) && haystack.Contains(needles[i]))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -2061,7 +2258,11 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out st))
                     continue;
-                if (string.IsNullOrEmpty(st.SetPieceId))
+                // Classic Set-Piece stages OR outdoor combat stages with an assigned open-world zone.
+                if (string.IsNullOrEmpty(st.SetPieceId)
+                    && string.IsNullOrEmpty(state.AssignedOpenZoneId))
+                    continue;
+                if (!StageUsesOpenWorldZone(st) && string.IsNullOrEmpty(st.SetPieceId))
                     continue;
                 arcState = state;
                 arc = def;

@@ -14,7 +14,7 @@ namespace DaggerfallWorkshop.Game
     /// </summary>
     public static class OpenCampLayoutCatalog
     {
-        public const int LayoutCount = 44;
+        public const int LayoutCount = 64;
         public const uint ClimbableStairsModelId = 21027;
 
         public const string ThemeRuinedStoneOutpost = "ruined_stone_outpost";
@@ -24,15 +24,34 @@ namespace DaggerfallWorkshop.Game
         public const string ThemeHillsideWatchtower = "hillside_watchtower";
         public const string ThemeRockyBeastDen = "rocky_beast_den";
 
+        public const string ThemeTagBanditRaider = "bandit_raider";
+        public const string ThemeTagMercenary = "mercenary";
+        public const string ThemeTagCultistArcane = "cultist_arcane";
+        public const string ThemeTagNecromancer = "necromancer";
+        public const string ThemeTagUndeadBarrow = "undead_barrow";
+        public const string ThemeTagSyndicateThief = "syndicate_thief";
+        public const string ThemeTagSmuggler = "smuggler";
+        public const string ThemeTagNobleKnight = "noble_knight";
+        public const string ThemeTagBorderFort = "border_fort";
+        public const string ThemeTagWildBeast = "wild_beast";
+        public const string ThemeTagHunter = "hunter";
+        public const string ThemeTagNoncombatSocial = "noncombat_social";
+        public const string ThemeTagInvestigation = "investigation";
+
+        public const string RoleTagSmallCamp = "small_camp";
+        public const string RoleTagFortifiedOutpost = "fortified_outpost";
+        public const string RoleTagTallLandmarkBoss = "tall_landmark_boss";
+        public const string RoleTagNoncombatSite = "noncombat_site";
+
         public const string ZoneClassFortifiedCompound = "fortified_compound";
         public const string ZoneClassTemporaryCamp = "temporary_camp";
         public const string ZoneClassNoncombatHybrid = "noncombat_hybrid";
 
         const string ResourceName = "OpenWorldZonesPhase2";
-        const string VisitCountsKey = "OpenZone_VisitCounts_v2";
-        const string RecentRingKey = "OpenZone_RecentRing_v2";
-        const int RecentRingCap = 30;
-        const int RecentExcludeWindow = 24;
+        const string VisitCountsKey = "OpenZone_VisitCounts_v3";
+        const string RecentRingKey = "OpenZone_RecentRing_v3";
+        const int RecentRingCap = 36;
+        const int RecentExcludeWindow = 32;
         const int DefaultPickSalt = 41;
 
         public enum EnemyRole
@@ -149,6 +168,7 @@ namespace DaggerfallWorkshop.Game
             public float TopX;
             public float TopZ;
             public float TopY;
+            public float BaseY;
         }
 
         public struct CampNote
@@ -210,9 +230,14 @@ namespace DaggerfallWorkshop.Game
         {
             public string Id;
             public string Theme;
+            public string[] ThemeTags;
+            public string RoleTag;
             public string DisplayName;
             public string ZoneClass;
             public float Radius;
+            public float MaxLandmarkHeightM;
+            public bool IsTallLandmark;
+            public float[] ElevatedLevels;
             public Vector2 FireLocalXZ;
             public CampPlacement[] Structures;
             public CampPlacement[] Props;
@@ -243,8 +268,13 @@ namespace DaggerfallWorkshop.Game
             public string displayName;
             public string zoneClass;
             public string theme;
+            public string[] themeTags;
+            public string roleTag;
             public string footprint;
             public float radius;
+            public float maxLandmarkHeightM;
+            public bool isTallLandmark;
+            public float[] elevatedLevels;
             public OpenWorldVec2Dto fireLocalXZ;
             public OpenWorldEntryRouteDto[] entryRoutes;
             public OpenWorldPlacementDto[] structures;
@@ -317,6 +347,7 @@ namespace DaggerfallWorkshop.Game
             public float topX;
             public float topZ;
             public float topY;
+            public float baseY;
         }
 
         [Serializable]
@@ -415,32 +446,59 @@ namespace DaggerfallWorkshop.Game
         #endregion
 
         static readonly OpenCampLayout[] Layouts;
+        static readonly OpenWorldZoneDto[] ZoneDtos;
         static readonly Dictionary<string, List<int>> ThemeIndexCache;
+        static readonly Dictionary<string, List<int>> ThemeTagIndexCache;
+        static readonly Dictionary<string, List<int>> RoleTagIndexCache;
 
         static OpenCampLayoutCatalog()
         {
-            Layouts = LoadLayoutsFromResources();
+            OpenWorldZoneDto[] dtos;
+            Layouts = LoadLayoutsFromResources(out dtos);
+            ZoneDtos = dtos ?? Array.Empty<OpenWorldZoneDto>();
             ThemeIndexCache = new Dictionary<string, List<int>>();
+            ThemeTagIndexCache = new Dictionary<string, List<int>>();
+            RoleTagIndexCache = new Dictionary<string, List<int>>();
             if (Layouts == null)
                 return;
 
             for (int i = 0; i < Layouts.Length; i++)
             {
-                if (Layouts[i] == null || string.IsNullOrEmpty(Layouts[i].Theme))
+                OpenCampLayout layout = Layouts[i];
+                if (layout == null)
                     continue;
-                string theme = Layouts[i].Theme;
-                List<int> list;
-                if (!ThemeIndexCache.TryGetValue(theme, out list))
+
+                if (!string.IsNullOrEmpty(layout.Theme))
+                    AddIndex(ThemeIndexCache, layout.Theme, i);
+
+                if (layout.ThemeTags != null)
                 {
-                    list = new List<int>(4);
-                    ThemeIndexCache[theme] = list;
+                    for (int t = 0; t < layout.ThemeTags.Length; t++)
+                    {
+                        if (!string.IsNullOrEmpty(layout.ThemeTags[t]))
+                            AddIndex(ThemeTagIndexCache, layout.ThemeTags[t], i);
+                    }
                 }
-                list.Add(i);
+
+                if (!string.IsNullOrEmpty(layout.RoleTag))
+                    AddIndex(RoleTagIndexCache, layout.RoleTag, i);
             }
         }
 
-        static OpenCampLayout[] LoadLayoutsFromResources()
+        static void AddIndex(Dictionary<string, List<int>> cache, string key, int index)
         {
+            List<int> list;
+            if (!cache.TryGetValue(key, out list))
+            {
+                list = new List<int>(4);
+                cache[key] = list;
+            }
+            list.Add(index);
+        }
+
+        static OpenCampLayout[] LoadLayoutsFromResources(out OpenWorldZoneDto[] dtos)
+        {
+            dtos = Array.Empty<OpenWorldZoneDto>();
             try
             {
                 TextAsset asset = Resources.Load<TextAsset>(ResourceName);
@@ -457,6 +515,7 @@ namespace DaggerfallWorkshop.Game
                     return Array.Empty<OpenCampLayout>();
                 }
 
+                dtos = db.zones;
                 var layouts = new OpenCampLayout[db.zones.Length];
                 for (int i = 0; i < db.zones.Length; i++)
                     layouts[i] = ConvertZone(db.zones[i]);
@@ -479,9 +538,16 @@ namespace DaggerfallWorkshop.Game
             {
                 Id = dto.id ?? string.Empty,
                 Theme = dto.theme ?? string.Empty,
+                ThemeTags = dto.themeTags != null ? (string[])dto.themeTags.Clone() : Array.Empty<string>(),
+                RoleTag = dto.roleTag ?? string.Empty,
                 DisplayName = dto.displayName ?? string.Empty,
                 ZoneClass = dto.zoneClass ?? string.Empty,
                 Radius = dto.radius,
+                MaxLandmarkHeightM = dto.maxLandmarkHeightM,
+                IsTallLandmark = dto.isTallLandmark,
+                ElevatedLevels = dto.elevatedLevels != null
+                    ? (float[])dto.elevatedLevels.Clone()
+                    : Array.Empty<float>(),
                 FireLocalXZ = dto.fireLocalXZ != null
                     ? new Vector2(dto.fireLocalXZ.x, dto.fireLocalXZ.y)
                     : Vector2.zero,
@@ -592,6 +658,7 @@ namespace DaggerfallWorkshop.Game
                     TopX = p.topX,
                     TopZ = p.topZ,
                     TopY = p.topY,
+                    BaseY = p.baseY,
                 };
             }
             return dst;
@@ -767,6 +834,181 @@ namespace DaggerfallWorkshop.Game
         public static OpenCampLayout PickLayout(string seedId, string foeTheme, int salt)
         {
             return PickLayoutInternal(seedId, foeTheme, false, null, salt);
+        }
+
+        /// <summary>
+        /// Deterministic open-zone pick for Chronicle quest stages (shared 50-hour anti-repeat ring).
+        /// Selection: theme+role → theme+class → role → lowest visit counts outside recent window.
+        /// </summary>
+        public static OpenWorldZoneDto PickZoneForQuestStage(
+            string arcId,
+            string stageId,
+            string primaryThemeTag,
+            string preferredRoleTag,
+            bool preferNonCombat)
+        {
+            if (Layouts == null || Layouts.Length == 0 || ZoneDtos == null || ZoneDtos.Length == 0)
+                return null;
+
+            string saveSalt = string.Empty;
+            try
+            {
+                if (ModernQuestStateStore.Instance != null
+                    && ModernQuestStateStore.Instance.Data != null)
+                    saveSalt = ModernQuestStateStore.Instance.Data.CharacterName ?? string.Empty;
+            }
+            catch { /* store mid-reload */ }
+
+            string seedId = (arcId ?? string.Empty) + ":" + (stageId ?? string.Empty) + ":" + saveSalt;
+            string roleTag = preferNonCombat
+                ? RoleTagNoncombatSite
+                : (preferredRoleTag ?? RoleTagFortifiedOutpost);
+
+            List<int> candidates = BuildQuestStageCandidates(primaryThemeTag, roleTag, preferNonCombat);
+            if (candidates.Count == 0)
+            {
+                for (int i = 0; i < Layouts.Length; i++)
+                    candidates.Add(i);
+            }
+
+            Dictionary<string, int> visits = LoadVisitCounts();
+            List<string> recent = LoadRecentRing();
+            List<int> filtered = ExcludeRecent(candidates, recent, RecentExcludeWindow);
+            if (filtered.Count > 0)
+                candidates = filtered;
+
+            int minVisits = int.MaxValue;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                OpenCampLayout layout = Layouts[candidates[i]];
+                string id = layout != null ? layout.Id : string.Empty;
+                int count = 0;
+                if (!string.IsNullOrEmpty(id))
+                    visits.TryGetValue(id, out count);
+                if (count < minVisits)
+                    minVisits = count;
+            }
+
+            List<int> lowest = new List<int>(candidates.Count);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                OpenCampLayout layout = Layouts[candidates[i]];
+                string id = layout != null ? layout.Id : string.Empty;
+                int count = 0;
+                if (!string.IsNullOrEmpty(id))
+                    visits.TryGetValue(id, out count);
+                if (count == minVisits)
+                    lowest.Add(candidates[i]);
+            }
+
+            if (lowest.Count == 0)
+                lowest = candidates;
+
+            int pick = HashPick(seedId, DefaultPickSalt) % lowest.Count;
+            int idx = lowest[pick];
+            if (idx < 0 || idx >= ZoneDtos.Length)
+                return null;
+            return ZoneDtos[idx];
+        }
+
+        static List<int> BuildQuestStageCandidates(
+            string primaryThemeTag,
+            string preferredRoleTag,
+            bool preferNonCombat)
+        {
+            var candidates = new List<int>(Layouts.Length);
+
+            // Priority 1: themeTags match AND preferredRoleTag (or noncombat_hybrid when preferNonCombat).
+            CollectQuestCandidates(candidates, primaryThemeTag, preferredRoleTag, preferNonCombat, requireTheme: true, requireRole: true);
+            if (candidates.Count > 0)
+                return candidates;
+
+            // Fallback 1: themeTags match with compatible zoneClass.
+            CollectQuestCandidates(candidates, primaryThemeTag, preferredRoleTag, preferNonCombat, requireTheme: true, requireRole: false);
+            if (candidates.Count > 0)
+                return candidates;
+
+            // Fallback 2: preferredRoleTag only.
+            CollectQuestCandidates(candidates, primaryThemeTag, preferredRoleTag, preferNonCombat, requireTheme: false, requireRole: true);
+            return candidates;
+        }
+
+        static void CollectQuestCandidates(
+            List<int> dst,
+            string primaryThemeTag,
+            string preferredRoleTag,
+            bool preferNonCombat,
+            bool requireTheme,
+            bool requireRole)
+        {
+            dst.Clear();
+            for (int i = 0; i < Layouts.Length; i++)
+            {
+                OpenCampLayout layout = Layouts[i];
+                if (layout == null)
+                    continue;
+
+                if (requireTheme && !ZoneHasThemeTag(layout, primaryThemeTag))
+                    continue;
+
+                if (requireRole)
+                {
+                    if (preferNonCombat)
+                    {
+                        if (layout.RoleTag != RoleTagNoncombatSite
+                            && layout.ZoneClass != ZoneClassNoncombatHybrid)
+                            continue;
+                    }
+                    else if (!string.IsNullOrEmpty(preferredRoleTag)
+                        && layout.RoleTag != preferredRoleTag)
+                    {
+                        continue;
+                    }
+                }
+                else if (requireTheme)
+                {
+                    // Theme match with compatible zoneClass for combat vs noncombat.
+                    if (preferNonCombat)
+                    {
+                        if (layout.ZoneClass != ZoneClassNoncombatHybrid
+                            && layout.RoleTag != RoleTagNoncombatSite)
+                            continue;
+                    }
+                    else if (!IsPrimaryCombatZoneClass(layout.ZoneClass)
+                        && layout.RoleTag != RoleTagTallLandmarkBoss)
+                    {
+                        // Allow tall landmarks even when zoneClass is fortified.
+                        if (layout.ZoneClass == ZoneClassNoncombatHybrid)
+                            continue;
+                    }
+                }
+
+                dst.Add(i);
+            }
+        }
+
+        public static bool ZoneHasThemeTag(OpenCampLayout layout, string themeTag)
+        {
+            if (layout == null || string.IsNullOrEmpty(themeTag) || layout.ThemeTags == null)
+                return false;
+            for (int i = 0; i < layout.ThemeTags.Length; i++)
+            {
+                if (string.Equals(layout.ThemeTags[i], themeTag, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public static OpenWorldZoneDto GetZoneDtoById(string zoneId)
+        {
+            if (string.IsNullOrEmpty(zoneId) || ZoneDtos == null)
+                return null;
+            for (int i = 0; i < ZoneDtos.Length; i++)
+            {
+                if (ZoneDtos[i] != null && ZoneDtos[i].id == zoneId)
+                    return ZoneDtos[i];
+            }
+            return null;
         }
 
         static OpenCampLayout PickLayoutInternal(
@@ -1125,7 +1367,9 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(raw))
                 return map;
 
-            string[] entries = raw.Split('|');
+            // v3 CSV uses commas; accept legacy '|' separators for migration.
+            char sep = raw.IndexOf('|') >= 0 ? '|' : ',';
+            string[] entries = raw.Split(sep);
             for (int i = 0; i < entries.Length; i++)
             {
                 if (string.IsNullOrEmpty(entries[i]))
@@ -1133,9 +1377,9 @@ namespace DaggerfallWorkshop.Game
                 int colon = entries[i].IndexOf(':');
                 if (colon <= 0 || colon >= entries[i].Length - 1)
                     continue;
-                string id = entries[i].Substring(0, colon);
+                string id = entries[i].Substring(0, colon).Trim();
                 int count;
-                if (int.TryParse(entries[i].Substring(colon + 1), out count) && count > 0)
+                if (int.TryParse(entries[i].Substring(colon + 1).Trim(), out count) && count > 0)
                     map[id] = count;
             }
             return map;
@@ -1155,7 +1399,7 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(kv.Key) && kv.Value > 0)
                     parts.Add(kv.Key + ":" + kv.Value);
             }
-            PlayerPrefs.SetString(VisitCountsKey, string.Join("|", parts.ToArray()));
+            PlayerPrefs.SetString(VisitCountsKey, string.Join(",", parts.ToArray()));
         }
 
         static List<string> LoadRecentRing()
