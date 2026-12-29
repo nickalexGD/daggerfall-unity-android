@@ -652,8 +652,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
+            // Shady / quiet cut: second turn-in path when Underworld standing or morally gray.
+            if (ModernFactionStanding.CanOfferShadyTurnIn(c))
+            {
+                ModernContractState captured = c;
+                var box = new DaggerfallMessageBox(uiManager, this);
+                box.SetText(new[]
+                {
+                    "How do you settle this contract?",
+                    "Yes = Standard Turn-In (sponsor standing).",
+                    "No = Quiet Cut (extra gold, Underworld favor).",
+                });
+                box.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+                box.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+                box.OnButtonClick += (sender, button) =>
+                {
+                    sender.CloseWindow();
+                    if (button == DaggerfallMessageBox.MessageBoxButtons.Yes)
+                        CompleteTurnIn(captured, false);
+                    else if (button == DaggerfallMessageBox.MessageBoxButtons.No)
+                        CompleteTurnIn(captured, true);
+                };
+                uiManager.PushWindow(box);
+                return;
+            }
+
+            CompleteTurnIn(c, false);
+        }
+
+        void CompleteTurnIn(ModernContractState c, bool shadyTwist)
+        {
+            if (c == null || DynamicQuestDirector.Instance == null)
+                return;
+
             DynamicQuestDirector.ContractTurnInPayout payout;
-            if (!DynamicQuestDirector.Instance.TurnInContract(c, false, out payout))
+            if (!DynamicQuestDirector.Instance.TurnInContract(c, shadyTwist, out payout))
             {
                 ShowStatus("Not ready to turn in.");
                 return;

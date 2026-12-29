@@ -130,6 +130,17 @@ namespace DaggerfallWorkshop.Game
         /// Preferred open-camp display label (e.g. "Highwaymen's Camp"). Empty when unused / older saves.
         /// </summary>
         public string CampLabel;
+        /// <summary>
+        /// Sponsor social group for standing / payout scaling.
+        /// Stored as <see cref="ModernFactionGroup"/> int. Older saves default to Commonfolk (0).
+        /// </summary>
+        public int SponsorGroup;
+        /// <summary>
+        /// 0 = normal, 1 = High-Stakes, 2 = Apex Bounty. Older saves default to 0.
+        /// </summary>
+        public int ContractStakeTier;
+        /// <summary>Extra foes required beyond the venue baseline (High-Stakes / Apex).</summary>
+        public int ExtraKillBonus;
     }
 
     [Serializable]
@@ -159,6 +170,15 @@ namespace DaggerfallWorkshop.Game
         public int ContractsCompleted;
         public int EnemiesSlain;
         public bool FirstTavernVisited;
+        /// <summary>
+        /// Per-region non-binary faction standings. Older saves omit this list — treat as empty.
+        /// </summary>
+        public List<RegionFactionEntry> RegionFactionStandings = new List<RegionFactionEntry>();
+        /// <summary>
+        /// Bay-wide ripple standing from Epic climaxes / key mid-quest turns.
+        /// Older saves omit this field — treat as all zeros.
+        /// </summary>
+        public RegionFactionEntry BayWideStanding = new RegionFactionEntry { RegionIndex = -1 };
     }
 
     /// <summary>
@@ -334,6 +354,13 @@ namespace DaggerfallWorkshop.Game
             blob = LoadBlob(name) ?? new ModernQuestSaveBlob { CharacterName = name };
             if (string.IsNullOrEmpty(blob.CharacterName))
                 blob.CharacterName = name;
+            // Older saves omit non-binary standing fields — normalize so callers never see null.
+            if (blob.RegionFactionStandings == null)
+                blob.RegionFactionStandings = new List<RegionFactionEntry>();
+            if (blob.BayWideStanding == null)
+                blob.BayWideStanding = new RegionFactionEntry { RegionIndex = -1 };
+            if (blob.HeardRumorArcIds == null)
+                blob.HeardRumorArcIds = new List<string>();
         }
 
         public void Save()

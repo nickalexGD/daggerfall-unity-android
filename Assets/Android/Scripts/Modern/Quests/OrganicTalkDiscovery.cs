@@ -557,13 +557,26 @@ namespace DaggerfallWorkshop.Game
                 || HasSharedGuildMembership()
                 || GetRegionalLegalRep() <= -15
                 || GetRegionalLegalRep() >= 15
-                || GetSocialGroupRep() >= 10;
+                || GetSocialGroupRep() >= 10
+                || HasNotableFactionStanding();
             return recognized ? "How do you know me?" : "Have we met?";
+        }
+
+        static bool HasNotableFactionStanding()
+        {
+            string unused;
+            return TryGetFactionStandingReply(out unused);
         }
 
         static string BuildHowKnowMeReply()
         {
             int seed = TalkManager.Instance != null ? TalkManager.Instance.CurrentNPCNameSeed : 0;
+
+            // Non-binary faction recognition — react to the NPC's own social group standing first.
+            string factionLine;
+            if (TryGetFactionStandingReply(out factionLine))
+                return factionLine;
+
             // Most specific true-to-state reply first.
             string title;
             if (TryGetWorldTitle(out title))
@@ -619,6 +632,17 @@ namespace DaggerfallWorkshop.Game
                 "Couldn't say I know you at all. Folks here just like to size up every new face that passes through the gates.",
             };
             return PickDeterministic(stranger, seed);
+        }
+
+        static bool TryGetFactionStandingReply(out string reply)
+        {
+            reply = null;
+            if (TalkManager.Instance == null)
+                return false;
+            TalkManager.NPCData npc = TalkManager.Instance.CurrentNPCData;
+            if (npc == null)
+                return false;
+            return ModernFactionStanding.TryGetRecognitionLine(npc.socialGroup, out reply);
         }
 
         static bool HasWorldTitle()

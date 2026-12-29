@@ -22,6 +22,7 @@ using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Utility;
 using UnityEngine;
+// ModernFactionStanding is in parent namespace DaggerfallWorkshop.Game
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 {
@@ -630,15 +631,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected int GetTradePrice()
         {
+            int price;
             switch (WindowMode)
             {
                 case WindowModes.Buy:
                 case WindowModes.Repair:
-                    return FormulaHelper.CalculateTradePrice(cost, buildingDiscoveryData.quality, false);
+                    price = FormulaHelper.CalculateTradePrice(cost, buildingDiscoveryData.quality, false);
+                    price = Mathf.Max(1, Mathf.RoundToInt(price * DaggerfallWorkshop.Game.ModernFactionStanding.GetMerchantBuyMult()));
+                    return price;
 
                 case WindowModes.Sell:
                 case WindowModes.SellMagic:
-                    return FormulaHelper.CalculateTradePrice(cost, buildingDiscoveryData.quality, true);
+                    price = FormulaHelper.CalculateTradePrice(cost, buildingDiscoveryData.quality, true);
+                    price = Mathf.Max(1, Mathf.RoundToInt(price * DaggerfallWorkshop.Game.ModernFactionStanding.GetMerchantSellMult()));
+                    return price;
 
                 case WindowModes.Identify:
                     return cost;
