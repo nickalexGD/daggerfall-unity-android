@@ -13,10 +13,23 @@ namespace DaggerfallWorkshop.Game
     public class ModernContractTargetTag : MonoBehaviour
     {
         public string ContractId;
+        /// <summary>Named stakeout boss (completes NightfallStakeout when defeated).</summary>
+        public bool IsNamedTarget;
+        /// <summary>Escort / guard for specialist or stakeout (increments GuardsKilled).</summary>
+        public bool IsGuard;
 
         public void Bind(string contractId)
         {
             ContractId = contractId ?? string.Empty;
+            IsNamedTarget = false;
+            IsGuard = false;
+        }
+
+        public void Bind(string contractId, bool namedTarget, bool guard)
+        {
+            ContractId = contractId ?? string.Empty;
+            IsNamedTarget = namedTarget;
+            IsGuard = guard;
         }
     }
 }

@@ -35,43 +35,15 @@ namespace DaggerfallWorkshop.Game
         // Do NOT include 3 (candle), 8/11 (hanging lanterns / "floating cauldron"), etc.
         static readonly int[] LightBrazierRecords = { 0, 1 };
 
-        static readonly MobileTypes[] HideoutThiefFoes =
+        /// <summary>Open Pillared Pavilion — walk-through ground + 2.40 m flat balcony roof.</summary>
+        public const uint OpenPillaredPavilionModelId = 41313;
+        /// <summary>Timber Watch-Deck — 2.90 m flat deck.</summary>
+        public const uint TimberWatchDeckModelId = 41314;
+
+        // Fallback pools used only when PickTieredFoePool cannot resolve (should not happen).
+        static readonly MobileTypes[] FallbackCampBanditFoes =
         {
-            MobileTypes.Thief, MobileTypes.Burglar, MobileTypes.Rogue,
-            MobileTypes.Nightblade, MobileTypes.Assassin, MobileTypes.Acrobat
-        };
-        static readonly MobileTypes[] HideoutCultFoes =
-        {
-            MobileTypes.Mage, MobileTypes.Nightblade, MobileTypes.Vampire, MobileTypes.GiantBat
-        };
-        static readonly MobileTypes[] HideoutBeastFoes =
-        {
-            MobileTypes.Rat, MobileTypes.GiantBat, MobileTypes.Spider
-        };
-        static readonly MobileTypes[] CampBanditFoes =
-        {
-            MobileTypes.Thief, MobileTypes.Rogue, MobileTypes.Archer,
-            MobileTypes.Warrior, MobileTypes.Barbarian, MobileTypes.Mage
-        };
-        static readonly MobileTypes[] CampBeastFoes =
-        {
-            MobileTypes.SabertoothTiger, MobileTypes.GrizzlyBear, MobileTypes.Spider,
-            MobileTypes.Spriggan, MobileTypes.Orc, MobileTypes.Centaur
-        };
-        static readonly MobileTypes[] CampCultFoes =
-        {
-            MobileTypes.Mage, MobileTypes.Nightblade, MobileTypes.Battlemage,
-            MobileTypes.Healer, MobileTypes.Assassin
-        };
-        static readonly MobileTypes[] CampThiefFoes =
-        {
-            MobileTypes.Thief, MobileTypes.Burglar, MobileTypes.Rogue,
-            MobileTypes.Acrobat, MobileTypes.Assassin, MobileTypes.Archer
-        };
-        static readonly MobileTypes[] CampUndeadFoes =
-        {
-            MobileTypes.SkeletalWarrior, MobileTypes.Zombie, MobileTypes.Ghost,
-            MobileTypes.Wraith, MobileTypes.Vampire
+            MobileTypes.Thief, MobileTypes.Rogue, MobileTypes.Archer
         };
 
         // Reused buffers — never allocate per Update tick.
@@ -86,7 +58,7 @@ namespace DaggerfallWorkshop.Game
         float campLightPhase;
         int campResolveFailStreak;
         const int CampResolveFailTolerance = 3;
-        // Active tactical layout (PR: 24 verified ARCH3D Open Camp blueprints).
+        // Active tactical layout (PR: 32 verified ARCH3D Open Camp blueprints).
         OpenCampLayoutCatalog.OpenCampLayout activeCampLayout;
         float activeCampYawDegrees;
         string activeCampLayoutId = string.Empty;
@@ -333,18 +305,47 @@ namespace DaggerfallWorkshop.Game
             if (match == null)
                 return;
 
-            int target = DynamicQuestDirector.GetContractKillTarget(match);
-            int remaining = target - DynamicQuestDirector.GetContractKillProgress(match);
-            if (remaining <= 0)
-                return;
+            bool creative = DynamicQuestDirector.IsCreativeArchetype(match);
+            bool nightfall = DynamicQuestDirector.GetContractArchetype(match)
+                == ContractArchetypeKind.NightfallStakeout;
 
-            int alive = CountLivingTaggedFoes(match.ContractId);
-            int toSpawn = remaining - alive;
+            int toSpawn;
+            if (creative)
+            {
+                if (match.ObjectiveComplete)
+                {
+                    activeHideoutContractId = match.ContractId ?? string.Empty;
+                    activeHideoutBuildingKey = buildingKey;
+                    hideoutSpawned = true;
+                    if (ContractObjectivePropSpawner.Instance != null)
+                        ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
+                    return;
+                }
+                // Nightfall hideout: no daytime crew; PropSpawner handles the night handoff.
+                if (nightfall && !DynamicQuestDirector.IsNightfallWindow())
+                    toSpawn = 0;
+                else if (nightfall)
+                    toSpawn = 0; // named target + escorts come from PropSpawner at night
+                else
+                    toSpawn = 2 + Mathf.Min(2, match.ExtraKillBonus) - CountLivingTaggedFoes(match.ContractId);
+            }
+            else
+            {
+                int target = DynamicQuestDirector.GetContractKillTarget(match);
+                int remaining = target - DynamicQuestDirector.GetContractKillProgress(match);
+                if (remaining <= 0)
+                    return;
+                int alive = CountLivingTaggedFoes(match.ContractId);
+                toSpawn = remaining - alive;
+            }
+
             if (toSpawn <= 0)
             {
                 activeHideoutContractId = match.ContractId ?? string.Empty;
                 activeHideoutBuildingKey = buildingKey;
                 hideoutSpawned = true;
+                if (creative && ContractObjectivePropSpawner.Instance != null)
+                    ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
                 return;
             }
 
@@ -352,6 +353,36 @@ namespace DaggerfallWorkshop.Game
             activeHideoutContractId = match.ContractId ?? string.Empty;
             activeHideoutBuildingKey = buildingKey;
             hideoutSpawned = true;
+            if (creative && ContractObjectivePropSpawner.Instance != null)
+                ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
+        }
+
+        /// <summary>Public floor sample for contract objective props (hideout interiors).</summary>
+        public bool TrySampleFloorForProps(Vector3 hint, Vector3 playerPos, int index, out Vector3 result)
+        {
+            result = hint;
+            DaggerfallInterior interior = null;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEnterExit != null)
+                    interior = GameManager.Instance.PlayerEnterExit.Interior;
+            }
+            catch { /* mid-transition */ }
+            if (interior == null)
+                return false;
+            if (TrySampleInteriorFloor(interior, playerPos, "props", index, out result))
+                return true;
+
+            RaycastHit hit;
+            if (Physics.Raycast(hint + Vector3.up * 2.4f, Vector3.down, out hit, 8f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && hit.normal.y >= 0.55f
+                && Mathf.Abs(hit.point.y - playerPos.y) < 4.5f)
+            {
+                result = hit.point;
+                return true;
+            }
+            return false;
         }
 
         ModernContractState FindAcceptedHideoutForBuilding(int buildingKey)
@@ -395,11 +426,18 @@ namespace DaggerfallWorkshop.Game
                 ? GameManager.Instance.PlayerObject.transform.position
                 : interior.transform.position;
 
-            MobileTypes[] pool = PickHideoutFoePool(contract.TargetFoeTheme);
+            int threatTier = DynamicQuestDirector.GetEffectiveThreatTier(contract);
+            MobileTypes leaderType;
+            MobileTypes[] pool = PickTieredFoePool(contract.TargetFoeTheme, threatTier, true, out leaderType);
+            if (pool == null || pool.Length == 0)
+                pool = FallbackCampBanditFoes;
             int placed = 0;
             for (int i = 0; i < count; i++)
             {
-                MobileTypes foe = pool[HashPick(contract.ContractId, i + 17) % pool.Length];
+                // Tiers 3-4: first spawned foe is the leader.
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                    ? leaderType
+                    : pool[HashPick(contract.ContractId, i + 17) % pool.Length];
                 Vector3 pos;
                 if (!TrySampleInteriorFloor(interior, playerPos, contract.ContractId, i, out pos))
                 {
@@ -410,27 +448,34 @@ namespace DaggerfallWorkshop.Game
                     Vector3 fallback = playerPos
                         + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                     fallback.y = playerPos.y;
-                    if (!TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
+                    if (!TryPlaceTaggedFoe(fallback, foe, contract.ContractId, CreativeGuardFlag(contract)))
                         continue;
                     placed++;
                     continue;
                 }
 
-                if (TryPlaceTaggedFoe(pos, foe, contract.ContractId))
+                if (TryPlaceTaggedFoe(pos, foe, contract.ContractId, CreativeGuardFlag(contract)))
                     placed++;
             }
 
             // Last-chance placements if floor sampling failed entirely.
             for (int i = placed; i < count; i++)
             {
-                MobileTypes foe = pool[HashPick(contract.ContractId, 200 + i) % pool.Length];
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                    ? leaderType
+                    : pool[HashPick(contract.ContractId, 200 + i) % pool.Length];
                 float ang = (i * 72f) * Mathf.Deg2Rad;
                 Vector3 fallback = playerPos
                     + new Vector3(Mathf.Cos(ang) * (InteriorDoorClearance + 2.5f), 0f, Mathf.Sin(ang) * (InteriorDoorClearance + 2.5f));
                 fallback.y = playerPos.y;
-                if (TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
+                if (TryPlaceTaggedFoe(fallback, foe, contract.ContractId, CreativeGuardFlag(contract)))
                     placed++;
             }
+        }
+
+        static bool CreativeGuardFlag(ModernContractState contract)
+        {
+            return contract != null && DynamicQuestDirector.IsCreativeArchetype(contract);
         }
 
         bool TrySampleInteriorFloor(
@@ -786,13 +831,31 @@ namespace DaggerfallWorkshop.Game
             campResolveFailStreak = 0;
 
             // Deterministic tactical layout from contract seed + foe archetype theme.
-            activeCampLayout = OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
+            OpenCampLayoutCatalog.OpenCampLayout locked =
+                ContractObjectivePropSpawner.ResolveLockedLayout(contract);
+            activeCampLayout = locked
+                ?? OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
             activeCampLayoutId = activeCampLayout != null ? activeCampLayout.Id : string.Empty;
             activeCampLayoutTheme = activeCampLayout != null ? activeCampLayout.Theme : string.Empty;
             activeCampYawDegrees = ComputeCampYawFacingPlayer(firePos);
+            // Deterministic per-contract yaw jitter (+/- 25 deg) breaks grid sameness
+            // while cover still faces the player's approach.
+            {
+                int yawSeed = unchecked((contract.ContractId != null ? contract.ContractId.GetHashCode() : 0) ^ 0x59a1);
+                float jitter = ((yawSeed % 5001) / 5000f) * 50f - 25f;
+                activeCampYawDegrees += jitter;
+            }
 
             SpawnCampProps(contract, firePos);
-            SpawnCampEnemies(contract, firePos, "initial");
+            bool nightfallCamp = DynamicQuestDirector.GetContractArchetype(contract)
+                == ContractArchetypeKind.NightfallStakeout;
+            if (!nightfallCamp)
+                SpawnCampEnemies(contract, firePos, "initial");
+            if (ContractObjectivePropSpawner.Instance != null)
+            {
+                ContractObjectivePropSpawner.Instance.SpawnForCamp(
+                    contract, activeCampRoot, firePos, activeCampYawDegrees, activeCampLayout);
+            }
         }
 
         /// <summary>
@@ -865,6 +928,8 @@ namespace DaggerfallWorkshop.Game
         {
             if (contract == null || string.IsNullOrEmpty(contract.ContractId))
                 return;
+            if (DynamicQuestDirector.GetContractArchetype(contract) == ContractArchetypeKind.NightfallStakeout)
+                return;
 
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
             int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
@@ -900,7 +965,11 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            MobileTypes[] pool = PickCampFoePool(contract.TargetFoeTheme);
+            int threatTier = DynamicQuestDirector.GetEffectiveThreatTier(contract);
+            MobileTypes leaderType;
+            MobileTypes[] pool = PickTieredFoePool(contract.TargetFoeTheme, threatTier, false, out leaderType);
+            if (pool == null || pool.Length == 0)
+                pool = FallbackCampBanditFoes;
             int spawned = 0;
             string skipReason = null;
             bool usedFallback = false;
@@ -919,22 +988,15 @@ namespace DaggerfallWorkshop.Game
                 Vector3 foePos;
                 OpenCampLayoutCatalog.CampEnemySlot slot = default(OpenCampLayoutCatalog.CampEnemySlot);
                 bool haveSlot = false;
+                float localX = 0f;
+                float localZ = 0f;
 
-                if (slotCount > 0)
+                if (slotCount > 0 && i < slotCount)
                 {
-                    int slotIndex = i % slotCount;
-                    slot = slots[slotIndex];
+                    slot = slots[i];
                     haveSlot = true;
-                    float localX = slot.LocalX;
-                    float localZ = slot.LocalZ;
-                    // Cycle with slight safe offsets when more foes than blueprint slots.
-                    if (i >= slotCount)
-                    {
-                        int cycle = i / slotCount;
-                        float ang = (cycle * 73f + HashPick(contract.ContractId, 120 + i)) * Mathf.Deg2Rad;
-                        localX += Mathf.Cos(ang) * 0.85f;
-                        localZ += Mathf.Sin(ang) * 0.85f;
-                    }
+                    localX = slot.LocalX;
+                    localZ = slot.LocalZ;
 
                     Vector3 approx = TransformCampLocal(localX, localZ, campCenter);
                     if (!TryFindDryGroundNear(approx, 6f, 10, out foePos))
@@ -946,6 +1008,27 @@ namespace DaggerfallWorkshop.Game
                         }
                         usedFallback = true;
                         haveSlot = false;
+                    }
+                }
+                else if (slotCount > 0 && i >= slotCount)
+                {
+                    // Extra foes beyond layout slots: safe perimeter offsets clear of structures.
+                    if (!TryPickSafeExtraFoeLocal(layout, contract, i, out localX, out localZ))
+                    {
+                        float ang = (i * 73f + HashPick(contract.ContractId, 120 + i)) * Mathf.Deg2Rad;
+                        float rad = Mathf.Max(5.5f, (layout != null ? layout.Radius : 8f) * 0.55f);
+                        localX = Mathf.Cos(ang) * rad;
+                        localZ = Mathf.Sin(ang) * rad;
+                    }
+                    Vector3 approx = TransformCampLocal(localX, localZ, campCenter);
+                    if (!TryFindDryGroundNear(approx, 6f, 10, out foePos))
+                    {
+                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        {
+                            skipReason = "dry_spot_and_fallback_failed";
+                            continue;
+                        }
+                        usedFallback = true;
                     }
                 }
                 else
@@ -964,7 +1047,10 @@ namespace DaggerfallWorkshop.Game
                     }
                 }
 
-                MobileTypes foe = pool[HashPick(contract.ContractId, 90 + i) % pool.Length];
+                // Tiers 3-4: first spawned foe is the leader.
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                    ? leaderType
+                    : pool[HashPick(contract.ContractId, 90 + i) % pool.Length];
                 OpenCampLayoutCatalog.EnemyRole role = OpenCampLayoutCatalog.EnemyRole.FireGuard;
                 Vector3 facing = Vector3.forward;
                 Vector3[] worldWps = null;
@@ -972,6 +1058,9 @@ namespace DaggerfallWorkshop.Game
                 {
                     role = slot.Role;
                     ResolveSlotFacingAndWaypoints(slot, campCenter, fireWorld, out facing, out worldWps);
+                    // Lookout on two-story balcony/deck/stairs landing: sit on the upper deck.
+                    if (role == OpenCampLayoutCatalog.EnemyRole.Lookout)
+                        foePos = ResolveLookoutBalconyHeight(layout, localX, localZ, foePos, campCenter);
                 }
 
                 if (TryPlaceTaggedCampFoe(foePos, foe, contract.ContractId, role, facing, worldWps, campCenter))
@@ -1125,6 +1214,302 @@ namespace DaggerfallWorkshop.Game
                 for (int i = 0; i < layout.Loot.Length; i++)
                     TrySpawnCampLoot(layout.Loot[i], campCenter, contract, i);
             }
+
+            // Organic secondary clutter (2-4 props) in safe pockets — never block stairs/balconies.
+            SpawnOrganicCampClutter(contract, layout, campCenter);
+        }
+
+        /// <summary>
+        /// Spawn 2-4 theme-appropriate grounded clutter props in clearance-checked pockets.
+        /// Deterministic from contract id; skips any prop that cannot find a safe pocket.
+        /// </summary>
+        void SpawnOrganicCampClutter(
+            ModernContractState contract,
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 campCenter)
+        {
+            if (contract == null || layout == null || activeCampRoot == null)
+                return;
+
+            OpenCampLayoutCatalog.CampPlacement[] clutterPool = GetThemeClutterPool(layout.Theme);
+            if (clutterPool == null || clutterPool.Length == 0)
+                return;
+
+            int clutterCount = 2 + (HashPick(contract.ContractId, 401) % 3); // 2-4
+            var placedLocal = new List<Vector2>(clutterCount);
+
+            for (int c = 0; c < clutterCount; c++)
+            {
+                OpenCampLayoutCatalog.CampPlacement pick =
+                    clutterPool[HashPick(contract.ContractId, 410 + c * 7) % clutterPool.Length];
+
+                float lx = 0f;
+                float lz = 0f;
+                bool found = false;
+                float minR = 4.5f;
+                float maxR = Mathf.Max(6.0f, layout.Radius - 2.0f);
+
+                for (int attempt = 0; attempt < 12; attempt++)
+                {
+                    int h = HashPick(contract.ContractId, 500 + c * 17 + attempt * 3);
+                    float ang = (h % 360) * Mathf.Deg2Rad;
+                    float t = ((h / 360) % 1001) / 1000f;
+                    float rad = Mathf.Lerp(minR, maxR, t);
+                    float candX = Mathf.Cos(ang) * rad;
+                    float candZ = Mathf.Sin(ang) * rad;
+
+                    if (!IsSafeClutterPocket(layout, candX, candZ, placedLocal))
+                        continue;
+
+                    lx = candX;
+                    lz = candZ;
+                    found = true;
+                    break;
+                }
+
+                if (!found)
+                    continue;
+
+                var placement = new OpenCampLayoutCatalog.CampPlacement(
+                    pick.ModelId, lx, lz,
+                    (HashPick(contract.ContractId, 620 + c) % 360),
+                    pick.GroundOffsetY);
+                if (TrySpawnCampStructure(placement, campCenter))
+                    placedLocal.Add(new Vector2(lx, lz));
+            }
+        }
+
+        static OpenCampLayoutCatalog.CampPlacement[] GetThemeClutterPool(string theme)
+        {
+            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
+            if (t == OpenCampLayoutCatalog.ThemeRuinedStoneOutpost
+                || t == OpenCampLayoutCatalog.ThemeHillsideWatchtower
+                || t.Contains("ruined_stone") || t.Contains("hillside_watch"))
+            {
+                return new[]
+                {
+                    new OpenCampLayoutCatalog.CampPlacement(41827, 0f, 0f, 0f, 0.30f),
+                    new OpenCampLayoutCatalog.CampPlacement(41834, 0f, 0f, 0f, 0.65f),
+                    new OpenCampLayoutCatalog.CampPlacement(41200, 0f, 0f, 0f, 0.75f),
+                    new OpenCampLayoutCatalog.CampPlacement(41707, 0f, 0f, 0f, 0.0f),
+                };
+            }
+            if (t == OpenCampLayoutCatalog.ThemeWagonAmbush
+                || t == OpenCampLayoutCatalog.ThemeTimberPalisadeCamp
+                || t.Contains("wagon") || t.Contains("timber"))
+            {
+                return new[]
+                {
+                    new OpenCampLayoutCatalog.CampPlacement(41827, 0f, 0f, 0f, 0.30f),
+                    new OpenCampLayoutCatalog.CampPlacement(41834, 0f, 0f, 0f, 0.65f),
+                    new OpenCampLayoutCatalog.CampPlacement(41206, 0f, 0f, 0f, 0.947f),
+                    new OpenCampLayoutCatalog.CampPlacement(41214, 0f, 0f, 0f, 0.86f),
+                    new OpenCampLayoutCatalog.CampPlacement(41200, 0f, 0f, 0f, 0.75f),
+                };
+            }
+            if (t == OpenCampLayoutCatalog.ThemeCultistShrineRing
+                || t == OpenCampLayoutCatalog.ThemeRockyBeastDen
+                || t.Contains("cultist") || t.Contains("beast"))
+            {
+                return new[]
+                {
+                    new OpenCampLayoutCatalog.CampPlacement(41723, 0f, 0f, 0f, 0.0f),
+                    new OpenCampLayoutCatalog.CampPlacement(41707, 0f, 0f, 0f, 0.0f),
+                    new OpenCampLayoutCatalog.CampPlacement(41827, 0f, 0f, 0f, 0.30f),
+                };
+            }
+            // Default: stone-outpost style clutter.
+            return new[]
+            {
+                new OpenCampLayoutCatalog.CampPlacement(41827, 0f, 0f, 0f, 0.30f),
+                new OpenCampLayoutCatalog.CampPlacement(41834, 0f, 0f, 0f, 0.65f),
+                new OpenCampLayoutCatalog.CampPlacement(41200, 0f, 0f, 0f, 0.75f),
+            };
+        }
+
+        static bool IsSafeClutterPocket(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            float lx,
+            float lz,
+            List<Vector2> placedClutter)
+        {
+            if (layout == null)
+                return false;
+
+            // Structures: >= 3.2f; stairs / pavilion / watch-deck: >= 4.5f
+            if (layout.Structures != null)
+            {
+                for (int i = 0; i < layout.Structures.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampPlacement s = layout.Structures[i];
+                    float d = Dist2(lx, lz, s.LocalX, s.LocalZ);
+                    bool elevated = s.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId
+                        || s.ModelId == OpenPillaredPavilionModelId
+                        || s.ModelId == TimberWatchDeckModelId;
+                    if (elevated && d < 4.5f)
+                        return false;
+                    if (!elevated && d < 3.2f)
+                        return false;
+                }
+            }
+
+            // Fire, loot, enemies (spawn + waypoints), prior clutter: >= 2.2f
+            if (Dist2(lx, lz, layout.FireLocalXZ.x, layout.FireLocalXZ.y) < 2.2f)
+                return false;
+
+            if (layout.Loot != null)
+            {
+                for (int i = 0; i < layout.Loot.Length; i++)
+                {
+                    if (Dist2(lx, lz, layout.Loot[i].LocalX, layout.Loot[i].LocalZ) < 2.2f)
+                        return false;
+                }
+            }
+
+            if (layout.Enemies != null)
+            {
+                for (int i = 0; i < layout.Enemies.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampEnemySlot e = layout.Enemies[i];
+                    if (Dist2(lx, lz, e.LocalX, e.LocalZ) < 2.2f)
+                        return false;
+                    if (e.Waypoints != null)
+                    {
+                        for (int w = 0; w < e.Waypoints.Length; w++)
+                        {
+                            if (Dist2(lx, lz, e.Waypoints[w].x, e.Waypoints[w].y) < 2.2f)
+                                return false;
+                        }
+                    }
+                }
+            }
+
+            if (placedClutter != null)
+            {
+                for (int i = 0; i < placedClutter.Count; i++)
+                {
+                    if (Dist2(lx, lz, placedClutter[i].x, placedClutter[i].y) < 2.2f)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        static float Dist2(float ax, float az, float bx, float bz)
+        {
+            float dx = ax - bx;
+            float dz = az - bz;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
+        /// <summary>
+        /// Extra camp foes beyond layout.Enemies slots: pick a perimeter local XZ
+        /// clear of structures / fire / loot.
+        /// </summary>
+        static bool TryPickSafeExtraFoeLocal(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            ModernContractState contract,
+            int foeIndex,
+            out float lx,
+            out float lz)
+        {
+            lx = 0f;
+            lz = 0f;
+            if (layout == null)
+                return false;
+
+            float minR = 5.0f;
+            float maxR = Mathf.Max(6.5f, layout.Radius - 1.5f);
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                int h = HashPick(contract != null ? contract.ContractId : null, 800 + foeIndex * 19 + attempt);
+                float ang = (h % 360) * Mathf.Deg2Rad;
+                float t = ((h / 360) % 1001) / 1000f;
+                float rad = Mathf.Lerp(minR, maxR, t);
+                float candX = Mathf.Cos(ang) * rad;
+                float candZ = Mathf.Sin(ang) * rad;
+
+                bool clear = true;
+                if (layout.Structures != null)
+                {
+                    for (int i = 0; i < layout.Structures.Length; i++)
+                    {
+                        if (Dist2(candX, candZ, layout.Structures[i].LocalX, layout.Structures[i].LocalZ) < 3.0f)
+                        {
+                            clear = false;
+                            break;
+                        }
+                    }
+                }
+                if (!clear)
+                    continue;
+                if (Dist2(candX, candZ, layout.FireLocalXZ.x, layout.FireLocalXZ.y) < 2.5f)
+                    continue;
+
+                lx = candX;
+                lz = candZ;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Place Lookout ON TOP of pavilion (2.40 m) / watch-deck (2.90 m) / stairs landing (2.78 m)
+        /// by raycasting down against spawned camp structures.
+        /// </summary>
+        Vector3 ResolveLookoutBalconyHeight(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            float localX,
+            float localZ,
+            Vector3 groundPos,
+            Vector3 campCenter)
+        {
+            if (layout == null || layout.Structures == null)
+                return groundPos;
+
+            bool onElevated = false;
+            for (int i = 0; i < layout.Structures.Length; i++)
+            {
+                OpenCampLayoutCatalog.CampPlacement s = layout.Structures[i];
+                if (s.ModelId != OpenPillaredPavilionModelId
+                    && s.ModelId != TimberWatchDeckModelId
+                    && s.ModelId != OpenCampLayoutCatalog.ClimbableStairsModelId)
+                    continue;
+                if (Dist2(localX, localZ, s.LocalX, s.LocalZ) <= 1.5f)
+                {
+                    onElevated = true;
+                    break;
+                }
+            }
+            if (!onElevated)
+                return groundPos;
+
+            float terrainY = SampleTerrainHeight(groundPos.x, groundPos.z);
+            if (terrainY <= float.MinValue * 0.5f)
+                terrainY = campCenter.y;
+
+            RaycastHit hit;
+            Vector3 origin = new Vector3(groundPos.x, terrainY + 6.0f, groundPos.z);
+            // Prefer hits on camp structure colliders (MeshCollider from ARCH3D props).
+            if (Physics.Raycast(origin, Vector3.down, out hit, 8.0f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                // Accept elevated decks (above terrain by at least ~1.5 m).
+                if (hit.point.y >= terrainY + 1.5f
+                    && (activeCampRoot == null || hit.collider == null
+                        || hit.collider.transform.IsChildOf(activeCampRoot.transform)
+                        || hit.collider.transform == activeCampRoot.transform))
+                {
+                    return new Vector3(groundPos.x, hit.point.y + 0.05f, groundPos.z);
+                }
+                // Hit terrain or non-camp — try a broader cast that still prefers elevated.
+                if (hit.point.y >= terrainY + 1.5f)
+                    return new Vector3(groundPos.x, hit.point.y + 0.05f, groundPos.z);
+            }
+
+            // Fallback: stand slightly above terrain (never float mid-air without a deck hit).
+            return new Vector3(groundPos.x, terrainY + 0.1f, groundPos.z);
         }
 
         bool TrySpawnCampStructure(OpenCampLayoutCatalog.CampPlacement placement, Vector3 campCenter)
@@ -1213,28 +1598,113 @@ namespace DaggerfallWorkshop.Game
                 return;
             loot.Items.Clear();
 
+            int tier = DynamicQuestDirector.GetEffectiveThreatTier(contract);
             int level = 1;
+            Genders gender = Genders.Male;
+            Races race = Races.Breton;
             try
             {
-                if (GameManager.Instance != null && GameManager.Instance.PlayerEntity != null)
-                    level = Mathf.Max(1, GameManager.Instance.PlayerEntity.Level);
+                PlayerEntity playerEntity = GameManager.Instance != null
+                    ? GameManager.Instance.PlayerEntity : null;
+                if (playerEntity != null)
+                {
+                    level = Mathf.Max(1, playerEntity.Level);
+                    gender = playerEntity.Gender;
+                    race = playerEntity.Race;
+                }
             }
             catch { /* player unavailable */ }
 
-            int seed = HashPick(contract != null ? contract.ContractId : null, 200 + lootIndex);
-            int gold = 15 + (seed % (20 + level * 8));
-            loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+            string cid = contract != null ? contract.ContractId : null;
+            int seed = HashPick(cid, 200 + lootIndex);
 
-            int extras = 1 + (seed % 2); // 1–2 practical supplies
-            for (int i = 0; i < extras; i++)
+            switch (tier)
             {
-                int pick = HashPick(contract != null ? contract.ContractId : null, 310 + lootIndex * 3 + i) % 3;
-                if (pick == 0)
-                    loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
-                else if (pick == 1)
-                    loot.Items.AddItem(ItemBuilder.CreateRandomGem());
-                else
-                    loot.Items.AddItem(ItemBuilder.CreateRandomIngredient());
+                case ContractThreatTier.Seasoned:
+                {
+                    int gold = 55 + (seed % (45 + level * 8));
+                    loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+                    int extras = 1 + (seed % 2);
+                    for (int i = 0; i < extras; i++)
+                    {
+                        int pick = HashPick(cid, 310 + lootIndex * 3 + i) % 3;
+                        if (pick == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomGem());
+                        else if (pick == 1)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomIngredient());
+                    }
+                    if (lootIndex == 0 && HashPick(cid, 350) % 100 < 40)
+                    {
+                        if ((HashPick(cid, 351) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomWeapon(level));
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomArmor(level, gender, race));
+                    }
+                    break;
+                }
+                case ContractThreatTier.Veteran:
+                {
+                    int gold = 120 + (seed % (85 + level * 12));
+                    loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+                    for (int i = 0; i < 2; i++)
+                    {
+                        if ((HashPick(cid, 320 + lootIndex * 2 + i) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomGem());
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
+                    }
+                    if (lootIndex == 0)
+                    {
+                        if ((HashPick(cid, 360) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomWeapon(level));
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomArmor(level, gender, race));
+                    }
+                    break;
+                }
+                case ContractThreatTier.Apex:
+                {
+                    int gold = 240 + (seed % (140 + level * 18));
+                    loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+                    for (int i = 0; i < 2; i++)
+                    {
+                        if ((HashPick(cid, 330 + lootIndex * 2 + i) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomGem());
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
+                    }
+                    if (lootIndex == 0)
+                    {
+                        if ((HashPick(cid, 370) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomWeapon(level + 2));
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomArmor(level + 2, gender, race));
+                        if (HashPick(cid, 380) % 100 < 35)
+                        {
+                            DaggerfallUnityItem magic =
+                                ItemBuilder.CreateRandomMagicItem(level, gender, race);
+                            if (magic != null)
+                                loot.Items.AddItem(magic);
+                        }
+                    }
+                    break;
+                }
+                default: // Local / Tier 1
+                {
+                    int gold = 20 + (seed % (25 + level * 4));
+                    loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
+                    int extras = 1 + (seed % 2); // 1-2 supplies
+                    for (int i = 0; i < extras; i++)
+                    {
+                        if ((HashPick(cid, 310 + lootIndex * 3 + i) & 1) == 0)
+                            loot.Items.AddItem(ItemBuilder.CreateRandomPotion());
+                        else
+                            loot.Items.AddItem(ItemBuilder.CreateRandomIngredient());
+                    }
+                    break;
+                }
             }
         }
 
@@ -1446,8 +1916,19 @@ namespace DaggerfallWorkshop.Game
             Vector3 campCenter)
         {
             GameObject go;
-            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+            bool guard = false;
+            if (DynamicQuestDirector.Instance != null)
+            {
+                ModernContractState tagged = DynamicQuestDirector.Instance.FindAcceptedContractById(contractId);
+                guard = CreativeGuardFlag(tagged);
+            }
+            if (!TryCreateTaggedFoe(position, foeType, contractId, guard, out go))
                 return false;
+
+            // Lookouts on two-story decks: AlignControllerToGround may have snapped to terrain.
+            // Re-seat on the elevated deck by raycasting onto camp structure colliders.
+            if (role == OpenCampLayoutCatalog.EnemyRole.Lookout)
+                ReseatCampFoeOnElevatedDeck(go, position);
 
             // Camp-only tactical overlay (sight/hearing caps + patrol). Never used for hideouts.
             OpenCampEnemyTactics tactics = go.AddComponent<OpenCampEnemyTactics>();
@@ -1464,16 +1945,64 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
+        /// <summary>
+        /// After ground-align, re-seat a Lookout onto a balcony/deck hit if the requested
+        /// spawn Y was elevated above terrain.
+        /// </summary>
+        void ReseatCampFoeOnElevatedDeck(GameObject go, Vector3 requestedPos)
+        {
+            if (go == null)
+                return;
+
+            float terrainY = SampleTerrainHeight(requestedPos.x, requestedPos.z);
+            if (terrainY <= float.MinValue * 0.5f)
+                terrainY = requestedPos.y;
+            if (requestedPos.y < terrainY + 1.5f)
+                return; // not an elevated lookout seat
+
+            RaycastHit hit;
+            Vector3 origin = new Vector3(requestedPos.x, terrainY + 6.0f, requestedPos.z);
+            if (!Physics.Raycast(origin, Vector3.down, out hit, 8.0f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                return;
+            if (hit.point.y < terrainY + 1.5f)
+                return;
+
+            CharacterController cc = go.GetComponent<CharacterController>();
+            if (cc != null)
+            {
+                go.transform.position = new Vector3(requestedPos.x, hit.point.y + 0.05f + cc.height * 0.5f, requestedPos.z);
+                // Soft align without falling through to terrain: keep XZ, nudge onto deck.
+                Vector3 p = go.transform.position;
+                if (p.y < hit.point.y + 0.2f)
+                    go.transform.position = new Vector3(p.x, hit.point.y + cc.height * 0.5f, p.z);
+            }
+            else
+            {
+                go.transform.position = new Vector3(requestedPos.x, hit.point.y + 1.0f, requestedPos.z);
+            }
+        }
+
         bool TryPlaceTaggedFoe(Vector3 position, MobileTypes foeType, string contractId)
         {
+            return TryPlaceTaggedFoe(position, foeType, contractId, false);
+        }
+
+        bool TryPlaceTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, bool guard)
+        {
             GameObject go;
-            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+            if (!TryCreateTaggedFoe(position, foeType, contractId, guard, out go))
                 return false;
             go.SetActive(true);
             return true;
         }
 
         bool TryCreateTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, out GameObject go)
+        {
+            return TryCreateTaggedFoe(position, foeType, contractId, false, out go);
+        }
+
+        bool TryCreateTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, bool guard, out GameObject go)
         {
             go = null;
             try
@@ -1510,7 +2039,7 @@ namespace DaggerfallWorkshop.Game
                 }
                 ApplyContractFoeTeam(go);
                 ModernContractTargetTag tag = go.AddComponent<ModernContractTargetTag>();
-                tag.Bind(contractId);
+                tag.Bind(contractId, false, guard);
                 return true;
             }
             catch (System.Exception ex)
@@ -1612,32 +2141,121 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static MobileTypes[] PickHideoutFoePool(string theme)
+        /// <summary>
+        /// Lore-coherent foe pool per (canonical theme, threat tier). Town hideouts
+        /// use trimmed apex/atronach lists so small interiors never overcrowd.
+        /// </summary>
+        public static MobileTypes[] PickTieredFoePool(
+            string theme,
+            int threatTier,
+            bool isTownHideout,
+            out MobileTypes leaderType)
         {
-            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
-            if (t.Contains("cult") || t.Contains("saboteur"))
-                return HideoutCultFoes;
-            if (t.Contains("undead"))
-                return HideoutCultFoes;
-            if (t.Contains("beast"))
-                return HideoutBeastFoes;
-            // thieves / raiders / default — humanoid infiltrators fit in-town hideouts.
-            return HideoutThiefFoes;
-        }
+            string t = ContractTierCopyRewriter.NormalizeTheme(theme);
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
 
-        static MobileTypes[] PickCampFoePool(string theme)
-        {
-            string t = theme != null ? theme.ToLowerInvariant() : string.Empty;
-            if (t.Contains("beast") || t.Contains("creature") || t.Contains("wildlife"))
-                return CampBeastFoes;
-            if (t.Contains("cult") || t.Contains("saboteur"))
-                return CampCultFoes;
-            if (t.Contains("undead"))
-                return CampUndeadFoes;
-            if (t.Contains("thieves") || t.Contains("thief"))
-                return CampThiefFoes;
-            // raiders / bandits / default
-            return CampBanditFoes;
+            switch (t)
+            {
+                case "thieves":
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.Rogue;
+                            return new[] { MobileTypes.Thief, MobileTypes.Rogue, MobileTypes.Acrobat, MobileTypes.Archer };
+                        case 3:
+                            leaderType = MobileTypes.Assassin;
+                            return new[] { MobileTypes.Nightblade, MobileTypes.Assassin, MobileTypes.Rogue, MobileTypes.Archer };
+                        case 4:
+                            leaderType = MobileTypes.Assassin;
+                            return new[] { MobileTypes.Assassin, MobileTypes.Nightblade, MobileTypes.Spellsword, MobileTypes.Battlemage };
+                        default:
+                            leaderType = MobileTypes.Thief;
+                            return new[] { MobileTypes.Burglar, MobileTypes.Thief, MobileTypes.Acrobat };
+                    }
+
+                case "cultists":
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.Spellsword;
+                            return new[] { MobileTypes.Mage, MobileTypes.Nightblade, MobileTypes.Healer, MobileTypes.Spellsword };
+                        case 3:
+                            leaderType = MobileTypes.Sorcerer;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.Battlemage, MobileTypes.Sorcerer, MobileTypes.FireAtronach, MobileTypes.IceAtronach };
+                            return new[] { MobileTypes.Battlemage, MobileTypes.Sorcerer, MobileTypes.FireAtronach, MobileTypes.IceAtronach, MobileTypes.IronAtronach };
+                        case 4:
+                            leaderType = isTownHideout ? MobileTypes.Sorcerer : MobileTypes.DaedraLord;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.Sorcerer, MobileTypes.Battlemage, MobileTypes.FireDaedra, MobileTypes.DaedraSeducer };
+                            return new[] { MobileTypes.Sorcerer, MobileTypes.Battlemage, MobileTypes.FireDaedra, MobileTypes.FrostDaedra, MobileTypes.Daedroth, MobileTypes.DaedraSeducer };
+                        default:
+                            leaderType = MobileTypes.Mage;
+                            return new[] { MobileTypes.Mage, MobileTypes.Healer, MobileTypes.Monk };
+                    }
+
+                case "undead":
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.Mummy;
+                            return new[] { MobileTypes.SkeletalWarrior, MobileTypes.Ghost, MobileTypes.Mummy, MobileTypes.Zombie };
+                        case 3:
+                            leaderType = MobileTypes.Vampire;
+                            return new[] { MobileTypes.Wraith, MobileTypes.Vampire, MobileTypes.Mummy, MobileTypes.Ghost };
+                        case 4:
+                            leaderType = MobileTypes.AncientLich;
+                            return new[] { MobileTypes.VampireAncient, MobileTypes.Lich, MobileTypes.Wraith, MobileTypes.Vampire };
+                        default:
+                            leaderType = MobileTypes.SkeletalWarrior;
+                            return new[] { MobileTypes.SkeletalWarrior, MobileTypes.Zombie };
+                    }
+
+                case "beasts":
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.SabertoothTiger;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.Spider, MobileTypes.GiantBat, MobileTypes.SabertoothTiger };
+                            return new[] { MobileTypes.SabertoothTiger, MobileTypes.GrizzlyBear, MobileTypes.Spriggan, MobileTypes.Harpy };
+                        case 3:
+                            leaderType = MobileTypes.OrcSergeant;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.Orc, MobileTypes.OrcSergeant, MobileTypes.GiantScorpion };
+                            return new[] { MobileTypes.Orc, MobileTypes.OrcSergeant, MobileTypes.Centaur, MobileTypes.GiantScorpion, MobileTypes.OrcShaman };
+                        case 4:
+                            leaderType = MobileTypes.OrcWarlord;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.OrcWarlord, MobileTypes.Gargoyle, MobileTypes.OrcShaman };
+                            return new[] { MobileTypes.OrcWarlord, MobileTypes.Gargoyle, MobileTypes.Giant, MobileTypes.Dragonling };
+                        default:
+                            if (isTownHideout)
+                            {
+                                leaderType = MobileTypes.Spider;
+                                return new[] { MobileTypes.Rat, MobileTypes.GiantBat, MobileTypes.Spider };
+                            }
+                            leaderType = MobileTypes.GrizzlyBear;
+                            return new[] { MobileTypes.GrizzlyBear, MobileTypes.Spider, MobileTypes.GiantBat, MobileTypes.Rat };
+                    }
+
+                default: // raiders / bandits / smugglers
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.Warrior;
+                            return new[] { MobileTypes.Rogue, MobileTypes.Archer, MobileTypes.Warrior, MobileTypes.Barbarian };
+                        case 3:
+                            leaderType = MobileTypes.Knight;
+                            return new[] { MobileTypes.Warrior, MobileTypes.Barbarian, MobileTypes.Ranger, MobileTypes.Spellsword, MobileTypes.Knight };
+                        case 4:
+                            leaderType = MobileTypes.Battlemage;
+                            return new[] { MobileTypes.Knight, MobileTypes.Battlemage, MobileTypes.Spellsword, MobileTypes.Ranger, MobileTypes.Barbarian };
+                        default:
+                            leaderType = MobileTypes.Rogue;
+                            return new[] { MobileTypes.Thief, MobileTypes.Rogue, MobileTypes.Archer };
+                    }
+            }
         }
 
         #endregion

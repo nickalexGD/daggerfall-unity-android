@@ -29,6 +29,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel detailPanel;
         TextLabel detailTitleLabel;
         TextLabel detailMetaLabel;
+        TextLabel detailStakesLabel;
         TextLabel detailBodyLabel;
         TextLabel detailObjectiveLabel;
         readonly List<Button> listButtons = new List<Button>();
@@ -38,6 +39,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int focusIndex;
         int selected = -1;
         int detailWrapWidth;
+        int detailScrollY;
+        int detailContentHeight;
         int scrollOffset;
         int visibleRows = 7;
         float cachedListW;
@@ -156,6 +159,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.WrapText = true;
             detailMetaLabel.WrapWords = true;
             detailMetaLabel.MaxWidth = detailWrapWidth;
+
+            detailStakesLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 28), string.Empty, detailPanel);
+            detailStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
+            detailStakesLabel.ShadowColor = Color.clear;
+            detailStakesLabel.TextScale = 0.92f;
+            detailStakesLabel.WrapText = true;
+            detailStakesLabel.WrapWords = true;
+            detailStakesLabel.MaxWidth = detailWrapWidth;
 
             detailBodyLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 36), string.Empty, detailPanel);
             detailBodyLabel.TextColor = new Color(0.92f, 0.90f, 0.82f);
@@ -376,6 +387,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (idx < 0 || idx >= contracts.Count)
                 return;
+            if (idx != selected)
+                detailScrollY = 0;
             selected = idx;
             EnsureVisibleSelection();
             focusIndex = selected - scrollOffset;
@@ -403,6 +416,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailTitleLabel.Text = "No new contracts are posted in " + townName + " right now.";
             if (detailMetaLabel != null)
                 detailMetaLabel.Text = string.Empty;
+            if (detailStakesLabel != null)
+                detailStakesLabel.Text = string.Empty;
             if (detailBodyLabel != null)
                 detailBodyLabel.Text = "Check back in a few days or try another town.";
             if (detailObjectiveLabel != null)
@@ -434,6 +449,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailMetaLabel != null)
                 detailMetaLabel.Text = SanitizeForPixelFont(meta);
 
+            if (detailStakesLabel != null)
+            {
+                string stakes = DynamicQuestDirector.FormatContractStakesLine(c) ?? string.Empty;
+                stakes = stakes.Replace('\n', ' ').Replace('\r', ' ');
+                detailStakesLabel.Text = SanitizeForPixelFont(stakes.Trim());
+            }
+
             // Story description only — no ObjectiveHint / Reward / From / Due / return notes.
             string body = string.Empty;
             if (!string.IsNullOrEmpty(c.Body))
@@ -460,47 +482,109 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
-            // Title -> Meta -> Story -> Objective with generous spacing; leave room for status + Accept/Track.
+            // Title -> Meta -> Stakes -> Story -> Objective; tighten gaps if content overflows.
             const float bottomSafe = 22f;
-            float y = 4f;
+            float gapTitle = 6f;
+            float gapMeta = 8f;
+            float gapStakes = 8f;
+            float gapBody = 10f;
+
+            float Measure()
+            {
+                float y = 4f;
+                if (detailTitleLabel != null)
+                {
+                    detailTitleLabel.TextScale = 1.05f;
+                    detailTitleLabel.MaxWidth = wrapW;
+                    detailTitleLabel.WrapText = true;
+                    detailTitleLabel.WrapWords = true;
+                    detailTitleLabel.RefreshLayout();
+                    y += Mathf.Max(12f, detailTitleLabel.TextHeight) + gapTitle;
+                }
+                if (detailMetaLabel != null)
+                {
+                    detailMetaLabel.TextScale = 0.86f;
+                    detailMetaLabel.MaxWidth = wrapW;
+                    detailMetaLabel.WrapText = true;
+                    detailMetaLabel.WrapWords = true;
+                    detailMetaLabel.RefreshLayout();
+                    y += Mathf.Max(9f, detailMetaLabel.TextHeight) + gapMeta;
+                }
+                if (detailStakesLabel != null && !string.IsNullOrEmpty(detailStakesLabel.Text))
+                {
+                    detailStakesLabel.TextScale = 0.92f;
+                    detailStakesLabel.MaxWidth = wrapW;
+                    detailStakesLabel.WrapText = true;
+                    detailStakesLabel.WrapWords = true;
+                    detailStakesLabel.RefreshLayout();
+                    y += Mathf.Max(9f, detailStakesLabel.TextHeight) + gapStakes;
+                }
+                if (detailBodyLabel != null)
+                {
+                    detailBodyLabel.TextScale = 1.02f;
+                    detailBodyLabel.MaxWidth = wrapW;
+                    detailBodyLabel.WrapText = true;
+                    detailBodyLabel.WrapWords = true;
+                    detailBodyLabel.RefreshLayout();
+                    y += Mathf.Max(12f, detailBodyLabel.TextHeight) + gapBody;
+                }
+                if (detailObjectiveLabel != null)
+                {
+                    detailObjectiveLabel.TextScale = 0.94f;
+                    detailObjectiveLabel.MaxWidth = wrapW;
+                    detailObjectiveLabel.WrapText = true;
+                    detailObjectiveLabel.WrapWords = true;
+                    detailObjectiveLabel.RefreshLayout();
+                    y += Mathf.Max(12f, detailObjectiveLabel.TextHeight);
+                }
+                return y;
+            }
+
+            float contentH = Measure();
+            float avail = Mathf.Max(20f, panelH - bottomSafe);
+            if (contentH > avail)
+            {
+                gapTitle = 4f;
+                gapMeta = 4f;
+                gapStakes = 4f;
+                gapBody = 4f;
+                contentH = Measure();
+            }
+
+            int maxScroll = Mathf.Max(0, Mathf.CeilToInt(contentH - avail));
+            detailContentHeight = Mathf.CeilToInt(contentH);
+            detailScrollY = Mathf.Clamp(detailScrollY, 0, maxScroll);
+            float y = 4f - detailScrollY;
+
             if (detailTitleLabel != null)
             {
                 detailTitleLabel.Position = new Vector2(detailPadX, y);
-                detailTitleLabel.TextScale = 1.05f;
-                detailTitleLabel.MaxWidth = wrapW;
-                detailTitleLabel.WrapText = true;
-                detailTitleLabel.WrapWords = true;
-                detailTitleLabel.RefreshLayout();
-                y += Mathf.Max(12f, detailTitleLabel.TextHeight) + 6f;
+                y += Mathf.Max(12f, detailTitleLabel.TextHeight) + gapTitle;
             }
             if (detailMetaLabel != null)
             {
                 detailMetaLabel.Position = new Vector2(detailPadX, y);
-                detailMetaLabel.TextScale = 0.86f;
-                detailMetaLabel.MaxWidth = wrapW;
-                detailMetaLabel.WrapText = true;
-                detailMetaLabel.WrapWords = true;
-                detailMetaLabel.RefreshLayout();
-                y += Mathf.Max(9f, detailMetaLabel.TextHeight) + 8f;
+                y += Mathf.Max(9f, detailMetaLabel.TextHeight) + gapMeta;
+            }
+            if (detailStakesLabel != null)
+            {
+                bool hasStakes = !string.IsNullOrEmpty(detailStakesLabel.Text);
+                detailStakesLabel.Enabled = hasStakes;
+                if (hasStakes)
+                {
+                    detailStakesLabel.Position = new Vector2(detailPadX, y);
+                    y += Mathf.Max(9f, detailStakesLabel.TextHeight) + gapStakes;
+                }
             }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Position = new Vector2(detailPadX, y);
-                detailBodyLabel.TextScale = 1.02f;
-                detailBodyLabel.MaxWidth = wrapW;
-                detailBodyLabel.WrapText = true;
-                detailBodyLabel.WrapWords = true;
-                detailBodyLabel.RefreshLayout();
-                y += Mathf.Max(12f, detailBodyLabel.TextHeight) + 10f;
+                y += Mathf.Max(12f, detailBodyLabel.TextHeight) + gapBody;
             }
             if (detailObjectiveLabel != null)
             {
                 detailObjectiveLabel.Position = new Vector2(detailPadX, y);
-                detailObjectiveLabel.TextScale = 0.94f;
-                detailObjectiveLabel.MaxWidth = wrapW;
-                detailObjectiveLabel.WrapText = true;
-                detailObjectiveLabel.WrapWords = true;
-                float remainH = Mathf.Max(12f, panelH - y - bottomSafe);
+                float remainH = Mathf.Max(12f, panelH - (y + detailScrollY) - bottomSafe);
                 detailObjectiveLabel.Size = new Vector2(wrapW, remainH);
                 detailObjectiveLabel.RefreshLayout();
             }
@@ -638,6 +722,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (selected < 0 || selected >= contracts.Count)
                 return;
+            detailScrollY = 0;
             ModernContractState c = contracts[selected];
             if (QuestPinStore.Instance != null)
             {
@@ -664,6 +749,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else
                     ShowStatus("Not ready to turn in.");
+                return;
+            }
+
+            // Creative archetypes: authored resolution choice (never Quiet Cut Yes/No).
+            if (DynamicQuestDirector.IsCreativeArchetype(c))
+            {
+                ModernContractState captured = c;
+                if (c.ResolutionChosenInWorld)
+                {
+                    CompleteTurnIn(captured, false, c.ResolutionId);
+                    return;
+                }
+                if (DynamicQuestDirector.ContractOffersResolutionChoice(c))
+                {
+                    var win = new ModernContractResolutionChoiceWindow(uiManager, captured, resolutionId =>
+                    {
+                        CompleteTurnIn(captured, false, resolutionId);
+                    });
+                    uiManager.PushWindow(win);
+                    return;
+                }
+                CompleteTurnIn(captured, false, c.ResolutionId);
                 return;
             }
 
@@ -697,11 +804,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void CompleteTurnIn(ModernContractState c, bool shadyTwist)
         {
+            CompleteTurnIn(c, shadyTwist, null);
+        }
+
+        void CompleteTurnIn(ModernContractState c, bool shadyTwist, string resolutionId)
+        {
             if (c == null || DynamicQuestDirector.Instance == null)
                 return;
 
             DynamicQuestDirector.ContractTurnInPayout payout;
-            if (!DynamicQuestDirector.Instance.TurnInContract(c, shadyTwist, out payout))
+            if (!DynamicQuestDirector.Instance.TurnInContract(c, shadyTwist, resolutionId, out payout))
             {
                 ShowStatus("Not ready to turn in.");
                 return;
@@ -732,7 +844,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RefreshActionButtons();
             EnsureControllerLegend();
             ApplyControllerLegendLayout();
+            HandleDetailScroll();
             HandleGamepad();
+        }
+
+        void HandleDetailScroll()
+        {
+            int maxScroll = Mathf.Max(0, detailContentHeight - Mathf.CeilToInt(
+                (detailPanel != null ? detailPanel.Size.y : 100f) - 22f));
+            if (maxScroll <= 0)
+                return;
+
+            int dy = 0;
+            if (Input.GetKeyDown(KeyCode.PageDown))
+                dy = 1;
+            else if (Input.GetKeyDown(KeyCode.PageUp))
+                dy = -1;
+            else
+            {
+                Vector2 stick = AndroidXboxGamepadAdapter.RightStick;
+                if (stick.y <= -0.55f)
+                    dy = 1;
+                else if (stick.y >= 0.55f)
+                    dy = -1;
+            }
+            if (dy == 0)
+                return;
+            int next = Mathf.Clamp(detailScrollY + dy * 8, 0, maxScroll);
+            if (next == detailScrollY)
+                return;
+            detailScrollY = next;
+            LayoutDetailLabels();
         }
 
         void HandleGamepad()
