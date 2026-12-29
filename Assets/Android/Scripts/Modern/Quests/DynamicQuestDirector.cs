@@ -131,6 +131,10 @@ namespace DaggerfallWorkshop.Game
             requiredFoes = stage.RequiredFoes;
             requiresDungeon = stage.RequiresDungeon;
 
+            // Outdoor Quest Set-Pieces own their stage objective — never auto-infer combat foes.
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+                return;
+
             bool hasOther = stage.RequiresDungeon
                 || stage.RequiredFoes > 0
                 || stage.RequiredBuilding != DFLocation.BuildingTypes.None
@@ -149,6 +153,9 @@ namespace DaggerfallWorkshop.Game
 
         public static bool StageHasGameplayObjective(ModernQuestStage stage)
         {
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+                return true;
+
             int requiredFoes;
             bool requiresDungeon;
             GetEffectiveCombatRequirements(stage, out requiredFoes, out requiresDungeon);
@@ -161,6 +168,41 @@ namespace DaggerfallWorkshop.Game
                 || stage.RequireTalkNpc
                 || stage.RequireRest
                 || stage.IsCombatHint;
+        }
+
+        /// <summary>True when this stage is gated by an outdoor Quest Set-Piece.</summary>
+        public static bool StageUsesSetPiece(ModernQuestStage stage)
+        {
+            return !string.IsNullOrEmpty(stage.SetPieceId);
+        }
+
+        /// <summary>
+        /// Outdoor set-piece completion gates. Social camps need NPC talk + activities;
+        /// forensic scenes need clue inspections; strongholds need the named boss slain.
+        /// </summary>
+        public static bool IsSetPieceObjectiveMet(ModernQuestArcState arcState, ModernQuestStage stage)
+        {
+            if (arcState == null || string.IsNullOrEmpty(stage.SetPieceId))
+                return false;
+
+            QuestSetPieceLayout layout;
+            if (!QuestSetPieceCatalog.TryGet(stage.SetPieceId, out layout) || layout == null)
+                return false;
+
+            if (layout.Kind == QuestSetPieceKind.StrongholdBoss)
+                return arcState.StageSetPieceBossSlain;
+
+            int activityCount = layout.Activities != null ? layout.Activities.Length : 0;
+            int npcCount = layout.Npcs != null ? layout.Npcs.Length : 0;
+            if (npcCount > 0)
+            {
+                int need = Mathf.Min(2, activityCount);
+                return arcState.StageSetPieceNpcMet && arcState.StageSetPieceActivitiesDone >= need;
+            }
+
+            // Forensic scenes (no friendly NPC): require more clue inspections.
+            int forensicNeed = Mathf.Min(3, activityCount);
+            return arcState.StageSetPieceActivitiesDone >= forensicNeed;
         }
 
         /// <summary>
@@ -194,6 +236,10 @@ namespace DaggerfallWorkshop.Game
             // Physical-action branches advance by world actions, never via the choice menu.
             if (StageUsesPhysicalActionBranching(stage, arc))
                 return false;
+
+            // Outdoor Quest Set-Pieces own the stage gate when authored.
+            if (StageUsesSetPiece(stage))
+                return IsSetPieceObjectiveMet(arcState, stage);
 
             if (!StageRequiresWorldAction(stage, arc))
                 return true;
@@ -251,6 +297,10 @@ namespace DaggerfallWorkshop.Game
             requireAnyHouse = stage.RequireAnyHouse;
             requireTalkNpc = stage.RequireTalkNpc;
             requireRest = stage.RequireRest;
+
+            // Set-piece stages never infer building/talk/dungeon fillers — the outdoor site is the gate.
+            if (StageUsesSetPiece(stage))
+                return;
 
             if (StageHasGameplayObjective(stage))
                 return;
@@ -514,6 +564,30 @@ namespace DaggerfallWorkshop.Game
             // When the objective is met, HUD shows the stage PinText via FormatLivePin.
             if (IsStageObjectiveMet(arcState, stage, arc))
                 return string.Empty;
+
+            // Outdoor Quest Set-Piece progress / travel hint.
+            if (StageUsesSetPiece(stage))
+            {
+                string site = !string.IsNullOrEmpty(stage.SetPieceSiteName)
+                    ? stage.SetPieceSiteName
+                    : (!string.IsNullOrEmpty(arcState.AssignedSetPieceName) ? arcState.AssignedSetPieceName : "the outdoor site");
+                if (arcState.AssignedSetPiecePixelX >= 0 && arcState.AssignedSetPiecePixelY >= 0
+                    && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                {
+                    try
+                    {
+                        DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                        DFPosition targetPixel = new DFPosition(arcState.AssignedSetPiecePixelX, arcState.AssignedSetPiecePixelY);
+                        string travel = FormatTravelTimeHint(playerPixel, targetPixel);
+                        if (!string.IsNullOrEmpty(travel))
+                            return "Travel to " + site + " (" + travel + ")";
+                    }
+                    catch { /* GPS mid-transition */ }
+                }
+                if (!string.IsNullOrEmpty(stage.PinText))
+                    return stage.PinText;
+                return "Travel to " + site;
+            }
 
             // Prefer world-aware wording for building / dungeon targeting.
             string context = GetContextAwareObjectiveText(arc, stage, arcState);
@@ -825,6 +899,7 @@ namespace DaggerfallWorkshop.Game
                     continue;
 
                 EnsureAssignedDungeon(arcState, stage, def);
+                EnsureAssignedSetPiece(arcState, stage, def);
 
                 // Always re-check building presence during polling (not only on BeginArc / transition).
                 if (!arcState.StageBuildingMet)
@@ -914,6 +989,17 @@ namespace DaggerfallWorkshop.Game
             arcState.StageRestMet = false;
             arcState.StageNightMet = false;
             arcState.ObjectiveToastShown = false;
+            // Outdoor Quest Set-Piece progress resets on every stage advance.
+            arcState.StageSetPieceActivitiesDone = 0;
+            arcState.StageSetPieceNpcMet = false;
+            arcState.StageSetPieceBossSlain = false;
+            arcState.StageSetPieceBossWeakened = false;
+            arcState.AssignedSetPiecePixelX = -1;
+            arcState.AssignedSetPiecePixelY = -1;
+            arcState.AssignedSetPieceOffsetX = 0f;
+            arcState.AssignedSetPieceOffsetZ = 0f;
+            arcState.AssignedSetPieceRegion = string.Empty;
+            arcState.AssignedSetPieceName = string.Empty;
 
             ModernQuestStage stage = default(ModernQuestStage);
             bool haveStage = false;
@@ -933,6 +1019,7 @@ namespace DaggerfallWorkshop.Game
             {
                 TrySatisfyBuildingRequirementIfAlreadyInside(arcState, stage, def);
                 EnsureAssignedDungeon(arcState, stage, def);
+                EnsureAssignedSetPiece(arcState, stage, def);
             }
         }
 
@@ -1040,6 +1127,61 @@ namespace DaggerfallWorkshop.Game
             {
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Lazily assign a deterministic open-wilderness map pixel for an outdoor Quest Set-Piece stage.
+        /// Reuses the contract wilderness camp pixel picker so sites never land in water or city walls.
+        /// </summary>
+        void EnsureAssignedSetPiece(ModernQuestArcState arcState, ModernQuestStage stage, ModernQuestArc arc)
+        {
+            if (arcState == null || !StageUsesSetPiece(stage))
+                return;
+            if (arcState.AssignedSetPiecePixelX >= 0 && arcState.AssignedSetPiecePixelY >= 0)
+            {
+                // Keep display name fresh if the stage was re-authored.
+                if (string.IsNullOrEmpty(arcState.AssignedSetPieceName)
+                    && !string.IsNullOrEmpty(stage.SetPieceSiteName))
+                    arcState.AssignedSetPieceName = stage.SetPieceSiteName;
+                return;
+            }
+
+            DFPosition originPixel = new DFPosition(0, 0);
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    originPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            }
+            catch { /* GPS mid-transition */ }
+
+            string seedKey = (arcState.ArcId ?? string.Empty) + ":" + (stage.Id ?? string.Empty)
+                + ":" + (stage.SetPieceId ?? string.Empty);
+            DFPosition campPixel;
+            string cardinal;
+            if (!TryPickWildernessCampPixel(originPixel, seedKey, null, out campPixel, out cardinal))
+                return;
+
+            arcState.AssignedSetPiecePixelX = campPixel.X;
+            arcState.AssignedSetPiecePixelY = campPixel.Y;
+            int h = unchecked(seedKey.GetHashCode());
+            arcState.AssignedSetPieceOffsetX = ((h & 0xFF) / 255f - 0.5f) * 70f;
+            arcState.AssignedSetPieceOffsetZ = (((h >> 8) & 0xFF) / 255f - 0.5f) * 70f;
+            arcState.AssignedSetPieceName = !string.IsNullOrEmpty(stage.SetPieceSiteName)
+                ? stage.SetPieceSiteName
+                : stage.Title;
+
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                    arcState.AssignedSetPieceRegion = GameManager.Instance.PlayerGPS.CurrentRegionName;
+            }
+            catch
+            {
+                arcState.AssignedSetPieceRegion = string.Empty;
+            }
+
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
         }
 
         /// <summary>
@@ -1843,6 +1985,92 @@ namespace DaggerfallWorkshop.Game
         /// If the arc is still only a Heard Rumor, organically begins it first.
         /// Advances investigation branches or marks building/talk gates as met.
         /// </summary>
+        /// <summary>Mark the outdoor set-piece camp NPC as spoken-to and re-evaluate stage gates.</summary>
+        public void NotifySetPieceNpcMet(string arcId, string stageId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            if (state.Completed || state.StageId != stageId)
+                return;
+            if (state.StageSetPieceNpcMet)
+                return;
+            state.StageSetPieceNpcMet = true;
+            ModernQuestStateStore.Instance.Save();
+            EvaluateStageObjectives();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        /// <summary>Increment outdoor set-piece activity progress and re-evaluate stage gates.</summary>
+        public void NotifySetPieceActivityDone(string arcId, string stageId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            if (state.Completed || state.StageId != stageId)
+                return;
+            state.StageSetPieceActivitiesDone++;
+            ModernQuestStateStore.Instance.Save();
+            EvaluateStageObjectives();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        /// <summary>Mark the outdoor set-piece boss slain and unlock the stage completion flow.</summary>
+        public void NotifySetPieceBossSlain(string arcId, string stageId)
+        {
+            if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
+                return;
+            var state = ModernQuestStateStore.Instance.GetOrCreateArc(arcId);
+            if (state.Completed || state.StageId != stageId)
+                return;
+            if (state.StageSetPieceBossSlain)
+                return;
+            state.StageSetPieceBossSlain = true;
+            ModernQuestStateStore.Instance.Save();
+            EvaluateStageObjectives();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        /// <summary>Find the first active arc stage that uses an outdoor Quest Set-Piece.</summary>
+        public static bool TryGetActiveSetPieceStage(
+            out ModernQuestArcState arcState,
+            out ModernQuestArc arc,
+            out ModernQuestStage stage)
+        {
+            arcState = null;
+            arc = default(ModernQuestArc);
+            stage = default(ModernQuestStage);
+            if (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.Data.Arcs == null)
+                return false;
+            var arcs = ModernQuestStateStore.Instance.Data.Arcs;
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                ModernQuestArcState state = arcs[i];
+                if (state == null || state.Completed)
+                    continue;
+                if (string.IsNullOrEmpty(state.StageId) || state.StageId == "locked" || state.StageId == "done")
+                    continue;
+                if (state.AssignedSetPiecePixelX < 0 || state.AssignedSetPiecePixelY < 0)
+                    continue;
+                ModernQuestArc def;
+                ModernQuestStage st;
+                if (!ModernQuestCatalog.TryGetArc(state.ArcId, out def))
+                    continue;
+                if (!ModernQuestCatalog.TryGetStage(def, state.StageId, out st))
+                    continue;
+                if (string.IsNullOrEmpty(st.SetPieceId))
+                    continue;
+                arcState = state;
+                arc = def;
+                stage = st;
+                return true;
+            }
+            return false;
+        }
+
         public void NotifyPhysicalClueInspected(string arcId, string stageId)
         {
             if (ModernQuestStateStore.Instance == null || string.IsNullOrEmpty(arcId))
@@ -2309,7 +2537,10 @@ namespace DaggerfallWorkshop.Game
             {
                 ModernQuestStage nextStage;
                 if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage))
+                {
                     EnsureAssignedDungeon(arcState, nextStage, def);
+                    EnsureAssignedSetPiece(arcState, nextStage, def);
+                }
 
                 if (QuestPinStore.Instance != null)
                 {

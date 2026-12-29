@@ -1543,6 +1543,28 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Grab;
             }
 
+            QuestSetPieceNpcActivator setPieceNpc = hit.transform.GetComponent<QuestSetPieceNpcActivator>();
+            if (setPieceNpc == null)
+                setPieceNpc = hit.transform.GetComponentInParent<QuestSetPieceNpcActivator>();
+            if (setPieceNpc != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Talk");
+                return PlayerActivateModes.Grab;
+            }
+
+            QuestSetPieceActivityActivator setPieceActivity = hit.transform.GetComponent<QuestSetPieceActivityActivator>();
+            if (setPieceActivity == null)
+                setPieceActivity = hit.transform.GetComponentInParent<QuestSetPieceActivityActivator>();
+            if (setPieceActivity != null)
+            {
+                if (hit.distance > DefaultActivationDistance)
+                    return PlayerActivateModes.Grab;
+                prompt = XboxButtonNames.FormatPrompt(btn, "Inspect");
+                return PlayerActivateModes.Grab;
+            }
+
             DaggerfallBookshelf bookshelf = hit.transform.GetComponent<DaggerfallBookshelf>();
             if (bookshelf == null)
                 bookshelf = hit.transform.GetComponentInParent<DaggerfallBookshelf>();
@@ -1701,6 +1723,10 @@ namespace DaggerfallWorkshop.Game
         {
             if (activable is DungeonAdventurerNote || activable is ModernQuestClueNote)
                 return "Read";
+            if (activable is QuestSetPieceNpcActivator)
+                return "Talk";
+            if (activable is QuestSetPieceActivityActivator)
+                return "Inspect";
             return "Activate";
         }
 

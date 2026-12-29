@@ -51,6 +51,29 @@ namespace DaggerfallWorkshop.Game
         /// Empty on older saves — assigned lazily when a dungeon stage begins.
         /// </summary>
         public string AssignedDungeonName;
+        /// <summary>
+        /// Region name for the outdoor Quest Set-Piece assigned to the current stage.
+        /// Empty on older saves — assigned lazily when a set-piece stage begins.
+        /// </summary>
+        public string AssignedSetPieceRegion;
+        /// <summary>Display name of the outdoor Quest Set-Piece site (Travel Map / Pin / Chronicle).</summary>
+        public string AssignedSetPieceName;
+        /// <summary>Wilderness map pixel X for the set-piece; -1 when unused / older saves.</summary>
+        public int AssignedSetPiecePixelX = -1;
+        /// <summary>Wilderness map pixel Y for the set-piece; -1 when unused / older saves.</summary>
+        public int AssignedSetPiecePixelY = -1;
+        /// <summary>Deterministic world offset within the set-piece map pixel.</summary>
+        public float AssignedSetPieceOffsetX;
+        /// <summary>Deterministic world offset within the set-piece map pixel.</summary>
+        public float AssignedSetPieceOffsetZ;
+        /// <summary>Count of outdoor set-piece activities completed on the current stage.</summary>
+        public int StageSetPieceActivitiesDone;
+        /// <summary>True once the player spoke with the set-piece camp NPC on this stage.</summary>
+        public bool StageSetPieceNpcMet;
+        /// <summary>True once the set-piece stronghold boss was slain on this stage.</summary>
+        public bool StageSetPieceBossSlain;
+        /// <summary>True once Zone 2 activities weakened the set-piece boss on this stage.</summary>
+        public bool StageSetPieceBossWeakened;
     }
 
     /// <summary>
