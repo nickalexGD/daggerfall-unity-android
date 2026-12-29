@@ -365,7 +365,7 @@ namespace DaggerfallWorkshop.Game
                         if (go == null)
                             continue;
                         go.transform.position = pos;
-                        go.transform.rotation = Quaternion.Euler(0f, vp.RotY, 0f);
+                        go.transform.rotation = Quaternion.Euler(0f, vp.RotYDegrees, 0f);
                         go.name = "VaultProp_" + (vp.Tag ?? vp.ModelId.ToString());
 
                         if (vp.ModelId == 41812)
