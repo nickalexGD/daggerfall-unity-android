@@ -680,6 +680,30 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Removes unaccepted, incomplete board postings whose ContractId is in
+        /// <paramref name="contractIds"/>. Never removes accepted contracts.
+        /// </summary>
+        public int RemoveUnacceptedContractsById(IEnumerable<string> contractIds)
+        {
+            if (blob.Contracts == null || contractIds == null)
+                return 0;
+            var ids = new HashSet<string>(contractIds, System.StringComparer.Ordinal);
+            if (ids.Count == 0)
+                return 0;
+            int before = blob.Contracts.Count;
+            blob.Contracts.RemoveAll(c =>
+                c != null
+                && !c.Accepted
+                && !c.Completed
+                && !string.IsNullOrEmpty(c.ContractId)
+                && ids.Contains(c.ContractId));
+            int removed = before - blob.Contracts.Count;
+            if (removed > 0)
+                Save();
+            return removed;
+        }
+
+        /// <summary>
         /// Append open (unaccepted) notices for a town without clearing existing open postings.
         /// Skips any incoming id that matches an already-accepted contract.
         /// </summary>

@@ -130,6 +130,14 @@ namespace DaggerfallWorkshop.Game
         int windowHitchCount;
         int windowGcGen0AtStart = -1;
 
+        // Single-frame camera pitch/yaw jump diagnostics (Playtest Lab only — no camera changes).
+        const float CameraSnapPitchThreshold = 25f;
+        const float CameraSnapYawThreshold = 45f;
+        float prevCameraPitch;
+        float prevCameraYaw;
+        bool hasPrevCameraLook;
+        float cameraSnapSuppressUntil;
+
         void Awake()
         {
             Instance = this;
@@ -221,9 +229,111 @@ namespace DaggerfallWorkshop.Game
             SampleWindowAndFocus();
             SampleCombatSpellState();
             SamplePeriodicSnapshot();
+            SampleCameraSnapLook();
 
             if (Time.unscaledTime >= nextFlushAt)
                 Flush();
+        }
+
+        /// <summary>
+        /// Detect a single-frame pitch/yaw jump during Playtest Lab gameplay and log the exact
+        /// input sources. Does NOT alter camera movement — diagnostics only.
+        /// Skips spawn/door/load SetFacing snaps (large delta with near-zero look input).
+        /// </summary>
+        void SampleCameraSnapLook()
+        {
+            if (!ModernQuestStateStore.IsEphemeralPreviewSession)
+                return;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerMouseLook == null)
+                return;
+            if (GameManager.IsGamePaused)
+                return;
+
+            PlayerMouseLook look = GameManager.Instance.PlayerMouseLook;
+            float newPitch = look.Pitch;
+            float newYaw = look.Yaw;
+
+            if (!hasPrevCameraLook)
+            {
+                prevCameraPitch = newPitch;
+                prevCameraYaw = newYaw;
+                hasPrevCameraLook = true;
+                return;
+            }
+
+            if (Time.unscaledTime < cameraSnapSuppressUntil)
+            {
+                prevCameraPitch = newPitch;
+                prevCameraYaw = newYaw;
+                return;
+            }
+
+            float pitchDelta = Mathf.Abs(newPitch - prevCameraPitch);
+            float yawDelta = Mathf.Abs(Mathf.DeltaAngle(prevCameraYaw, newYaw));
+            float prevPitch = prevCameraPitch;
+            float prevYaw = prevCameraYaw;
+            prevCameraPitch = newPitch;
+            prevCameraYaw = newYaw;
+
+            if (pitchDelta <= CameraSnapPitchThreshold && yawDelta <= CameraSnapYawThreshold)
+                return;
+
+            float rawMouseX = 0f, rawMouseY = 0f;
+            float capturedMouseX = 0f, capturedMouseY = 0f;
+            float gamepadLookX = 0f, gamepadLookY = 0f;
+            float touchLookX = 0f, touchLookY = 0f;
+            try
+            {
+                if (InputManager.Instance != null)
+                {
+                    rawMouseX = InputManager.Instance.MouseLookX;
+                    rawMouseY = InputManager.Instance.MouseLookY;
+                    capturedMouseX = InputManager.Instance.MouseX;
+                    capturedMouseY = InputManager.Instance.MouseY;
+                    gamepadLookX = InputManager.Instance.JoyLookX;
+                    gamepadLookY = InputManager.Instance.JoyLookY;
+                    touchLookX = InputManager.Instance.TouchJoyLookX;
+                    touchLookY = InputManager.Instance.TouchJoyLookY;
+                }
+            }
+            catch { /* input mid-teardown */ }
+
+            float mouseMag = Mathf.Abs(rawMouseX) + Mathf.Abs(rawMouseY);
+            float padMag = Mathf.Abs(gamepadLookX) + Mathf.Abs(gamepadLookY);
+            float touchMag = Mathf.Abs(touchLookX) + Mathf.Abs(touchLookY);
+            float inputMag = mouseMag + padMag + touchMag;
+
+            // Spawn / door / load SetFacing: large orientation jump with essentially no look input.
+            if (inputMag < 0.02f)
+            {
+                cameraSnapSuppressUntil = Time.unscaledTime + 0.35f;
+                return;
+            }
+
+            string activeSource = "mouse";
+            if (padMag >= mouseMag && padMag >= touchMag)
+                activeSource = "gamepad";
+            else if (touchMag >= mouseMag && touchMag >= padMag)
+                activeSource = "touch";
+
+            float dt = Time.unscaledDeltaTime;
+            WriteEvent("camera_snap", sb =>
+            {
+                AppendNumber(sb, "prevPitch", prevPitch, 2);
+                AppendNumber(sb, "newPitch", newPitch, 2);
+                AppendNumber(sb, "prevYaw", prevYaw, 2);
+                AppendNumber(sb, "newYaw", newYaw, 2);
+                AppendNumber(sb, "dt", dt, 4);
+                AppendNumber(sb, "rawMouseX", rawMouseX, 3);
+                AppendNumber(sb, "rawMouseY", rawMouseY, 3);
+                AppendNumber(sb, "capturedMouseX", capturedMouseX, 3);
+                AppendNumber(sb, "capturedMouseY", capturedMouseY, 3);
+                AppendNumber(sb, "gamepadLookX", gamepadLookX, 3);
+                AppendNumber(sb, "gamepadLookY", gamepadLookY, 3);
+                AppendNumber(sb, "touchLookX", touchLookX, 3);
+                AppendNumber(sb, "touchLookY", touchLookY, 3);
+                AppendField(sb, "activeInputSource", activeSource);
+            });
         }
 
         /// <summary>
@@ -357,6 +467,8 @@ namespace DaggerfallWorkshop.Game
                 sessionStartRealtime = Time.realtimeSinceStartup;
                 EventCount = 0;
                 IsRecording = true;
+                hasPrevCameraLook = false;
+                cameraSnapSuppressUntil = 0f;
                 ShowOnScreenOverlay = enableOverlay;
                 nextFlushAt = Time.unscaledTime + FlushIntervalSeconds;
                 nextStickLogAt = 0f;

@@ -710,7 +710,7 @@ namespace DaggerfallWorkshop.Game
                     if (string.IsNullOrEmpty(name))
                         name = TypeLabel(type);
 
-                    Vector3 world = loc.transform.TransformPoint(b.Position);
+                    Vector3 world = QuestPinStore.GetBuildingWorldPosition(loc, b);
                     entries.Add(new DirEntry
                     {
                         Summary = b,

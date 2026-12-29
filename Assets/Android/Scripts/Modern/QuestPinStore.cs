@@ -84,12 +84,42 @@ namespace DaggerfallWorkshop.Game
         void Awake()
         {
             Instance = this;
+            StreamingWorld.OnFloatingOriginChange += StreamingWorld_OnFloatingOriginChange;
         }
 
         void OnDestroy()
         {
+            StreamingWorld.OnFloatingOriginChange -= StreamingWorld_OnFloatingOriginChange;
             if (Instance == this)
                 Instance = null;
+        }
+
+        void StreamingWorld_OnFloatingOriginChange()
+        {
+            // World-space pin caches go stale across floating-origin shifts.
+            hasCachedHideoutBuildingWorld = false;
+            cachedHideoutBuildingWorld = Vector3.zero;
+            hasModernBuildingTarget = false;
+            modernBuildingWorld = Vector3.zero;
+            hasCachedCampWorldHint = false;
+            cachedCampWorldHint = Vector3.zero;
+        }
+
+        /// <summary>
+        /// BuildingSummary.Position is block-local. Convert to world space by adding the RMB block
+        /// offset packed into buildingKey, then transforming through the location root
+        /// (same axes as <c>DaggerfallLocation</c> block placement).
+        /// </summary>
+        public static Vector3 GetBuildingWorldPosition(DaggerfallLocation loc, BuildingSummary summary)
+        {
+            if (loc == null)
+                return summary.Position;
+
+            int layoutX, layoutY, recordIndex;
+            BuildingDirectory.ReverseBuildingKey(summary.buildingKey, out layoutX, out layoutY, out recordIndex);
+            Vector3 locationLocal = summary.Position
+                + new Vector3(layoutX * RMBLayout.RMBSide, 0f, layoutY * RMBLayout.RMBSide);
+            return loc.transform.TransformPoint(locationLocal);
         }
 
         void Update()
@@ -711,7 +741,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             for (int i = 0; i < buildings.Count; i++)
             {
-                Vector3 world = loc.transform.TransformPoint(buildings[i].Position);
+                Vector3 world = GetBuildingWorldPosition(loc, buildings[i]);
                 Vector3 delta = world - playerPos;
                 delta.y = 0f;
                 float d = delta.magnitude;
@@ -782,7 +812,7 @@ namespace DaggerfallWorkshop.Game
             if (!dir.GetBuildingSummary(match.TargetBuildingKey, out summary))
                 return;
 
-            cachedHideoutBuildingWorld = loc.transform.TransformPoint(summary.Position);
+            cachedHideoutBuildingWorld = GetBuildingWorldPosition(loc, summary);
             cachedHideoutBuildingKey = match.TargetBuildingKey;
             cachedHideoutMapId = mapId;
             hasCachedHideoutBuildingWorld = true;

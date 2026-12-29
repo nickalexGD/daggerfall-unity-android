@@ -262,7 +262,12 @@ namespace DaggerfallWorkshop.Game
                 PanMapToFocused();
             }
 
-            if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && listCount > 0)
+            // Guard against Select leaking through while a travel/picker popup sits on top.
+            bool mapOwnsTop = DaggerfallUI.UIManager == null
+                || DaggerfallUI.UIManager.TopWindow == null
+                || DaggerfallUI.UIManager.TopWindow == bound;
+
+            if (mapOwnsTop && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && listCount > 0)
             {
                 ModernMenuStyle.ConsumeA();
                 ActivateFocused();
@@ -1286,6 +1291,10 @@ namespace DaggerfallWorkshop.Game
         void TravelTo(ModernTravelDestEntry e)
         {
             if (e == null || bound == null || DaggerfallUI.UIManager == null)
+                return;
+
+            // Never stack a second travel popup over an open picker / confirmation / travel window.
+            if (DaggerfallUI.UIManager.TopWindow != null && DaggerfallUI.UIManager.TopWindow != bound)
                 return;
 
             DFPosition pos;
