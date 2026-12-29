@@ -64,6 +64,22 @@ namespace DaggerfallWorkshop.Game
         WildernessCamp = 2,
     }
 
+    /// <summary>
+    /// Creative contract board archetype. Saved as int via JsonUtility —
+    /// older saves omit the field and deserialize as <see cref="ClassicKill"/> (0).
+    /// </summary>
+    public enum ContractArchetypeKind
+    {
+        ClassicKill = 0,
+        SceneDeduction = 1,
+        NightfallStakeout = 2,
+        CaptiveRescue = 3,
+        WardCleansing = 4,
+        RuinSurvey = 5,
+        DebtMoralCall = 6,
+        SpecialistJob = 7,
+    }
+
     [Serializable]
     public class ModernContractState
     {
@@ -141,6 +157,35 @@ namespace DaggerfallWorkshop.Game
         public int ContractStakeTier;
         /// <summary>Extra foes required beyond the venue baseline (High-Stakes / Apex).</summary>
         public int ExtraKillBonus;
+        /// <summary>
+        /// Stable template id (e.g. "ded_ink_ledger"). Empty on older saves —
+        /// title matching with stake prefixes stripped is used as fallback.
+        /// </summary>
+        public string TemplateId;
+        /// <summary>
+        /// <see cref="ContractArchetypeKind"/> as int. Older saves default to ClassicKill (0).
+        /// </summary>
+        public int Archetype;
+        /// <summary>Clues read / wards broken / cairns surveyed / stakeout step.</summary>
+        public int ObjectiveProgress;
+        /// <summary>Bitmask of which clue/ward/cairn indices are done.</summary>
+        public int ObjectiveFlags;
+        /// <summary>Archetype completion flag for non-kill contracts.</summary>
+        public bool ObjectiveComplete;
+        /// <summary>Nightfall stakeout: named night target/drop crew has been spawned.</summary>
+        public bool NightTargetSpawned;
+        /// <summary>Captive rescue: captive has been freed.</summary>
+        public bool CaptiveFreed;
+        /// <summary>Specialist: target taken with no guard killed.</summary>
+        public bool QuietSuccess;
+        /// <summary>Guards killed for this contract (specialist / stakeout escorts).</summary>
+        public int GuardsKilled;
+        /// <summary>Resolution id: "" | "standard" | "alternate" | "quiet" | "force".</summary>
+        public string ResolutionId;
+        /// <summary>Moral call already made at the physical object/NPC in the world.</summary>
+        public bool ResolutionChosenInWorld;
+        /// <summary>Stakeout/specialist: drop crate or target item was seized/recovered.</summary>
+        public bool ItemRecovered;
     }
 
     [Serializable]

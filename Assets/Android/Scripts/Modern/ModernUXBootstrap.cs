@@ -38,6 +38,7 @@ namespace DaggerfallWorkshop.Game
             Ensure<CustomWeaponVisualController>("CustomWeaponVisualController");
             Ensure<DynamicQuestDirector>("DynamicQuestDirector");
             Ensure<ModernContractEncounterController>("ModernContractEncounterController");
+            Ensure<ContractObjectivePropSpawner>("ContractObjectivePropSpawner");
             Ensure<ModernQuestClueSpawner>("ModernQuestClueSpawner");
             Ensure<CityHappeningsDirector>("CityHappeningsDirector");
             Ensure<ModernDungeonTutorialController>("ModernDungeonTutorialController");

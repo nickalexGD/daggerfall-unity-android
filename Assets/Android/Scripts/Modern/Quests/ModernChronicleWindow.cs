@@ -134,6 +134,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailMetaLabel;
         TextLabel detailStageLabel;
         TextLabel detailVenueLabel;
+        TextLabel detailContractStakesLabel;
         TextLabel detailBodyLabel;
         TextLabel detailObjectiveLabel;
         TextLabel detailStatusLine;
@@ -387,6 +388,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailVenueLabel.WrapText = true;
             detailVenueLabel.WrapWords = true;
             detailVenueLabel.Enabled = false;
+
+            detailContractStakesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 52), string.Empty,
+                new Color(0.96f, 0.88f, 0.62f), 0.92f);
+            detailContractStakesLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
+            detailContractStakesLabel.MaxWidth = wrapW;
+            detailContractStakesLabel.WrapText = true;
+            detailContractStakesLabel.WrapWords = true;
+            detailContractStakesLabel.Enabled = false;
 
             // Clipped scroll viewport — body/objective/paragraphs live here and use
             // DFU RestrictedRenderArea (CustomParent) for pixel-edge scissor clipping.
@@ -672,6 +681,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     float venueH = Mathf.Max(10f, detailVenueLabel.TextHeight);
                     detailVenueLabel.Size = new Vector2(fullContentW, venueH);
                     headerCursorY += venueH + sectionGap;
+                }
+            }
+            if (detailContractStakesLabel != null)
+            {
+                bool hasStakes = !string.IsNullOrEmpty(detailContractStakesLabel.Text);
+                detailContractStakesLabel.Enabled = hasStakes;
+                if (hasStakes)
+                {
+                    detailContractStakesLabel.Position = new Vector2(DetailPadX, headerCursorY);
+                    detailContractStakesLabel.TextScale = 0.92f;
+                    detailContractStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
+                    detailContractStakesLabel.MaxWidth = wrapW;
+                    detailContractStakesLabel.WrapText = true;
+                    detailContractStakesLabel.WrapWords = true;
+                    detailContractStakesLabel.RefreshLayout();
+                    float stakesH = Mathf.Max(10f, detailContractStakesLabel.TextHeight);
+                    detailContractStakesLabel.Size = new Vector2(fullContentW, stakesH);
+                    headerCursorY += stakesH + sectionGap;
                 }
             }
 
@@ -2533,9 +2560,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void FinishChronicleContractTurnIn(ModernContractState captured, bool shady)
         {
+            FinishChronicleContractTurnIn(captured, shady, null);
+        }
+
+        void FinishChronicleContractTurnIn(ModernContractState captured, bool shady, string resolutionId)
+        {
             DynamicQuestDirector.ContractTurnInPayout payout;
             if (DynamicQuestDirector.Instance == null
-                || !DynamicQuestDirector.Instance.TurnInContract(captured, shady, out payout))
+                || !DynamicQuestDirector.Instance.TurnInContract(captured, shady, resolutionId, out payout))
             {
                 inlineStatus = "Not ready to turn in.";
                 if (detailStatusLine != null)
@@ -2865,6 +2897,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailVenueLabel.Text = DynamicQuestDirector.FormatContractVenueLocationLine(c) ?? string.Empty;
                 detailVenueLabel.TextColor = ReadyGold;
             }
+            if (detailContractStakesLabel != null)
+            {
+                string stakes = DynamicQuestDirector.FormatContractStakesLine(c) ?? string.Empty;
+                stakes = stakes.Replace('\n', ' ').Replace('\r', ' ').Trim();
+                detailContractStakesLabel.Text = stakes;
+                detailContractStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
+            }
 
             // Body: clean contract story only — never ObjectiveHint / Reward / From / Due.
             detailBodyLabel.Text = NormalizeDetailBody(c.Body ?? string.Empty);
@@ -2883,6 +2922,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernContractState captured = c;
                 SetPrimaryAction("Turn In  [A]", () =>
                 {
+                    if (DynamicQuestDirector.IsCreativeArchetype(captured))
+                    {
+                        if (captured.ResolutionChosenInWorld)
+                        {
+                            FinishChronicleContractTurnIn(captured, false, captured.ResolutionId);
+                            return;
+                        }
+                        if (DynamicQuestDirector.ContractOffersResolutionChoice(captured))
+                        {
+                            var win = new ModernContractResolutionChoiceWindow(uiManager, captured, resolutionId =>
+                            {
+                                FinishChronicleContractTurnIn(captured, false, resolutionId);
+                            });
+                            uiManager.PushWindow(win);
+                            return;
+                        }
+                        FinishChronicleContractTurnIn(captured, false, captured.ResolutionId);
+                        return;
+                    }
                     if (ModernFactionStanding.CanOfferShadyTurnIn(captured))
                     {
                         var box = new DaggerfallMessageBox(uiManager, this);
@@ -3259,6 +3317,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailVenueLabel.Text = string.Empty;
                 detailVenueLabel.Enabled = false;
                 detailVenueLabel.TextColor = ReadyGold;
+            }
+            if (detailContractStakesLabel != null)
+            {
+                detailContractStakesLabel.Text = string.Empty;
+                detailContractStakesLabel.Enabled = false;
             }
             if (detailScrollHintLabel != null)
             {

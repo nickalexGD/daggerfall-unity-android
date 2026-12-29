@@ -2921,7 +2921,9 @@ namespace DaggerfallWorkshop.Game
                 if (candidates.Count == 0)
                     continue;
 
-                int pick = candidates[Random.Range(0, candidates.Count)];
+                int pick = PickWeightedVenueCandidateIndex(pool, candidates);
+                if (pick < 0)
+                    continue;
                 ContractTemplate t = pool[pick];
                 usedTitles.Add(t.Title);
 
@@ -2972,9 +2974,9 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Picks <paramref name="count"/> contracts completely at random from the 15-template pool
-        /// (no forced venue split). Each template keeps its own PreferredVenue.
-        /// Never duplicates the same template title on one board.
+        /// Picks <paramref name="count"/> contracts from the template pool (no forced venue split).
+        /// ~12% chance per slot to pick a SpecialistJob when one remains; otherwise uniform among
+        /// non-specialist templates. Never duplicates the same template title on one board.
         /// </summary>
         List<ModernContractState> BuildRandomBoardContracts(
             string townName,
@@ -3006,11 +3008,8 @@ namespace DaggerfallWorkshop.Game
 
             for (int n = 0; n < count && used.Count < pool.Count; n++)
             {
-                int idx = Random.Range(0, pool.Count);
-                int guard = 0;
-                while (used.Contains(idx) && guard++ < 48)
-                    idx = Random.Range(0, pool.Count);
-                if (used.Contains(idx))
+                int idx = PickWeightedBoardTemplateIndex(pool, used);
+                if (idx < 0)
                     break;
                 used.Add(idx);
 
@@ -3024,6 +3023,67 @@ namespace DaggerfallWorkshop.Game
             ApplyContractStakeTiers(list);
             AssignBoardArmorRewards(list);
             return list;
+        }
+
+        /// <summary>
+        /// With probability 0.12 pick an unused SpecialistJob; otherwise uniform among unused
+        /// non-specialists. Falls back to any unused template if the preferred bucket is empty.
+        /// </summary>
+        static int PickWeightedBoardTemplateIndex(List<ContractTemplate> pool, HashSet<int> used)
+        {
+            if (pool == null || pool.Count == 0)
+                return -1;
+
+            var specialists = new List<int>(4);
+            var nonSpecialists = new List<int>(32);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (used != null && used.Contains(i))
+                    continue;
+                if (pool[i].Specialist || pool[i].Archetype == ContractArchetypeKind.SpecialistJob)
+                    specialists.Add(i);
+                else
+                    nonSpecialists.Add(i);
+            }
+
+            if (specialists.Count > 0 && Random.value < 0.12f)
+                return specialists[Random.Range(0, specialists.Count)];
+            if (nonSpecialists.Count > 0)
+                return nonSpecialists[Random.Range(0, nonSpecialists.Count)];
+            if (specialists.Count > 0)
+                return specialists[Random.Range(0, specialists.Count)];
+            return -1;
+        }
+
+        /// <summary>
+        /// Within a venue's candidates, ~12% chance to pick a specialist when one is available;
+        /// otherwise uniform. Never changes the venue.
+        /// </summary>
+        static int PickWeightedVenueCandidateIndex(List<ContractTemplate> pool, List<int> candidates)
+        {
+            if (candidates == null || candidates.Count == 0 || pool == null)
+                return -1;
+
+            var specialists = new List<int>(4);
+            var nonSpecialists = new List<int>(16);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                int idx = candidates[i];
+                if (idx < 0 || idx >= pool.Count)
+                    continue;
+                if (pool[idx].Specialist || pool[idx].Archetype == ContractArchetypeKind.SpecialistJob)
+                    specialists.Add(idx);
+                else
+                    nonSpecialists.Add(idx);
+            }
+
+            if (specialists.Count > 0 && Random.value < 0.12f)
+                return specialists[Random.Range(0, specialists.Count)];
+            if (nonSpecialists.Count > 0)
+                return nonSpecialists[Random.Range(0, nonSpecialists.Count)];
+            if (specialists.Count > 0)
+                return specialists[Random.Range(0, specialists.Count)];
+            return candidates[Random.Range(0, candidates.Count)];
         }
 
         /// <summary>
@@ -3047,7 +3107,8 @@ namespace DaggerfallWorkshop.Game
             if (gate >= 80)
             {
                 elevated.ContractStakeTier = 2; // Apex
-                elevated.ExtraKillBonus = Random.Range(2, 4); // +2..3
+                int extra = Random.Range(2, 4); // +2..3
+                elevated.ExtraKillBonus = ResolveStakeExtraForArchetype(elevated, extra);
                 elevated.GoldReward = Mathf.Max(1, Mathf.RoundToInt(elevated.GoldReward * 1.75f));
                 if (!string.IsNullOrEmpty(elevated.Title)
                     && elevated.Title.IndexOf("Apex", System.StringComparison.OrdinalIgnoreCase) < 0)
@@ -3056,12 +3117,29 @@ namespace DaggerfallWorkshop.Game
             else if (gate >= 25)
             {
                 elevated.ContractStakeTier = 1; // High-Stakes
-                elevated.ExtraKillBonus = Random.Range(1, 3); // +1..2
+                int extra = Random.Range(1, 3); // +1..2
+                elevated.ExtraKillBonus = ResolveStakeExtraForArchetype(elevated, extra);
                 elevated.GoldReward = Mathf.Max(1, Mathf.RoundToInt(elevated.GoldReward * 1.35f));
                 if (!string.IsNullOrEmpty(elevated.Title)
                     && elevated.Title.IndexOf("High-Stakes", System.StringComparison.OrdinalIgnoreCase) < 0)
                     elevated.Title = "High-Stakes: " + elevated.Title;
             }
+        }
+
+        /// <summary>
+        /// Non-kill archetypes ignore ExtraKillBonus for completion. CaptiveRescue / NightfallStakeout
+        /// may use it as extra guards (capped +2).
+        /// </summary>
+        static int ResolveStakeExtraForArchetype(ModernContractState c, int rawExtra)
+        {
+            if (c == null || rawExtra <= 0)
+                return 0;
+            ContractArchetypeKind kind = GetContractArchetype(c);
+            if (kind == ContractArchetypeKind.ClassicKill)
+                return rawExtra;
+            if (kind == ContractArchetypeKind.CaptiveRescue || kind == ContractArchetypeKind.NightfallStakeout)
+                return Mathf.Min(2, rawExtra);
+            return 0;
         }
 
         void AssignBoardArmorRewards(List<ModernContractState> list)
@@ -4673,12 +4751,27 @@ namespace DaggerfallWorkshop.Game
         {
             if (c == null || !c.Accepted || c.Completed || ModernQuestStateStore.Instance == null)
                 return false;
-            return GetContractKillProgress(c) >= GetContractKillTarget(c);
+            if (GetContractArchetype(c) == ContractArchetypeKind.ClassicKill)
+                return GetContractKillProgress(c) >= GetContractKillTarget(c);
+            return c.ObjectiveComplete;
         }
 
         public static bool CanTurnInContract(ModernContractState c)
         {
             return IsContractObjectiveMet(c) && IsPlayerAtContractOrigin(c);
+        }
+
+        public static int GetContractObjectiveCount(ModernContractState c)
+        {
+            ContractTemplate t;
+            if (TryGetTemplateForContract(c, out t) && t.ObjectiveCount > 0)
+                return t.ObjectiveCount;
+            ContractArchetypeKind kind = GetContractArchetype(c);
+            if (kind == ContractArchetypeKind.SceneDeduction
+                || kind == ContractArchetypeKind.WardCleansing
+                || kind == ContractArchetypeKind.RuinSurvey)
+                return 3;
+            return 1;
         }
 
         /// <summary>
@@ -4729,10 +4822,58 @@ namespace DaggerfallWorkshop.Game
             if (!c.Accepted)
                 return "Objective: " + hint;
 
-            int target = GetContractKillTarget(c);
-            int current = Mathf.Min(GetContractKillProgress(c), target);
-            // Parentheses keep "1/6" glued so the hyphen never wraps alone onto a new line.
-            return "Objective: " + hint + " (" + current + "/" + target + ")";
+            ContractArchetypeKind kind = GetContractArchetype(c);
+            if (kind == ContractArchetypeKind.ClassicKill)
+            {
+                int target = GetContractKillTarget(c);
+                int current = Mathf.Min(GetContractKillProgress(c), target);
+                // Parentheses keep "1/6" glued so the hyphen never wraps alone onto a new line.
+                return "Objective: " + hint + " (" + current + "/" + target + ")";
+            }
+
+            string line = "Objective: " + hint;
+            int objCount = GetContractObjectiveCount(c);
+            if (objCount > 1)
+            {
+                int progress = Mathf.Clamp(c.ObjectiveProgress, 0, objCount);
+                line += " (" + progress + "/" + objCount + ")";
+            }
+            string suffix = FormatArchetypeObjectiveSuffix(c);
+            if (!string.IsNullOrEmpty(suffix))
+                line += " " + suffix;
+            return line;
+        }
+
+        /// <summary>Authored status suffixes for nightfall stakeouts and similar.</summary>
+        public static string FormatArchetypeObjectiveSuffix(ModernContractState c)
+        {
+            if (c == null || !c.Accepted || c.ObjectiveComplete)
+                return string.Empty;
+            if (GetContractArchetype(c) != ContractArchetypeKind.NightfallStakeout)
+                return string.Empty;
+
+            ContractArchetypeContent.StakeoutContent stake;
+            if (!ContractArchetypeContent.TryGetStakeout(c.TemplateId, out stake))
+                return string.Empty;
+
+            if (IsNightfallWindow())
+                return c.NightTargetSpawned ? stake.NightSuffix : stake.NightSuffix;
+            return stake.DaySuffix;
+        }
+
+        public static bool IsNightfallWindow()
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
+                    return false;
+                int hour = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.Hour;
+                return hour >= 20 || hour < 5;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -4763,8 +4904,19 @@ namespace DaggerfallWorkshop.Game
                 return "Return to " + origin + " to turn in";
             }
 
-            int target = GetContractKillTarget(c);
-            int current = Mathf.Min(GetContractKillProgress(c), target);
+            ContractArchetypeKind pinKind = GetContractArchetype(c);
+            int target;
+            int current;
+            if (pinKind == ContractArchetypeKind.ClassicKill)
+            {
+                target = GetContractKillTarget(c);
+                current = Mathf.Min(GetContractKillProgress(c), target);
+            }
+            else
+            {
+                target = GetContractObjectiveCount(c);
+                current = Mathf.Clamp(c.ObjectiveProgress, 0, target);
+            }
 
             // Town hideout: "Raid <Building> (k/t)" (+ "In <OriginTown>" when away).
             if (c.VenueKind == ContractVenueKind.TownHideout)
@@ -4772,7 +4924,13 @@ namespace DaggerfallWorkshop.Game
                 string building = !string.IsNullOrEmpty(c.TargetBuildingName)
                     ? c.TargetBuildingName
                     : (!string.IsNullOrEmpty(c.TargetLocationName) ? c.TargetLocationName : "Residence");
-                string line = "Raid " + building + " (" + current + "/" + target + ")";
+                string verb = pinKind == ContractArchetypeKind.ClassicKill ? "Raid " : "Investigate ";
+                string line = verb + building;
+                if (target > 1 || pinKind == ContractArchetypeKind.ClassicKill)
+                    line += " (" + current + "/" + target + ")";
+                string suffix = FormatArchetypeObjectiveSuffix(c);
+                if (!string.IsNullOrEmpty(suffix))
+                    line += "\n" + suffix;
                 if (!IsPlayerAtContractOrigin(c) && !string.IsNullOrEmpty(c.OriginTown))
                     line += "\nIn " + c.OriginTown;
                 return line;
@@ -4784,7 +4942,13 @@ namespace DaggerfallWorkshop.Game
                 string site = !string.IsNullOrEmpty(c.TargetLocationName)
                     ? c.TargetLocationName
                     : "Open Camp";
-                string line = "Clear " + site + " (" + current + "/" + target + ")";
+                string verb = pinKind == ContractArchetypeKind.ClassicKill ? "Clear " : "Reach ";
+                string line = verb + site;
+                if (target > 1 || pinKind == ContractArchetypeKind.ClassicKill)
+                    line += " (" + current + "/" + target + ")";
+                string suffix = FormatArchetypeObjectiveSuffix(c);
+                if (!string.IsNullOrEmpty(suffix))
+                    line += "\n" + suffix;
                 bool outdoorsCamp = GameManager.Instance != null
                     && !GameManager.Instance.IsPlayerInside
                     && !GameManager.Instance.IsPlayerInsideDungeon;
@@ -4824,7 +4988,90 @@ namespace DaggerfallWorkshop.Game
             }
 
             // No leading hyphen — wraps cleanly as "Site (NW) (1/6)" instead of "- 1 / 6".
-            return dungeonSite + dirTag + " (" + current + "/" + target + ")";
+            if (pinKind == ContractArchetypeKind.ClassicKill || target > 1)
+                return dungeonSite + dirTag + " (" + current + "/" + target + ")";
+            return dungeonSite + dirTag;
+        }
+
+        /// <summary>
+        /// Board / chronicle faction stakes line. Authored BoardStakesLine when present;
+        /// classic templates derive from sponsor + optional Quiet Cut.
+        /// </summary>
+        public static string FormatContractStakesLine(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+
+            ContractTemplate t;
+            bool hasTemplate = TryGetTemplateForContract(c, out t);
+            if (hasTemplate && !string.IsNullOrEmpty(t.BoardStakesLine))
+            {
+                if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
+                    return "[Specialist - Stealth or Force]  " + t.BoardStakesLine;
+                return t.BoardStakesLine;
+            }
+
+            if (hasTemplate && t.Archetype != ContractArchetypeKind.ClassicKill && t.StandardStakes.IsSet)
+            {
+                string built = FormatProfileStakesSummary(t);
+                if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
+                    return "[Specialist - Stealth or Force]  " + built;
+                return built;
+            }
+
+            // Classic: "+Sponsor +N" and optional Quiet Cut.
+            ModernFactionGroup sponsor = ModernFactionStanding.ResolveSponsorGroup(c.Title);
+            if (c.SponsorGroup > 0 && c.SponsorGroup <= 4)
+                sponsor = (ModernFactionGroup)c.SponsorGroup;
+            int grant = Mathf.Max(1, c.RepDelta);
+            string line = "Standing: +" + ModernFactionStanding.GroupDisplayName(sponsor) + " +" + grant;
+            if (ModernFactionStanding.CanOfferShadyTurnIn(c))
+            {
+                line += " | Quiet Cut: +Underworld +4, -Nobility -3";
+                if (sponsor != ModernFactionGroup.Underworld && sponsor != ModernFactionGroup.Nobility)
+                    line += ", -" + ModernFactionStanding.GroupDisplayName(sponsor) + " -2";
+            }
+            return line;
+        }
+
+        static string FormatProfileStakesSummary(ContractTemplate t)
+        {
+            if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
+            {
+                // Quiet = AlternateStakes, Force = StandardStakes (as authored in T2).
+                string quiet = FormatProfileDeltasCompact(t.AlternateStakes, "Quiet ");
+                string force = FormatProfileDeltasCompact(t.StandardStakes, "Force ");
+                return "Standing: " + quiet + " | " + force;
+            }
+            if (t.HasAlternate && t.AlternateStakes.IsSet)
+            {
+                string std = FormatProfileDeltasCompact(t.StandardStakes, null);
+                string alt = FormatProfileDeltasCompact(t.AlternateStakes, null);
+                return "Standing: " + std + " | Alt: " + alt;
+            }
+            return "Standing: " + FormatProfileDeltasCompact(t.StandardStakes, null);
+        }
+
+        static string FormatProfileDeltasCompact(FactionRepProfile profile, string prefix)
+        {
+            var parts = new List<string>(5);
+            AppendDeltaPart(parts, ModernFactionGroup.Commonfolk, profile.Commonfolk);
+            AppendDeltaPart(parts, ModernFactionGroup.Merchants, profile.Merchants);
+            AppendDeltaPart(parts, ModernFactionGroup.Nobility, profile.Nobility);
+            AppendDeltaPart(parts, ModernFactionGroup.Scholars, profile.Scholars);
+            AppendDeltaPart(parts, ModernFactionGroup.Underworld, profile.Underworld);
+            string joined = parts.Count == 0 ? "(none)" : string.Join(", ", parts.ToArray());
+            if (!string.IsNullOrEmpty(prefix))
+                return prefix + joined;
+            return joined;
+        }
+
+        static void AppendDeltaPart(List<string> parts, ModernFactionGroup group, int delta)
+        {
+            if (delta == 0 || parts == null)
+                return;
+            string sign = delta > 0 ? "+" : "-";
+            parts.Add(sign + ModernFactionStanding.GroupDisplayName(group));
         }
 
         /// <summary>Travel-time hint from the player to the contract origin town (on foot).</summary>
@@ -4944,6 +5191,20 @@ namespace DaggerfallWorkshop.Game
                 if (!credit)
                     continue;
 
+                ContractArchetypeKind kind = GetContractArchetype(c);
+                if (kind != ContractArchetypeKind.ClassicKill)
+                {
+                    // Creative: track guard kills; named nightfall target completes the objective.
+                    c.GuardsKilled++;
+                    anyCredited = true;
+                    if (kind == ContractArchetypeKind.NightfallStakeout && !c.ObjectiveComplete)
+                    {
+                        // Named target defeat is also reported via NotifyNamedTargetDefeated;
+                        // escort kills alone do not complete the stakeout.
+                    }
+                    continue;
+                }
+
                 c.KillsCompleted++;
                 anyCredited = true;
 
@@ -4985,6 +5246,42 @@ namespace DaggerfallWorkshop.Game
                 QuestPinStore.Instance.RefreshModernPin();
         }
 
+        /// <summary>
+        /// Called when a tagged foe dies. Distinguishes named nightfall targets from guards.
+        /// </summary>
+        public void NotifyContractTaggedFoeKilled(ModernContractTargetTag tag)
+        {
+            if (tag == null || string.IsNullOrEmpty(tag.ContractId))
+            {
+                NotifyContractKillProgress(null);
+                return;
+            }
+
+            ModernContractState c = FindAcceptedContractById(tag.ContractId);
+            if (c != null && IsCreativeArchetype(c))
+            {
+                if (tag.IsNamedTarget && GetContractArchetype(c) == ContractArchetypeKind.NightfallStakeout)
+                {
+                    NotifyNamedTargetDefeated(tag.ContractId);
+                    return;
+                }
+                if (tag.IsGuard || !tag.IsNamedTarget)
+                    c.GuardsKilled++;
+                // Debt: killing the debtor (named non-hostile converted) enforces standard.
+                if (tag.IsNamedTarget && GetContractArchetype(c) == ContractArchetypeKind.DebtMoralCall
+                    && !c.ObjectiveComplete)
+                {
+                    NotifyContractResolutionChosenInWorld(tag.ContractId, "standard");
+                }
+                ModernQuestStateStore.Instance.Save();
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.RefreshModernPin();
+                return;
+            }
+
+            NotifyContractKillProgress(tag.ContractId);
+        }
+
         static double GetWorldSeconds()
         {
             try
@@ -4996,7 +5293,7 @@ namespace DaggerfallWorkshop.Game
             return 0;
         }
 
-        struct ContractTemplate
+        public struct ContractTemplate
         {
             public string Type;
             public string Title;
@@ -5008,20 +5305,38 @@ namespace DaggerfallWorkshop.Game
             public string FoeTheme;
             public string CampLabel;
             public ModernFactionGroup SponsorGroup;
+            public string TemplateId;
+            public ContractArchetypeKind Archetype;
+            public bool Specialist;
+            public FactionRepProfile StandardStakes;
+            public FactionRepProfile AlternateStakes;
+            public bool HasAlternate;
+            public string AlternateLabel;
+            public string StandardLabel;
+            public string CampLayoutLock;
+            public int ObjectiveCount;
+            public string BoardStakesLine;
+            public string ConfirmationStandard;
+            public string ConfirmationAlternate;
+            public string TurnInPrompt;
+            public int QuietBonusGold;
         }
 
+        static List<ContractTemplate> cachedTemplatePool;
+
         /// <summary>
-        /// Fifteen venue-coherent contract templates. Body / ObjectivePattern use <c>{town}</c>
-        /// (and <c>{site}</c> in objectives); substituted when the posting is built / venue assigned.
+        /// Twenty-nine venue-coherent contract templates (15 classic + 14 creative archetypes).
+        /// Body / ObjectivePattern use <c>{town}</c> (and <c>{site}</c> in objectives);
+        /// substituted when the posting is built / venue assigned.
         /// Creative copy is authored verbatim - do not invent replacements.
         /// </summary>
-        List<ContractTemplate> BuildContractPool(string region)
+        static List<ContractTemplate> BuildContractPool(string region)
         {
             // region retained for call-site compatibility; {town} is resolved from origin town at MakeContract.
             _ = region;
-            return new List<ContractTemplate>
+            var pool = new List<ContractTemplate>
             {
-                // --- In-Town Hideout ---
+                // --- In-Town Hideout (classic) ---
                 T("bounty", "Stolen Plate from the Armorer",
                     "A crew of local thieves broke into the armorer's cellar in {town} and hauled off five crates of tempered plate. Neighbors traced their boots to a rented house nearby - clear them out and recover the armorer's standing.",
                     "Deal with the 3 plate thieves inside {site} in {town}, then return to turn in",
@@ -5043,7 +5358,7 @@ namespace DaggerfallWorkshop.Game
                     "Eliminate the 3 hired assassins inside {site} in {town}, then return to turn in",
                     280, 2, ContractVenueKind.TownHideout, "thieves", null, ModernFactionGroup.Nobility),
 
-                // --- Open Camp ---
+                // --- Open Camp (classic) ---
                 T("hunt", "Beast Beyond the Gate",
                     "A watchman vanished past the gate of {town}, leaving only a torn cloak and deep tracks in the mud. Follow the trail to the pack's lair and put the beasts down.",
                     "Slay the 5 wild beasts stalking {town} at {site}, then return to {town}",
@@ -5065,7 +5380,7 @@ namespace DaggerfallWorkshop.Game
                     "Slay the 5 prowling beasts at {site}, then return to {town}",
                     210, 4, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair", ModernFactionGroup.Commonfolk),
 
-                // --- Dungeon ---
+                // --- Dungeon (classic) ---
                 T("bounty", "The Storm-Selling Mage",
                     "A hedge wizard is selling storm spells to raiders around {town} from a hidden delve. The council wants the mage's circle broken before another caravan burns.",
                     "Slay the 4 rogue mages inside {site}, then return to {town}",
@@ -5087,6 +5402,214 @@ namespace DaggerfallWorkshop.Game
                     "Slay the 4 cabal mages inside {site}, then return to {town}",
                     300, 6, ContractVenueKind.Dungeon, "cultists", null, ModernFactionGroup.Nobility),
             };
+
+            AppendCreativeArchetypeTemplates(pool);
+            return pool;
+        }
+
+        /// <summary>Fourteen authored creative archetype templates (section 7).</summary>
+        static void AppendCreativeArchetypeTemplates(List<ContractTemplate> pool)
+        {
+            if (pool == null)
+                return;
+
+            // 1A Scene Deduction - Town
+            pool.Add(T2("ded_ink_ledger", ContractArchetypeKind.SceneDeduction, "deduction",
+                "Ink on the Counting-House Floor",
+                "The {town} counting-house was ransacked last night, and the clerk who found the mess is accused of it. Search the counting-house and read the three clues left behind.",
+                "Inspect the 3 clues inside {site} in {town}, then return to {town}",
+                230, ContractVenueKind.TownHideout, "thieves", ModernFactionGroup.Merchants,
+                ModernFactionStanding.Profile(0, 5, -3, 0, 0),
+                ModernFactionStanding.Profile(-2, -3, 5, 0, 0), true,
+                "Give it to the Merchants' Guild", "Give it to Lord Harwick's court",
+                null, 3,
+                "Standing: Choice (+Merchants / +Nobility)",
+                "The Guild clears the clerk. +{gold} gold",
+                "The court pays for your discretion. +{gold} gold",
+                "Who do you hand the evidence to?"));
+
+            // 1B Scene Deduction - OpenCamp
+            pool.Add(T2("ded_cold_campfire", ContractArchetypeKind.SceneDeduction, "deduction",
+                "The Cold Campfire on the Ridge",
+                "A farmhand from {town} was found dead by a cold campfire on the ridge. The watch blames wolves. His mother does not. Go and see what the camp still holds.",
+                "Inspect the 3 clues at {site}, then return to {town}",
+                210, ContractVenueKind.WildernessCamp, "raiders", ModernFactionGroup.Commonfolk,
+                ModernFactionStanding.Profile(5, -2, -2, 0, 0),
+                ModernFactionStanding.Profile(-3, 4, 0, 0, 3), true,
+                "Give it to the farmhand's family", "Sell it quietly to Master Ollen",
+                null, 3,
+                "Standing: Choice (+Commonfolk / +Merchants, +Underworld)",
+                "The family knows the truth now. +{gold} gold",
+                "Master Ollen pays well for silence. +{gold} gold",
+                "Who do you hand the evidence to?",
+                campLabel: "Abandoned Ridge Camp"));
+
+            // 2A Nightfall Stakeout - OpenCamp
+            pool.Add(T2("night_moon_drop", ContractArchetypeKind.NightfallStakeout, "stakeout",
+                "The Moonrise Drop",
+                "Smugglers meet a buyer at a wagon camp outside {town} when the moon is high. Be there between dusk and dawn, and make sure the drop never reaches the city.",
+                "Between 8 PM and 5 AM, intercept the smugglers' drop at {site}, then return to {town}",
+                250, ContractVenueKind.WildernessCamp, "smugglers", ModernFactionGroup.Merchants,
+                ModernFactionStanding.Profile(0, 5, 0, 0, -3),
+                ModernFactionStanding.Profile(0, -3, 0, 0, 5), true,
+                "Return the silk to the Merchants' Guild", "Sell the silk to an Underworld fence",
+                null, 1,
+                "Standing: +Merchants, -Underworld | Alt: +Underworld, -Merchants",
+                "The Guild thanks you. +{gold} gold",
+                "The fence pays in quiet coin. +{gold} gold",
+                "What do you do with the seized silk?",
+                campLabel: "Smugglers' Drop"));
+
+            // 2B Nightfall Stakeout - Town
+            pool.Add(T2("night_shrine_vigil", ContractArchetypeKind.NightfallStakeout, "stakeout",
+                "Vigil at the Wayside Shrine",
+                "Each night, robed figures carry stolen temple relics into a shuttered house in {town}. The temple asks you to keep vigil there after dark and stop the handoff.",
+                "Between 8 PM and 5 AM, stop the relic handoff inside {site} in {town}, then return to {town}",
+                235, ContractVenueKind.TownHideout, "cultists", ModernFactionGroup.Scholars,
+                ModernFactionStanding.Profile(1, 0, 0, 5, -2),
+                ModernFactionStanding.Profile(0, 0, 0, -4, 5), true,
+                "Return the relics to the temple", "Deliver the relics to the buyer",
+                null, 1,
+                "Standing: +Scholars & Temples, +Commonfolk, -Underworld | Alt: +Underworld, -Scholars & Temples",
+                "The temple restores its relics. +{gold} gold",
+                "The buyer pays without a word. +{gold} gold",
+                "The broker's buyer left a purse and a note offering more for the relics."));
+
+            // 3A Captive Rescue - OpenCamp
+            pool.Add(T2("rescue_salt_merchant", ContractArchetypeKind.CaptiveRescue, "rescue",
+                "The Salt Merchant in the Stockade",
+                "Bandits dragged a salt merchant off the {town} road and are holding her in their stockade for ransom. Bring her back alive - by blade or by shadow.",
+                "Free the captive merchant at {site}, then return to {town}",
+                245, ContractVenueKind.WildernessCamp, "bandits", ModernFactionGroup.Merchants,
+                ModernFactionStanding.Profile(1, 5, 0, 0, -2),
+                default(FactionRepProfile), false,
+                null, null, null, 1,
+                "Standing: +Merchants, +Commonfolk, -Underworld",
+                "Marra is safe. +{gold} gold", null, null,
+                campLabel: "Bandit Stockade"));
+
+            // 3B Captive Rescue - Dungeon
+            pool.Add(T2("rescue_temple_scholar", ContractArchetypeKind.CaptiveRescue, "rescue",
+                "The Scholar Beneath the Chapel",
+                "A temple scholar went looking for stolen hymnals and never came back up. Cultists are holding him somewhere in {site}. Find him and bring him out.",
+                "Free the captive scholar inside {site}, then return to {town}",
+                260, ContractVenueKind.Dungeon, "cultists", ModernFactionGroup.Scholars,
+                ModernFactionStanding.Profile(0, 0, 0, 5, -2),
+                default(FactionRepProfile), false,
+                null, null, null, 1,
+                "Standing: +Scholars & Temples, -Underworld",
+                "Scholar Edric returns to the temple. +{gold} gold"));
+
+            // 4A Ward Cleansing - OpenCamp (force cultist shrine)
+            pool.Add(T2("ward_six_monoliths", ContractArchetypeKind.WardCleansing, "cleansing",
+                "The Wards of the Six Stones",
+                "Cultists have carved sickly wards into three standing stones outside {town}, and the spring nearby runs black. Break the wards - with steel or spell - and scatter their guardians.",
+                "Break the 3 corrupted wards at {site}, then return to {town}",
+                270, ContractVenueKind.WildernessCamp, "cultists", ModernFactionGroup.Scholars,
+                ModernFactionStanding.Profile(2, 0, 0, 5, -2),
+                default(FactionRepProfile), false,
+                null, null, "cultist_shrine", 3,
+                "Standing: +Scholars & Temples, +Commonfolk, -Underworld",
+                "The spring runs clear again. +{gold} gold", null, null,
+                campLabel: "Corrupted Shrine Ring"));
+
+            // 4B Ward Cleansing - Dungeon
+            pool.Add(T2("ward_drowned_altar", ContractArchetypeKind.WardCleansing, "cleansing",
+                "The Drowned Altars",
+                "Fishers from {town} say the dead walk up from {site} whenever three altars below begin to hum. Silence the altars and put down whatever rises to defend them.",
+                "Break the 3 humming altars inside {site}, then return to {town}",
+                255, ContractVenueKind.Dungeon, "undead", ModernFactionGroup.Commonfolk,
+                ModernFactionStanding.Profile(5, 1, 0, 2, 0),
+                default(FactionRepProfile), false,
+                null, null, null, 3,
+                "Standing: +Commonfolk, +Scholars & Temples, +Merchants",
+                "The fishers sleep easy. +{gold} gold"));
+
+            // 5A Ruin Survey - OpenCamp (force stairs layouts)
+            pool.Add(T2("survey_hillside_redoubt", ContractArchetypeKind.RuinSurvey, "survey",
+                "Survey of the Hillside Redoubt",
+                "The Cartographers' Society wants the old hillside redoubt outside {town} mapped before bandits strip it bare. Mark three survey points, including the high overlook. Fighting is optional.",
+                "Survey the 3 marked points at {site}, then return to {town}",
+                220, ContractVenueKind.WildernessCamp, "bandits", ModernFactionGroup.Scholars,
+                ModernFactionStanding.Profile(0, 1, 0, 5, 0),
+                default(FactionRepProfile), false,
+                null, null, "stairs_layouts", 3,
+                "Standing: +Scholars & Temples, +Merchants",
+                "The Society files your survey. +{gold} gold", null, null,
+                campLabel: "Hillside Redoubt"));
+
+            // 5B Ruin Survey - Dungeon
+            pool.Add(T2("survey_sunken_halls", ContractArchetypeKind.RuinSurvey, "survey",
+                "Charting the Sunken Halls",
+                "The council plans a road past {site}, but no living map shows what lies beneath it. Chart three landmark halls inside. Deal with the dead if you must, or slip by them.",
+                "Survey the 3 landmark halls inside {site}, then return to {town}",
+                240, ContractVenueKind.Dungeon, "undead", ModernFactionGroup.Nobility,
+                ModernFactionStanding.Profile(0, 0, 4, 3, 0),
+                default(FactionRepProfile), false,
+                null, null, null, 3,
+                "Standing: +Nobility, +Scholars & Temples",
+                "The council receives your chart. +{gold} gold"));
+
+            // 6A Debt Moral Call - Town
+            pool.Add(T2("debt_widow_ledger", ContractArchetypeKind.DebtMoralCall, "debt",
+                "The Widow's Debt",
+                "A moneylender in {town} wants the ledger and last coins of a widow who fell behind after the flood. Her cousins are guarding the house where she is hiding. Settle the matter.",
+                "Find the widow's ledger inside {site} in {town} and decide how to settle her debt, then return to {town}",
+                215, ContractVenueKind.TownHideout, "thieves", ModernFactionGroup.Merchants,
+                ModernFactionStanding.Profile(-3, 5, 0, 0, 0),
+                ModernFactionStanding.Profile(5, -3, 0, 0, 0), true,
+                "The debt is owed. I'll take the ledger.", "Keep your ledger. I'll write the debt off myself.",
+                null, 1,
+                "Standing: Choice (+Merchants / +Commonfolk)",
+                "The moneylender takes the ledger. +{gold} gold",
+                "The debt is struck from the books. +{gold} gold"));
+
+            // 6B Debt Moral Call - OpenCamp
+            pool.Add(T2("debt_heirloom_claim", ContractArchetypeKind.DebtMoralCall, "debt",
+                "The Contested Heirloom",
+                "A noble house in {town} claims an ancestral sword held by a band of deserters camped outside town. The deserters say it was pawned to them fairly. Recover the sword and decide who keeps it.",
+                "Recover the contested sword at {site} and decide who keeps it, then return to {town}",
+                250, ContractVenueKind.WildernessCamp, "raiders", ModernFactionGroup.Nobility,
+                ModernFactionStanding.Profile(-3, 0, 5, 0, 0),
+                ModernFactionStanding.Profile(4, 0, -3, 0, 1), true,
+                "It belongs to the house. I'm taking it back.", "You paid for it. Keep your sword - I'll tell them it was lost.",
+                null, 1,
+                "Standing: Choice (+Nobility / +Commonfolk)",
+                "The house reclaims its sword. +{gold} gold",
+                "The deserters keep their blade. +{gold} gold",
+                null, campLabel: "Deserters' Camp"));
+
+            // 7A Specialist - Town
+            pool.Add(T2("spec_heirloom_quiet", ContractArchetypeKind.SpecialistJob, "specialist",
+                "The Signet Ring in the Locked Study",
+                "A stolen signet ring sits in a locked study in {town}, watched by hired guards. Bring it back quietly for a bonus, or fight your way in and out.",
+                "Recover the signet ring inside {site} in {town}, then return to {town}",
+                260, ContractVenueKind.TownHideout, "thieves", ModernFactionGroup.Nobility,
+                ModernFactionStanding.Profile(0, 0, 4, 0, -1), // force
+                ModernFactionStanding.Profile(0, 2, 2, 0, 3), // quiet stored as Alternate
+                true,
+                "Quiet path", "Force path",
+                null, 1,
+                "Standing: Quiet +Nobility, +Underworld, +Merchants | Force +Nobility, -Underworld",
+                "The ring is returned. +{gold} gold",
+                "Clean work. +{gold} gold (includes quiet bonus)",
+                null, specialist: true, quietBonusGold: 60));
+
+            // 7B Specialist - OpenCamp
+            pool.Add(T2("spec_sealed_crate", ContractArchetypeKind.SpecialistJob, "specialist",
+                "The Sealed Crate at the Toll Camp",
+                "Raiders at a toll camp outside {town} hold a sealed Guild crate. Slip in and take it without bloodshed for a bonus, or break the camp open by force.",
+                "Recover the sealed Guild crate at {site}, then return to {town}",
+                255, ContractVenueKind.WildernessCamp, "raiders", ModernFactionGroup.Merchants,
+                ModernFactionStanding.Profile(0, 4, 0, 0, -2), // force
+                ModernFactionStanding.Profile(0, 3, 0, 0, 3), // quiet
+                true,
+                "Quiet path", "Force path",
+                null, 1,
+                "Standing: Quiet +Merchants, +Underworld | Force +Merchants, -Underworld",
+                "The crate is back with the Guild. +{gold} gold",
+                "Not a sound made. +{gold} gold (includes quiet bonus)",
+                null, campLabel: "Toll Camp", specialist: true, quietBonusGold: 60));
         }
 
         static ContractTemplate T(
@@ -5113,7 +5636,147 @@ namespace DaggerfallWorkshop.Game
                 FoeTheme = foeTheme ?? string.Empty,
                 CampLabel = campLabel ?? string.Empty,
                 SponsorGroup = sponsorGroup,
+                TemplateId = string.Empty,
+                Archetype = ContractArchetypeKind.ClassicKill,
+                Specialist = false,
+                ObjectiveCount = 1,
             };
+        }
+
+        static ContractTemplate T2(
+            string templateId,
+            ContractArchetypeKind archetype,
+            string type,
+            string title,
+            string body,
+            string objectivePattern,
+            int gold,
+            ContractVenueKind preferredVenue,
+            string foeTheme,
+            ModernFactionGroup sponsorGroup,
+            FactionRepProfile standardStakes,
+            FactionRepProfile alternateStakes,
+            bool hasAlternate,
+            string standardLabel,
+            string alternateLabel,
+            string campLayoutLock,
+            int objectiveCount,
+            string boardStakesLine,
+            string confirmationStandard,
+            string confirmationAlternate = null,
+            string turnInPrompt = null,
+            string campLabel = null,
+            bool specialist = false,
+            int quietBonusGold = 0)
+        {
+            return new ContractTemplate
+            {
+                Type = type,
+                Title = title,
+                Body = body,
+                ObjectivePattern = objectivePattern,
+                Gold = gold,
+                Rep = 0,
+                PreferredVenue = preferredVenue,
+                FoeTheme = foeTheme ?? string.Empty,
+                CampLabel = campLabel ?? string.Empty,
+                SponsorGroup = sponsorGroup,
+                TemplateId = templateId ?? string.Empty,
+                Archetype = archetype,
+                Specialist = specialist,
+                StandardStakes = standardStakes,
+                AlternateStakes = alternateStakes,
+                HasAlternate = hasAlternate,
+                StandardLabel = standardLabel ?? string.Empty,
+                AlternateLabel = alternateLabel ?? string.Empty,
+                CampLayoutLock = campLayoutLock ?? string.Empty,
+                ObjectiveCount = objectiveCount > 0 ? objectiveCount : 1,
+                BoardStakesLine = boardStakesLine ?? string.Empty,
+                ConfirmationStandard = confirmationStandard ?? string.Empty,
+                ConfirmationAlternate = confirmationAlternate ?? string.Empty,
+                TurnInPrompt = turnInPrompt ?? string.Empty,
+                QuietBonusGold = quietBonusGold,
+            };
+        }
+
+        static List<ContractTemplate> GetCachedTemplatePool()
+        {
+            if (cachedTemplatePool == null)
+                cachedTemplatePool = BuildContractPool("the Bay");
+            return cachedTemplatePool;
+        }
+
+        /// <summary>Lookup a contract template by stable TemplateId.</summary>
+        public static bool TryGetTemplate(string templateId, out ContractTemplate template)
+        {
+            template = default(ContractTemplate);
+            if (string.IsNullOrEmpty(templateId))
+                return false;
+            var pool = GetCachedTemplatePool();
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (string.Equals(pool[i].TemplateId, templateId, System.StringComparison.Ordinal))
+                {
+                    template = pool[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Resolve the template for a live contract. Uses TemplateId, then title match
+        /// with High-Stakes / Apex Bounty prefixes stripped for older saves.
+        /// </summary>
+        public static bool TryGetTemplateForContract(ModernContractState c, out ContractTemplate template)
+        {
+            template = default(ContractTemplate);
+            if (c == null)
+                return false;
+            if (!string.IsNullOrEmpty(c.TemplateId) && TryGetTemplate(c.TemplateId, out template))
+                return true;
+
+            string title = StripStakeTitlePrefix(c.Title);
+            if (string.IsNullOrEmpty(title))
+                return false;
+            var pool = GetCachedTemplatePool();
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (string.Equals(pool[i].Title, title, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    template = pool[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static string StripStakeTitlePrefix(string title)
+        {
+            if (string.IsNullOrEmpty(title))
+                return title;
+            const string high = "High-Stakes: ";
+            const string apex = "Apex Bounty: ";
+            if (title.StartsWith(high, System.StringComparison.OrdinalIgnoreCase))
+                return title.Substring(high.Length).TrimStart();
+            if (title.StartsWith(apex, System.StringComparison.OrdinalIgnoreCase))
+                return title.Substring(apex.Length).TrimStart();
+            return title;
+        }
+
+        public static ContractArchetypeKind GetContractArchetype(ModernContractState c)
+        {
+            if (c == null)
+                return ContractArchetypeKind.ClassicKill;
+            if (c.Archetype > 0)
+                return (ContractArchetypeKind)c.Archetype;
+            // Older saves / missing field: ClassicKill.
+            return ContractArchetypeKind.ClassicKill;
+        }
+
+        public static bool IsCreativeArchetype(ModernContractState c)
+        {
+            return GetContractArchetype(c) != ContractArchetypeKind.ClassicKill;
         }
 
         /// <summary>
@@ -5242,21 +5905,46 @@ namespace DaggerfallWorkshop.Game
                 SponsorGroup = (int)sponsor,
                 ContractStakeTier = 0,
                 ExtraKillBonus = 0,
+                TemplateId = template.TemplateId ?? string.Empty,
+                Archetype = (int)template.Archetype,
+                ObjectiveProgress = 0,
+                ObjectiveFlags = 0,
+                ObjectiveComplete = false,
+                NightTargetSpawned = false,
+                CaptiveFreed = false,
+                QuietSuccess = false,
+                GuardsKilled = 0,
+                ResolutionId = string.Empty,
+                ResolutionChosenInWorld = false,
+                ItemRecovered = false,
             };
         }
 
         /// <summary>
         /// Turn in a completed contract. <paramref name="shadyTwist"/> takes the quiet cut
-        /// (Underworld payout bonus + Underworld rep / Nobility hit) when available.
-        /// Legacy <c>spareTwist</c> callers map to standard turn-in via the bool overload.
+        /// (Underworld payout bonus + Underworld rep / Nobility hit) when available for classic
+        /// contracts. Creative archetypes use authored stakes via <paramref name="resolutionId"/>
+        /// ("standard" | "alternate" | "quiet" | "force").
         /// </summary>
         public bool TurnInContract(ModernContractState contract, bool shadyTwist, out ContractTurnInPayout payout)
+        {
+            return TurnInContract(contract, shadyTwist, null, out payout);
+        }
+
+        public bool TurnInContract(
+            ModernContractState contract,
+            bool shadyTwist,
+            string resolutionId,
+            out ContractTurnInPayout payout)
         {
             payout = new ContractTurnInPayout();
             if (contract == null || ModernQuestStateStore.Instance == null)
                 return false;
             if (!CanTurnInContract(contract))
                 return false;
+
+            if (IsCreativeArchetype(contract))
+                return TurnInCreativeContract(contract, resolutionId, out payout);
 
             // Prefer title-based sponsor (covers older saves where SponsorGroup defaulted to 0).
             ModernFactionGroup sponsor = ModernFactionStanding.ResolveSponsorGroup(contract.Title);
@@ -5305,28 +5993,113 @@ namespace DaggerfallWorkshop.Game
 
             pe.GoldPieces += gold;
 
-            string bonusArmorName = string.Empty;
-            if (!string.IsNullOrEmpty(contract.ArmorRewardId) && UniqueLootManager.Instance != null
-                && Random.value < armorChance)
-            {
-                if (UniqueLootManager.Instance.GrantArmorToPlayer(contract.ArmorRewardId))
-                {
-                    UniqueArmorDef def;
-                    if (UniqueLootCatalog.TryGetArmor(contract.ArmorRewardId, out def)
-                        && !string.IsNullOrEmpty(def.DisplayName))
-                        bonusArmorName = def.DisplayName;
-                    else
-                        bonusArmorName = contract.ArmorRewardId;
-                }
-            }
+            string bonusArmorName = GrantContractArmorBonus(contract, armorChance);
 
             string confirmation = shadyTwist
                 ? ("Quiet cut - +" + gold + " gold" + (!string.IsNullOrEmpty(bonusArmorName) ? (" & " + bonusArmorName) : string.Empty))
                 : FormatContractTurnInConfirmation(gold, bonusArmorName);
 
+            FinalizeContractTurnIn(contract, twist, gold, rep, bonusArmorName, confirmation, out payout);
+            return true;
+        }
+
+        bool TurnInCreativeContract(
+            ModernContractState contract,
+            string resolutionId,
+            out ContractTurnInPayout payout)
+        {
+            payout = new ContractTurnInPayout();
+            ContractTemplate t;
+            TryGetTemplateForContract(contract, out t);
+
+            string resolved = resolutionId;
+            if (string.IsNullOrEmpty(resolved))
+                resolved = contract.ResolutionId;
+            if (string.IsNullOrEmpty(resolved))
+            {
+                if (GetContractArchetype(contract) == ContractArchetypeKind.SpecialistJob)
+                    resolved = contract.QuietSuccess ? "quiet" : "force";
+                else
+                    resolved = "standard";
+            }
+
+            bool alternate = resolved == "alternate" || resolved == "quiet";
+            FactionRepProfile stakes = default(FactionRepProfile);
+            if (t.Archetype == ContractArchetypeKind.SpecialistJob)
+            {
+                // Quiet uses AlternateStakes; force uses StandardStakes.
+                stakes = alternate ? t.AlternateStakes : t.StandardStakes;
+            }
+            else if (alternate && t.HasAlternate && t.AlternateStakes.IsSet)
+            {
+                stakes = t.AlternateStakes;
+            }
+            else
+            {
+                stakes = t.StandardStakes;
+            }
+
+            int gold = contract.GoldReward;
+            if (resolved == "quiet" && t.QuietBonusGold > 0)
+                gold += t.QuietBonusGold;
+
+            ModernFactionGroup sponsor = (ModernFactionGroup)Mathf.Clamp(contract.SponsorGroup, 0, 4);
+            int sponsorStanding = ModernFactionStanding.GetEffectiveStanding(sponsor);
+            int nobilityStanding = ModernFactionStanding.GetEffectiveStanding(ModernFactionGroup.Nobility);
+            float payoutBonus = ModernFactionStanding.GetContractPayoutBonus(sponsorStanding, nobilityStanding);
+            gold = Mathf.Max(1, Mathf.RoundToInt(gold * (1f + payoutBonus)));
+
+            if (stakes.IsSet)
+            {
+                bool bayWide;
+                ModernFactionStanding.Apply(stakes, out bayWide);
+            }
+
+            float armorChance = contract.ContractStakeTier >= 2 ? 0.75f
+                : (contract.ContractStakeTier >= 1 ? 0.55f : 0.35f);
+            string bonusArmorName = GrantContractArmorBonus(contract, armorChance);
+
+            string confirmTemplate = alternate
+                ? (!string.IsNullOrEmpty(t.ConfirmationAlternate) ? t.ConfirmationAlternate : t.ConfirmationStandard)
+                : t.ConfirmationStandard;
+            if (string.IsNullOrEmpty(confirmTemplate))
+                confirmTemplate = "Turned in! +{gold} gold";
+            string confirmation = confirmTemplate.Replace("{gold}", gold.ToString());
+            if (!string.IsNullOrEmpty(bonusArmorName))
+                confirmation += " & " + bonusArmorName;
+
+            GameManager.Instance.PlayerEntity.GoldPieces += gold;
+            contract.ResolutionId = resolved;
+            FinalizeContractTurnIn(contract, resolved, gold, 0, bonusArmorName, confirmation, out payout);
+            return true;
+        }
+
+        string GrantContractArmorBonus(ModernContractState contract, float armorChance)
+        {
+            if (contract == null || string.IsNullOrEmpty(contract.ArmorRewardId)
+                || UniqueLootManager.Instance == null || Random.value >= armorChance)
+                return string.Empty;
+            if (!UniqueLootManager.Instance.GrantArmorToPlayer(contract.ArmorRewardId))
+                return string.Empty;
+            UniqueArmorDef def;
+            if (UniqueLootCatalog.TryGetArmor(contract.ArmorRewardId, out def)
+                && !string.IsNullOrEmpty(def.DisplayName))
+                return def.DisplayName;
+            return contract.ArmorRewardId;
+        }
+
+        void FinalizeContractTurnIn(
+            ModernContractState contract,
+            string twist,
+            int gold,
+            int rep,
+            string bonusArmorName,
+            string confirmation,
+            out ContractTurnInPayout payout)
+        {
+            payout = new ContractTurnInPayout();
             ModernQuestStateStore.Instance.CompleteContract(contract.ContractId, twist);
 
-            // Only clear the tracked pin when it matches THIS contract (never a different track).
             if (QuestPinStore.Instance != null
                 && QuestPinStore.Instance.IsModernObjectivePinned(contract.Title))
             {
@@ -5340,7 +6113,6 @@ namespace DaggerfallWorkshop.Game
 
             ModernQuestToast.Show(confirmation, 3.2f);
             nextPoll = Time.unscaledTime + 0.4f;
-            return true;
         }
 
         /// <summary>Convenience overload when callers ignore payout details.</summary>
@@ -5348,6 +6120,205 @@ namespace DaggerfallWorkshop.Game
         {
             ContractTurnInPayout unused;
             return TurnInContract(contract, shadyTwist, out unused);
+        }
+
+        /// <summary>Whether the turn-in UI should offer authored alternate / quiet choices.</summary>
+        public static bool ContractOffersResolutionChoice(ModernContractState c)
+        {
+            if (c == null || !IsCreativeArchetype(c))
+                return false;
+            if (c.ResolutionChosenInWorld)
+                return false;
+            ContractTemplate t;
+            if (!TryGetTemplateForContract(c, out t))
+                return false;
+            if (t.Archetype == ContractArchetypeKind.SpecialistJob)
+                return false; // resolution locked by QuietSuccess
+            if (t.Archetype == ContractArchetypeKind.NightfallStakeout)
+                return t.HasAlternate && c.ItemRecovered;
+            return t.HasAlternate;
+        }
+
+        /// <summary>Mark an objective bit (clue/ward/cairn) and toast progress.</summary>
+        public void NotifyContractObjectiveFlag(string contractId, int index, string progressToast, string completeToast)
+        {
+            if (string.IsNullOrEmpty(contractId) || ModernQuestStateStore.Instance == null)
+                return;
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null || c.Completed || c.ObjectiveComplete)
+                return;
+
+            int bit = 1 << Mathf.Clamp(index, 0, 30);
+            if ((c.ObjectiveFlags & bit) != 0)
+                return;
+            c.ObjectiveFlags |= bit;
+            c.ObjectiveProgress = CountObjectiveFlags(c.ObjectiveFlags);
+            int need = GetContractObjectiveCount(c);
+            string town = string.IsNullOrEmpty(c.OriginTown) ? "the Bay" : c.OriginTown;
+
+            if (c.ObjectiveProgress >= need)
+            {
+                // Scene deduction: show summary once before completing.
+                if (GetContractArchetype(c) == ContractArchetypeKind.SceneDeduction)
+                {
+                    ContractArchetypeContent.DeductionContent ded;
+                    if (ContractArchetypeContent.TryGetDeduction(c.TemplateId, out ded)
+                        && !string.IsNullOrEmpty(ded.Summary))
+                    {
+                        ShowContractMessageBox(new[] { "Deduction", new string('-', 9), string.Empty, ded.Summary });
+                    }
+                }
+                c.ObjectiveComplete = true;
+                string done = ContractArchetypeContent.SubstituteTown(
+                    !string.IsNullOrEmpty(completeToast) ? completeToast : "Objective complete. Return to {town} to turn in.",
+                    town);
+                ModernQuestToast.Show(done, 2.4f);
+            }
+            else if (!string.IsNullOrEmpty(progressToast))
+            {
+                ModernQuestToast.Show(
+                    ContractArchetypeContent.FormatProgressToast(progressToast, c.ObjectiveProgress, need),
+                    2.4f);
+            }
+
+            ModernQuestStateStore.Instance.Save();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        public void NotifyContractObjectiveComplete(string contractId, string toast)
+        {
+            if (string.IsNullOrEmpty(contractId) || ModernQuestStateStore.Instance == null)
+                return;
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null || c.Completed || c.ObjectiveComplete)
+                return;
+            c.ObjectiveComplete = true;
+            c.ObjectiveProgress = Mathf.Max(c.ObjectiveProgress, 1);
+            string town = string.IsNullOrEmpty(c.OriginTown) ? "the Bay" : c.OriginTown;
+            if (!string.IsNullOrEmpty(toast))
+                ModernQuestToast.Show(ContractArchetypeContent.SubstituteTown(toast, town), 2.4f);
+            ModernQuestStateStore.Instance.Save();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+        }
+
+        public void NotifyContractCaptiveFreed(string contractId, string toast)
+        {
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null)
+                return;
+            c.CaptiveFreed = true;
+            NotifyContractObjectiveComplete(contractId, toast);
+        }
+
+        public void NotifyContractItemRecovered(string contractId, bool quietPath, string toastQuiet, string toastForce)
+        {
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null)
+                return;
+            c.ItemRecovered = true;
+            c.QuietSuccess = quietPath && c.GuardsKilled <= 0;
+            if (GetContractArchetype(c) == ContractArchetypeKind.SpecialistJob)
+                c.ResolutionId = c.QuietSuccess ? "quiet" : "force";
+            string toast = c.QuietSuccess ? toastQuiet : toastForce;
+            NotifyContractObjectiveComplete(contractId, toast);
+        }
+
+        public void NotifyContractResolutionChosenInWorld(string contractId, string resolutionId)
+        {
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null)
+                return;
+            c.ResolutionId = resolutionId ?? "standard";
+            c.ResolutionChosenInWorld = true;
+            c.ObjectiveComplete = true;
+            c.ObjectiveProgress = Mathf.Max(1, c.ObjectiveProgress);
+            ModernQuestStateStore.Instance.Save();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RefreshModernPin();
+            string town = string.IsNullOrEmpty(c.OriginTown) ? "the Bay" : c.OriginTown;
+            ModernQuestToast.Show("Decision made. Return to " + town + " to turn in.", 2.4f);
+        }
+
+        public void NotifyNamedTargetDefeated(string contractId)
+        {
+            ModernContractState c = FindAcceptedContractById(contractId);
+            if (c == null)
+                return;
+            ContractArchetypeContent.StakeoutContent stake;
+            string toast = "The target is down. Return to {town} to turn in.";
+            if (ContractArchetypeContent.TryGetStakeout(c.TemplateId, out stake)
+                && !string.IsNullOrEmpty(stake.ToastComplete))
+                toast = stake.ToastComplete;
+            NotifyContractObjectiveComplete(contractId, toast);
+        }
+
+        public ModernContractState FindAcceptedContractById(string contractId)
+        {
+            if (string.IsNullOrEmpty(contractId) || ModernQuestStateStore.Instance == null)
+                return null;
+            var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+            if (accepted == null)
+                return null;
+            for (int i = 0; i < accepted.Count; i++)
+            {
+                ModernContractState c = accepted[i];
+                if (c != null && string.Equals(c.ContractId, contractId, System.StringComparison.Ordinal))
+                    return c;
+            }
+            return null;
+        }
+
+        static int CountObjectiveFlags(int flags)
+        {
+            int n = 0;
+            while (flags != 0)
+            {
+                flags &= flags - 1;
+                n++;
+            }
+            return n;
+        }
+
+        static void ShowContractMessageBox(string[] lines)
+        {
+            try
+            {
+                var box = new DaggerfallWorkshop.Game.UserInterfaceWindows.DaggerfallMessageBox(
+                    DaggerfallUI.UIManager, DaggerfallUI.UIManager.TopWindow, true);
+                box.EnableVerticalScrolling(100);
+                box.SetText(lines);
+                box.ClickAnywhereToClose = true;
+                box.AllowCancel = true;
+                box.Show();
+            }
+            catch { /* UI unavailable */ }
+        }
+
+        /// <summary>Advance world clock to 20:00 (nightfall) using the rest/wait RaiseTime path.</summary>
+        public static void AdvanceWorldTimeToNightfall()
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance == null || DaggerfallUnity.Instance.WorldTime == null)
+                    return;
+                var now = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime;
+                int hour = now.Hour;
+                int minutes = now.Minute;
+                if (hour >= 20 || hour < 5)
+                    return; // already in the night window
+                // Raise to 20:00 today.
+                float secsNow = hour * 3600 + minutes * 60 + now.Second;
+                float secsTarget = 20 * 3600;
+                float secondsToRaise = secsTarget - secsNow;
+                if (secondsToRaise > 0f)
+                    now.RaiseTime(secondsToRaise);
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("AdvanceWorldTimeToNightfall failed: " + ex.Message);
+            }
         }
 
         #endregion
@@ -5431,14 +6402,13 @@ namespace DaggerfallWorkshop.Game
             EvaluateStageObjectives();
 
             // Hideout / camp: exact ModernContractTargetTag match. Dungeon: location match.
-            string taggedId = null;
             ModernContractTargetTag tag = death != null
                 ? death.GetComponent<ModernContractTargetTag>()
                 : null;
             if (tag != null && !string.IsNullOrEmpty(tag.ContractId))
-                taggedId = tag.ContractId;
-
-            NotifyContractKillProgress(taggedId);
+                NotifyContractTaggedFoeKilled(tag);
+            else
+                NotifyContractKillProgress(null);
             if (QuestPinStore.Instance != null)
                 QuestPinStore.Instance.RefreshModernPin();
         }

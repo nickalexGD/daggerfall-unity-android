@@ -333,18 +333,47 @@ namespace DaggerfallWorkshop.Game
             if (match == null)
                 return;
 
-            int target = DynamicQuestDirector.GetContractKillTarget(match);
-            int remaining = target - DynamicQuestDirector.GetContractKillProgress(match);
-            if (remaining <= 0)
-                return;
+            bool creative = DynamicQuestDirector.IsCreativeArchetype(match);
+            bool nightfall = DynamicQuestDirector.GetContractArchetype(match)
+                == ContractArchetypeKind.NightfallStakeout;
 
-            int alive = CountLivingTaggedFoes(match.ContractId);
-            int toSpawn = remaining - alive;
+            int toSpawn;
+            if (creative)
+            {
+                if (match.ObjectiveComplete)
+                {
+                    activeHideoutContractId = match.ContractId ?? string.Empty;
+                    activeHideoutBuildingKey = buildingKey;
+                    hideoutSpawned = true;
+                    if (ContractObjectivePropSpawner.Instance != null)
+                        ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
+                    return;
+                }
+                // Nightfall hideout: no daytime crew; PropSpawner handles the night handoff.
+                if (nightfall && !DynamicQuestDirector.IsNightfallWindow())
+                    toSpawn = 0;
+                else if (nightfall)
+                    toSpawn = 0; // named target + escorts come from PropSpawner at night
+                else
+                    toSpawn = 2 + Mathf.Min(2, match.ExtraKillBonus) - CountLivingTaggedFoes(match.ContractId);
+            }
+            else
+            {
+                int target = DynamicQuestDirector.GetContractKillTarget(match);
+                int remaining = target - DynamicQuestDirector.GetContractKillProgress(match);
+                if (remaining <= 0)
+                    return;
+                int alive = CountLivingTaggedFoes(match.ContractId);
+                toSpawn = remaining - alive;
+            }
+
             if (toSpawn <= 0)
             {
                 activeHideoutContractId = match.ContractId ?? string.Empty;
                 activeHideoutBuildingKey = buildingKey;
                 hideoutSpawned = true;
+                if (creative && ContractObjectivePropSpawner.Instance != null)
+                    ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
                 return;
             }
 
@@ -352,6 +381,36 @@ namespace DaggerfallWorkshop.Game
             activeHideoutContractId = match.ContractId ?? string.Empty;
             activeHideoutBuildingKey = buildingKey;
             hideoutSpawned = true;
+            if (creative && ContractObjectivePropSpawner.Instance != null)
+                ContractObjectivePropSpawner.Instance.SpawnForHideout(match, interior);
+        }
+
+        /// <summary>Public floor sample for contract objective props (hideout interiors).</summary>
+        public bool TrySampleFloorForProps(Vector3 hint, Vector3 playerPos, int index, out Vector3 result)
+        {
+            result = hint;
+            DaggerfallInterior interior = null;
+            try
+            {
+                if (GameManager.Instance != null && GameManager.Instance.PlayerEnterExit != null)
+                    interior = GameManager.Instance.PlayerEnterExit.Interior;
+            }
+            catch { /* mid-transition */ }
+            if (interior == null)
+                return false;
+            if (TrySampleInteriorFloor(interior, playerPos, "props", index, out result))
+                return true;
+
+            RaycastHit hit;
+            if (Physics.Raycast(hint + Vector3.up * 2.4f, Vector3.down, out hit, 8f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && hit.normal.y >= 0.55f
+                && Mathf.Abs(hit.point.y - playerPos.y) < 4.5f)
+            {
+                result = hit.point;
+                return true;
+            }
+            return false;
         }
 
         ModernContractState FindAcceptedHideoutForBuilding(int buildingKey)
@@ -410,13 +469,13 @@ namespace DaggerfallWorkshop.Game
                     Vector3 fallback = playerPos
                         + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                     fallback.y = playerPos.y;
-                    if (!TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
+                    if (!TryPlaceTaggedFoe(fallback, foe, contract.ContractId, CreativeGuardFlag(contract)))
                         continue;
                     placed++;
                     continue;
                 }
 
-                if (TryPlaceTaggedFoe(pos, foe, contract.ContractId))
+                if (TryPlaceTaggedFoe(pos, foe, contract.ContractId, CreativeGuardFlag(contract)))
                     placed++;
             }
 
@@ -428,9 +487,14 @@ namespace DaggerfallWorkshop.Game
                 Vector3 fallback = playerPos
                     + new Vector3(Mathf.Cos(ang) * (InteriorDoorClearance + 2.5f), 0f, Mathf.Sin(ang) * (InteriorDoorClearance + 2.5f));
                 fallback.y = playerPos.y;
-                if (TryPlaceTaggedFoe(fallback, foe, contract.ContractId))
+                if (TryPlaceTaggedFoe(fallback, foe, contract.ContractId, CreativeGuardFlag(contract)))
                     placed++;
             }
+        }
+
+        static bool CreativeGuardFlag(ModernContractState contract)
+        {
+            return contract != null && DynamicQuestDirector.IsCreativeArchetype(contract);
         }
 
         bool TrySampleInteriorFloor(
@@ -786,13 +850,24 @@ namespace DaggerfallWorkshop.Game
             campResolveFailStreak = 0;
 
             // Deterministic tactical layout from contract seed + foe archetype theme.
-            activeCampLayout = OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
+            OpenCampLayoutCatalog.OpenCampLayout locked =
+                ContractObjectivePropSpawner.ResolveLockedLayout(contract);
+            activeCampLayout = locked
+                ?? OpenCampLayoutCatalog.PickLayout(contract.ContractId, contract.TargetFoeTheme);
             activeCampLayoutId = activeCampLayout != null ? activeCampLayout.Id : string.Empty;
             activeCampLayoutTheme = activeCampLayout != null ? activeCampLayout.Theme : string.Empty;
             activeCampYawDegrees = ComputeCampYawFacingPlayer(firePos);
 
             SpawnCampProps(contract, firePos);
-            SpawnCampEnemies(contract, firePos, "initial");
+            bool nightfallCamp = DynamicQuestDirector.GetContractArchetype(contract)
+                == ContractArchetypeKind.NightfallStakeout;
+            if (!nightfallCamp)
+                SpawnCampEnemies(contract, firePos, "initial");
+            if (ContractObjectivePropSpawner.Instance != null)
+            {
+                ContractObjectivePropSpawner.Instance.SpawnForCamp(
+                    contract, activeCampRoot, firePos, activeCampYawDegrees, activeCampLayout);
+            }
         }
 
         /// <summary>
@@ -864,6 +939,8 @@ namespace DaggerfallWorkshop.Game
         void EnsureCampEnemiesPresent(ModernContractState contract, Vector3 campOrigin)
         {
             if (contract == null || string.IsNullOrEmpty(contract.ContractId))
+                return;
+            if (DynamicQuestDirector.GetContractArchetype(contract) == ContractArchetypeKind.NightfallStakeout)
                 return;
 
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
@@ -1446,7 +1523,13 @@ namespace DaggerfallWorkshop.Game
             Vector3 campCenter)
         {
             GameObject go;
-            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+            bool guard = false;
+            if (DynamicQuestDirector.Instance != null)
+            {
+                ModernContractState tagged = DynamicQuestDirector.Instance.FindAcceptedContractById(contractId);
+                guard = CreativeGuardFlag(tagged);
+            }
+            if (!TryCreateTaggedFoe(position, foeType, contractId, guard, out go))
                 return false;
 
             // Camp-only tactical overlay (sight/hearing caps + patrol). Never used for hideouts.
@@ -1466,14 +1549,24 @@ namespace DaggerfallWorkshop.Game
 
         bool TryPlaceTaggedFoe(Vector3 position, MobileTypes foeType, string contractId)
         {
+            return TryPlaceTaggedFoe(position, foeType, contractId, false);
+        }
+
+        bool TryPlaceTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, bool guard)
+        {
             GameObject go;
-            if (!TryCreateTaggedFoe(position, foeType, contractId, out go))
+            if (!TryCreateTaggedFoe(position, foeType, contractId, guard, out go))
                 return false;
             go.SetActive(true);
             return true;
         }
 
         bool TryCreateTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, out GameObject go)
+        {
+            return TryCreateTaggedFoe(position, foeType, contractId, false, out go);
+        }
+
+        bool TryCreateTaggedFoe(Vector3 position, MobileTypes foeType, string contractId, bool guard, out GameObject go)
         {
             go = null;
             try
@@ -1510,7 +1603,7 @@ namespace DaggerfallWorkshop.Game
                 }
                 ApplyContractFoeTeam(go);
                 ModernContractTargetTag tag = go.AddComponent<ModernContractTargetTag>();
-                tag.Bind(contractId);
+                tag.Bind(contractId, false, guard);
                 return true;
             }
             catch (System.Exception ex)
