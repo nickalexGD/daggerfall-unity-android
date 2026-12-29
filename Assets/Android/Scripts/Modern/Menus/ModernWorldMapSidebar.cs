@@ -1238,8 +1238,9 @@ namespace DaggerfallWorkshop.Game
                         catch { /* location unavailable */ }
                     }
                 }
+                // browseOnly: pan + highlight only — never auto-open travel confirmation after flash.
                 if (!string.IsNullOrEmpty(locName))
-                    bound.GotoLocation(regionIdx, regionName, mapId, locName);
+                    bound.GotoLocation(regionIdx, regionName, mapId, locName, true);
             }
             catch (System.Exception ex)
             {
