@@ -84,8 +84,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>True when this unit's role is Commander (elite HP handled by encounter controller).</summary>
         public bool IsCommander
         {
-            // EnemyRole.Commander lands in a later catalog pass; until then idle AI matches FireGuard.
-            get { return (int)role == 3; }
+            get { return role == OpenCampLayoutCatalog.EnemyRole.Commander; }
         }
 
         public TacticalState CurrentState { get { return state; } }
