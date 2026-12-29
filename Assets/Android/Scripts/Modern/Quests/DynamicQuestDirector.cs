@@ -4950,6 +4950,18 @@ namespace DaggerfallWorkshop.Game
             if (c == null)
                 return 3;
 
+            // Non-combat open-camp archetypes intentionally author TargetFoeCount=0.
+            // Honor that zero — do not fall back to legacy 3–5 hostile spawns.
+            ContractArchetypeKind kind = GetContractArchetype(c);
+            if (c.TargetFoeCount <= 0
+                && (kind == ContractArchetypeKind.SceneDeduction
+                    || kind == ContractArchetypeKind.DebtMoralCall
+                    || kind == ContractArchetypeKind.RuinSurvey
+                    || kind == ContractArchetypeKind.WardCleansing))
+            {
+                return 0;
+            }
+
             int baseline;
             // Prefer tier-authored TargetFoeCount when present (Phase 2B).
             if (c.TargetFoeCount > 0)
@@ -4959,6 +4971,7 @@ namespace DaggerfallWorkshop.Game
             else if (c.VenueKind == ContractVenueKind.TownHideout)
             {
                 // 2-3 foes — snappy indoor raid. Prefer investigate=2, others=3.
+                // Legacy fallback for ClassicKill / combat-required archetypes only.
                 baseline = c.Type == "investigate" ? 2 : 3;
             }
             else if (c.VenueKind == ContractVenueKind.WildernessCamp)

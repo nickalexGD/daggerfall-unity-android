@@ -761,6 +761,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
             // Get item and raise item click event
             DaggerfallUnityItem item = items[index];
 
+            // Keep SelectedIndex synced on touch/mouse clicks so modern inventory
+            // comparison / readout can treat taps as a real selection.
+            if (item != null)
+                SetSelectedIndex(index, true);
+
             if (middleClick && item != null && OnItemMiddleClick != null)
                 OnItemMiddleClick(item);
             else if (rightClick && item != null && OnItemRightClick != null)

@@ -375,6 +375,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public Panel ModernItemInfoPanel { get { return itemInfoPanel; } }
         public bool ModernHasRemoteItems { get { return remoteItems != null && remoteItems.Count >= 0 && remoteItemListScroller != null; } }
         public TabPages ModernSelectedTabPage { get { return selectedTabPage; } }
+        /// <summary>Last local/remote list item hovered or tapped — used by modern equip comparison card.</summary>
+        public DaggerfallUnityItem ModernHoverItem { get { return modernHoverItem; } }
+        /// <summary>True when <see cref="ModernHoverItem"/> came from the remote loot/container list.</summary>
+        public bool ModernHoverFromRemote { get { return modernHoverFromRemote; } }
         public Button ModernWeaponsAndArmorButton { get { return weaponsAndArmorButton; } }
         public Button ModernMagicItemsButton { get { return magicItemsButton; } }
         public Button ModernClothingAndMiscButton { get { return clothingAndMiscButton; } }
@@ -829,6 +833,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public override void OnPop()
         {
+            modernHoverItem = null;
+            modernHoverFromRemote = false;
             InventoryGamepadNav.OnWindowClose();
 
             // Reset dungeon wagon access permission
@@ -2325,8 +2331,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public enum ItemHoverLocation { Accessories, Paperdoll, LocalList, RemoteList }
         public delegate void OnItemHoverHandler(DaggerfallUnityItem item, ItemHoverLocation loc);
         public event OnItemHoverHandler OnItemHover;
+        DaggerfallUnityItem modernHoverItem;
+        bool modernHoverFromRemote;
         protected virtual void RaiseOnItemHoverEvent(DaggerfallUnityItem item, ItemHoverLocation loc)
         {
+            if (loc == ItemHoverLocation.LocalList || loc == ItemHoverLocation.RemoteList)
+            {
+                modernHoverItem = item;
+                modernHoverFromRemote = loc == ItemHoverLocation.RemoteList;
+            }
             OnItemHover?.Invoke(item, loc);
         }
 

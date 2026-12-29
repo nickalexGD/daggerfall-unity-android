@@ -5,6 +5,7 @@
 using System.Text;
 using UnityEngine;
 using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 
@@ -28,6 +29,11 @@ namespace DaggerfallWorkshop.Game
         static readonly Color LegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
         static readonly Color LegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
         static readonly Color HeaderText = new Color(0.96f, 0.93f, 0.82f, 1f);
+        static readonly Color CompareBetter = new Color(0.35f, 0.88f, 0.42f, 1f);
+        static readonly Color CompareWorse = new Color(0.95f, 0.38f, 0.38f, 1f);
+        static readonly Color CompareNeutral = new Color(0.90f, 0.90f, 0.86f, 1f);
+        static readonly Color CompareMuted = new Color(0.62f, 0.62f, 0.58f, 1f);
+        static readonly Color CompareHeader = new Color(0.95f, 0.86f, 0.45f, 1f);
 
         // Native 320x200 rects matching DaggerfallInventoryWindow tab / list layout
         static readonly Rect WeaponsArmorRect = new Rect(0, 0, 92, 10);
@@ -69,42 +75,32 @@ namespace DaggerfallWorkshop.Game
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
+        // Side-by-side equip comparison card (ParentPanel letterbox / dock strip).
+        const int CompareStatRows = 6;
+        static Panel compareCard;
+        static Panel compareAccent;
+        static TextLabel compareLeftRole;
+        static TextLabel compareLeftName;
+        static TextLabel compareRightRole;
+        static TextLabel compareRightName;
+        static readonly TextLabel[] compareLeftStats = new TextLabel[CompareStatRows];
+        static readonly TextLabel[] compareRightStats = new TextLabel[CompareStatRows];
+        static bool compareCardBuilt;
+
         public static void Tick(DaggerfallInventoryWindow window)
         {
             if (window == null || DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableInventoryGridNav)
             {
                 SuppressVirtualCursor = false;
+                HideCompareCard();
                 return;
             }
 
             bool gamepadActive = AndroidXboxGamepadAdapter.IsGamepadConnected
                 || AndroidXboxGamepadAdapter.HasRecentGamepadActivity;
 
-            // Touch taps still work for scrolling/clicking, but when a pad is connected (or was
-            // recently used) keep selection highlights, tab badges, and the letterbox legend on.
-            if (!gamepadActive)
-            {
-                SuppressVirtualCursor = false;
-                HideGamepadOverlays();
-                ItemListScroller touchLocal = window.ModernLocalScroller;
-                ItemListScroller touchRemote = window.ModernRemoteScroller;
-                if (touchLocal != null)
-                    touchLocal.SelectionHighlightEnabled = false;
-                if (touchRemote != null)
-                    touchRemote.SelectionHighlightEnabled = false;
-                UpdateSendToWagonButton(window, touchLocal != null ? touchLocal.SelectedItem : null, true);
-                return;
-            }
-
             ItemListScroller local = window.ModernLocalScroller;
             ItemListScroller remote = window.ModernRemoteScroller;
-            if (local == null)
-            {
-                SuppressVirtualCursor = false;
-                return;
-            }
-
-            SuppressVirtualCursor = true;
 
             if (boundWindow != window)
             {
@@ -113,6 +109,35 @@ namespace DaggerfallWorkshop.Game
                 focusRemote = window.ModernHasRemoteItems && remote != null && remote.Items != null && remote.Items.Count > 0;
                 TearDownLegend();
             }
+
+            // Touch taps still work for scrolling/clicking, but when a pad is connected (or was
+            // recently used) keep selection highlights, tab badges, and the letterbox legend on.
+            if (!gamepadActive)
+            {
+                SuppressVirtualCursor = false;
+                HideGamepadOverlays();
+                if (local != null)
+                    local.SelectionHighlightEnabled = false;
+                if (remote != null)
+                    remote.SelectionHighlightEnabled = false;
+                UpdateSendToWagonButton(window, local != null ? local.SelectedItem : null, true);
+
+                // Touch parity: comparison card from SelectedItem / hover, no controller chrome.
+                DaggerfallUnityItem touchItem;
+                bool touchRemote;
+                ResolveCompareItem(window, local, remote, null, out touchItem, out touchRemote);
+                UpdateCompareCard(window, touchItem, touchRemote, false);
+                return;
+            }
+
+            if (local == null)
+            {
+                SuppressVirtualCursor = false;
+                HideCompareCard();
+                return;
+            }
+
+            SuppressVirtualCursor = true;
 
             // Seed SelectedIndex=0 on the focused pane as soon as Inventory opens
             if (!seededForBoundWindow)
@@ -143,6 +168,51 @@ namespace DaggerfallWorkshop.Game
             UpdateTopHeader(window, focused != null ? focused.SelectedItem : null);
             UpdateLegend(window, focused == local);
             UpdateTradeReadout(window);
+
+            DaggerfallUnityItem compareItem;
+            bool fromRemote;
+            ResolveCompareItem(window, local, remote, focused, out compareItem, out fromRemote);
+            UpdateCompareCard(window, compareItem, fromRemote, true);
+        }
+
+        static void ResolveCompareItem(
+            DaggerfallInventoryWindow window,
+            ItemListScroller local,
+            ItemListScroller remote,
+            ItemListScroller focused,
+            out DaggerfallUnityItem item,
+            out bool fromRemote)
+        {
+            item = null;
+            fromRemote = false;
+
+            if (focused != null)
+            {
+                item = focused.SelectedItem;
+                fromRemote = focused == remote;
+                if (item != null)
+                    return;
+            }
+
+            // Touch / fallback: prefer scroller SelectedItem, then ModernHoverItem.
+            if (remote != null && remote.SelectedItem != null && window.ModernHasRemoteItems
+                && remote.SelectedIndex >= 0)
+            {
+                item = remote.SelectedItem;
+                fromRemote = true;
+                return;
+            }
+            if (local != null && local.SelectedItem != null && local.SelectedIndex >= 0)
+            {
+                item = local.SelectedItem;
+                fromRemote = false;
+                return;
+            }
+            if (window.ModernHoverItem != null)
+            {
+                item = window.ModernHoverItem;
+                fromRemote = window.ModernHoverFromRemote;
+            }
         }
 
         public static void OnWindowClose()
@@ -157,6 +227,7 @@ namespace DaggerfallWorkshop.Game
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
             HideGamepadOverlays();
+            HideCompareCard();
             TearDownLegend();
         }
 
@@ -761,9 +832,502 @@ namespace DaggerfallWorkshop.Game
             if (headerBar != null) headerBar.Enabled = false;
             if (legendBar != null) legendBar.Enabled = false;
             if (tradeReadoutBar != null) tradeReadoutBar.Enabled = false;
-            // Touch mode: restore the (Android-enlarged) classic info panel.
-            if (boundWindow != null && boundWindow.ModernItemInfoPanel != null)
+            // Touch mode: restore the (Android-enlarged) classic info panel unless compare card owns the letterbox.
+            if (boundWindow != null && boundWindow.ModernItemInfoPanel != null
+                && (compareCard == null || !compareCard.Enabled))
                 boundWindow.ModernItemInfoPanel.Enabled = true;
+        }
+
+        static void HideCompareCard()
+        {
+            if (compareCard != null)
+                compareCard.Enabled = false;
+        }
+
+        static bool IsEquippableGear(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return false;
+            return item.ItemGroup == ItemGroups.Weapons || item.ItemGroup == ItemGroups.Armor;
+        }
+
+        static EquipSlots ResolveCompareSlot(DaggerfallUnityItem item, ItemEquipTable table)
+        {
+            if (item == null || table == null)
+                return EquipSlots.None;
+
+            // Prefer DFU item/table resolution (armor body slots, shields → LeftHand, weapons → hands).
+            EquipSlots slot = item.GetEquipSlot();
+            if (slot == EquipSlots.None)
+                slot = table.GetEquipSlot(item);
+
+            if (item.ItemGroup == ItemGroups.Weapons)
+            {
+                ItemHands hands = ItemEquipTable.GetItemHands(item);
+                if (hands == ItemHands.LeftOnly)
+                    return EquipSlots.LeftHand;
+                // Two-handed / right-hand / either → compare against RightHand (shields stay LeftHand).
+                if (slot == EquipSlots.None || slot == EquipSlots.RightHand || hands == ItemHands.Both
+                    || hands == ItemHands.RightOnly || hands == ItemHands.Either)
+                    return EquipSlots.RightHand;
+            }
+
+            if (item.IsShield)
+                return EquipSlots.LeftHand;
+
+            return slot;
+        }
+
+        static string FormatEquipSlotName(EquipSlots slot)
+        {
+            switch (slot)
+            {
+                case EquipSlots.Head: return "Head";
+                case EquipSlots.RightArm: return "Right Arm";
+                case EquipSlots.LeftArm: return "Left Arm";
+                case EquipSlots.ChestArmor: return "Chest";
+                case EquipSlots.Gloves: return "Gloves";
+                case EquipSlots.LegsArmor: return "Legs";
+                case EquipSlots.Feet: return "Feet";
+                case EquipSlots.RightHand: return "Right Hand";
+                case EquipSlots.LeftHand: return "Left Hand";
+                case EquipSlots.Cloak1: return "Cloak";
+                case EquipSlots.Cloak2: return "Cloak";
+                default:
+                    if (slot == EquipSlots.None)
+                        return "Slot";
+                    return slot.ToString().Replace('_', ' ');
+            }
+        }
+
+        static void UpdateCompareCard(
+            DaggerfallInventoryWindow window,
+            DaggerfallUnityItem item,
+            bool fromRemote,
+            bool gamepadChrome)
+        {
+            if (window == null || window.ParentPanel == null)
+            {
+                HideCompareCard();
+                return;
+            }
+
+            if (!IsEquippableGear(item)
+                || GameManager.Instance == null
+                || GameManager.Instance.PlayerEntity == null
+                || GameManager.Instance.PlayerEntity.ItemEquipTable == null)
+            {
+                HideCompareCard();
+                // Touch mode: restore classic info panel when comparison is not applicable.
+                if (!gamepadChrome && window.ModernItemInfoPanel != null)
+                    window.ModernItemInfoPanel.Enabled = true;
+                return;
+            }
+
+            EnsureCompareCard(window);
+            if (compareCard == null)
+                return;
+
+            var table = GameManager.Instance.PlayerEntity.ItemEquipTable;
+            EquipSlots slot = ResolveCompareSlot(item, table);
+            DaggerfallUnityItem equipped = slot != EquipSlots.None ? table.GetItem(slot) : null;
+
+            ApplyCompareCardLayout(window, gamepadChrome);
+
+            compareLeftRole.Text = fromRemote ? "LOOT" : "SELECTED";
+            compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
+            compareRightRole.Text = "EQUIPPED (" + FormatEquipSlotName(slot) + ")";
+            if (equipped != null)
+            {
+                compareRightName.Text = equipped.LongName ?? equipped.shortName ?? "Item";
+                compareRightName.TextColor = HeaderText;
+            }
+            else
+            {
+                compareRightName.Text = "Empty Slot";
+                compareRightName.TextColor = CompareMuted;
+            }
+
+            FillCompareStats(item, equipped);
+
+            compareCard.Enabled = true;
+            if (window.ModernItemInfoPanel != null)
+                window.ModernItemInfoPanel.Enabled = false;
+
+            // Compare card owns the letterbox readout — hide the single-line header to avoid overlap.
+            if (headerBar != null)
+                headerBar.Enabled = false;
+        }
+
+        static void EnsureCompareCard(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+
+            if (compareCard != null && compareCard.Parent == window.ParentPanel && compareCardBuilt)
+                return;
+
+            RemoveFromParent(compareCard);
+            compareCard = null;
+            compareAccent = null;
+            compareLeftRole = null;
+            compareLeftName = null;
+            compareRightRole = null;
+            compareRightName = null;
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                compareLeftStats[i] = null;
+                compareRightStats[i] = null;
+            }
+            compareCardBuilt = false;
+
+            compareCard = new Panel
+            {
+                BackgroundColor = LegendBg,
+                Enabled = false,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            compareAccent = new Panel
+            {
+                BackgroundColor = LegendGold,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            compareCard.Components.Add(compareAccent);
+
+            compareLeftRole = MakeCompareLabel(CompareHeader, 0.85f);
+            compareLeftName = MakeCompareLabel(HeaderText, 0.95f);
+            compareRightRole = MakeCompareLabel(CompareHeader, 0.85f);
+            compareRightName = MakeCompareLabel(HeaderText, 0.95f);
+            compareCard.Components.Add(compareLeftRole);
+            compareCard.Components.Add(compareLeftName);
+            compareCard.Components.Add(compareRightRole);
+            compareCard.Components.Add(compareRightName);
+
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                compareLeftStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
+                compareRightStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
+                compareCard.Components.Add(compareLeftStats[i]);
+                compareCard.Components.Add(compareRightStats[i]);
+            }
+
+            window.ParentPanel.Components.Add(compareCard);
+            compareCardBuilt = true;
+        }
+
+        static TextLabel MakeCompareLabel(Color color, float scale)
+        {
+            return new TextLabel
+            {
+                TextColor = color,
+                ShadowColor = Color.clear,
+                TextScale = scale,
+                WrapText = true,
+                WrapWords = true,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Text = string.Empty
+            };
+        }
+
+        /// <summary>
+        /// Dock the opaque comparison card in the top letterbox (unfolded 4:3) or in a clean
+        /// bar above the bottom controller legend (folded 16:10) — never covering loot grids.
+        /// </summary>
+        static void ApplyCompareCardLayout(DaggerfallInventoryWindow window, bool gamepadChrome)
+        {
+            if (compareCard == null || window == null || window.ParentPanel == null)
+                return;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            Rect nativeR = window.ModernNativePanel != null
+                ? window.ModernNativePanel.Rectangle
+                : parentR;
+
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+            float parentH = window.ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            float letterboxAbove = GetLetterboxAboveNative(window);
+            float letterboxBelow = GetLetterboxBelowNative(window);
+            const float minTopLetterbox = 28f;
+
+            float barY;
+            float barH;
+            if (letterboxAbove >= minTopLetterbox)
+            {
+                barY = 0f;
+                barH = letterboxAbove;
+            }
+            else if (letterboxBelow >= 36f)
+            {
+                // Folded: opaque bar above the bottom controller legend.
+                float legendH = Mathf.Clamp(letterboxBelow * 0.38f, 16f, 26f);
+                barH = Mathf.Clamp(letterboxBelow - legendH, 36f, 72f);
+                float legendY = nativeR.yMax - parentR.yMin;
+                barY = Mathf.Max(0f, legendY - barH);
+            }
+            else
+            {
+                barH = Mathf.Clamp(parentH * 0.16f, 40f, 72f);
+                barY = 0f;
+            }
+
+            compareCard.Position = new Vector2(0f, barY);
+            compareCard.Size = new Vector2(parentW, barH);
+            compareCard.BackgroundColor = LegendBg;
+
+            float accentH = Mathf.Clamp(barH * 0.06f, 1.5f, 2.5f);
+            if (compareAccent != null)
+            {
+                compareAccent.Position = new Vector2(0f, barH - accentH);
+                compareAccent.Size = new Vector2(parentW, accentH);
+            }
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float pad = Mathf.Max(8f, 10f * sx * 0.25f);
+            float midGap = Mathf.Max(10f, 12f * sx * 0.2f);
+            float colW = Mathf.Max(40f, (parentW - pad * 2f - midGap) * 0.5f);
+            float leftX = pad;
+            float rightX = pad + colW + midGap;
+
+            float roleScale = Mathf.Clamp(0.70f * sx, 0.75f, 2.4f);
+            float nameScale = Mathf.Clamp(0.85f * sx, 0.80f, 2.8f);
+            float statScale = Mathf.Clamp(0.72f * sx, 0.75f, 2.4f);
+            // Cap by available height so folded dock stays readable without clipping.
+            float maxByHeight = Mathf.Max(0.75f, (barH - accentH) * 0.11f / 7f);
+            roleScale = Mathf.Min(roleScale, maxByHeight * 1.05f);
+            nameScale = Mathf.Min(nameScale, maxByHeight * 1.15f);
+            statScale = Mathf.Min(statScale, maxByHeight);
+
+            float y = Mathf.Max(3f, barH * 0.04f);
+            float roleH = Mathf.Max(12f, 9f * roleScale);
+            float nameH = Mathf.Max(14f, 11f * nameScale);
+            float statH = Mathf.Max(11f, 9f * statScale);
+
+            LayoutCompareLabel(compareLeftRole, leftX, y, colW, roleH, roleScale);
+            LayoutCompareLabel(compareRightRole, rightX, y, colW, roleH, roleScale);
+            y += roleH + 1f;
+            LayoutCompareLabel(compareLeftName, leftX, y, colW, nameH, nameScale);
+            LayoutCompareLabel(compareRightName, rightX, y, colW, nameH, nameScale);
+            // No ellipsis: allow names to wrap within the column.
+            compareLeftName.WrapText = true;
+            compareLeftName.WrapWords = true;
+            compareLeftName.MaxWidth = Mathf.Max(8, (int)colW);
+            compareRightName.WrapText = true;
+            compareRightName.WrapWords = true;
+            compareRightName.MaxWidth = Mathf.Max(8, (int)colW);
+
+            float nameUsed = Mathf.Max(
+                compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH,
+                compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH);
+            y += nameUsed + 3f;
+
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                LayoutCompareLabel(compareLeftStats[i], leftX, y, colW, statH, statScale);
+                LayoutCompareLabel(compareRightStats[i], rightX, y, colW, statH, statScale);
+                compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)colW);
+                compareRightStats[i].MaxWidth = Mathf.Max(8, (int)colW);
+                compareLeftStats[i].WrapText = true;
+                compareLeftStats[i].WrapWords = true;
+                compareRightStats[i].WrapText = true;
+                compareRightStats[i].WrapWords = true;
+                y += statH + 1f;
+            }
+
+            // When gamepad chrome is on and the top header shares this letterbox, keep compare
+            // card as the primary readout (header still hosts LT/RT when separately enabled).
+            _ = gamepadChrome;
+        }
+
+        static void LayoutCompareLabel(TextLabel label, float x, float y, float w, float h, float scale)
+        {
+            if (label == null)
+                return;
+            label.Position = new Vector2(x, y);
+            label.Size = new Vector2(w, h);
+            label.TextScale = scale;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+        }
+
+        static void FillCompareStats(DaggerfallUnityItem selected, DaggerfallUnityItem equipped)
+        {
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                if (compareLeftStats[i] != null)
+                {
+                    compareLeftStats[i].Text = string.Empty;
+                    compareLeftStats[i].TextColor = CompareNeutral;
+                }
+                if (compareRightStats[i] != null)
+                {
+                    compareRightStats[i].Text = string.Empty;
+                    compareRightStats[i].TextColor = CompareMuted;
+                }
+            }
+
+            bool isWeapon = selected.ItemGroup == ItemGroups.Weapons;
+            int row = 0;
+
+            if (isWeapon)
+            {
+                int sMin = selected.GetBaseDamageMin() + selected.GetWeaponMaterialModifier();
+                int sMax = selected.GetBaseDamageMax() + selected.GetWeaponMaterialModifier();
+                string leftDmg = string.Format("Damage {0}-{1}", sMin, sMax);
+                string rightDmg = "Damage —";
+                Color dmgColor = CompareNeutral;
+                if (equipped != null && equipped.ItemGroup == ItemGroups.Weapons)
+                {
+                    int eMin = equipped.GetBaseDamageMin() + equipped.GetWeaponMaterialModifier();
+                    int eMax = equipped.GetBaseDamageMax() + equipped.GetWeaponMaterialModifier();
+                    rightDmg = string.Format("Damage {0}-{1}", eMin, eMax);
+                    int score = (sMin + sMax) - (eMin + eMax);
+                    dmgColor = ColorForDelta(score, true);
+                }
+                else if (equipped == null)
+                {
+                    dmgColor = CompareBetter;
+                }
+                SetCompareRow(row++, leftDmg, rightDmg, dmgColor);
+            }
+            else
+            {
+                int sAr = selected.GetMaterialArmorValue();
+                string leftAr = string.Format("Armor Rating {0}", sAr);
+                string rightAr = "Armor Rating —";
+                Color arColor = CompareNeutral;
+                if (equipped != null && (equipped.ItemGroup == ItemGroups.Armor || equipped.IsShield))
+                {
+                    int eAr = equipped.GetMaterialArmorValue();
+                    rightAr = string.Format("Armor Rating {0}", eAr);
+                    arColor = ColorForDelta(sAr - eAr, true);
+                }
+                else if (equipped == null)
+                {
+                    arColor = CompareBetter;
+                }
+                SetCompareRow(row++, leftAr, rightAr, arColor);
+            }
+
+            string sMat = GetMaterialName(selected);
+            string eMat = equipped != null ? GetMaterialName(equipped) : string.Empty;
+            SetCompareRow(row++,
+                string.IsNullOrEmpty(sMat) ? "Material —" : "Material " + sMat,
+                equipped == null ? "Material —" : (string.IsNullOrEmpty(eMat) ? "Material —" : "Material " + eMat),
+                CompareNeutral);
+
+            float sWt = selected.weightInKg * Mathf.Max(1, selected.stackCount);
+            string leftWt = string.Format("Weight {0} kg", FormatWeight(sWt));
+            string rightWt = "Weight —";
+            Color wtColor = CompareNeutral;
+            if (equipped != null)
+            {
+                float eWt = equipped.weightInKg * Mathf.Max(1, equipped.stackCount);
+                rightWt = string.Format("Weight {0} kg", FormatWeight(eWt));
+                // Lower weight is better.
+                wtColor = ColorForDelta(eWt - sWt, true);
+            }
+            SetCompareRow(row++, leftWt, rightWt, wtColor);
+
+            int sVal = selected.value * Mathf.Max(1, selected.stackCount);
+            string leftVal = string.Format("Value {0} gp", sVal);
+            string rightVal = "Value —";
+            Color valColor = CompareNeutral;
+            if (equipped != null)
+            {
+                int eVal = equipped.value * Mathf.Max(1, equipped.stackCount);
+                rightVal = string.Format("Value {0} gp", eVal);
+                valColor = ColorForDelta(sVal - eVal, true);
+            }
+            else if (equipped == null)
+            {
+                valColor = CompareBetter;
+            }
+            SetCompareRow(row++, leftVal, rightVal, valColor);
+
+            string leftCond = FormatConditionStat(selected);
+            string rightCond = equipped != null ? FormatConditionStat(equipped) : "Condition —";
+            Color condColor = CompareNeutral;
+            if (equipped != null && selected.maxCondition > 0 && equipped.maxCondition > 0)
+                condColor = ColorForDelta(selected.ConditionPercentage - equipped.ConditionPercentage, true);
+            else if (equipped == null && selected.maxCondition > 0)
+                condColor = CompareBetter;
+            SetCompareRow(row++, leftCond, rightCond, condColor);
+
+            string leftEnc = FormatEnchantStat(selected);
+            string rightEnc = equipped != null ? FormatEnchantStat(equipped) : "Enchantments —";
+            SetCompareRow(row++, leftEnc, rightEnc, selected.IsEnchanted ? CompareBetter : CompareNeutral);
+        }
+
+        static void SetCompareRow(int row, string left, string right, Color leftColor)
+        {
+            if (row < 0 || row >= CompareStatRows)
+                return;
+            if (compareLeftStats[row] != null)
+            {
+                compareLeftStats[row].Text = left ?? string.Empty;
+                compareLeftStats[row].TextColor = leftColor;
+            }
+            if (compareRightStats[row] != null)
+            {
+                compareRightStats[row].Text = right ?? string.Empty;
+                compareRightStats[row].TextColor = CompareMuted;
+            }
+        }
+
+        static Color ColorForDelta(float score, bool higherIsBetter)
+        {
+            float shown = higherIsBetter ? score : -score;
+            if (Mathf.Abs(shown) < 0.001f)
+                return CompareNeutral;
+            return shown > 0f ? CompareBetter : CompareWorse;
+        }
+
+        static string FormatWeight(float kg)
+        {
+            return kg.ToString(kg % 1f == 0f ? "0" : "0.##");
+        }
+
+        static string FormatConditionStat(DaggerfallUnityItem item)
+        {
+            if (item == null || item.maxCondition <= 0)
+                return "Condition —";
+            return string.Format("Condition {0}%", item.ConditionPercentage);
+        }
+
+        static string FormatEnchantStat(DaggerfallUnityItem item)
+        {
+            if (item == null || !item.IsEnchanted)
+                return "Enchantments None";
+            // Prefer a short readable summary; never truncate with ellipsis.
+            EnchantmentSettings[] settings = item.GetCombinedEnchantmentSettings();
+            if (settings == null || settings.Length == 0)
+                return "Enchantments Yes";
+            var sb = new StringBuilder("Enchantments ");
+            int shown = 0;
+            for (int i = 0; i < settings.Length && shown < 3; i++)
+            {
+                string key = settings[i].PrimaryDisplayName;
+                if (string.IsNullOrEmpty(key))
+                    key = settings[i].EffectKey;
+                if (string.IsNullOrEmpty(key))
+                    continue;
+                if (shown > 0)
+                    sb.Append(", ");
+                sb.Append(key.Replace('_', ' '));
+                shown++;
+            }
+            if (shown == 0)
+                return "Enchantments Yes";
+            return sb.ToString();
         }
 
         static void UpdateLegend(DaggerfallInventoryWindow window, bool localFocused)
@@ -1182,6 +1746,20 @@ namespace DaggerfallWorkshop.Game
             RemoveFromParent(paneHighlight);
             tabHighlight = null;
             paneHighlight = null;
+
+            RemoveFromParent(compareCard);
+            compareCard = null;
+            compareAccent = null;
+            compareLeftRole = null;
+            compareLeftName = null;
+            compareRightRole = null;
+            compareRightName = null;
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                compareLeftStats[i] = null;
+                compareRightStats[i] = null;
+            }
+            compareCardBuilt = false;
         }
     }
 

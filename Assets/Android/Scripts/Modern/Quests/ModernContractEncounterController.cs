@@ -932,6 +932,10 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
+            // Non-combat open camps (target=0) never refill hostiles; initial spawn logs telemetry.
+            if (target <= 0)
+                return;
+
             int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
             if (remaining <= 0)
                 return;
@@ -957,6 +961,14 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
+            if (target <= 0)
+            {
+                // Non-combat open-camp contracts (TargetFoeCount=0) — skip hostiles cleanly.
+                PlaytestTelemetryLogger.LogCampSpawn(
+                    0, 0, reasonTag + ":non_combat_ok", activeCampLayoutId, activeCampLayoutTheme);
+                return;
+            }
+
             int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
             if (remaining <= 0)
             {
@@ -1708,20 +1720,68 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        /// <summary>Sample terrain height at world XZ via corporeal raycast (no allocations).</summary>
+        static readonly RaycastHit[] terrainSampleHits = new RaycastHit[24];
+
+        /// <summary>
+        /// Sample terrain height at world XZ via RaycastNonAlloc, picking the highest valid
+        /// non-entity surface so CharacterController / EnemyMotor capsules never win the hit.
+        /// </summary>
         static float SampleTerrainHeight(float worldX, float worldZ)
         {
-            RaycastHit hit;
             Vector3 origin = new Vector3(worldX, 5000f, worldZ);
             // Prefer a high cast so hillside camps still hit terrain under floating props.
-            if (Physics.Raycast(origin, Vector3.down, out hit, 10000f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
+            float y;
+            if (TrySampleHighestNonEntitySurface(origin, 10000f, out y))
+                return y;
             origin.y = 200f;
-            if (Physics.Raycast(origin, Vector3.down, out hit, 400f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
+            if (TrySampleHighestNonEntitySurface(origin, 400f, out y))
+                return y;
             return float.MinValue;
+        }
+
+        static bool TrySampleHighestNonEntitySurface(Vector3 origin, float maxDistance, out float highestY)
+        {
+            highestY = float.MinValue;
+            int hitCount = Physics.RaycastNonAlloc(
+                origin, Vector3.down, terrainSampleHits, maxDistance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider col = terrainSampleHits[i].collider;
+                if (IsEntityOrMotorCollider(col))
+                    continue;
+                float y = terrainSampleHits[i].point.y;
+                if (!found || y > highestY)
+                {
+                    highestY = y;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// True when the collider belongs to a CharacterController, DaggerfallEntityBehaviour,
+        /// EnemyMotor, or any ancestor of those components.
+        /// </summary>
+        static bool IsEntityOrMotorCollider(Collider col)
+        {
+            if (col == null)
+                return true;
+
+            Transform t = col.transform;
+            while (t != null)
+            {
+                if (t.GetComponent<CharacterController>() != null
+                    || t.GetComponent<DaggerfallEntityBehaviour>() != null
+                    || t.GetComponent<EnemyMotor>() != null)
+                {
+                    return true;
+                }
+                t = t.parent;
+            }
+            return false;
         }
 
         static bool TrySpawnGroundedBillboard(int archive, int record, Vector3 groundPos, Transform parent)
