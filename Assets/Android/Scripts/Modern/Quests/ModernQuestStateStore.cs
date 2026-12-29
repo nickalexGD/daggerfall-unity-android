@@ -66,6 +66,11 @@ namespace DaggerfallWorkshop.Game
         public float AssignedSetPieceOffsetX;
         /// <summary>Deterministic world offset within the set-piece map pixel.</summary>
         public float AssignedSetPieceOffsetZ;
+        /// <summary>
+        /// Phase 2 v3 open-world zone id assigned for this outdoor stage.
+        /// Empty on older saves — resolved lazily alongside AssignedSetPiecePixelX/Y.
+        /// </summary>
+        public string AssignedOpenZoneId;
         /// <summary>Count of outdoor set-piece activities completed on the current stage.</summary>
         public int StageSetPieceActivitiesDone;
         /// <summary>True once the player spoke with the set-piece camp NPC on this stage.</summary>

@@ -189,11 +189,66 @@ namespace DaggerfallWorkshop.Game
             }
 
             if (patrolMoveDir.sqrMagnitude < 0.0001f)
+            {
+                // Keep elevated units glued to slab colliders even while paused.
+                if (spawnYOffset >= ElevatedLookoutYOffset)
+                    SnapToElevatedSlab();
                 return;
+            }
 
             // Native gravity + slope/ramp following — same path as grounded EnemyMotor.
             // Unalerted patrol and Suspicious investigate both use SimpleMove (no flying).
             controller.SimpleMove(patrolMoveDir * moveSpeed);
+
+            // Elevated lookouts/commanders patrol on 3.2/6.4/9.6 m slabs: re-seat via
+            // downward raycast that ignores enemy colliders so they never snap to ground
+            // or drift upward after SimpleMove gravity.
+            if (spawnYOffset >= ElevatedLookoutYOffset)
+                SnapToElevatedSlab();
+        }
+
+        /// <summary>
+        /// Raycast down from currentY + 1.2 m onto slab colliders, ignoring enemy colliders.
+        /// </summary>
+        void SnapToElevatedSlab()
+        {
+            Vector3 pos = transform.position;
+            Vector3 origin = new Vector3(pos.x, pos.y + 1.2f, pos.z);
+            RaycastHit[] hits = Physics.RaycastAll(
+                origin, Vector3.down, Mathf.Max(4.0f, spawnYOffset + 2.0f),
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0)
+                return;
+
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            float minAcceptY = (campCenter != Vector3.zero ? campCenter.y : pos.y - spawnYOffset) + 2.0f;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Transform hitT = hits[i].transform;
+                if (hitT == null)
+                    continue;
+                if (hitT == transform || hitT.IsChildOf(transform))
+                    continue;
+                if (hitT.GetComponent<EnemyMotor>() != null
+                    || hitT.GetComponentInParent<EnemyMotor>() != null)
+                    continue;
+                if (hitT.GetComponent<DaggerfallEntityBehaviour>() != null
+                    || hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != null)
+                    continue;
+                if (hits[i].point.y < minAcceptY)
+                    continue;
+
+                float targetY = hits[i].point.y + 0.05f;
+                if (controller != null)
+                    targetY += controller.height * 0.5f;
+                else
+                    targetY += 1.0f;
+
+                Vector3 p = transform.position;
+                p.y = targetY;
+                transform.position = p;
+                return;
+            }
         }
 
         void TickUnalerted()
@@ -369,7 +424,8 @@ namespace DaggerfallWorkshop.Game
 
         bool IsElevatedLookout()
         {
-            return role == OpenCampLayoutCatalog.EnemyRole.Lookout && spawnYOffset >= ElevatedLookoutYOffset;
+            // Any role seated on 3.2 m+ slabs uses elevated hold/clamp behavior.
+            return spawnYOffset >= ElevatedLookoutYOffset;
         }
 
         void ClampElevatedLookoutToDeck()

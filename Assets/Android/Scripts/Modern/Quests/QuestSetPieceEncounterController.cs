@@ -30,8 +30,8 @@ namespace DaggerfallWorkshop.Game
         const float ProximityMeters = 140f;
         const float LeaveMeters = 160f;
         const float PollSeconds = 0.55f;
-        const float ApproachMetersMin = 48f;
-        const float ApproachMetersMax = 56f;
+        const float ApproachMetersMin = 55f;
+        const float ApproachMetersMax = 75f;
         const float LookoutDeckHeight = 2.55f;
         const float DaisBossHeight = 1.38f;
         const float BossBannerRange = 24f;
@@ -168,8 +168,8 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// After fast-travel onto the AssignedSetPiece pixel, land ~48-56m out on the +Z approach
-        /// axis facing -Z (toward the set-piece) so the landmark frames the horizon.
+        /// After fast-travel onto the AssignedSetPiece pixel, land ~55-75m out on the +Z approach
+        /// axis facing -Z (toward the set-piece) so tall 12-32 m landmarks frame the horizon.
         /// </summary>
         void OnPostFastTravel()
         {
@@ -360,8 +360,48 @@ namespace DaggerfallWorkshop.Game
         {
             Despawn();
 
-            QuestSetPieceLayout layout;
-            if (!QuestSetPieceCatalog.TryGet(stage.SetPieceId, out layout) || layout == null)
+            OpenCampLayoutCatalog.OpenCampLayout openZone = null;
+            if (!string.IsNullOrEmpty(arcState.AssignedOpenZoneId))
+                openZone = OpenCampLayoutCatalog.GetById(arcState.AssignedOpenZoneId);
+
+            QuestSetPieceLayout layout = null;
+            QuestSetPieceLayout authoredLayout = null;
+            if (!string.IsNullOrEmpty(stage.SetPieceId))
+                QuestSetPieceCatalog.TryGet(stage.SetPieceId, out authoredLayout);
+
+            if (openZone != null && OpenCampLayoutCatalog.IsPhase2Layout(openZone))
+            {
+                layout = OpenCampLayoutCatalog.AdaptAsSetPiece(openZone);
+                // Preserve authored SocialInvestigation kind / non-combat stages so hostiles stay at 0.
+                if (authoredLayout != null && authoredLayout.Kind == QuestSetPieceKind.SocialInvestigation)
+                    layout.Kind = QuestSetPieceKind.SocialInvestigation;
+                else if (stage.RequiredFoes == 0 && !stage.IsCombatHint
+                    && (authoredLayout == null || authoredLayout.Kind != QuestSetPieceKind.StrongholdBoss))
+                    layout.Kind = QuestSetPieceKind.SocialInvestigation;
+                else if (authoredLayout != null && authoredLayout.Kind == QuestSetPieceKind.StrongholdBoss)
+                    layout.Kind = QuestSetPieceKind.StrongholdBoss;
+
+                // Carry authored NPC/activity/boss labels onto the adapted open-zone layout.
+                if (authoredLayout != null)
+                {
+                    if (authoredLayout.Npcs != null && authoredLayout.Npcs.Length > 0)
+                        layout.Npcs = authoredLayout.Npcs;
+                    if (authoredLayout.Activities != null && authoredLayout.Activities.Length > 0)
+                        layout.Activities = authoredLayout.Activities;
+                    if (!string.IsNullOrEmpty(authoredLayout.DefaultBossLabel))
+                        layout.DefaultBossLabel = authoredLayout.DefaultBossLabel;
+                }
+
+                // Anchor social NPCs near fireLocalXZ and clues/wards around courtyard / 3.2 m terrace.
+                if (layout.Kind == QuestSetPieceKind.SocialInvestigation)
+                    AnchorSocialPostsToOpenZone(layout, openZone);
+            }
+            else
+            {
+                layout = authoredLayout;
+            }
+
+            if (layout == null)
                 return;
 
             Vector3 center = approximateWorld;
@@ -376,7 +416,10 @@ namespace DaggerfallWorkshop.Game
                     return;
             }
 
-            activeRoot = new GameObject("QuestSetPiece_" + (stage.SetPieceId ?? "x"));
+            string rootName = !string.IsNullOrEmpty(arcState.AssignedOpenZoneId)
+                ? "QuestOpenZone_" + arcState.AssignedOpenZoneId
+                : "QuestSetPiece_" + (stage.SetPieceId ?? "x");
+            activeRoot = new GameObject(rootName);
             Transform streamParent = null;
             try
             {
@@ -398,15 +441,321 @@ namespace DaggerfallWorkshop.Game
             npcMetThisSpawn = arcState.StageSetPieceNpcMet;
 
             // Orient toward approach with subtle deterministic yaw jitter (+-12 deg).
+            // Prefer +Z approach framing for tall landmarks (player faces -Z into site).
             activeYawDegrees = ComputeYawFacingPlayer(center);
             int jitter = (HashPick(activeArcId + ":" + activeStageId, 77) % 25) - 12;
             activeYawDegrees += jitter;
 
-            SpawnFires(layout, center);
-            SpawnStructures(layout, center);
-            SpawnLoot(layout, center, arcState);
+            if (openZone != null && OpenCampLayoutCatalog.IsPhase2Layout(openZone))
+            {
+                SpawnOpenZoneGeometry(openZone, center);
+                SpawnOpenZoneInteractables(openZone, center);
+            }
+            else
+            {
+                SpawnFires(layout, center);
+                SpawnStructures(layout, center);
+                SpawnLoot(layout, center, arcState);
+            }
+
+            bool nonCombat = stage.RequiredFoes == 0
+                && layout.Kind == QuestSetPieceKind.SocialInvestigation;
+
+            // Anchor SocialInvestigation NPCs / clues near the courtyard fire & 3.2 m terrace.
             SpawnNpcs(layout, center, arcState, stage, arc);
             SpawnActivities(layout, center, arcState, stage, arc);
+
+            if (nonCombat)
+            {
+                // Explicitly spawn 0 hostiles (surface + cellar guardians gated elsewhere).
+                return;
+            }
+
+            if (layout.Kind == QuestSetPieceKind.StrongholdBoss || stage.RequiredFoes > 0)
+                SpawnOpenZoneOrStrongholdCombat(openZone, layout, center, arcState, stage);
+        }
+
+        static void AnchorSocialPostsToOpenZone(
+            QuestSetPieceLayout layout,
+            OpenCampLayoutCatalog.OpenCampLayout zone)
+        {
+            if (layout == null || zone == null)
+                return;
+            Vector2 fire = zone.FireLocalXZ;
+            if (layout.Npcs != null)
+            {
+                for (int i = 0; i < layout.Npcs.Length; i++)
+                {
+                    float ang = i * 2.1f;
+                    layout.Npcs[i] = new QuestSetPieceNpcPost(
+                        layout.Npcs[i].Role,
+                        layout.Npcs[i].DefaultLabel,
+                        fire.x + Mathf.Cos(ang) * 2.4f,
+                        fire.y + Mathf.Sin(ang) * 2.4f);
+                }
+            }
+            if (layout.Activities != null)
+            {
+                for (int i = 0; i < layout.Activities.Length; i++)
+                {
+                    float ang = 0.7f + i * 1.35f;
+                    // Spread clues between courtyard ring and the 3.2 m terrace radius.
+                    float radius = (i % 2 == 0) ? 4.2f : 7.5f;
+                    layout.Activities[i] = new QuestSetPieceActivityPost(
+                        layout.Activities[i].Kind,
+                        layout.Activities[i].DefaultLabel,
+                        fire.x + Mathf.Cos(ang) * radius,
+                        fire.y + Mathf.Sin(ang) * radius);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Spawn full verified open-world zone structures/props/loot seated on compound baseTerrainY.
+        /// </summary>
+        void SpawnOpenZoneGeometry(OpenCampLayoutCatalog.OpenCampLayout zone, Vector3 center)
+        {
+            if (zone == null || activeRoot == null)
+                return;
+
+            float baseTerrainY = center.y;
+
+            // Courtyard fire at authored fireLocalXZ.
+            Vector3 fireWorld = TransformLocal(zone.FireLocalXZ.x, zone.FireLocalXZ.y, center);
+            fireWorld.y = baseTerrainY;
+            TrySpawnGroundedBillboard(
+                TextureReader.LightsTextureArchive, LightBrazierRecords[1], fireWorld, activeRoot.transform);
+            {
+                GameObject lightGo = new GameObject("OpenZoneCampfireLight");
+                lightGo.transform.SetParent(activeRoot.transform, false);
+                lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
+                campfireLight = lightGo.AddComponent<Light>();
+                campfireLight.type = LightType.Point;
+                campfireLight.range = 48f;
+                campfireLight.intensity = 1.15f;
+                campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
+                campLightPhase = HashPick(activeLayoutId, 9) * 0.17f;
+            }
+
+            if (zone.Structures != null)
+            {
+                for (int i = 0; i < zone.Structures.Length; i++)
+                    SpawnOpenZoneMesh(zone.Structures[i], center, baseTerrainY, null);
+            }
+            if (zone.Props != null)
+            {
+                for (int i = 0; i < zone.Props.Length; i++)
+                    SpawnOpenZoneMesh(zone.Props[i], center, baseTerrainY, null);
+            }
+
+            OpenCampLayoutCatalog.CampPlacement[] chests = zone.Chests ?? zone.Loot;
+            if (chests != null)
+            {
+                for (int i = 0; i < chests.Length; i++)
+                {
+                    GameObject go = SpawnOpenZoneMesh(chests[i], center, baseTerrainY, "OpenZoneLoot_" + i);
+                    if (go == null)
+                        continue;
+                    DaggerfallLoot loot = go.GetComponent<DaggerfallLoot>();
+                    if (loot == null)
+                        loot = go.AddComponent<DaggerfallLoot>();
+                    loot.ContainerType = LootContainerTypes.RandomTreasure;
+                    loot.ContainerImage = InventoryContainerImages.Chest;
+                    loot.customDrop = true;
+                }
+            }
+        }
+
+        GameObject SpawnOpenZoneMesh(
+            OpenCampLayoutCatalog.CampPlacement placement,
+            Vector3 center,
+            float baseTerrainY,
+            string objectName)
+        {
+            try
+            {
+                Vector3 xz = TransformLocal(placement.LocalX, placement.LocalZ, center);
+                float y = baseTerrainY + placement.GroundOffsetY;
+                GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
+                    placement.ModelId,
+                    activeRoot.transform,
+                    makeStatic: false,
+                    useExistingObject: null,
+                    ignoreCollider: false,
+                    convexCollider: false);
+                if (go == null)
+                    return null;
+                go.transform.position = new Vector3(xz.x, y, xz.z);
+                // Yaw only — never tilt upper slabs/pillars by terrain normal.
+                go.transform.rotation = Quaternion.Euler(0f, activeYawDegrees + placement.RotYDegrees, 0f);
+                if (!string.IsNullOrEmpty(objectName))
+                    go.name = objectName;
+                return go;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("QuestSetPieceEncounterController: open-zone mesh "
+                    + placement.ModelId + " failed - " + ex.Message);
+                return null;
+            }
+        }
+
+        void SpawnOpenZoneInteractables(OpenCampLayoutCatalog.OpenCampLayout zone, Vector3 center)
+        {
+            if (zone == null || activeRoot == null)
+                return;
+            float baseTerrainY = center.y;
+
+            if (zone.Doors != null)
+            {
+                for (int i = 0; i < zone.Doors.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampDoor door = zone.Doors[i];
+                    var placement = new OpenCampLayoutCatalog.CampPlacement(
+                        door.ModelId, door.LocalX, door.LocalZ, door.RotYDegrees, door.GroundOffsetY,
+                        door.Tag, door.Category);
+                    GameObject go = SpawnOpenZoneMesh(placement, center, baseTerrainY, "OpenZoneDoor_" + i);
+                    if (go == null)
+                        continue;
+                    BoxCollider box = go.GetComponent<BoxCollider>();
+                    if (box == null)
+                        box = go.AddComponent<BoxCollider>();
+                    OpenZoneDoor activable = go.AddComponent<OpenZoneDoor>();
+                    activable.Configure(door.Locked, door.LockpickingDC);
+                }
+            }
+
+            if (zone.Ladders != null)
+            {
+                for (int i = 0; i < zone.Ladders.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampLadder ladder = zone.Ladders[i];
+                    var placement = new OpenCampLayoutCatalog.CampPlacement(
+                        ladder.ModelId, ladder.LocalX, ladder.LocalZ, ladder.RotYDegrees, ladder.GroundOffsetY,
+                        ladder.Tag, ladder.Category);
+                    GameObject go = SpawnOpenZoneMesh(placement, center, baseTerrainY, "OpenZoneLadder_" + i);
+                    if (go == null)
+                        continue;
+
+                    Vector3 baseXz = TransformLocal(ladder.LocalX, ladder.LocalZ, center);
+                    Quaternion yaw = Quaternion.Euler(0f, activeYawDegrees + ladder.RotYDegrees, 0f);
+                    Vector3 front = yaw * Vector3.forward * 1.1f;
+                    Vector3 bottomPos = new Vector3(
+                        baseXz.x + front.x,
+                        baseTerrainY + ladder.BaseY + 0.10f,
+                        baseXz.z + front.z);
+                    Vector3 topXz = TransformLocal(ladder.TopX, ladder.TopZ, center);
+                    Vector3 topPos = new Vector3(
+                        topXz.x,
+                        baseTerrainY + ladder.TopY + 0.15f,
+                        topXz.z);
+
+                    BoxCollider box = go.GetComponent<BoxCollider>();
+                    if (box == null)
+                        box = go.AddComponent<BoxCollider>();
+                    box.isTrigger = true;
+                    OpenZoneLadder activable = go.AddComponent<OpenZoneLadder>();
+                    activable.Configure(bottomPos, topPos);
+                }
+            }
+
+            if (zone.Notes != null)
+            {
+                for (int i = 0; i < zone.Notes.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampNote note = zone.Notes[i];
+                    Vector3 xz = TransformLocal(note.LocalX, note.LocalZ, center);
+                    Vector3 pos = new Vector3(xz.x, baseTerrainY + note.YOffset, xz.z);
+                    var go = new GameObject("OpenZoneNote_" + i);
+                    go.transform.SetParent(activeRoot.transform, true);
+                    go.transform.position = pos;
+                    OpenZoneCellarHatch.BuildParchmentVisual(go);
+                    SphereCollider col = go.AddComponent<SphereCollider>();
+                    col.radius = 0.45f;
+                    col.isTrigger = true;
+                    OpenZoneNote activable = go.AddComponent<OpenZoneNote>();
+                    activable.Configure(note.Title, note.Text);
+                }
+            }
+
+            if (zone.CellarHatch != null)
+            {
+                OpenCampLayoutCatalog.CampCellarHatch hatch = zone.CellarHatch;
+                var placement = new OpenCampLayoutCatalog.CampPlacement(
+                    hatch.ModelId != 0 ? hatch.ModelId : 41704u,
+                    hatch.LocalX, hatch.LocalZ, hatch.RotYDegrees, hatch.GroundOffsetY,
+                    hatch.Tag, hatch.Category);
+                GameObject go = SpawnOpenZoneMesh(placement, center, baseTerrainY, "OpenZoneCellarHatch");
+                if (go != null)
+                {
+                    Vector3 xz = TransformLocal(hatch.LocalX, hatch.LocalZ, center);
+                    Vector3 surfaceReturn = new Vector3(xz.x + 1.5f, baseTerrainY + 0.1f, xz.z);
+                    BoxCollider box = go.GetComponent<BoxCollider>();
+                    if (box == null)
+                        box = go.AddComponent<BoxCollider>();
+                    box.isTrigger = true;
+                    // Pass null contract so cellar guardians stay at 0 for non-combat quests;
+                    // combat quests still get surface foes from SpawnOpenZoneOrStrongholdCombat.
+                    OpenZoneCellarHatch activable = go.AddComponent<OpenZoneCellarHatch>();
+                    activable.Configure(hatch, activeRoot.transform, null, surfaceReturn);
+                }
+            }
+        }
+
+        void SpawnOpenZoneOrStrongholdCombat(
+            OpenCampLayoutCatalog.OpenCampLayout openZone,
+            QuestSetPieceLayout layout,
+            Vector3 center,
+            ModernQuestArcState arcState,
+            ModernQuestStage stage)
+        {
+            if (openZone != null && openZone.Enemies != null && openZone.Enemies.Length > 0)
+            {
+                MobileTypes guardType = stage.SetPieceGuardType != 0
+                    ? stage.SetPieceGuardType
+                    : MobileTypes.Warrior;
+                MobileTypes bossType = stage.SetPieceBossType != 0
+                    ? stage.SetPieceBossType
+                    : MobileTypes.Warrior;
+
+                int want = Mathf.Max(stage.RequiredFoes, openZone.Enemies.Length);
+                if (stage.RequiredFoes == 0 && layout.Kind != QuestSetPieceKind.StrongholdBoss)
+                    want = 0;
+
+                int spawnedFoes = 0;
+                for (int i = 0; i < openZone.Enemies.Length && spawnedFoes < Mathf.Max(want, openZone.Enemies.Length); i++)
+                {
+                    OpenCampLayoutCatalog.CampEnemySlot slot = openZone.Enemies[i];
+                    Vector3 xz = TransformLocal(slot.LocalX, slot.LocalZ, center);
+                    float baseTerrainY = center.y;
+                    Vector3 foePos = new Vector3(xz.x, baseTerrainY, xz.z);
+                    float yOff = slot.YOffset;
+                    if (yOff >= 2.5f)
+                        foePos.y = baseTerrainY + yOff + 0.10f;
+
+                    bool isBoss = slot.Role == OpenCampLayoutCatalog.EnemyRole.Commander
+                        && layout.Kind == QuestSetPieceKind.StrongholdBoss;
+                    MobileTypes foe = isBoss ? bossType : guardType;
+
+                    Vector3 facing = Quaternion.Euler(0f, slot.FacingYaw + activeYawDegrees, 0f) * Vector3.forward;
+                    Vector3[] worldWps = null;
+                    if (slot.Waypoints != null && slot.Waypoints.Length >= 2)
+                    {
+                        worldWps = new Vector3[slot.Waypoints.Length];
+                        for (int w = 0; w < slot.Waypoints.Length; w++)
+                        {
+                            Vector3 wp = TransformLocal(slot.Waypoints[w].x, slot.Waypoints[w].y, center);
+                            float gy = yOff >= 2.5f ? baseTerrainY + yOff : baseTerrainY;
+                            worldWps[w] = new Vector3(wp.x, gy, wp.z);
+                        }
+                    }
+
+                    if (TryPlaceFoe(foePos, foe, slot.Role, facing, worldWps, center, isBoss, stage, arcState, yOff))
+                        spawnedFoes++;
+                }
+                return;
+            }
+
             if (layout.Kind == QuestSetPieceKind.StrongholdBoss)
                 SpawnStrongholdCombat(layout, center, arcState, stage);
         }
@@ -978,6 +1327,23 @@ namespace DaggerfallWorkshop.Game
             ModernQuestStage stage,
             ModernQuestArcState arcState)
         {
+            return TryPlaceFoe(
+                position, foeType, role, facing, worldWaypoints, campCenter,
+                isBoss, stage, arcState, spawnYOffset: 0f);
+        }
+
+        bool TryPlaceFoe(
+            Vector3 position,
+            MobileTypes foeType,
+            OpenCampLayoutCatalog.EnemyRole role,
+            Vector3 facing,
+            Vector3[] worldWaypoints,
+            Vector3 campCenter,
+            bool isBoss,
+            ModernQuestStage stage,
+            ModernQuestArcState arcState,
+            float spawnYOffset)
+        {
             try
             {
                 Vector3 spawnPos = position;
@@ -987,6 +1353,8 @@ namespace DaggerfallWorkshop.Game
                         return false;
                     if (role == OpenCampLayoutCatalog.EnemyRole.Lookout)
                         spawnPos.y += LookoutDeckHeight;
+                    if (spawnYOffset >= 2.5f)
+                        spawnPos.y = campCenter.y + spawnYOffset + 0.10f;
                 }
 
                 GameObject[] foes = GameObjectHelper.CreateFoeGameObjects(spawnPos, foeType, 1);
@@ -1001,14 +1369,12 @@ namespace DaggerfallWorkshop.Game
                     go.transform.position = new Vector3(spawnPos.x, p.y, spawnPos.z);
                     GameObjectHelper.AlignControllerToGround(cc);
                     if (role == OpenCampLayoutCatalog.EnemyRole.Lookout
+                        || spawnYOffset >= 2.5f
                         || (isBoss && LayoutHasDaisFromStage(stage)))
                     {
-                        // Preserve elevated lookout / dais height after ground align.
+                        // Preserve elevated lookout / slab / dais height after ground align.
                         Vector3 elevated = go.transform.position;
-                        if (role == OpenCampLayoutCatalog.EnemyRole.Lookout)
-                            elevated.y = spawnPos.y;
-                        if (isBoss)
-                            elevated.y = spawnPos.y;
+                        elevated.y = spawnPos.y;
                         go.transform.position = elevated;
                     }
                 }
@@ -1016,7 +1382,7 @@ namespace DaggerfallWorkshop.Game
                 ApplyFoeTeam(go);
 
                 OpenCampEnemyTactics tactics = go.AddComponent<OpenCampEnemyTactics>();
-                tactics.Configure(role, worldWaypoints, facing, campCenter);
+                tactics.Configure(role, worldWaypoints, facing, campCenter, spawnYOffset);
                 if (facing.sqrMagnitude > 0.001f)
                 {
                     Vector3 flat = facing;
