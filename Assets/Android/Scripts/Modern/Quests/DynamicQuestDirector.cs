@@ -2498,6 +2498,7 @@ namespace DaggerfallWorkshop.Game
             bool purged = PurgeExpiredUnacceptedPostingsForTown(mapId, now);
             int open = CountOpenPostedForTown(mapId);
             int needed = BoardTargetPostings - open;
+            bool playtestLab = ModernQuestStateStore.IsEphemeralPreviewSession;
 
             // Always refill missing slots (expiry / accept / complete). Full rebuild only when forced
             // or the board is empty after a long stale interval.
@@ -2506,13 +2507,29 @@ namespace DaggerfallWorkshop.Game
             {
                 // Older saves / prior board posts may lack TargetLocationName — backfill in place.
                 BackfillMissingContractTargetsForTown(mapId);
+                // Playtest Lab: repair venue mix even when the board is already full.
+                if (playtestLab)
+                    EnsurePlaytestLabVenueMix(townName, regionName, mapId);
                 return;
             }
 
             if (fullRebuild)
-                UpsertFreshContractsForScope(townName, regionName, mapId, BoardTargetPostings);
+            {
+                if (playtestLab)
+                    UpsertPlaytestLabContractsForScope(townName, regionName, mapId);
+                else
+                    UpsertFreshContractsForScope(townName, regionName, mapId, BoardTargetPostings);
+            }
             else if (needed > 0)
-                TopUpBoardContractsForScope(townName, regionName, mapId, needed);
+            {
+                if (playtestLab)
+                    EnsurePlaytestLabVenueMix(townName, regionName, mapId);
+                else
+                    TopUpBoardContractsForScope(townName, regionName, mapId, needed);
+            }
+
+            if (playtestLab)
+                EnsurePlaytestLabVenueMix(townName, regionName, mapId);
 
             if (now > 0)
             {
@@ -2580,6 +2597,190 @@ namespace DaggerfallWorkshop.Game
 
             var list = BuildRandomBoardContracts(townName, regionName, mapId, count, null);
             ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        /// <summary>
+        /// Playtest Lab only: replace open board postings with one Town Hideout, one Open Camp,
+        /// and one Dungeon (random template within each venue). Normal gameplay stays fully random.
+        /// </summary>
+        void UpsertPlaytestLabContractsForScope(string townName, string regionName, int mapId)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return;
+
+            var list = BuildPlaytestLabBoardContracts(townName, regionName, mapId, null, null);
+            ModernQuestStateStore.Instance.UpsertContractsForTown(mapId, list);
+        }
+
+        static readonly ContractVenueKind[] PlaytestLabVenueOrder =
+        {
+            ContractVenueKind.TownHideout,
+            ContractVenueKind.WildernessCamp,
+            ContractVenueKind.Dungeon,
+        };
+
+        /// <summary>
+        /// Ensures the 3 unaccepted Playtest Lab board postings cover all 3 venues.
+        /// Replaces duplicate-venue unaccepted slots with missing venues. Respects actual
+        /// VenueKind after AssignContractVenueTarget (fallbacks) and skips venues that
+        /// cannot be placed to avoid infinite repair loops.
+        /// </summary>
+        void EnsurePlaytestLabVenueMix(string townName, string regionName, int mapId)
+        {
+            if (!ModernQuestStateStore.IsEphemeralPreviewSession
+                || ModernQuestStateStore.Instance == null
+                || mapId <= 0)
+                return;
+
+            var posted = ModernQuestStateStore.Instance.GetPostedContractsForTown(mapId);
+            var unaccepted = new List<ModernContractState>(BoardTargetPostings);
+            for (int i = 0; i < posted.Count; i++)
+            {
+                ModernContractState c = posted[i];
+                if (c != null && !c.Accepted && !c.Completed && c.Active)
+                    unaccepted.Add(c);
+            }
+
+            var present = new HashSet<ContractVenueKind>();
+            var venueCounts = new Dictionary<ContractVenueKind, int>();
+            for (int i = 0; i < unaccepted.Count; i++)
+            {
+                ContractVenueKind v = unaccepted[i].VenueKind;
+                present.Add(v);
+                int n;
+                venueCounts.TryGetValue(v, out n);
+                venueCounts[v] = n + 1;
+            }
+
+            var missing = new List<ContractVenueKind>(3);
+            for (int i = 0; i < PlaytestLabVenueOrder.Length; i++)
+            {
+                if (!present.Contains(PlaytestLabVenueOrder[i]))
+                    missing.Add(PlaytestLabVenueOrder[i]);
+            }
+            if (missing.Count == 0 && unaccepted.Count >= BoardTargetPostings)
+                return;
+
+            // Prefer replacing duplicate-venue unaccepted postings; otherwise top up empty slots.
+            var toRemove = new List<string>();
+            for (int i = 0; i < unaccepted.Count && toRemove.Count < missing.Count; i++)
+            {
+                ContractVenueKind v = unaccepted[i].VenueKind;
+                int n;
+                if (!venueCounts.TryGetValue(v, out n) || n <= 1)
+                    continue;
+                toRemove.Add(unaccepted[i].ContractId);
+                venueCounts[v] = n - 1;
+            }
+
+            int slotsToFill = missing.Count;
+            if (slotsToFill <= 0 && unaccepted.Count < BoardTargetPostings)
+            {
+                // Board under-filled: top up with whatever venues are still missing after counts.
+                for (int i = 0; i < PlaytestLabVenueOrder.Length; i++)
+                {
+                    ContractVenueKind v = PlaytestLabVenueOrder[i];
+                    int n;
+                    venueCounts.TryGetValue(v, out n);
+                    if (n <= 0)
+                        missing.Add(v);
+                }
+                slotsToFill = missing.Count;
+            }
+
+            if (slotsToFill <= 0 && toRemove.Count == 0)
+                return;
+
+            var usedTitles = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            var usedTargets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < posted.Count; i++)
+            {
+                ModernContractState c = posted[i];
+                if (c == null)
+                    continue;
+                if (toRemove.Contains(c.ContractId))
+                    continue;
+                if (!string.IsNullOrEmpty(c.Title))
+                    usedTitles.Add(c.Title);
+                CollectUsedVenueTargets(c, usedTargets);
+            }
+
+            if (toRemove.Count > 0)
+                ModernQuestStateStore.Instance.RemoveUnacceptedContractsById(toRemove);
+
+            var replacements = BuildPlaytestLabBoardContracts(
+                townName, regionName, mapId, usedTitles, usedTargets, missing);
+            if (replacements.Count > 0)
+                ModernQuestStateStore.Instance.AppendContractsForTown(mapId, replacements);
+        }
+
+        static void CollectUsedVenueTargets(ModernContractState c, HashSet<string> usedTargets)
+        {
+            if (c == null || usedTargets == null)
+                return;
+            if (!string.IsNullOrEmpty(c.TargetLocationName))
+                usedTargets.Add(c.TargetLocationName);
+            if (c.VenueKind == ContractVenueKind.TownHideout && c.TargetBuildingKey != 0)
+                usedTargets.Add("hideout:" + c.TargetBuildingKey);
+            if (c.VenueKind == ContractVenueKind.WildernessCamp
+                && c.TargetMapPixelX >= 0 && c.TargetMapPixelY >= 0)
+                usedTargets.Add("camp:" + c.TargetMapPixelX + "," + c.TargetMapPixelY);
+        }
+
+        /// <summary>
+        /// Builds one contract per requested venue (default: all three). Skips a venue if no
+        /// template remains or AssignContractVenueTarget cannot place it (fallback changed kind).
+        /// </summary>
+        List<ModernContractState> BuildPlaytestLabBoardContracts(
+            string townName,
+            string regionName,
+            int mapId,
+            HashSet<string> excludeTitles,
+            HashSet<string> seedUsedTargets,
+            List<ContractVenueKind> venues = null)
+        {
+            var list = new List<ModernContractState>(3);
+            var pool = BuildContractPool(string.IsNullOrEmpty(regionName) ? "the Bay" : regionName);
+            var usedTitles = excludeTitles ?? new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            var usedTargets = seedUsedTargets
+                ?? new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            var venueList = venues ?? new List<ContractVenueKind>(PlaytestLabVenueOrder);
+
+            for (int v = 0; v < venueList.Count; v++)
+            {
+                ContractVenueKind want = venueList[v];
+                var candidates = new List<int>();
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    if (pool[i].PreferredVenue != want)
+                        continue;
+                    if (usedTitles.Contains(pool[i].Title))
+                        continue;
+                    candidates.Add(i);
+                }
+                if (candidates.Count == 0)
+                    continue;
+
+                int pick = candidates[Random.Range(0, candidates.Count)];
+                ContractTemplate t = pool[pick];
+                usedTitles.Add(t.Title);
+
+                ModernContractState contract = MakeContract(t, townName, regionName, mapId);
+                AssignContractVenueTarget(contract, want, usedTargets);
+                // Fallbacks may downgrade venue — still post what we got, but do not retry forever.
+                CollectUsedVenueTargets(contract, usedTargets);
+                list.Add(contract);
+            }
+
+            if (UniqueLootManager.Instance != null && list.Count > 0)
+            {
+                int armored = Random.Range(0, list.Count);
+                string aid = UniqueLootManager.Instance.PickRandomUndiscoveredArmorId();
+                if (!string.IsNullOrEmpty(aid))
+                    list[armored].ArmorRewardId = aid;
+            }
+
+            return list;
         }
 
         /// <summary>
@@ -4609,67 +4810,67 @@ namespace DaggerfallWorkshop.Game
                 // --- In-Town Hideout ---
                 T("bounty", "Stolen Plate from the Armorer",
                     "A crew of local thieves broke into the armorer's cellar in {town} and hauled off five crates of tempered plate. Neighbors traced their boots to a rented house nearby - clear them out and recover the armorer's standing.",
-                    "Deal with the plate thieves inside {site} in {town}, then return to turn in",
+                    "Deal with the 3 plate thieves inside {site} in {town}, then return to turn in",
                     185, 3, ContractVenueKind.TownHideout, "thieves"),
                 T("bounty", "The Bleeding Ledger",
-                    "A debtor skipped three banks in {town} and left a clerk bleeding on the steps. Their hired muscle is holed up in town waiting for the heat to die down.",
-                    "Take down the debtor's hired muscle inside {site} in {town}, then return to turn in",
+                    "A debtor skipped three banks in {town} and left a clerk bleeding on the steps. Their hired thugs are holed up in a house nearby waiting for the heat to die down.",
+                    "Eliminate the 3 hired thugs inside {site} in {town}, then return to turn in",
                     240, 3, ContractVenueKind.TownHideout, "thieves"),
                 T("investigate", "The Forged Guild Seal",
-                    "Apprentices swear a counterfeit guild seal is buying quiet favors across {town}. The forgers are running their press out of a shuttered house - break the ring.",
-                    "Break up the seal forgers inside {site} in {town}, then return to turn in",
+                    "Apprentices swear a counterfeit guild seal is buying quiet favors across {town}. Two rogues are running their press out of a shuttered house - break the ring.",
+                    "Take down the 2 seal forgers inside {site} in {town}, then return to turn in",
                     230, 5, ContractVenueKind.TownHideout, "thieves"),
                 T("investigate", "The Bookseller's Lost Hours",
-                    "Shoppers leave the bookseller in {town} smiling with whole hours missing from their memory. A quiet coven has been working out of a nearby house - put an end to their hold.",
-                    "Stop the coven behind the missing hours inside {site} in {town}, then return to turn in",
+                    "Shoppers leave the bookseller in {town} smiling with whole hours missing from their memory. Two rogue mages are casting mind spells out of a nearby house - put an end to their hold.",
+                    "Slay the 2 rogue mages inside {site} in {town}, then return to turn in",
                     215, 5, ContractVenueKind.TownHideout, "cultists"),
                 T("bounty", "A Quiet Political Favor",
-                    "A rival's hired blades slipped into {town} ahead of the council vote. Put them out of commission before they reach their mark, then decide how to settle the ledger on turn-in.",
-                    "Eliminate the rival's hired blades inside {site} in {town}, then return to turn in",
+                    "A rival's hired assassins slipped into {town} ahead of the council vote. Put them out of commission before they reach their mark, then decide how to settle the ledger on turn-in.",
+                    "Eliminate the 3 hired assassins inside {site} in {town}, then return to turn in",
                     280, 2, ContractVenueKind.TownHideout, "thieves"),
 
                 // --- Open Camp ---
                 T("hunt", "Beast Beyond the Gate",
                     "A watchman vanished past the gate of {town}, leaving only a torn cloak and deep tracks in the mud. Follow the trail to the pack's lair and put the beasts down.",
-                    "Put down the pack stalking {town} at {site}, then return to {town}",
+                    "Slay the 5 wild beasts stalking {town} at {site}, then return to {town}",
                     180, 3, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
                 T("investigate", "The Missing Caravan",
                     "Silk and salt vanished on the {town} road, and the escort guards were paid to look away. The raiders who took the wagons are camped just outside town - flush them out.",
-                    "Rout the caravan raiders at {site}, then return to {town}",
+                    "Eliminate the 3 caravan raiders at {site}, then return to {town}",
                     220, 4, ContractVenueKind.WildernessCamp, "raiders", "Raider Camp"),
                 T("bounty", "The Moonlit Highwaymen",
                     "Masked riders have been taxing travelers along the {town} roads after dusk. They've pitched a camp off the main trail - scatter the crew and make the road safe again.",
-                    "Take down the highwaymen at {site}, then return to {town}",
+                    "Take down the 4 highwaymen at {site}, then return to {town}",
                     250, 4, ContractVenueKind.WildernessCamp, "raiders", "Highwaymen's Camp"),
                 T("investigate", "Poison in the Market Well",
-                    "Livestock fell ill after drinking from the square cistern in {town}. Scouts spotted a camp of saboteurs fouling the upstream spring - end them before the blight spreads.",
-                    "Stop the well saboteurs at {site}, then return to {town}",
+                    "Livestock fell ill after drinking from the square cistern in {town}. Scouts spotted a camp of dark cultists fouling the upstream spring - end them before the blight spreads.",
+                    "Slay the 3 cultists fouling the spring at {site}, then return to {town}",
                     190, 5, ContractVenueKind.WildernessCamp, "cultists", "Saboteurs' Camp"),
                 T("hunt", "Claws on the Night Tide",
                     "Every night tide leaves fresh claw marks along the {town} piers. The dockhands traced the prowlers to a coastal den outside town and want steel between them and the dark.",
-                    "Slay the night prowlers at {site}, then return to {town}",
+                    "Slay the 5 prowling beasts at {site}, then return to {town}",
                     210, 4, ContractVenueKind.WildernessCamp, "beasts", "Beast Lair"),
 
                 // --- Dungeon ---
                 T("bounty", "The Storm-Selling Mage",
                     "A hedge wizard is selling storm spells to raiders around {town} from a hidden delve. The council wants the mage's circle broken before another caravan burns.",
-                    "Break up the storm-mage's circle inside {site}, then return to {town}",
+                    "Slay the 4 rogue mages inside {site}, then return to {town}",
                     260, 5, ContractVenueKind.Dungeon, "cultists"),
                 T("hunt", "Scuttlers Under the Crypts",
                     "Something with too many legs has overrun the old crypts outside {town}. Clear the brood out before pilgrims and mourners wander into the dark.",
-                    "Clear the scuttler brood inside {site}, then return to {town}",
+                    "Clear the 6 crypt beasts inside {site}, then return to {town}",
                     200, 4, ContractVenueKind.Dungeon, "beasts"),
                 T("investigate", "The Whispering Idol",
-                    "An illicit auction in {town} moved a humming relic that gives buyers nightmares of drowning. Its keepers retreated into a nearby ruin - cut through their guards and end the curse.",
-                    "Defeat the idol's keepers inside {site}, then return to {town}",
+                    "An illicit auction in {town} moved a humming relic that gives buyers nightmares of drowning. Undead guardians have claimed it inside a nearby ruin - cut them down and end the curse.",
+                    "Destroy the 2 undead guardians inside {site}, then return to {town}",
                     270, 6, ContractVenueKind.Dungeon, "undead"),
                 T("hunt", "Pit Under the Ruins",
                     "Illegal fighting beasts escaped an underground ring outside {town} and claimed the lower halls of a nearby ruin. Put the beasts down before they spill onto the road.",
-                    "Put down the escaped pit beasts inside {site}, then return to {town}",
+                    "Slay the 6 escaped pit beasts inside {site}, then return to {town}",
                     225, 3, ContractVenueKind.Dungeon, "beasts"),
                 T("bounty", "The Two-Faced Magistrate",
-                    "Two warrants name the same magistrate in {town}, and only one of them is flesh. The impostor's retinue is hiding out in a nearby delve - cut through them and expose the fraud.",
-                    "Take down the impostor's retinue inside {site}, then return to {town}",
+                    "Two warrants name the same magistrate in {town}, and only one of them is flesh. The impostor's cabal of dark mages is hiding out in a nearby delve - cut through them and expose the fraud.",
+                    "Slay the 4 cabal mages inside {site}, then return to {town}",
                     300, 6, ContractVenueKind.Dungeon, "cultists"),
             };
         }

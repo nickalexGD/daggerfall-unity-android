@@ -194,9 +194,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel modernHomesSwatch;
         Panel modernTemplesSwatch;
         Panel modernDungeonsSwatch;
-        // Fully opaque slate bottom legend bar (playtest: no see-through map bleed).
-        static readonly Color FilterBarBg = new Color(0.07f, 0.08f, 0.11f, 1f);
-        static readonly Color FilterBarTopGold = new Color(0.85f, 0.68f, 0.25f, 1f);
+        // Match controller letterbox legend exactly (same opaque shade + thin gold accent).
+        static readonly Color FilterBarBg = ControllerLegendBg;
+        static readonly Color FilterBarTopGold = ControllerLegendGold;
         Panel modernFilterBarTopAccent;
         static readonly Color SwatchTowns = new Color(227f / 255f, 180f / 255f, 144f / 255f, 1f);
         static readonly Color SwatchHomes = new Color(168f / 255f, 118f / 255f, 148f / 255f, 1f);
@@ -234,6 +234,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int lastHoveredIdentifyRegion = -1;
         // Local aim offset inside the zoomed viewport (native panel units)
         Vector2 zoomedAimOffset = Vector2.zero;
+        // Unconstrained gamepad cursor in map/panel coords (0..width / offset..height).
+        // Camera/crop center (zoomPosition) stays clamped; this cursor can reach map edges.
+        Vector2 gamepadCursorMapPos = Vector2.zero;
+        bool hasGamepadCursorMapPos;
 
         // Persistent "You" player marker + tracked-contract gold marker (ASCII labels only).
         Panel youMarkerDiamond;
@@ -624,6 +628,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             EnsureControllerLegend();
             ApplyControllerLegendLayout();
             ApplyFocusOnMeChromeVisibility();
+            RefreshModernFilterBarAccentThickness();
+
+            // Picker / confirmation / travel popup owns input — never leak Select into a second popup.
+            if (uiManager != null && uiManager.TopWindow != this)
+                return;
 
             // Clean B back-stack (no bleed-through):
             // 1) TravelPopUp owns B while open (handled by that window)
@@ -684,7 +693,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     float zoomWhileSidebar = GamepadMapInput.GetZoomDelta();
                     if (RegionSelected && Mathf.Abs(zoomWhileSidebar) > 0.0001f)
                     {
-                        if (zoom && zoomWhileSidebar < 0f && smoothZoomFactor <= 1.26f)
+                        if (zoom && zoomWhileSidebar < 0f && smoothZoomFactor <= 1.01f)
                         {
                             zoom = false;
                             zoomedAimOffset = Vector2.zero;
@@ -693,14 +702,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         else
                         {
                             zoom = true;
-                            smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.25f, 6f);
-                            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                            float minX, maxX, minY, maxY;
-                            GetZoomPanLimits(smoothZoomFactor, (int)regionTextureOverlayPanelRect.width,
-                                (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
-                            zoomPosition.x = Mathf.Clamp(zoomPosition.x, minX, maxX);
-                            zoomPosition.y = Mathf.Clamp(zoomPosition.y, minY, maxY);
+                            smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomWhileSidebar * 2.4f, 1.0f, 6f);
+                            zoomfactor = Mathf.Max(1, Mathf.RoundToInt(smoothZoomFactor));
+                            SyncZoomCameraToCursorMapPos();
                             ZoomMapTextures();
+                            ApplyGamepadCursorPanelFromMapPos();
                         }
                     }
                     if (gamepadReticle != null)
@@ -940,7 +946,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             modernFilterBar.BackgroundColor = FilterBarBg;
             modernFilterBar.Outline.Enabled = false;
 
-            modernFilterBarTopAccent = DaggerfallUI.AddPanel(new Rect(0, 0, 320, 2), modernFilterBar);
+            // Thin gold line: 2 screen pixels (same as controller legend accentH), not 2 native units.
+            modernFilterBarTopAccent = DaggerfallUI.AddPanel(new Rect(0, 0, 320, FilterBarAccentNativeHeight()), modernFilterBar);
             modernFilterBarTopAccent.BackgroundColor = FilterBarTopGold;
 
             // Balanced chips across the bar with readable TextScale and swatch-left / label-right layout.
@@ -995,7 +1002,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             swatch.Outline.Enabled = true;
             swatch.Outline.Color = new Color(0f, 0f, 0f, 0.45f);
 
-            // Explicit label to the RIGHT of the swatch — never snap onto x=0 / center over the swatch.
+            // Explicit label to the RIGHT of the swatch — vertically centered via glyph height / Middle.
             float labelX = swatchLeft + swatchSize + gapAfterSwatch;
             chip.Label.Text = label;
             chip.Label.TextColor = ChipLabelOn;
@@ -1003,9 +1010,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             chip.Label.ShadowPosition = Vector2.zero;
             chip.Label.TextScale = FilterChipTextScale;
             chip.Label.HorizontalAlignment = HorizontalAlignment.None;
-            chip.Label.VerticalAlignment = VerticalAlignment.None;
-            chip.Label.Position = new Vector2(labelX, (height - 8f * FilterChipTextScale) * 0.5f);
+            chip.Label.VerticalAlignment = VerticalAlignment.Middle;
+            chip.Label.Position = new Vector2(labelX, 0f);
             return chip;
+        }
+
+        float FilterBarAccentNativeHeight()
+        {
+            // Match controller legend's 2 screen-pixel gold divider, converted to native units.
+            float sy = 1f;
+            if (NativePanel != null && NativePanel.LocalScale.y > 0.01f)
+                sy = NativePanel.LocalScale.y;
+            return Mathf.Max(0.5f, 2f / sy);
+        }
+
+        void RefreshModernFilterBarAccentThickness()
+        {
+            if (modernFilterBarTopAccent == null)
+                return;
+            float h = FilterBarAccentNativeHeight();
+            if (Mathf.Abs(modernFilterBarTopAccent.Size.y - h) > 0.01f)
+                modernFilterBarTopAccent.Size = new Vector2(modernFilterBarTopAccent.Size.x, h);
+            modernFilterBarTopAccent.BackgroundColor = FilterBarTopGold;
+            if (modernFilterBar != null)
+                modernFilterBar.BackgroundColor = FilterBarBg;
         }
 
         void ToggleModernFilter(string buttonName)
@@ -1046,12 +1074,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             chip.Label.TextColor = active ? ChipLabelOn : ChipLabelOff;
             chip.Label.TextScale = FilterChipTextScale;
             chip.Label.HorizontalAlignment = HorizontalAlignment.None;
-            chip.Label.VerticalAlignment = VerticalAlignment.None;
+            chip.Label.VerticalAlignment = VerticalAlignment.Middle;
             const float swatchSize = 8f;
             const float swatchLeft = 4f;
             const float gapAfterSwatch = 3f;
             float labelX = swatchLeft + swatchSize + gapAfterSwatch;
-            chip.Label.Position = new Vector2(labelX, (chip.Size.y - 8f * FilterChipTextScale) * 0.5f);
+            chip.Label.Position = new Vector2(labelX, 0f);
             chip.BackgroundColor = active
                 ? new Color(0.12f, 0.13f, 0.17f, 1f)
                 : new Color(0.08f, 0.08f, 0.1f, 1f);
@@ -1297,7 +1325,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float height = regionTextureOverlayPanelRect.height;
             float z, startX, startY, cropW, cropH;
             ComputeZoomCrop(width, height, out z, out startX, out startY, out cropW, out cropH);
-            zoomfactor = Mathf.Max(2, Mathf.RoundToInt(z));
+            zoomfactor = Mathf.Max(1, Mathf.RoundToInt(z));
             zoomOffset = new Vector2(startX, startY);
 
             // Set cropped area in region texture - can be a replacement texture so need to determine ratio compared to classic
@@ -1334,7 +1362,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         void ComputeZoomCrop(float width, float height, out float z, out float startX, out float startY, out float cropW, out float cropH)
         {
-            z = Mathf.Max(1.25f, smoothZoomFactor);
+            z = Mathf.Max(1.0f, smoothZoomFactor);
             cropW = Mathf.Max(1f, width / z);
             cropH = Mathf.Max(1f, height / z);
             startX = zoomPosition.x - cropW * 0.5f;
@@ -1357,12 +1385,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// Effective zoomPosition range matching <see cref="ComputeZoomCrop"/> half-crop math.
-        /// Clamping stick pan here prevents the invisible perimeter hug at min zoom.
+        /// Effective <see cref="zoomPosition"/> (camera/crop center) range matching
+        /// <see cref="ComputeZoomCrop"/> half-crop math so the viewport never shows black borders.
+        /// The gamepad cursor map position is NOT clamped to these limits — see
+        /// <see cref="gamepadCursorMapPos"/>.
         /// </summary>
         void GetZoomPanLimits(float z, int width, int height, out float minX, out float maxX, out float minY, out float maxY)
         {
-            z = Mathf.Max(1.25f, z);
+            z = Mathf.Max(1.0f, z);
             float cropW = Mathf.Max(1f, width / z);
             float cropH = Mathf.Max(1f, height / z);
             float halfW = cropW * 0.5f;
@@ -1382,6 +1412,55 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             maxY = Mathf.Max(yAtStart0, yAtStartMax);
             if (maxY < minY)
                 minY = maxY = regionPanelOffset + height * 0.5f;
+        }
+
+        void EnsureGamepadCursorMapPos()
+        {
+            float mapW = regionTextureOverlayPanelRect.width;
+            float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
+            if (!hasGamepadCursorMapPos)
+            {
+                gamepadCursorMapPos = zoom
+                    ? new Vector2(zoomPosition.x, zoomPosition.y)
+                    : new Vector2(lastMousePos.x, lastMousePos.y);
+                hasGamepadCursorMapPos = true;
+            }
+            gamepadCursorMapPos.x = Mathf.Clamp(gamepadCursorMapPos.x, 0f, Mathf.Max(0f, mapW - 1f));
+            gamepadCursorMapPos.y = Mathf.Clamp(gamepadCursorMapPos.y, regionPanelOffset, Mathf.Max(regionPanelOffset, mapH - 1f));
+        }
+
+        void SyncZoomCameraToCursorMapPos()
+        {
+            EnsureGamepadCursorMapPos();
+            float minX, maxX, minY, maxY;
+            GetZoomPanLimits(smoothZoomFactor, (int)regionTextureOverlayPanelRect.width,
+                (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
+            zoomPosition.x = Mathf.Clamp(gamepadCursorMapPos.x, minX, maxX);
+            zoomPosition.y = Mathf.Clamp(gamepadCursorMapPos.y, minY, maxY);
+        }
+
+        /// <summary>
+        /// Place the reticle / hit-test cursor in panel space from the unconstrained map cursor.
+        /// When the camera is clamped at a map edge, the reticle walks toward the panel edge.
+        /// </summary>
+        void ApplyGamepadCursorPanelFromMapPos()
+        {
+            EnsureGamepadCursorMapPos();
+            float mapW = regionTextureOverlayPanelRect.width;
+            float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
+            Vector2 viewCenter = new Vector2(mapW * 0.5f, regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
+
+            if (!zoom)
+            {
+                lastMousePos = gamepadCursorMapPos;
+                return;
+            }
+
+            float z = Mathf.Max(1.0f, smoothZoomFactor);
+            float dx = gamepadCursorMapPos.x - zoomPosition.x;
+            float dy = gamepadCursorMapPos.y - zoomPosition.y;
+            lastMousePos.x = Mathf.Clamp(viewCenter.x + dx * z, 0f, mapW - 1f);
+            lastMousePos.y = Mathf.Clamp(viewCenter.y + dy * z, regionPanelOffset, mapH - 1f);
         }
 
         // Set region block for identify overlay
@@ -1675,50 +1754,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             gamepadCursorActive = true;
             EnsureGamepadCursorInitialized();
+            EnsureGamepadCursorMapPos();
 
             float mapW = regionTextureOverlayPanelRect.width;
             float mapH = regionTextureOverlayPanelRect.height + regionPanelOffset;
             Vector2 pan = GamepadMapInput.GetTravelMapPanStick();
 
-            // Panel-space center of the region map (where the zoomed reticle lives).
-            Vector2 viewCenter = new Vector2(mapW * 0.5f, regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
-
             if (RegionSelected && zoom)
             {
-                // Zoomed region: stick pans the crop under a locked center reticle.
-                // Do not accumulate zoomedAimOffset — it drifts permanently out of sync with
-                // GetCoordinates / the clamped crop and makes A-select miss nearby dots.
+                // Zoomed region: stick moves unconstrained cursor; camera/crop center follows
+                // but stays clamped so no black borders. Reticle / hit-test use the free cursor.
                 zoomedAimOffset = Vector2.zero;
                 if (pan.sqrMagnitude > 0.0001f)
                 {
-                    float z = Mathf.Max(1.25f, smoothZoomFactor);
+                    float z = Mathf.Max(1.0f, smoothZoomFactor);
                     float mag = pan.magnitude;
-                    // Gentle response on top of GamepadMapInput's already-curved stick (#121).
-                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
-                    float panSpeed = (7f + 7f * response) / z * Time.unscaledDeltaTime;
-                    // Clamp to the crop's effective centre range — matching ZoomMapTextures —
-                    // so stick never sinks into an invisible deadzone/perimeter hug at min zoom.
-                    float minX, maxX, minY, maxY;
-                    GetZoomPanLimits(z, (int)regionTextureOverlayPanelRect.width,
-                        (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
-                    zoomPosition.x = Mathf.Clamp(zoomPosition.x + pan.x * panSpeed * mapW, minX, maxX);
-                    zoomPosition.y = Mathf.Clamp(zoomPosition.y - pan.y * panSpeed * mapH, minY, maxY);
+                    // ~38% slower + gentler low-deflection curve for clean clustered-dot picks.
+                    float response = Mathf.Pow(Mathf.Clamp01(mag / 0.65f), 1.45f);
+                    float panSpeed = (4.3f + 4.3f * response) / z * Time.unscaledDeltaTime;
+                    gamepadCursorMapPos.x = Mathf.Clamp(
+                        gamepadCursorMapPos.x + pan.x * panSpeed * mapW, 0f, mapW - 1f);
+                    gamepadCursorMapPos.y = Mathf.Clamp(
+                        gamepadCursorMapPos.y - pan.y * panSpeed * mapH, regionPanelOffset, mapH - 1f);
+                    SyncZoomCameraToCursorMapPos();
                     ZoomMapTextures();
                 }
-
-                // Hit-testing locked to view center — same coords GetCoordinates consumes.
-                lastMousePos = viewCenter;
+                ApplyGamepadCursorPanelFromMapPos();
             }
             else if (pan.sqrMagnitude > 0.0001f)
             {
-                // Unzoomed: free reticle across the full panel (including edges when zoomed out).
-                // Region map keeps #121's tuned 11; Iliac Bay overworld is slower than region.
+                // Unzoomed: free reticle across the full panel (~38% slower, gentler curve).
                 float mag = pan.magnitude;
-                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.55f), 1.15f);
-                float baseSpeed = RegionSelected ? 11f : 8.5f;
-                float speed = (baseSpeed + baseSpeed * 0.35f * response) * Time.unscaledDeltaTime;
-                lastMousePos.x = Mathf.Clamp(lastMousePos.x + pan.x * speed * mapW, 0f, mapW - 1f);
-                lastMousePos.y = Mathf.Clamp(lastMousePos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
+                float response = Mathf.Pow(Mathf.Clamp01(mag / 0.65f), 1.45f);
+                float baseSpeed = RegionSelected ? 6.8f : 5.3f;
+                float speed = (baseSpeed + baseSpeed * 0.28f * response) * Time.unscaledDeltaTime;
+                gamepadCursorMapPos.x = Mathf.Clamp(
+                    gamepadCursorMapPos.x + pan.x * speed * mapW, 0f, mapW - 1f);
+                gamepadCursorMapPos.y = Mathf.Clamp(
+                    gamepadCursorMapPos.y - pan.y * speed * mapH, regionPanelOffset, mapH - 1f);
+                lastMousePos = gamepadCursorMapPos;
                 zoomedAimOffset = Vector2.zero;
             }
 
@@ -1736,6 +1810,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     OpenRegionPanel(mouseOverRegion);
                     EnsureGamepadCursorInitialized(forceCenter: true);
+                    gamepadCursorMapPos = lastMousePos;
+                    hasGamepadCursorMapPos = true;
                     zoomedAimOffset = Vector2.zero;
                     return false;
                 }
@@ -1746,12 +1822,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float zoomDelta = GamepadMapInput.GetZoomDelta();
             if (Mathf.Abs(zoomDelta) > 0.0001f)
             {
-                // Zooming out past the floor exits crop mode so the yellow border / free
-                // reticle return — no sticky invisible perimeter at "all the way out".
-                if (zoom && zoomDelta < 0f && smoothZoomFactor <= 1.26f)
+                // Smoothly interpolate down to 1.0; only exit crop mode once fully unzoomed
+                // so StretchToFill does not jump against a 1.25 floor.
+                if (zoom && zoomDelta < 0f && smoothZoomFactor <= 1.01f)
                 {
                     zoom = false;
                     zoomedAimOffset = Vector2.zero;
+                    gamepadCursorMapPos = lastMousePos;
+                    hasGamepadCursorMapPos = true;
                     ZoomMapTextures();
                 }
                 else
@@ -1759,18 +1837,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (!zoom)
                     {
                         zoom = true;
-                        zoomPosition = new Vector2(lastMousePos.x, lastMousePos.y);
+                        EnsureGamepadCursorMapPos();
+                        gamepadCursorMapPos = new Vector2(lastMousePos.x, lastMousePos.y);
+                        zoomPosition = gamepadCursorMapPos;
                         zoomedAimOffset = Vector2.zero;
                     }
-                    smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.8f, 1.25f, 6f);
-                    zoomfactor = Mathf.Max(2, Mathf.RoundToInt(smoothZoomFactor));
-                    // Keep pan centre inside the crop-effective range after zoom changes.
-                    float minX, maxX, minY, maxY;
-                    GetZoomPanLimits(smoothZoomFactor, (int)regionTextureOverlayPanelRect.width,
-                        (int)regionTextureOverlayPanelRect.height, out minX, out maxX, out minY, out maxY);
-                    zoomPosition.x = Mathf.Clamp(zoomPosition.x, minX, maxX);
-                    zoomPosition.y = Mathf.Clamp(zoomPosition.y, minY, maxY);
+                    smoothZoomFactor = Mathf.Clamp(smoothZoomFactor + zoomDelta * 2.8f, 1.0f, 6f);
+                    zoomfactor = Mathf.Max(1, Mathf.RoundToInt(smoothZoomFactor));
+                    SyncZoomCameraToCursorMapPos();
                     ZoomMapTextures();
+                    ApplyGamepadCursorPanelFromMapPos();
                 }
             }
 
@@ -1810,7 +1886,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return false;
             }
 
-            if (GamepadMapInput.SelectPressed && (locationSelected || campPixelSelected))
+            // Never open travel confirmation while another window already sits on top.
+            if (GamepadMapInput.SelectPressed && (locationSelected || campPixelSelected)
+                && (uiManager == null || uiManager.TopWindow == this))
             {
                 CreatePopUpWindow();
                 return false;
@@ -1840,6 +1918,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 || lastMousePos.y < regionPanelOffset || lastMousePos.y > mapH)
             {
                 lastMousePos = new Vector2(mapW * 0.5f, mapH * 0.5f);
+                gamepadCursorMapPos = lastMousePos;
+                hasGamepadCursorMapPos = true;
             }
         }
 
@@ -2643,18 +2723,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int scaledX = (int)((pos.X - origin.x) * scale);
             int scaledY = (int)((pos.Y - origin.y) * scale) + regionPanelOffset + yAdjust;
             zoomPosition = new Vector2(scaledX, scaledY);
+            gamepadCursorMapPos = zoomPosition;
+            hasGamepadCursorMapPos = true;
             zoom = true;
             zoomedAimOffset = Vector2.zero;
             // Always pull in to a clear close-up. zoomfactor defaults to 2, so the old
             // `if (zoomfactor < 2)` branch never fired and Focus on Me stayed zoomed out.
             smoothZoomFactor = Mathf.Max(smoothZoomFactor, 4f);
             zoomfactor = Mathf.Max(zoomfactor, 4);
-            // Reticle sits at view center while zoomed; hit-test follows crop center.
-            float mapW = regionTextureOverlayPanelRect.width;
-            lastMousePos = new Vector2(
-                mapW * 0.5f,
-                regionPanelOffset + regionTextureOverlayPanelRect.height * 0.5f);
+            SyncZoomCameraToCursorMapPos();
             ZoomMapTextures();
+            ApplyGamepadCursorPanelFromMapPos();
         }
 
         protected virtual void CycleGamepadFilter(int delta)
@@ -2827,7 +2906,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else
                 pos = regionTextureOverlayPanel.ScaledMousePosition;
 
-            float z = zoom ? Mathf.Max(1.25f, smoothZoomFactor) : 1f;
+            float z = zoom ? Mathf.Max(1.0f, smoothZoomFactor) : 1f;
             if (zoom)
             {
                 // Exact inverse of ZoomMapTextures float crop (BackgroundCroppedRect, Unity bottom-Y).
@@ -3351,6 +3430,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Locations displayed will be filtered out depending on the dungeon / town / temple / home button settings
         private void ShowLocationPicker(string[] locations, bool applyFilters)
         {
+            // Avoid stacking a second picker / confirmation over an already-open popup.
+            if (uiManager != null && uiManager.TopWindow != this)
+                return;
+
             DaggerfallListPickerWindow locationPicker = new DaggerfallListPickerWindow(uiManager, this);
             locationPicker.OnItemPicked += HandleLocationPickEvent;
             locationPicker.ListBox.MaxCharacters = 29;
@@ -3375,6 +3458,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!RegionSelected || currentDFRegion.LocationCount < 1)
                 return;
 
+            // Pop the picker (stack top) before find / confirmation so parchment never sticks.
             CloseWindow();
             HandleLocationFindEvent(null, locationName);
         }
@@ -3460,6 +3544,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!locationSelected && !campPixelSelected)
                 return;
 
+            // Do not stack confirmation under/over an existing picker or message box.
+            if (uiManager != null && uiManager.TopWindow != this)
+                return;
+
             // Get text tokens
             TextFile.Token[] textTokens = DaggerfallUnity.Instance.TextProvider.GetRSCTokens(doYouWishToTravelToTextId);
 
@@ -3480,6 +3568,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void CreatePopUpWindow()
         {
+            // Refuse to open a second travel popup while another window owns the stack top.
+            if (uiManager != null && uiManager.TopWindow != this)
+                return;
+
             DFPosition pos = campPixelSelected
                 ? selectedCampPixel
                 : MapsFile.GetPixelFromPixelID(locationSummary.ID);
