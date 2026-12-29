@@ -44,6 +44,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
         readonly TextLabel hintLabel = new TextLabel();
 
         const int VisibleRows = 8;
+        const float BasePanelWidth = 130f;
+        const float MaxPanelWidth = 210f;
+        const float PanelRightEdge = 305f; // keep comfortably inside native 320
+        const float PanelY = 70f;
+        const float PanelHeight = 90f;
+        const float BaseRowTextScale = 0.7f;
+        const float MinRowTextScale = 0.52f;
 
         DaggerfallLoot activeLoot;
         int highlight;
@@ -55,8 +62,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Instance = this;
             HorizontalAlignment = HorizontalAlignment.None;
             VerticalAlignment = VerticalAlignment.None;
-            Position = new Vector2(175, 70);
-            Size = new Vector2(130, 90);
+            Position = new Vector2(PanelRightEdge - BasePanelWidth, PanelY);
+            Size = new Vector2(BasePanelWidth, PanelHeight);
             BackgroundColor = Color.clear;
 
             listBg.Position = Vector2.zero;
@@ -65,7 +72,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Components.Add(listBg);
 
             titleLabel.Position = new Vector2(4, 2);
-            titleLabel.Size = new Vector2(122, 10);
+            titleLabel.Size = new Vector2(BasePanelWidth - 8f, 10);
             titleLabel.TextScale = 0.75f;
             titleLabel.TextColor = new Color(0.95f, 0.9f, 0.7f);
             titleLabel.ShadowColor = Color.clear;
@@ -75,16 +82,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 var row = new TextLabel();
                 row.Position = new Vector2(6, 14 + i * 8);
-                row.Size = new Vector2(118, 8);
-                row.TextScale = 0.7f;
+                row.Size = new Vector2(BasePanelWidth - 12f, 8);
+                row.TextScale = BaseRowTextScale;
                 row.TextColor = new Color(0.9f, 0.9f, 0.88f);
                 row.ShadowColor = Color.clear;
+                row.WrapText = false;
                 rowLabels.Add(row);
                 Components.Add(row);
             }
 
             hintLabel.Position = new Vector2(4, 80);
-            hintLabel.Size = new Vector2(122, 8);
+            hintLabel.Size = new Vector2(BasePanelWidth - 8f, 8);
             hintLabel.TextScale = 0.6f;
             hintLabel.TextColor = new Color(0.65f, 0.7f, 0.75f);
             hintLabel.ShadowColor = Color.clear;
@@ -161,6 +169,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (highlight < 0) highlight = 0;
             EnsureHighlightVisible();
 
+            // Widen panel to fit the longest visible full LongName (no ellipsis truncation).
+            ApplyDynamicWidth();
+
+            float rowMaxW = Mathf.Max(8f, Size.x - 12f);
             for (int i = 0; i < rowLabels.Count; i++)
             {
                 int itemIndex = scrollOffset + i;
@@ -177,11 +189,80 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 else if (i == VisibleRows - 1 && scrollOffset + VisibleRows < cachedItems.Count)
                     prefix = sel ? ">↓" : " ↓";
 
+                string fullName = cachedItems[itemIndex].LongName ?? string.Empty;
+                string line = prefix + fullName;
                 rowLabels[i].TextColor = sel ? new Color(1f, 0.92f, 0.55f) : new Color(0.88f, 0.88f, 0.86f);
-                rowLabels[i].Text = prefix + Truncate(cachedItems[itemIndex].LongName, 17);
+                rowLabels[i].Size = new Vector2(rowMaxW, 8);
+                FitRowText(rowLabels[i], line, rowMaxW);
             }
 
             HandleInput();
+        }
+
+        void ApplyDynamicWidth()
+        {
+            float longest = 0f;
+            // Estimate glyph width at base scale; refine with live TextWidth after assign.
+            for (int i = 0; i < rowLabels.Count; i++)
+            {
+                int itemIndex = scrollOffset + i;
+                if (itemIndex >= cachedItems.Count)
+                    continue;
+                string name = cachedItems[itemIndex].LongName ?? string.Empty;
+                // "> " prefix (~2 chars) + name; ~5.2 px/char at 0.7 scale is a safe native estimate.
+                float est = (name.Length + 2) * 5.2f * BaseRowTextScale;
+                if (est > longest)
+                    longest = est;
+            }
+
+            float contentW = longest + 14f; // padding for margins
+            float panelW = Mathf.Clamp(contentW, BasePanelWidth, MaxPanelWidth);
+            float panelX = PanelRightEdge - panelW;
+            if (panelX < 4f)
+                panelX = 4f;
+
+            Position = new Vector2(panelX, PanelY);
+            Size = new Vector2(panelW, PanelHeight);
+            listBg.Size = Size;
+            titleLabel.Size = new Vector2(panelW - 8f, 10);
+            hintLabel.Size = new Vector2(panelW - 8f, 8);
+        }
+
+        static void FitRowText(TextLabel label, string line, float maxWidth)
+        {
+            if (label == null)
+                return;
+
+            float scale = BaseRowTextScale;
+            label.TextScale = scale;
+            label.Text = line ?? string.Empty;
+
+            // Prefer full name at base scale; if an unusually long enchanted name still
+            // exceeds the max panel width, gently reduce TextScale (never append "...").
+            float width = label.TextWidth > 0
+                ? label.TextWidth
+                : (line != null ? line.Length : 0) * 5.2f * scale;
+            if (width > maxWidth && width > 0.01f && maxWidth > 8f)
+            {
+                scale = Mathf.Max(MinRowTextScale, scale * (maxWidth / width));
+                label.TextScale = scale;
+                label.Text = line ?? string.Empty;
+            }
+
+            // Last resort: wrap cleanly instead of truncating with ellipsis.
+            if (label.TextWidth > maxWidth + 1f)
+            {
+                label.WrapText = true;
+                label.WrapWords = true;
+                label.MaxWidth = Mathf.Max(8, (int)maxWidth);
+                label.Text = line ?? string.Empty;
+            }
+            else
+            {
+                label.WrapText = false;
+                label.WrapWords = false;
+                label.MaxWidth = -1;
+            }
         }
 
         void EnsureHighlightVisible()
@@ -309,6 +390,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             highlight = 0;
             scrollOffset = 0;
             cachedItems.Clear();
+            // Restore default footprint when hidden.
+            Position = new Vector2(PanelRightEdge - BasePanelWidth, PanelY);
+            Size = new Vector2(BasePanelWidth, PanelHeight);
             if (wasVisible)
                 SuppressRestTimer = Time.unscaledTime + 0.35f;
         }
@@ -354,12 +438,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             SuppressRestUntilRelease = true;
             SuppressRestTimer = Time.unscaledTime + 0.35f;
-        }
-
-        static string Truncate(string s, int max)
-        {
-            if (string.IsNullOrEmpty(s)) return string.Empty;
-            return s.Length <= max ? s : s.Substring(0, Mathf.Max(0, max - 3)) + "...";
         }
     }
 }

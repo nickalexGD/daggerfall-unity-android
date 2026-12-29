@@ -12,7 +12,9 @@ namespace DaggerfallWorkshop.Game
     /// Camp-only tactical AI overlay for Contract Board Open Camp foes.
     /// Caps unalerted sight/hearing and drives perimeter patrols. Never attached to
     /// dungeon/overworld enemies — does not alter global <see cref="EnemySenses"/> defaults.
-    /// Execution order is after <see cref="EnemySenses"/> so we wrap its stock handlers.
+    /// Execution order is after <see cref="EnemySenses"/> / <see cref="EnemyMotor"/> so we
+    /// wrap senses handlers and apply patrol <see cref="CharacterController.SimpleMove"/>
+    /// after stock gravity (matching grounded EnemyMotor movement).
     /// </summary>
     [DefaultExecutionOrder(100)]
     public class OpenCampEnemyTactics : MonoBehaviour
@@ -43,6 +45,9 @@ namespace DaggerfallWorkshop.Game
         int waypointIndex;
         float pauseRemaining;
         float healthAtSpawn = -1f;
+
+        /// <summary>Horizontal patrol velocity direction (zero while paused / idle). Consumed in FixedUpdate.</summary>
+        Vector3 patrolMoveDir;
 
         /// <summary>
         /// Configure role, optional patrol path, hold facing, and camp center.
@@ -93,6 +98,8 @@ namespace DaggerfallWorkshop.Game
 
         void LateUpdate()
         {
+            patrolMoveDir = Vector3.zero;
+
             if (alerted || senses == null)
                 return;
 
@@ -115,12 +122,32 @@ namespace DaggerfallWorkshop.Game
                 && worldWaypoints != null
                 && worldWaypoints.Length >= 2)
             {
-                TickPatrol();
+                TickPatrolState();
             }
             else
             {
                 FaceDirection(holdFacing);
             }
+        }
+
+        void FixedUpdate()
+        {
+            // Alerted foes immediately yield CharacterController ownership to EnemyMotor.
+            if (alerted || controller == null)
+                return;
+
+            if (role != OpenCampLayoutCatalog.EnemyRole.Patrol)
+                return;
+
+            // EnemyMotor owns movement once pursuing.
+            if (motor != null && senses != null && senses.DetectedTarget)
+                return;
+
+            if (patrolMoveDir.sqrMagnitude < 0.0001f)
+                return;
+
+            // Native gravity + slope/ramp following — same path as grounded EnemyMotor.
+            controller.SimpleMove(patrolMoveDir * PatrolSpeedMeters);
         }
 
         bool WasDamaged()
@@ -192,6 +219,7 @@ namespace DaggerfallWorkshop.Game
             if (alerted)
                 return;
             alerted = true;
+            patrolMoveDir = Vector3.zero;
             if (senses != null)
             {
                 senses.SightRadius = defaultSightRadius > 0f ? defaultSightRadius : 4096 * MeshReader.GlobalScale;
@@ -257,13 +285,15 @@ namespace DaggerfallWorkshop.Game
             return originalCanHear == null || originalCanHear();
         }
 
-        void TickPatrol()
+        /// <summary>
+        /// Updates patrol waypoint / pause / facing state only. Movement runs in FixedUpdate via SimpleMove.
+        /// </summary>
+        void TickPatrolState()
         {
-            if (controller == null || worldWaypoints == null || worldWaypoints.Length < 2)
+            if (worldWaypoints == null || worldWaypoints.Length < 2)
                 return;
 
-            // EnemyMotor owns movement once pursuing; while GiveUpTimer is active after a
-            // false-positive we still hold. Only patrol when motor is idle (CanAct false path).
+            // While GiveUpTimer is active after a false-positive we still hold.
             if (motor != null && senses != null && senses.DetectedTarget)
                 return;
 
@@ -272,48 +302,24 @@ namespace DaggerfallWorkshop.Game
                 pauseRemaining -= Time.deltaTime;
                 Vector3 next = worldWaypoints[waypointIndex];
                 FaceDirection(Flatten(next - transform.position));
+                patrolMoveDir = Vector3.zero;
                 return;
             }
 
             Vector3 targetWp = worldWaypoints[waypointIndex];
-            Vector3 flatTarget = new Vector3(targetWp.x, transform.position.y, targetWp.z);
-            Vector3 to = flatTarget - transform.position;
-            to.y = 0f;
+            Vector3 to = new Vector3(targetWp.x - transform.position.x, 0f, targetWp.z - transform.position.z);
             float dist = to.magnitude;
             if (dist <= WaypointArriveMeters)
             {
                 waypointIndex = (waypointIndex + 1) % worldWaypoints.Length;
                 pauseRemaining = Random.Range(2.5f, 4.0f);
+                patrolMoveDir = Vector3.zero;
                 return;
             }
 
             Vector3 dir = to / dist;
             FaceDirection(dir);
-
-            Vector3 motion = dir * PatrolSpeedMeters;
-            // Ground follow: stick to terrain so hillside patrols don't float.
-            Vector3 step = motion * Time.deltaTime;
-            Vector3 proposed = transform.position + step;
-            float groundedY = SampleGroundY(proposed);
-            if (groundedY > float.MinValue * 0.5f)
-            {
-                float targetY = groundedY;
-                if (controller != null)
-                    targetY += Mathf.Max(0.05f, controller.height * 0.5f + controller.skinWidth);
-                proposed.y = Mathf.Lerp(transform.position.y, targetY, 0.35f);
-            }
-
-            Vector3 deltaMove = proposed - transform.position;
-            controller.Move(deltaMove);
-        }
-
-        static float SampleGroundY(Vector3 worldPos)
-        {
-            RaycastHit hit;
-            if (Physics.Raycast(worldPos + Vector3.up * 40f, Vector3.down, out hit, 120f,
-                DFULayerMasks.CorporealMask, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
-            return float.MinValue;
+            patrolMoveDir = dir;
         }
 
         void FaceDirection(Vector3 dir)
