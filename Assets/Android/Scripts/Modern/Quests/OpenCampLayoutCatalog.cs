@@ -49,7 +49,7 @@ namespace DaggerfallWorkshop.Game
         public const string ZoneClassTemporaryCamp = "temporary_camp";
         public const string ZoneClassNoncombatHybrid = "noncombat_hybrid";
 
-        const string ResourceName = "OpenWorldZonesPhase2";
+        const string ResourceName = "open_world_zones_v7.min";
         const string VisitCountsKey = "OpenZone_VisitCounts_v3";
         const string RecentRingKey = "OpenZone_RecentRing_v3";
         const int RecentRingCap = 36;
@@ -522,7 +522,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Jarvis v6 JSON uses Json-array vec2s ([x,y]) for fireLocalXZ / waypoints.
+        /// Jarvis v7 JSON uses Json-array vec2s ([x,y]) for fireLocalXZ / waypoints.
         /// Unity JsonUtility only deserializes object vec2s ({x,y}) — rewrite in-memory
         /// without mutating the authored Resources asset on disk.
         /// </summary>
@@ -570,7 +570,7 @@ namespace DaggerfallWorkshop.Game
                 OpenWorldZoneDatabase db = JsonUtility.FromJson<OpenWorldZoneDatabase>(normalized);
                 if (db == null || db.zones == null || db.zones.Length == 0)
                 {
-                    Debug.LogError("[OpenCampLayoutCatalog] OpenWorldZonesPhase2 JSON parsed empty.");
+                    Debug.LogError("[OpenCampLayoutCatalog] open_world_zones_v7.min JSON parsed empty.");
                     return Array.Empty<OpenCampLayout>();
                 }
 
