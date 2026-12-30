@@ -549,8 +549,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 totalW += itemW;
             }
 
-            // totalW already uses measured label widths (no extra pad) so the group centers true.
-            float x = Mathf.Max(8f * s, (barW - totalW) * 0.5f);
+            // totalW uses measured label widths. A -4px bias cancels a consistent ~3–4px
+            // right shift seen in real Unity captures (SDF advance vs MeasureText).
+            float x = Mathf.Max(8f * s, (barW - totalW) * 0.5f - 4f * s);
             for (int i = 0; i < entries.Count; i++)
             {
                 LegendEntry e = entries[i];

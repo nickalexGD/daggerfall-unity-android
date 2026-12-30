@@ -1302,6 +1302,10 @@ namespace DaggerfallWorkshop.Game
                 compareRightPillLabel.TextColor = CompareGearPillText;
                 ModernV7Fonts.Apply(compareRightPillLabel, ModernV7Fonts.GaramondSemiBold, 26f, s);
                 ModernV7Chrome.CenterLabelInBox(compareRightPillLabel, pillW, pillH);
+                // Tall pill (50px): one extra px lift past chrome frac for uppercase ink.
+                compareRightPillLabel.Position = new Vector2(
+                    compareRightPillLabel.Position.x,
+                    compareRightPillLabel.Position.y - 2f * s);
             }
 
             LayoutV7(compareLeftName, leftPad, 168f * s, leftRight - leftPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
@@ -1419,7 +1423,8 @@ namespace DaggerfallWorkshop.Game
             float takeW = ModernV7Chrome.ApproximateTextWidth("Take", 34f * s);
             float closeW = ModernV7Chrome.ApproximateTextWidth("Close", 34f * s);
             float total = aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW;
-            float x = (cardW - total) * 0.5f;
+            // ApproximateTextWidth undershoots SDF advances → group sits ~6px right; bias left.
+            float x = (cardW - total) * 0.5f - 6f * s;
             LayoutLootKeycap(compareFooterA, compareFooterALabel, x, midY - keyH * 0.5f, "A", s);
             x += aW + gap;
             if (compareFooterAText != null)
@@ -1427,7 +1432,7 @@ namespace DaggerfallWorkshop.Game
                 compareFooterAText.Text = "Equip";
                 compareFooterAText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterAText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY - 4f * s);
             }
             x += equipW + groupGap * 0.5f;
             PlaceDot(compareFooterDot1, x, midY, s);
@@ -1439,7 +1444,7 @@ namespace DaggerfallWorkshop.Game
                 compareFooterXText.Text = "Take";
                 compareFooterXText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY - 4f * s);
             }
             x += takeW + groupGap * 0.5f;
             PlaceDot(compareFooterDot2, x, midY, s);
@@ -1451,7 +1456,7 @@ namespace DaggerfallWorkshop.Game
                 compareFooterBText.Text = "Close";
                 compareFooterBText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterBText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY - 4f * s);
             }
         }
 
@@ -1578,8 +1583,11 @@ namespace DaggerfallWorkshop.Game
             label.VerticalAlignment = VerticalAlignment.None;
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
+            // Large Cinzel/Garamond bodies in tall loot rows need an extra lift beyond the
+            // shared chrome frac (tuned on 30px keycaps / 56px seals).
             float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
-                + ModernV7Chrome.OpticalCenterNudgeY(textH);
+                + ModernV7Chrome.OpticalCenterNudgeY(textH)
+                - 5f * s;
             label.Position = new Vector2(x, drawY);
             label.Size = new Vector2(Mathf.Max(8f, Mathf.Min(w, label.TextWidth + 4f * s)), Mathf.Max(8f, textH));
         }
@@ -1597,7 +1605,8 @@ namespace DaggerfallWorkshop.Game
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
             float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
-                + ModernV7Chrome.OpticalCenterNudgeY(textH);
+                + ModernV7Chrome.OpticalCenterNudgeY(textH)
+                - 5f * s;
             float drawX = x + w - label.TextWidth;
             label.Position = new Vector2(drawX, drawY);
             label.Size = new Vector2(Mathf.Max(8f, label.TextWidth + 4f * s), Mathf.Max(8f, textH));
@@ -1637,6 +1646,8 @@ namespace DaggerfallWorkshop.Game
                 label.Text = text;
                 ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 27f, s);
                 ModernV7Chrome.CenterLabelInBox(label, w, h);
+                // 44px loot keycaps need extra lift vs 30px board/chronicle keycaps.
+                label.Position = new Vector2(label.Position.x, label.Position.y - 4f * s);
             }
         }
 
