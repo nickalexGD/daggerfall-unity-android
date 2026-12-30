@@ -394,7 +394,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 for (int x = 0; x < w; x++)
                 {
-                    float fy = up ? (y + 0.5f) / h : 1f - (y + 0.5f) / h;
+                    // Texture2D y=0 is bottom; UI quads typically sample with v=0 at bottom,
+                    // so tip-at-high-y reads as ▲. Invert if captures show the opposite.
+                    float fy = up ? 1f - (y + 0.5f) / h : (y + 0.5f) / h;
                     float half = Mathf.Max(0.001f, fy * (w * 0.5f));
                     float dx = Mathf.Abs((x + 0.5f) - cx);
                     float inside = half - dx;

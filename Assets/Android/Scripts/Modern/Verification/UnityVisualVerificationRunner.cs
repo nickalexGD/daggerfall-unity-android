@@ -2292,21 +2292,30 @@ namespace DaggerfallWorkshop.Game
             static void AddV7(Panel parent, string text, Color color, float x, float y, float w, float h,
                 DaggerfallFont font, float refPx, float s, HorizontalAlignment align)
             {
-                var label = new TextLabel
-                {
-                    Position = new Vector2(x, y),
-                    Size = new Vector2(Mathf.Max(8f, w), Mathf.Max(8f, h)),
-                    TextColor = color,
-                    MaxWidth = Mathf.Max(8, (int)w),
-                    WrapText = true,
-                    WrapWords = true,
-                    ShadowColor = Color.clear,
-                    HorizontalAlignment = align,
-                    VerticalAlignment = VerticalAlignment.Middle,
-                    Text = text ?? string.Empty,
-                };
+                // Single-line labels: no wrap (wrap + Middle align stacked glyphs into mush).
+                TextLabel label = DaggerfallUI.AddTextLabel(
+                    font ?? ModernV7Fonts.GaramondMedium,
+                    new Vector2(x, y),
+                    text ?? string.Empty,
+                    parent);
                 ModernV7Fonts.Apply(label, font, refPx, s);
-                parent.Components.Add(label);
+                label.TextColor = color;
+                label.ShadowColor = Color.clear;
+                label.WrapText = false;
+                label.WrapWords = false;
+                label.HorizontalAlignment = HorizontalAlignment.None;
+                label.VerticalAlignment = VerticalAlignment.None;
+                label.RefreshLayout();
+                float textH = Mathf.Max(label.TextHeight, refPx * s * 0.5f);
+                float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+                float drawX = x;
+                if (align == HorizontalAlignment.Right)
+                    drawX = x + w - label.TextWidth;
+                else if (align == HorizontalAlignment.Center)
+                    drawX = x + (w - label.TextWidth) * 0.5f;
+                label.Position = new Vector2(drawX, drawY);
+                label.Size = new Vector2(Mathf.Max(label.TextWidth + 2f, 8f), Mathf.Max(textH, 8f));
+                label.MaxWidth = 0;
             }
         }
     }

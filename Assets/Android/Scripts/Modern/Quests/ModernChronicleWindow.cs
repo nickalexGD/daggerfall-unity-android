@@ -716,20 +716,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (titleLabel != null)
             {
-                titleLabel.Position = new Vector2(Rx(48f), Ry(84f * 0.5f - 17f) - Ui(21f));
-                titleLabel.Size = new Vector2(Ui(900f), Ui(42f));
-                titleLabel.VerticalAlignment = VerticalAlignment.Middle;
+                // Parent is full-screen `panel` at (0,0) — use Ui() only (not Rx/Ry) for children.
                 ModernV7Fonts.Apply(titleLabel, ModernV7Fonts.CinzelMedium, 42f, s);
                 titleLabel.TextColor = ModernV7Chrome.TitleGold;
+                titleLabel.Text = "Chronicle";
+                titleLabel.WrapText = false;
+                titleLabel.VerticalAlignment = VerticalAlignment.None;
+                titleLabel.HorizontalAlignment = HorizontalAlignment.None;
+                titleLabel.RefreshLayout();
+                float titleH = Mathf.Max(titleLabel.TextHeight, Ui(32f));
+                titleLabel.Size = new Vector2(Ui(900f), titleH);
+                titleLabel.Position = new Vector2(Ui(48f), Ui(84f * 0.5f - 17f) - titleH * 0.5f);
             }
             if (subtitleLabel != null)
             {
-                subtitleLabel.Position = new Vector2(Rx(49f), Ry(84f * 0.5f + 25f) - Ui(12f));
-                subtitleLabel.Size = new Vector2(Ui(1100f), Ui(24f));
-                subtitleLabel.MaxWidth = Mathf.Max(40, (int)Ui(1100f));
-                subtitleLabel.VerticalAlignment = VerticalAlignment.Middle;
                 ModernV7Fonts.Apply(subtitleLabel, ModernV7Fonts.GaramondRegular, 24f, s);
                 subtitleLabel.TextColor = TextMuted;
+                subtitleLabel.WrapText = false;
+                subtitleLabel.VerticalAlignment = VerticalAlignment.None;
+                subtitleLabel.HorizontalAlignment = HorizontalAlignment.None;
+                subtitleLabel.RefreshLayout();
+                float subH = Mathf.Max(subtitleLabel.TextHeight, Ui(20f));
+                subtitleLabel.Size = new Vector2(Ui(1100f), subH);
+                subtitleLabel.MaxWidth = Mathf.Max(40, (int)Ui(1100f));
+                subtitleLabel.Position = new Vector2(Ui(49f), Ui(84f * 0.5f + 25f) - subH * 0.5f);
             }
             if (closeBtn != null)
             {
@@ -3061,9 +3071,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.TextScale = Ts(1.05f);
-                ApplyV7Title(detailTitleLabel);
                 detailTitleLabel.Text = string.IsNullOrEmpty(categoryLabel) ? "World Status" : categoryLabel;
+                ApplyV7Title(detailTitleLabel);
             }
             if (detailMetaLabel != null)
             {
@@ -3820,14 +3829,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.TextScale = Ts(1.05f);
                 ApplyV7Title(detailTitleLabel);
             }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Text = string.Empty;
                 detailBodyLabel.Enabled = true;
-                detailBodyLabel.TextScale = Ts(1.02f);
                 ApplyV7Body(detailBodyLabel);
                 if (detailPanelW > 0)
                     detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f - DetailScrollBarW - 2f));

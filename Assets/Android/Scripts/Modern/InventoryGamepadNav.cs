@@ -1266,25 +1266,24 @@ namespace DaggerfallWorkshop.Game
                 compareRightTopRule.Size = new Vector2(mid - 2f * s, Mathf.Max(2f, 3f * s));
             }
 
-            LayoutV7(compareLeftRole, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
             if (compareLeftRole != null)
             {
+                compareLeftRole.Text = "LOOT";
                 compareLeftRole.TextColor = CompareLootHeaderText;
-                compareLeftRole.VerticalAlignment = VerticalAlignment.Middle;
             }
-            LayoutV7(compareLeftTag, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.GaramondSemiBold, 26f, s);
+            LayoutV7(compareLeftRole, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
             if (compareLeftTag != null)
             {
-                compareLeftTag.HorizontalAlignment = HorizontalAlignment.Right;
-                compareLeftTag.VerticalAlignment = VerticalAlignment.Middle;
+                compareLeftTag.Text = "CONTAINER";
                 compareLeftTag.TextColor = CompareContainerTag;
             }
-            LayoutV7(compareRightRole, rightPad, 28f * s, 280f * s, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
+            LayoutV7Right(compareLeftTag, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.GaramondSemiBold, 26f, s);
             if (compareRightRole != null)
             {
+                compareRightRole.Text = "EQUIPPED";
                 compareRightRole.TextColor = CompareEquipHeaderText;
-                compareRightRole.VerticalAlignment = VerticalAlignment.Middle;
             }
+            LayoutV7(compareRightRole, rightPad, 28f * s, 280f * s, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
 
             float pillW = 224f * s;
             float pillH = 50f * s;
@@ -1310,10 +1309,10 @@ namespace DaggerfallWorkshop.Game
 
             LayoutV7(compareLeftName, leftPad, 168f * s, leftRight - leftPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
             LayoutV7(compareRightName, rightPad, 168f * s, rightRight - rightPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
-            LayoutV7(compareLeftType, leftPad, 228f * s, leftRight - leftPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
-            LayoutV7(compareRightType, rightPad, 228f * s, rightRight - rightPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
             if (compareLeftType != null) compareLeftType.TextColor = CompareMuted;
             if (compareRightType != null) compareRightType.TextColor = CompareMuted;
+            LayoutV7(compareLeftType, leftPad, 228f * s, leftRight - leftPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
+            LayoutV7(compareRightType, rightPad, 228f * s, rightRight - rightPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
 
             if (compareTableDivider != null)
             {
@@ -1353,43 +1352,37 @@ namespace DaggerfallWorkshop.Game
                     continue;
 
                 CompareStat st = compareStats[i];
-                LayoutV7(compareLeftLabels[i], leftPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
-                LayoutV7(compareRightLabels[i], rightPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
                 if (compareLeftLabels[i] != null)
                 {
                     compareLeftLabels[i].Text = st.Label;
                     compareLeftLabels[i].TextColor = CompareMuted;
-                    compareLeftLabels[i].VerticalAlignment = VerticalAlignment.Middle;
                 }
                 if (compareRightLabels[i] != null)
                 {
                     compareRightLabels[i].Text = st.Label;
                     compareRightLabels[i].TextColor = CompareMuted;
-                    compareRightLabels[i].VerticalAlignment = VerticalAlignment.Middle;
                 }
+                LayoutV7(compareLeftLabels[i], leftPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
+                LayoutV7(compareRightLabels[i], rightPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
 
                 bool hasMark = st.Delta != 0;
                 float valueRight = hasMark ? (leftRight - 36f * s) : leftRight;
-                LayoutV7(compareLeftValues[i], leftPad, rowY, valueRight - leftPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
                 if (compareLeftValues[i] != null)
                 {
                     compareLeftValues[i].Text = st.Left ?? string.Empty;
-                    compareLeftValues[i].HorizontalAlignment = HorizontalAlignment.Right;
-                    compareLeftValues[i].VerticalAlignment = VerticalAlignment.Middle;
                     compareLeftValues[i].TextColor = hasMark
                         ? (st.Delta > 0 ? CompareBetterBright : CompareWorseBright)
                         : (IsNoneValue(st.Left) ? CompareMutedNone : CompareNeutralBright);
                 }
-                LayoutV7(compareRightValues[i], rightPad, rowY, rightRight - rightPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
                 if (compareRightValues[i] != null)
                 {
                     compareRightValues[i].Text = st.Right ?? string.Empty;
-                    compareRightValues[i].HorizontalAlignment = HorizontalAlignment.Right;
-                    compareRightValues[i].VerticalAlignment = VerticalAlignment.Middle;
                     compareRightValues[i].TextColor = st.MutedRight || IsNoneValue(st.Right)
                         ? CompareMutedNone
                         : CompareEquippedValue;
                 }
+                LayoutV7Right(compareLeftValues[i], leftPad, rowY, valueRight - leftPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
+                LayoutV7Right(compareRightValues[i], rightPad, rowY, rightRight - rightPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
                 if (hasMark && compareMarkers[i] != null)
                 {
                     float mw = 16f * s;
@@ -1580,12 +1573,35 @@ namespace DaggerfallWorkshop.Game
         {
             if (label == null)
                 return;
-            label.Position = new Vector2(x, y);
-            label.Size = new Vector2(w, h);
-            label.MaxWidth = Mathf.Max(8, (int)w);
-            label.WrapText = true;
-            label.WrapWords = true;
             ModernV7Fonts.Apply(label, font, refPx, s);
+            label.WrapText = false;
+            label.WrapWords = false;
+            label.MaxWidth = 0;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+            label.Position = new Vector2(x, drawY);
+            label.Size = new Vector2(Mathf.Max(8f, Mathf.Min(w, label.TextWidth + 4f * s)), Mathf.Max(8f, textH));
+        }
+
+        static void LayoutV7Right(TextLabel label, float x, float y, float w, float h, DaggerfallFont font, float refPx, float s)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, font, refPx, s);
+            label.WrapText = false;
+            label.WrapWords = false;
+            label.MaxWidth = 0;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+            float drawX = x + w - label.TextWidth;
+            label.Position = new Vector2(drawX, drawY);
+            label.Size = new Vector2(Mathf.Max(8f, label.TextWidth + 4f * s), Mathf.Max(8f, textH));
         }
 
         static Panel MakeLootKeycap(Panel parent, string text, out TextLabel label)

@@ -278,7 +278,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ClipTo(factionDeltaLabel, detailViewport);
 
             ApplyBoardLayout(true);
-            EnsureLegend();
+            // ApplyBoardLayout already EnsureLegend + LayoutLegend. Do not rebuild
+            // the legend here without LayoutLegend — that parks it at (0,0) and
+            // covers the Cinzel title in the header.
         }
 
         TextLabel MakeLabel(Panel parent, DaggerfallFont font, float refPx, Color color, string text)
@@ -363,8 +365,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             headerBar.Size = new Vector2(parentW, headerH);
             headerBar.BackgroundColor = ModernV7Chrome.HeaderBar;
 
-            PlaceTracked(headerBar, titleLabel, ModernV7Fonts.CinzelMedium, "Contract Board", 42f, 3f,
-                X(48f), S(HeaderHRef * 0.5f - 17f), ModernV7Chrome.TitleGold);
+            // Parent-relative X (headerBar spans full width from 0). Avoid PlaceTracked —
+            // per-glyph Cinzel labels were unreliable in Unity captures.
+            ApplyFont(titleLabel, ModernV7Fonts.CinzelMedium, 42f, ModernV7Chrome.TitleGold);
+            titleLabel.Enabled = true;
+            titleLabel.Text = "Contract Board";
+            titleLabel.WrapText = false;
+            PlaceLm(titleLabel, S(48f), S(HeaderHRef * 0.5f - 17f));
 
             ResolveScope(out string town, out string region, out int mapId);
             _ = region;
