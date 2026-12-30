@@ -1583,11 +1583,9 @@ namespace DaggerfallWorkshop.Game
             label.VerticalAlignment = VerticalAlignment.None;
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
-            // Large Cinzel/Garamond bodies in tall loot rows need an extra lift beyond the
-            // shared chrome frac (tuned on 30px keycaps / 56px seals).
-            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
-                + ModernV7Chrome.OpticalCenterNudgeY(textH)
-                - 5f * s;
+            // Tall loot rows/headers: shared OpticalCenterNudgeFrac (-0.20) overshoots here.
+            // Match LootCompareVerifyWindow: -0.15 TextHeight (Unity ink-bounds).
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f) - textH * 0.15f;
             label.Position = new Vector2(x, drawY);
             label.Size = new Vector2(Mathf.Max(8f, Mathf.Min(w, label.TextWidth + 4f * s)), Mathf.Max(8f, textH));
         }
@@ -1604,9 +1602,7 @@ namespace DaggerfallWorkshop.Game
             label.VerticalAlignment = VerticalAlignment.None;
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
-            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
-                + ModernV7Chrome.OpticalCenterNudgeY(textH)
-                - 5f * s;
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f) - textH * 0.15f;
             float drawX = x + w - label.TextWidth;
             label.Position = new Vector2(drawX, drawY);
             label.Size = new Vector2(Mathf.Max(8f, label.TextWidth + 4f * s), Mathf.Max(8f, textH));
