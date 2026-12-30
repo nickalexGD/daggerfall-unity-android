@@ -2582,11 +2582,28 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         // Cached unlit shared materials — NEVER touch Renderer.material in CI.
         // .material instantiates + compiles Standard under Mesa llvmpipe and can hang for hours.
+        // Color-coded so camp verification PNGs are visually informative (not one beige blob).
         static Material proxyMatFire;
-        static Material proxyMatStructure;
-        static Material proxyMatProp;
-        static Material proxyMatChest;
-        static Material proxyMatDoor;
+        static Material proxyMatWall;       // stone gray
+        static Material proxyMatRoof;       // warm slate / terracotta
+        static Material proxyMatWalkway;    // warm tan
+        static Material proxyMatCrate;      // medium brown
+        static Material proxyMatStructure;  // default stone
+        static Material proxyMatProp;       // default brown
+        static Material proxyMatChest;      // amber chest
+        static Material proxyMatDoor;       // bright gold/amber
+        static Material proxyMatEnemy;      // bright red
+
+        static readonly Color ProxyColorWall = new Color(0.55f, 0.56f, 0.58f, 1f);
+        static readonly Color ProxyColorRoof = new Color(0.62f, 0.38f, 0.30f, 1f);
+        static readonly Color ProxyColorWalkway = new Color(0.72f, 0.58f, 0.38f, 1f);
+        static readonly Color ProxyColorCrate = new Color(0.48f, 0.32f, 0.20f, 1f);
+        static readonly Color ProxyColorStructure = new Color(0.52f, 0.50f, 0.46f, 1f);
+        static readonly Color ProxyColorProp = new Color(0.42f, 0.36f, 0.30f, 1f);
+        static readonly Color ProxyColorChest = new Color(0.78f, 0.58f, 0.18f, 1f);
+        static readonly Color ProxyColorDoor = new Color(0.95f, 0.72f, 0.18f, 1f);
+        static readonly Color ProxyColorEnemy = new Color(0.92f, 0.18f, 0.14f, 1f);
+        static readonly Color ProxyColorFire = new Color(1f, 0.45f, 0.1f, 1f);
 
         static Material GetOrCreateProxyMat(ref Material slot, Color color)
         {
@@ -2605,6 +2622,60 @@ namespace DaggerfallWorkshop.Game
             if (slot.HasProperty("_Color"))
                 slot.color = color;
             return slot;
+        }
+
+        Material ResolveProxyMaterial(OpenCampLayoutCatalog.CampPlacement p, string namePrefix)
+        {
+            string cat = (p.Category ?? string.Empty).ToLowerInvariant();
+            string tag = (p.Tag ?? string.Empty).ToLowerInvariant();
+
+            if (namePrefix != null && namePrefix.IndexOf("Chest", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatChest, ProxyColorChest);
+
+            if (cat.IndexOf("door", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("gate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("door", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("gate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("postern", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatDoor, ProxyColorDoor);
+
+            if (IsWallCategory(p.Category)
+                || cat.IndexOf("bastion", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("curtain", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatWall, ProxyColorWall);
+
+            if (IsElevatedPlacementTag(p.Tag)
+                || p.GroundOffsetY >= 2.5f
+                || cat.IndexOf("roof", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("tower", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("keep", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("roof", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("tower", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatRoof, ProxyColorRoof);
+
+            if (cat.IndexOf("stair", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("ramp", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("walk", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("stair", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("ramp", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("walkway", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatWalkway, ProxyColorWalkway);
+
+            if (cat.IndexOf("crate", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("barrel", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("cart", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("cover", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("crate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("barrel", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("cart", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("cover", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("climbable", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatCrate, ProxyColorCrate);
+
+            if (namePrefix != null && namePrefix.IndexOf("Prop", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatProp, ProxyColorProp);
+
+            return GetOrCreateProxyMat(ref proxyMatStructure, ProxyColorStructure);
         }
 
         void SpawnCampProxyGeometry(
@@ -2633,7 +2704,7 @@ namespace DaggerfallWorkshop.Game
             fire.transform.localScale = new Vector3(1.2f, 0.4f, 1.2f);
             var fireRend = fire.GetComponent<Renderer>();
             if (fireRend != null)
-                fireRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatFire, new Color(1f, 0.45f, 0.1f, 1f));
+                fireRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatFire, ProxyColorFire);
 
             GameObject lightGo = new GameObject("CampfireLight");
             lightGo.transform.SetParent(activeCampRoot.transform, false);
@@ -2645,21 +2716,18 @@ namespace DaggerfallWorkshop.Game
             campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
 
             SpawnProxyPlacements(layout.Structures, campCenter, "ProxyStructure",
-                GetOrCreateProxyMat(ref proxyMatStructure, new Color(0.55f, 0.5f, 0.42f)),
                 new Vector3(3.2f, 2.4f, 3.2f));
             SpawnProxyPlacements(layout.Props, campCenter, "ProxyProp",
-                GetOrCreateProxyMat(ref proxyMatProp, new Color(0.45f, 0.4f, 0.35f)),
                 new Vector3(1.4f, 1.2f, 1.4f));
 
             OpenCampLayoutCatalog.CampPlacement[] chestSource =
                 (layout.Chests != null && layout.Chests.Length > 0) ? layout.Chests : layout.Loot;
             SpawnProxyPlacements(chestSource, campCenter, "ProxyChest",
-                GetOrCreateProxyMat(ref proxyMatChest, new Color(0.72f, 0.55f, 0.18f)),
                 new Vector3(0.9f, 0.7f, 0.9f));
 
             if (layout.Doors != null)
             {
-                Material doorMat = GetOrCreateProxyMat(ref proxyMatDoor, new Color(0.35f, 0.28f, 0.2f));
+                Material doorMat = GetOrCreateProxyMat(ref proxyMatDoor, ProxyColorDoor);
                 for (int i = 0; i < layout.Doors.Length; i++)
                 {
                     OpenCampLayoutCatalog.CampDoor door = layout.Doors[i];
@@ -2698,7 +2766,6 @@ namespace DaggerfallWorkshop.Game
             OpenCampLayoutCatalog.CampPlacement[] placements,
             Vector3 campCenter,
             string namePrefix,
-            Material sharedMat,
             Vector3 scale)
         {
             if (placements == null || activeCampRoot == null)
@@ -2741,8 +2808,9 @@ namespace DaggerfallWorkshop.Game
                 go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + p.RotYDegrees, 0f);
                 go.transform.localScale = finalScale;
                 var rend = go.GetComponent<Renderer>();
-                if (rend != null && sharedMat != null)
-                    rend.sharedMaterial = sharedMat;
+                Material mat = ResolveProxyMaterial(p, namePrefix);
+                if (rend != null && mat != null)
+                    rend.sharedMaterial = mat;
             }
         }
 
@@ -2806,6 +2874,19 @@ namespace DaggerfallWorkshop.Game
                 Rigidbody rb = go.AddComponent<Rigidbody>();
                 rb.isKinematic = true;
                 rb.useGravity = false;
+
+                // Bright-red proxy body so enemies read clearly in camp verification PNGs.
+                GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                body.name = "ProxyEnemyBody";
+                body.transform.SetParent(go.transform, false);
+                body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+                body.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
+                Collider bodyCol = body.GetComponent<Collider>();
+                if (bodyCol != null)
+                    Destroy(bodyCol); // parent capsule owns collision
+                var bodyRend = body.GetComponent<Renderer>();
+                if (bodyRend != null)
+                    bodyRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatEnemy, ProxyColorEnemy);
 
                 Vector3 facing;
                 Vector3[] worldWps;

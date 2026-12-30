@@ -1480,14 +1480,31 @@ namespace DaggerfallWorkshop.Game
                 // Mac UI rendering to get correct linear output requires Graphics.DrawTexture with sRGB textures
                 // Using GUI.DrawTexture on Mac with sRGB textures results in improper colour space adjustment and they appear bright
                 // ForceImmediateGuiDraw: same path for headless CI (Camera.onPostRender; no OnGUI).
+                if (image == null || position.width <= 0.01f || position.height <= 0.01f)
+                    return;
                 Rect screenRect = new Rect();
                 Rect sourceRect = new Rect();
-                float imageAspect = (float)image.width / image.height;
-                Material mat = (alphaBlend) ? DaggerfallUI.Instance.UIBlendMaterial : DaggerfallUI.Instance.UIBlitMaterial;
+                float imageAspect = image.height > 0 ? (float)image.width / image.height : 1f;
+                Material mat = (alphaBlend) ? Instance.UIBlendMaterial : Instance.UIBlitMaterial;
+                if (mat == null)
+                {
+                    // Headless stubs may skip Awake material creation — fall back to unlit draw.
+                    EnsureImmediateUiMaterials();
+                    mat = (alphaBlend) ? Instance.UIBlendMaterial : Instance.UIBlitMaterial;
+                }
                 if (CalculateScaledTextureRects(position, scaleMode, imageAspect, ref screenRect, ref sourceRect))
                 {
-                    mat.SetColor(UIShaderParam._ColorTint, color);
-                    Graphics.DrawTexture(screenRect, image, sourceRect, 0, 0, 0, 0, ModulateColor(color), mat);
+                    if (mat != null)
+                    {
+                        mat.SetColor(UIShaderParam._ColorTint, color);
+                        // UIBlend/UIBlit frag multiplies by _ColorTint only — pass Color.white as
+                        // vertex color so ModulateColor does not darken solid BackgroundColor panels.
+                        Graphics.DrawTexture(screenRect, image, sourceRect, 0, 0, 0, 0, Color.white, mat);
+                    }
+                    else
+                    {
+                        Graphics.DrawTexture(screenRect, image, sourceRect, 0, 0, 0, 0, color);
+                    }
                 }
             }
             else
@@ -1497,6 +1514,22 @@ namespace DaggerfallWorkshop.Game
                 GUI.color = color;
                 GUI.DrawTexture(position, image, scaleMode);
                 GUI.color = oldColor;
+            }
+        }
+
+        static void EnsureImmediateUiMaterials()
+        {
+            if (Instance.UIBlendMaterial == null)
+            {
+                Shader sh = Shader.Find(MaterialReader._DaggerfallUIBlendShaderName);
+                if (sh != null)
+                    Instance.UIBlendMaterial = new Material(sh);
+            }
+            if (Instance.UIBlitMaterial == null)
+            {
+                Shader sh = Shader.Find(MaterialReader._DaggerfallUIBlitShaderName);
+                if (sh != null)
+                    Instance.UIBlitMaterial = new Material(sh);
             }
         }
 
@@ -1526,9 +1559,23 @@ namespace DaggerfallWorkshop.Game
             // Using GUI.DrawTexture on Mac with sRGB textures results in improper colour space adjustment and they appear bright
             if (ForceImmediateGuiDraw || SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
             {
-                Material mat = (alphaBlend) ? DaggerfallUI.Instance.UIBlendMaterial : DaggerfallUI.Instance.UIBlitMaterial;
-                mat.SetColor(UIShaderParam._ColorTint, color);
-                Graphics.DrawTexture(position, image, texCoords, 0, 0, 0, 0, ModulateColor(color), mat);
+                if (image == null)
+                    return;
+                Material mat = (alphaBlend) ? Instance.UIBlendMaterial : Instance.UIBlitMaterial;
+                if (mat == null)
+                {
+                    EnsureImmediateUiMaterials();
+                    mat = (alphaBlend) ? Instance.UIBlendMaterial : Instance.UIBlitMaterial;
+                }
+                if (mat != null)
+                {
+                    mat.SetColor(UIShaderParam._ColorTint, color);
+                    Graphics.DrawTexture(position, image, texCoords, 0, 0, 0, 0, Color.white, mat);
+                }
+                else
+                {
+                    Graphics.DrawTexture(position, image, texCoords, 0, 0, 0, 0, color);
+                }
             }
             else
             {

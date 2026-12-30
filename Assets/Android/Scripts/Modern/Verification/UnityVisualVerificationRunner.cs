@@ -788,10 +788,30 @@ namespace DaggerfallWorkshop.Game
             uiCaptureCamera.cullingMask = 0; // UI draw is manual in onPostRender
             uiCaptureCamera.nearClipPlane = 0.1f;
             uiCaptureCamera.farClipPlane = 10f;
+            // Tiny dummy target — only used to fire Camera.onPostRender. Real draws go to uiTarget RT.
             uiCaptureDummyRt = new RenderTexture(8, 8, 0, RenderTextureFormat.ARGB32);
             uiCaptureDummyRt.Create();
             uiCaptureCamera.targetTexture = uiCaptureDummyRt;
             return uiCaptureCamera;
+        }
+
+        static void EnsureUiDrawMaterials()
+        {
+            DaggerfallUI ui = DaggerfallUI.Instance;
+            if (ui == null)
+                return;
+            if (ui.UIBlendMaterial == null)
+            {
+                Shader sh = Shader.Find(MaterialReader._DaggerfallUIBlendShaderName);
+                if (sh != null)
+                    ui.UIBlendMaterial = new Material(sh);
+            }
+            if (ui.UIBlitMaterial == null)
+            {
+                Shader sh = Shader.Find(MaterialReader._DaggerfallUIBlitShaderName);
+                if (sh != null)
+                    ui.UIBlitMaterial = new Material(sh);
+            }
         }
 
         bool SaveWindowToPng(IUserInterfaceWindow window, string path)
@@ -817,12 +837,27 @@ namespace DaggerfallWorkshop.Game
                 try
                 {
                     DaggerfallUI.ForceImmediateGuiDraw = true;
+                    // Ensure UI blend/blit materials exist (Awake may not have run under headless stubs).
+                    EnsureUiDrawMaterials();
                     RenderTexture.active = rt;
-                    uiTarget.Clear(uiTarget.ClearColor);
-                    Debug.Log("[UnityVisualVerification] SaveWindowToPng: before Draw (onPostRender) (" + path + ")");
-                    window.Draw();
-                    Debug.Log("[UnityVisualVerification] SaveWindowToPng: after Draw (onPostRender) (" + path + ")");
-                    drew = true;
+                    // Camera renders into an 8×8 dummy RT — without resetting viewport/projection
+                    // to the capture RT, Graphics.DrawTexture panels clip to that tiny frustum
+                    // while TextLabel's own LoadPixelMatrix(Screen.*) still paints some glyphs.
+                    GL.PushMatrix();
+                    GL.Viewport(new Rect(0, 0, rt.width, rt.height));
+                    GL.LoadPixelMatrix(0, rt.width, rt.height, 0);
+                    try
+                    {
+                        uiTarget.Clear(uiTarget.ClearColor);
+                        Debug.Log("[UnityVisualVerification] SaveWindowToPng: before Draw (onPostRender) (" + path + ")");
+                        window.Draw();
+                        Debug.Log("[UnityVisualVerification] SaveWindowToPng: after Draw (onPostRender) (" + path + ")");
+                        drew = true;
+                    }
+                    finally
+                    {
+                        GL.PopMatrix();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1187,6 +1222,13 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 // Skip lights / particle-only.
                 if (rend.GetComponent<Light>() != null)
+                    continue;
+                // Enemy capsules / lookout decks are intentionally elevated — not structure float.
+                string rname = rend.gameObject != null ? rend.gameObject.name : string.Empty;
+                if (!string.IsNullOrEmpty(rname)
+                    && (rname.IndexOf("ProxyEnemy", StringComparison.OrdinalIgnoreCase) >= 0
+                        || rname.IndexOf("ContractFoe_", StringComparison.Ordinal) >= 0
+                        || rname.IndexOf("VerifyEnemy_", StringComparison.Ordinal) >= 0))
                     continue;
 
                 Bounds b = rend.bounds;
