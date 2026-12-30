@@ -118,7 +118,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Raise GlyphHeight so SDF TextScale 1 ≈ classic GlyphHeight screen
                 // pixels when LocalScale is 1 (modern chrome disables NativePanel).
                 float pointSize = tmp.faceInfo.pointSize > 1f ? tmp.faceInfo.pointSize : 45f;
-                dfFont.GlyphHeight = Mathf.Clamp(Mathf.RoundToInt(pointSize * 0.4f), 16, 22);
+                // ~0.48× pointSize (~22 at 45pt) lands Fold comfort TextScale near arm's-length
+                // body ~24–30px / titles ~50px without the old 7.5× NativePanel blow-up.
+                dfFont.GlyphHeight = Mathf.Clamp(Mathf.RoundToInt(pointSize * 0.48f), 18, 24);
                 return dfFont;
             }
             catch (System.Exception ex)

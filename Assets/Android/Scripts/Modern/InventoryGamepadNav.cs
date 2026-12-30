@@ -1125,10 +1125,11 @@ namespace DaggerfallWorkshop.Game
             float leftX = pad;
             float rightX = sideBySide ? (pad + colW + midGap) : pad;
 
-            // ~2× prior caps so LOOT / EQUIPPED headers, names, and stats read at arm's length.
-            float roleScale = Mathf.Clamp(1.9f * sx, 2.0f, 5.6f);
-            float nameScale = Mathf.Clamp(2.3f * sx, 2.3f, 6.4f);
-            float statScale = Mathf.Clamp(2.1f * sx, 2.1f, 5.8f);
+            // Arm's-length Fold caps. ModernUiFonts GlyphHeight already lifts SDF ~2× vs
+            // classic FONT0003 — keep TextScale caps modest so names don't clip in-column.
+            float roleScale = Mathf.Clamp(0.95f * sx, 1.8f, 3.4f);
+            float nameScale = Mathf.Clamp(1.1f * sx, 2.0f, 3.8f);
+            float statScale = Mathf.Clamp(1.0f * sx, 1.8f, 3.6f);
 
             float roleH = Mathf.Max(22f, 12f * roleScale);
             float nameH = Mathf.Max(26f, 14f * nameScale);

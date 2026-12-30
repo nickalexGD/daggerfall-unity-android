@@ -1891,19 +1891,22 @@ namespace DaggerfallWorkshop.Game
                 }
                 ParentPanel.Size = new Vector2(pw, ph);
 
-                // ~2× prior Fold comfort fonts so LOOT/EQUIPPED read at arm's length.
-                // Match chronicle comfort height (ph/520) then apply ~2× multipliers.
+                // Arm's-length Fold fonts. ModernUiFonts GlyphHeight already lifts SDF ~2× vs
+                // classic FONT0003, so keep TextScale near chronicle comfort — not comfort×2
+                // again (that clipped LONGSWORD / banner at 5.6×).
                 float comfort = Mathf.Clamp(ph / 520f, 1.4f, 3.2f);
-                float headerScale = Mathf.Clamp(1.05f * comfort * 2.0f, 2.1f, 5.6f);
-                float bodyScale = Mathf.Clamp(0.95f * comfort * 2.0f, 1.9f, 5.2f);
+                float headerScale = Mathf.Clamp(1.15f * comfort, 2.4f, 4.0f);
+                float bodyScale = Mathf.Clamp(1.0f * comfort, 2.0f, 3.6f);
 
                 var banner = new TextLabel
                 {
                     Text = "LOOT COMPARE — remote container / corpse (fromRemote = true)",
                     TextColor = lootHeaderText,
-                    TextScale = headerScale,
+                    TextScale = Mathf.Min(headerScale, 3.2f),
                     Position = new Vector2(24f, 18f),
                     MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
+                    WrapText = true,
+                    WrapWords = true,
                     ShadowColor = Color.clear,
                 };
                 ModernUiFonts.ApplyHeader(banner);
@@ -1911,10 +1914,10 @@ namespace DaggerfallWorkshop.Game
                 ParentPanel.Components.Add(banner);
 
                 // Large readable side-by-side card — must populate EQUIPPED vs LOOT columns.
-                float cardW = Mathf.Clamp(pw * 0.82f, 640f, 1680f);
-                float cardH = Mathf.Clamp(ph * 0.72f, 420f, 1120f);
+                float cardW = Mathf.Clamp(pw * 0.90f, 720f, 1840f);
+                float cardH = Mathf.Clamp(ph * 0.78f, 480f, 1200f);
                 float cardX = (pw - cardW) * 0.5f;
-                float cardY = ph * 0.10f;
+                float cardY = ph * 0.08f;
 
                 var card = new Panel
                 {
@@ -1950,10 +1953,10 @@ namespace DaggerfallWorkshop.Game
                 card.Components.Add(rightStrip);
 
                 float headerTextY = pad + Mathf.Max(10f, headerStripH * 0.22f);
-                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 12f, headerTextY), colW - 24f, true, headerScale);
-                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale);
-                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 12f, headerTextY), colW - 24f, true, headerScale);
-                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale);
+                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 12f, headerTextY), colW - 24f, true, headerScale, wrap: false);
+                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale, wrap: true);
+                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 12f, headerTextY), colW - 24f, true, headerScale, wrap: false);
+                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale, wrap: true);
 
                 string[] leftStats =
                 {
@@ -1972,23 +1975,26 @@ namespace DaggerfallWorkshop.Game
                     "Enchant  None",
                 };
                 Color[] leftColors = { better, better, better, worse, body };
-                float statsTop = pad + headerStripH + 12f + Mathf.Max(36f, 20f * bodyScale) + 16f;
-                float rowH = Mathf.Max(36f, 20f * bodyScale);
-                float rowGap = Mathf.Max(10f, 8f * comfort);
+                float nameBlockH = Mathf.Max(44f, 24f * bodyScale);
+                float statsTop = pad + headerStripH + 12f + nameBlockH + 16f;
+                float rowH = Mathf.Max(40f, 22f * bodyScale);
+                float rowGap = Mathf.Max(12f, 10f * Mathf.Min(comfort, 2.4f));
                 for (int i = 0; i < leftStats.Length; i++)
                 {
                     float y = statsTop + i * (rowH + rowGap);
-                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 12f, y), colW - 24f, false, bodyScale);
-                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 12f, y), colW - 24f, false, bodyScale);
+                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 12f, y), colW - 24f, false, bodyScale, wrap: true);
+                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 12f, y), colW - 24f, false, bodyScale, wrap: true);
                 }
 
                 var footnote = new TextLabel
                 {
                     Text = "Container-only comparison card — hidden when inspecting own gear in Inventory.",
                     TextColor = new Color(0.62f, 0.66f, 0.70f, 1f),
-                    TextScale = Mathf.Clamp(1.7f * comfort, 1.7f, 3.6f),
-                    Position = new Vector2(24f, ph - 72f),
+                    TextScale = Mathf.Clamp(0.85f * comfort, 1.6f, 2.8f),
+                    Position = new Vector2(24f, ph - 84f),
                     MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
+                    WrapText = true,
+                    WrapWords = true,
                     ShadowColor = Color.clear,
                 };
                 ModernUiFonts.ApplyBody(footnote);
@@ -1996,7 +2002,7 @@ namespace DaggerfallWorkshop.Game
                 ParentPanel.Components.Add(footnote);
             }
 
-            static void AddLabel(Panel parent, string text, Color color, Vector2 pos, float width, bool header, float scale)
+            static void AddLabel(Panel parent, string text, Color color, Vector2 pos, float width, bool header, float scale, bool wrap = false)
             {
                 int maxW = Mathf.Max(24, (int)width);
                 var label = new TextLabel
@@ -2005,8 +2011,8 @@ namespace DaggerfallWorkshop.Game
                     TextColor = color,
                     TextScale = scale,
                     MaxWidth = maxW,
-                    WrapText = false,
-                    WrapWords = false,
+                    WrapText = wrap,
+                    WrapWords = wrap,
                     ShadowColor = Color.clear,
                     // Explicit non-zero Size so CollectUiPanelMetrics never sees width=0
                     // before SDF glyph layout finishes (RefreshLayout can temporarily zero Size).
