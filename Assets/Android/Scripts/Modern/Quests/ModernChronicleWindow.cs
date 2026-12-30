@@ -220,6 +220,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected override void Setup()
         {
             ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
+            // Modern chrome lives on ParentPanel (screen pixels). Disable NativePanel so
+            // ResolveUiScale uses Fold comfort (height/520) instead of classic LocalScale.
+            if (NativePanel != null)
+                NativePanel.Enabled = false;
             ResolveUiScale();
 
             panel = new Panel
@@ -527,7 +531,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void ResolveUiScale()
         {
             float scale = 1f;
-            if (NativePanel != null && NativePanel.LocalScale.y > 1.05f)
+            // Prefer ParentPanel comfort when NativePanel is disabled (modern Fold chrome /
+            // CustomRenderTarget). Disabled NativePanel still exposes a large LocalScale that
+            // would otherwise wrongly cap arm's-length reading at 2.4×.
+            if (NativePanel != null && NativePanel.Enabled && NativePanel.LocalScale.y > 1.05f)
             {
                 // Classic NativePanel scale — clamp so SDF Petrock/Fell stay readable.
                 scale = Mathf.Clamp(NativePanel.LocalScale.y, 1f, 2.4f);

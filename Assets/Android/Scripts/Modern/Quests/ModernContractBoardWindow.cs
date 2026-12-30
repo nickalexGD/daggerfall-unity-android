@@ -322,7 +322,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         float ResolvePixelScale()
         {
             // Classic NativePanel path: LocalScale maps 320×200 → screen.
-            if (NativePanel != null)
+            // Only when NativePanel is enabled — disabled NativePanel still retains a large
+            // LocalScale under CustomRenderTarget and would wrongly cap Fold comfort at 2.4×.
+            if (NativePanel != null && NativePanel.Enabled)
             {
                 Vector2 ns = NativePanel.LocalScale;
                 if (ns.y >= 1.05f)
