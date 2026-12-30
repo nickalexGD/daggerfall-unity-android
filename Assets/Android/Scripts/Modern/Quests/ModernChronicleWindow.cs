@@ -19,11 +19,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     /// </summary>
     public class ModernChronicleWindow : DaggerfallPopupWindow
     {
-        const int MaxVisibleRows = 5;
+        int MaxVisibleRows = 5;
         const int TabCount = 4;
-        const float DetailButtonReserve = 30f;
-        const float ListRowHeight = 20f;
-        const float ListRowPitch = 22f;
+        float DetailButtonReserve = 30f;
+        float ListRowHeight = 20f;
+        float ListRowPitch = 22f;
 
         enum Tab { Quests, Town, Contracts, Status }
 
@@ -74,22 +74,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             public string TrackObjectiveTitle;
         }
 
-        static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.97f);
-        static readonly Color ColumnBg = new Color(0.07f, 0.08f, 0.11f, 0.96f);
-        static readonly Color RowBg = new Color(0.1f, 0.11f, 0.15f, 0.95f);
-        // Selected row: rich dark-amber fill + crisp gold border (never pale yellow wash).
-        static readonly Color RowFocus = new Color(0.24f, 0.19f, 0.08f, 0.96f);
-        static readonly Color RowFocusBorder = new Color(0.88f, 0.72f, 0.34f, 1.0f);
+        static readonly Color CardBg = new Color(0x0D / 255f, 0x11 / 255f, 0x17 / 255f, 0.98f); // #0D1117 canvas
+        static readonly Color EdgeWhisper = new Color(0x28 / 255f, 0x32 / 255f, 0x41 / 255f, 1f); // #283241 thin edge
+        static readonly Color ColumnBg = new Color(0x12 / 255f, 0x18 / 255f, 0x21 / 255f, 0.98f); // #121821
+        static readonly Color DetailBg = new Color(0x15 / 255f, 0x1B / 255f, 0x23 / 255f, 0.98f); // soft slate
+        static readonly Color RowBg = new Color(0.08f, 0.10f, 0.14f, 0.0f);
+        // Selected row: #1C2430 fill + gold left accent, no full outline box.
+        static readonly Color RowFocus = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.98f);
+        static readonly Color RowFocusBorder = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.98f);
         static readonly Color RowFocusText = new Color(0.99f, 0.96f, 0.88f, 1.0f);
-        static readonly Color RowIdleBorder = new Color(0.45f, 0.5f, 0.55f, 0.7f);
+        static readonly Color RowIdleBorder = new Color(0f, 0f, 0f, 0f);
         static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
         static readonly Color GoldSoft = new Color(0.98f, 0.9f, 0.55f, 1f);
         static readonly Color ReadyGold = new Color(1f, 0.84f, 0.28f, 1f);
         static readonly Color ActiveBlue = new Color(0.72f, 0.82f, 0.95f, 1f);
         static readonly Color DoneSage = new Color(0.7f, 0.9f, 0.72f, 1f);
-        static readonly Color ChipIdle = new Color(0.12f, 0.13f, 0.17f, 0.95f);
-        static readonly Color ChipActive = new Color(0.32f, 0.26f, 0.12f, 0.95f);
+        static readonly Color ChipIdle = new Color(0.12f, 0.13f, 0.17f, 0.0f);
+        static readonly Color ChipActive = new Color(0.32f, 0.26f, 0.12f, 0.35f);
         static readonly Color ActionGold = new Color(0.28f, 0.22f, 0.08f, 0.98f);
+        static readonly Color ActionMapBg = new Color(0x1A / 255f, 0x3A / 255f, 0x4A / 255f, 0.98f);
+        static readonly Color ActionMapText = new Color(0.72f, 0.88f, 0.95f, 1f);
+        static readonly Color ActionAbandonBg = new Color(0x30 / 255f, 0x17 / 255f, 0x1B / 255f, 0.98f);
+        static readonly Color ActionAbandonText = new Color(0xEC / 255f, 0x72 / 255f, 0x72 / 255f, 1f);
+        static readonly Color StatusPillBg = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.92f);
+        static readonly Color ObjectiveStripBg = new Color(0x12 / 255f, 0x18 / 255f, 0x21 / 255f, 0.92f);
 
         static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
         static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
@@ -116,7 +124,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel leftColumn;
         Panel listHost;
         readonly List<Panel> rowShells = new List<Panel>();
+        readonly List<Panel> rowAccentBars = new List<Panel>();
         readonly List<Button> rowButtons = new List<Button>();
+        Panel listScrollTrack;
+        Panel listScrollThumb;
+        bool listDragging;
+        Vector2 listDragLast;
         readonly List<ListEntry> listEntries = new List<ListEntry>();
         readonly List<StoryRow> storyRows = new List<StoryRow>();
         readonly List<UnifiedRow> unifiedRows = new List<UnifiedRow>();
@@ -137,6 +150,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel detailContractStakesLabel;
         TextLabel detailBodyLabel;
         TextLabel detailObjectiveLabel;
+        TextLabel detailObjectiveHeader;
+        Panel detailObjectiveStrip;
+        Panel detailObjectiveAccent;
+        Panel detailStatusPill;
         TextLabel detailStatusLine;
         TextLabel detailScrollHintLabel;
         // Clipped body viewport + scroll chrome (track/thumb/arrows).
@@ -189,6 +206,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         string inlineStatus = string.Empty;
         bool showFinishedQuests;
         bool isSelectingEntry;
+        float uiScale = 1f;
+        float lastParentW = -1f;
+        float lastParentH = -1f;
+        bool chromeBuilt;
 
         public ModernChronicleWindow(IUserInterfaceManager uiManager)
             : base(uiManager)
@@ -198,138 +219,96 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected override void Setup()
         {
-            ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.62f);
-            bool unfolded = FoldableLayoutAdapter.IsUnfolded;
-            // Generous Z Fold 8 reading height — description panel needs real vertical space.
-            float width = unfolded ? 318f : 304f;
-            float height = unfolded ? 194f : 188f;
+            ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
+            ResolveUiScale();
 
             panel = new Panel
             {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Middle,
-                Size = new Vector2(width, height),
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
                 BackgroundColor = CardBg
             };
             panel.Outline.Enabled = true;
-            panel.Outline.Color = Gold;
-            NativePanel.Components.Add(panel);
+            panel.Outline.Color = EdgeWhisper;
+            ParentPanel.Components.Add(panel);
 
-            titleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 3), "Quest Journal", GoldSoft, 0.95f);
-            titleLabel.Size = new Vector2(width - 62, 10);
-            subtitleLabel = ModernMenuStyle.Label(panel, new Vector2(8, 13),
+            titleLabel = MakeHeaderLabel(panel, Vector2.zero, "CHRONICLE — QUEST JOURNAL", GoldSoft, 1.05f);
+            subtitleLabel = MakeBodyLabel(panel, Vector2.zero,
                 "Active guild, main, and story quests in one list.",
-                ModernMenuStyle.MutedText, 0.52f);
-            subtitleLabel.Size = new Vector2(width - 16, 10);
+                ModernMenuStyle.MutedText, 0.62f);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
 
-            closeBtn = ModernMenuStyle.MakeButton(
-                panel,
-                new Rect(width - 50, 3, 46, 12),
-                "Close",
-                new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.52f;
+            closeBtn = MakeFlatButton(panel, new Rect(0, 0, 46, 12), "Close", ActionAbandonBg);
+            closeBtn.Label.TextColor = ActionAbandonText;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 CloseWindow();
             };
 
-            BuildTabBar(width);
-
-            float contentTop = 36f;
-            float contentBottom = height - 14f;
-            float contentH = contentBottom - contentTop;
-            float leftW = Mathf.Floor(width * 0.42f) - 6f;
-            float rightW = width - leftW - 20f;
+            BuildTabBar();
 
             leftColumn = new Panel
             {
-                Position = new Vector2(8, contentTop),
-                Size = new Vector2(leftW, contentH),
                 BackgroundColor = ColumnBg,
             };
-            leftColumn.Outline.Enabled = true;
-            leftColumn.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
+            leftColumn.Outline.Enabled = false;
             panel.Components.Add(leftColumn);
 
-            // Consistent inner left padding so headers/rows never kiss the column border.
-            const float LeftPad = 8f;
-            pageLabel = ModernMenuStyle.Label(leftColumn, new Vector2(LeftPad, 2), string.Empty, GoldSoft, 0.82f);
-            pageLabel.Size = new Vector2(leftW - 36 - LeftPad, 8);
+            pageLabel = MakeHeaderLabel(leftColumn, Vector2.zero, string.Empty, GoldSoft, 0.82f);
 
-            scrollUpBtn = ModernMenuStyle.MakeButton(
-                leftColumn,
-                new Rect(leftW - 30, 1, 13, 10),
-                "^",
-                new Color(0.16f, 0.17f, 0.22f, 0.98f));
-            scrollUpBtn.Label.TextScale = 0.62f;
-            scrollUpBtn.OnMouseClick += (s, p) =>
+            // Slim list scrollbar — no ^ / v glyph buttons.
+            scrollUpBtn = null;
+            scrollDownBtn = null;
+            listScrollTrack = new Panel
             {
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                ScrollList(-1);
+                BackgroundColor = DetailScrollTrackColor,
+                Enabled = false,
             };
-
-            scrollDownBtn = ModernMenuStyle.MakeButton(
-                leftColumn,
-                new Rect(leftW - 15, 1, 13, 10),
-                "v",
-                new Color(0.16f, 0.17f, 0.22f, 0.98f));
-            scrollDownBtn.Label.TextScale = 0.62f;
-            scrollDownBtn.OnMouseClick += (s, p) =>
+            leftColumn.Components.Add(listScrollTrack);
+            listScrollThumb = new Panel
             {
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                ScrollList(1);
+                BackgroundColor = DetailScrollThumbColor,
+                Enabled = false,
             };
+            leftColumn.Components.Add(listScrollThumb);
 
             // List starts directly under the page header — Y Notebook / Local Board live only in the
             // bottom controller bar (no redundant top utility rows).
             listHost = new Panel
             {
-                Position = new Vector2(0, 12),
-                Size = new Vector2(leftW, contentH - 12),
                 BackgroundColor = Color.clear,
             };
             leftColumn.Components.Add(listHost);
 
             detailPanel = new Panel
             {
-                Position = new Vector2(12 + leftW, contentTop),
-                Size = new Vector2(rightW, contentH),
-                BackgroundColor = ColumnBg,
+                BackgroundColor = DetailBg,
             };
-            detailPanel.Outline.Enabled = true;
-            detailPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
+            detailPanel.Outline.Enabled = false;
             panel.Components.Add(detailPanel);
 
-            detailPanelW = rightW;
-            detailPanelH = contentH;
-            BuildDetailPanel(rightW, contentH);
+            BuildDetailPanel();
 
-            footerLabel = ModernMenuStyle.Label(panel, new Vector2(8, height - 11), string.Empty, ModernMenuStyle.MutedText, 0.80f);
-            footerLabel.Size = new Vector2(width - 16, 10);
+            footerLabel = MakeBodyLabel(panel, Vector2.zero, string.Empty, ModernMenuStyle.MutedText, 0.80f);
 
+            chromeBuilt = true;
+            ApplyParentPanelChromeLayout();
             EnsureControllerLegend();
             RefreshFooter();
             RebuildTab();
         }
 
-        void BuildTabBar(float width)
+        void BuildTabBar()
         {
-            string[] labels = { "Quests", "Town", "Contracts", "Status" };
-            float gap = 3f;
-            float tabW = (width - 16f - gap * 3f) / 4f;
+            string[] labels = { "Active", "Town", "Contracts", "Status" };
             for (int i = 0; i < TabCount; i++)
             {
                 int captured = i;
-                float x = 8f + i * (tabW + gap);
-                Button chip = ModernMenuStyle.MakeButton(
-                    panel,
-                    new Rect(x, 23, tabW, 11),
-                    labels[i],
-                    ChipIdle);
-                chip.Label.TextScale = 0.82f;
+                Button chip = MakeFlatButton(panel, new Rect(0, 0, 40, 11), labels[i], Color.clear);
+                chip.Label.TextColor = ModernMenuStyle.MutedText;
+                ModernUiFonts.ApplyHeader(chip);
                 chip.OnMouseClick += (s, p) =>
                 {
                     tab = (Tab)captured;
@@ -346,8 +325,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 Panel underline = new Panel
                 {
-                    Position = new Vector2(x + 4f, 33.5f),
-                    Size = new Vector2(tabW - 8f, 1.5f),
                     BackgroundColor = Gold,
                 };
                 underline.Enabled = false;
@@ -356,44 +333,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        const float DetailPadX = 12f;
-        const float DetailScrollBarW = 3.5f;
-        static readonly Color DetailScrollTrackColor = new Color(0.08f, 0.07f, 0.06f, 0.85f);
+        float DetailPadX = 12f;
+        float DetailScrollBarW = 3.5f;
+        static readonly Color DetailScrollTrackColor = new Color(0.10f, 0.13f, 0.17f, 0.85f);
         static readonly Color DetailScrollThumbColor = new Color(0.82f, 0.68f, 0.32f, 0.92f);
 
-        void BuildDetailPanel(float rightW, float panelH)
+        void BuildDetailPanel()
         {
-            int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f));
-
-            detailTitleLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 4), string.Empty, GoldSoft, 1.05f);
-            detailTitleLabel.Size = new Vector2(rightW - DetailPadX * 2f, 14);
-            detailTitleLabel.MaxWidth = wrapW;
+            detailTitleLabel = MakeHeaderLabel(detailPanel, Vector2.zero, string.Empty, GoldSoft, 1.05f);
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
 
-            detailMetaLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 18), string.Empty, ReadyGold, 0.78f);
-            detailMetaLabel.Size = new Vector2(rightW - DetailPadX * 2f, 10);
-            detailMetaLabel.MaxWidth = wrapW;
+            detailStatusPill = new Panel
+            {
+                BackgroundColor = StatusPillBg,
+                Enabled = false,
+            };
+            detailStatusPill.Outline.Enabled = false;
+            detailPanel.Components.Add(detailStatusPill);
 
-            detailStageLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 30), string.Empty, ModernMenuStyle.BodyText, 0.78f);
-            detailStageLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
-            detailStageLabel.MaxWidth = wrapW;
+            detailMetaLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ReadyGold, 0.78f);
+
+            detailStageLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ModernMenuStyle.BodyText, 0.78f);
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
             // Separate venue/location line — DFU TextLabel ignores "\n", so Due + Location
             // must never share one label (they would mash as "Due: 7d leftLocation: ...").
-            detailVenueLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 42), string.Empty, ReadyGold, 0.78f);
-            detailVenueLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
-            detailVenueLabel.MaxWidth = wrapW;
+            detailVenueLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ReadyGold, 0.78f);
             detailVenueLabel.WrapText = true;
             detailVenueLabel.WrapWords = true;
             detailVenueLabel.Enabled = false;
 
-            detailContractStakesLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 52), string.Empty,
+            detailContractStakesLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty,
                 new Color(0.96f, 0.88f, 0.62f), 0.92f);
-            detailContractStakesLabel.Size = new Vector2(rightW - DetailPadX * 2f, 11);
-            detailContractStakesLabel.MaxWidth = wrapW;
             detailContractStakesLabel.WrapText = true;
             detailContractStakesLabel.WrapWords = true;
             detailContractStakesLabel.Enabled = false;
@@ -403,36 +376,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Status is pinned below the viewport so it is never half-clipped.
             detailViewportPanel = new Panel
             {
-                Position = new Vector2(DetailPadX, 54f),
-                Size = new Vector2(rightW - DetailPadX * 2f - DetailScrollBarW - 2f, 60f),
                 BackgroundColor = Color.clear,
             };
             detailPanel.Components.Add(detailViewportPanel);
 
             // Large body text for Fold 8 arm's-length readability (single + multi-paragraph).
-            detailBodyLabel = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 0), string.Empty, ModernMenuStyle.BodyText, 1.02f);
-            detailBodyLabel.MaxWidth = wrapW;
+            detailBodyLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, ModernMenuStyle.BodyText, 1.02f);
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             ApplyDetailLabelClip(detailBodyLabel);
 
-            detailObjectiveLabel = ModernMenuStyle.Label(detailViewportPanel, new Vector2(0, 34), string.Empty, ActiveBlue, 0.92f);
-            detailObjectiveLabel.MaxWidth = wrapW;
+            detailObjectiveStrip = new Panel
+            {
+                BackgroundColor = ObjectiveStripBg,
+                Enabled = false,
+            };
+            detailObjectiveStrip.Outline.Enabled = false;
+            detailViewportPanel.Components.Add(detailObjectiveStrip);
+            ApplyPanelClip(detailObjectiveStrip);
+
+            detailObjectiveAccent = new Panel
+            {
+                BackgroundColor = Gold,
+                Enabled = false,
+            };
+            detailViewportPanel.Components.Add(detailObjectiveAccent);
+            ApplyPanelClip(detailObjectiveAccent);
+
+            detailObjectiveHeader = MakeHeaderLabel(detailViewportPanel, Vector2.zero, "CURRENT OBJECTIVE", GoldSoft, 0.72f);
+            detailObjectiveHeader.Enabled = false;
+            ApplyDetailLabelClip(detailObjectiveHeader);
+
+            detailObjectiveLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, ActiveBlue, 0.92f);
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
             ApplyDetailLabelClip(detailObjectiveLabel);
 
             // Pinned below the clipped scroll viewport so "Tracking: ..." is never half-sliced.
-            detailStatusLine = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 100), string.Empty, DoneSage, 0.72f);
-            detailStatusLine.MaxWidth = wrapW;
+            detailStatusLine = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, DoneSage, 0.72f);
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
 
             // Slim scrollbar track + proportional gold thumb on the right edge of the body box.
             detailScrollTrack = new Panel
             {
-                Position = new Vector2(rightW - DetailPadX - DetailScrollBarW, 44f),
-                Size = new Vector2(DetailScrollBarW, 60f),
                 BackgroundColor = DetailScrollTrackColor,
                 Enabled = false,
             };
@@ -440,8 +427,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             detailScrollThumb = new Panel
             {
-                Position = new Vector2(rightW - DetailPadX - DetailScrollBarW, 44f),
-                Size = new Vector2(DetailScrollBarW, 16f),
                 BackgroundColor = DetailScrollThumbColor,
                 Enabled = false,
             };
@@ -451,23 +436,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailScrollArrowTop = null;
             detailScrollArrowBottom = null;
 
-            detailScrollHintLabel = ModernMenuStyle.Label(
+            detailScrollHintLabel = MakeBodyLabel(
                 detailPanel,
-                new Vector2(DetailPadX, panelH - 28f),
+                Vector2.zero,
                 string.Empty,
                 ModernMenuStyle.MutedText,
                 0.64f);
-            detailScrollHintLabel.Size = new Vector2(rightW - DetailPadX * 2f, 8);
             detailScrollHintLabel.Enabled = false;
 
-            float btnW = (rightW - DetailPadX * 2f - 4f) * 0.5f;
-            // Taller action buttons with vertical padding so labels like "Open Notebook [A]" are not clipped.
-            primaryActionBtn = ModernMenuStyle.MakeButton(
-                detailPanel,
-                new Rect(DetailPadX, panelH - 18f, btnW, 16),
-                string.Empty,
-                ActionGold);
-            primaryActionBtn.Label.TextScale = 0.76f;
+            primaryActionBtn = MakeFlatButton(detailPanel, new Rect(0, 0, 40, 16), string.Empty, ActionGold);
             primaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             primaryActionBtn.OnMouseClick += (s, p) =>
             {
@@ -477,12 +454,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             primaryActionBtn.Enabled = false;
 
-            secondaryActionBtn = ModernMenuStyle.MakeButton(
-                detailPanel,
-                new Rect(DetailPadX + 4f + btnW, panelH - 18f, btnW, 16),
-                string.Empty,
-                ChipIdle);
-            secondaryActionBtn.Label.TextScale = 0.76f;
+            secondaryActionBtn = MakeFlatButton(detailPanel, new Rect(0, 0, 40, 16), string.Empty, ChipIdle);
             secondaryActionBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             secondaryActionBtn.OnMouseClick += (s, p) =>
             {
@@ -492,12 +464,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             secondaryActionBtn.Enabled = false;
 
-            finishedToggleBtn = ModernMenuStyle.MakeButton(
-                detailPanel,
-                new Rect(rightW - 92f, 2f, 86f, 12f),
-                "Finished",
-                ChipIdle);
-            finishedToggleBtn.Label.TextScale = 0.76f;
+            finishedToggleBtn = MakeFlatButton(detailPanel, new Rect(0, 0, 86f, 12f), "Finished", new Color(0.12f, 0.14f, 0.18f, 0.55f));
             finishedToggleBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -508,27 +475,267 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Compact TRACKED pill in the pinned detail header (meta line, right-aligned).
             detailTrackedBadge = new Panel
             {
-                Position = new Vector2(rightW - DetailPadX - 48f, 18f),
-                Size = new Vector2(48f, 9f),
                 BackgroundColor = TrackedBadgeBg,
                 Enabled = false,
             };
-            detailTrackedBadge.Outline.Enabled = true;
-            detailTrackedBadge.Outline.Color = TrackedGold;
+            detailTrackedBadge.Outline.Enabled = false;
             detailPanel.Components.Add(detailTrackedBadge);
             detailTrackedBadgeLabel = new TextLabel
             {
+                Font = ModernUiFonts.Header,
                 Text = "TRACKED",
                 TextColor = TrackedBadgeText,
                 ShadowColor = Color.clear,
-                TextScale = 0.58f,
+                TextScale = Ts(0.58f),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Middle,
                 Position = Vector2.zero,
             };
             detailTrackedBadge.Components.Add(detailTrackedBadgeLabel);
+        }
 
-            LayoutDetailLabels(rightW, panelH);
+        float Ui(float native)
+        {
+            return native * uiScale;
+        }
+
+        float Ts(float nativeScale)
+        {
+            return nativeScale * uiScale;
+        }
+
+        void ResolveUiScale()
+        {
+            float scale = 1f;
+            if (NativePanel != null && NativePanel.LocalScale.y > 1.05f)
+                scale = NativePanel.LocalScale.y;
+            else if (ParentPanel != null && ParentPanel.Size.y > 1f)
+                scale = ParentPanel.Size.y / 200f;
+            uiScale = Mathf.Max(1f, scale);
+            ListRowHeight = Ui(22f);
+            ListRowPitch = Ui(26f);
+            DetailButtonReserve = Ui(34f);
+            DetailPadX = Ui(12f);
+            DetailScrollBarW = Mathf.Max(3f, Ui(3.5f));
+        }
+
+        void ApplyParentPanelChromeLayout()
+        {
+            if (panel == null || ParentPanel == null)
+                return;
+
+            ResolveUiScale();
+
+            float parentW = ParentPanel.Size.x;
+            float parentH = ParentPanel.Size.y;
+            if (parentW < 8f || parentH < 8f)
+            {
+                Rect r = ParentPanel.Rectangle;
+                parentW = r.width;
+                parentH = r.height;
+            }
+
+            float top = 48f;
+            float bottom = 104f;
+            if (parentH - top - bottom < Ui(160f))
+            {
+                top = Mathf.Max(8f, parentH * 0.06f);
+                bottom = Mathf.Max(16f, parentH * 0.14f);
+            }
+            float side = Mathf.Max(8f, Ui(8f));
+            float width = Mathf.Max(Ui(240f), parentW - side * 2f);
+            float height = Mathf.Max(Ui(140f), parentH - top - bottom);
+
+            panel.HorizontalAlignment = HorizontalAlignment.None;
+            panel.VerticalAlignment = VerticalAlignment.None;
+            panel.Position = new Vector2(side, top);
+            panel.Size = new Vector2(width, height);
+            panel.BackgroundColor = CardBg;
+            panel.Outline.Enabled = true;
+            panel.Outline.Color = EdgeWhisper;
+
+            if (titleLabel != null)
+            {
+                titleLabel.Position = new Vector2(Ui(14f), Ui(10f));
+                titleLabel.Size = new Vector2(width - Ui(78f), Ui(16f));
+                titleLabel.TextScale = Ts(1.05f);
+                ModernUiFonts.ApplyHeader(titleLabel);
+            }
+            if (subtitleLabel != null)
+            {
+                subtitleLabel.Position = new Vector2(Ui(14f), Ui(28f));
+                subtitleLabel.Size = new Vector2(width - Ui(28f), Ui(14f));
+                subtitleLabel.MaxWidth = Mathf.Max(40, (int)(width - Ui(28f)));
+                subtitleLabel.TextScale = Ts(0.62f);
+                ModernUiFonts.ApplyBody(subtitleLabel);
+            }
+            if (closeBtn != null)
+            {
+                closeBtn.Position = new Vector2(width - Ui(62f), Ui(10f));
+                closeBtn.Size = new Vector2(Ui(50f), Ui(16f));
+                closeBtn.Label.TextScale = Ts(0.62f);
+                ModernUiFonts.ApplyBody(closeBtn);
+            }
+
+            float gap = Ui(10f);
+            float tabW = (width - Ui(28f) - gap * 3f) / 4f;
+            float tabY = Ui(46f);
+            float tabH = Ui(16f);
+            for (int i = 0; i < TabCount; i++)
+            {
+                float x = Ui(14f) + i * (tabW + gap);
+                if (tabButtons[i] != null)
+                {
+                    tabButtons[i].Position = new Vector2(x, tabY);
+                    tabButtons[i].Size = new Vector2(tabW, tabH);
+                    tabButtons[i].Label.TextScale = Ts(0.82f);
+                    ModernUiFonts.ApplyHeader(tabButtons[i]);
+                }
+                if (tabUnderlines[i] != null)
+                {
+                    tabUnderlines[i].Position = new Vector2(x + Ui(6f), tabY + tabH - Ui(1.5f));
+                    tabUnderlines[i].Size = new Vector2(Mathf.Max(Ui(12f), tabW - Ui(12f)), Mathf.Max(2f, Ui(2f)));
+                }
+            }
+
+            float contentTop = Ui(68f);
+            float contentBottom = height - Ui(16f);
+            float contentH = Mathf.Max(Ui(80f), contentBottom - contentTop);
+            float leftW = Mathf.Floor(width * 0.40f);
+            float rightW = width - leftW - Ui(28f);
+
+            if (leftColumn != null)
+            {
+                leftColumn.Position = new Vector2(Ui(12f), contentTop);
+                leftColumn.Size = new Vector2(leftW, contentH);
+                leftColumn.BackgroundColor = ColumnBg;
+                leftColumn.Outline.Enabled = false;
+            }
+
+            float leftPad = Ui(8f);
+            if (pageLabel != null)
+            {
+                pageLabel.Position = new Vector2(leftPad, Ui(4f));
+                pageLabel.Size = new Vector2(leftW - Ui(18f) - leftPad, Ui(12f));
+                pageLabel.TextScale = Ts(0.82f);
+                ModernUiFonts.ApplyHeader(pageLabel);
+            }
+
+            float listTop = Ui(18f);
+            if (listHost != null)
+            {
+                listHost.Position = new Vector2(0f, listTop);
+                listHost.Size = new Vector2(leftW - Ui(8f), contentH - listTop);
+            }
+            if (listScrollTrack != null)
+            {
+                listScrollTrack.Position = new Vector2(leftW - Ui(6f), listTop);
+                listScrollTrack.Size = new Vector2(DetailScrollBarW, contentH - listTop);
+            }
+            if (listScrollThumb != null)
+            {
+                listScrollThumb.Position = new Vector2(leftW - Ui(6f), listTop);
+                listScrollThumb.Size = new Vector2(DetailScrollBarW, Ui(16f));
+            }
+
+            MaxVisibleRows = Mathf.Max(5, Mathf.FloorToInt((contentH - listTop - Ui(4f)) / ListRowPitch));
+
+            if (detailPanel != null)
+            {
+                detailPanel.Position = new Vector2(Ui(16f) + leftW, contentTop);
+                detailPanel.Size = new Vector2(rightW, contentH);
+                detailPanel.BackgroundColor = DetailBg;
+                detailPanel.Outline.Enabled = false;
+            }
+            detailPanelW = rightW;
+            detailPanelH = contentH;
+
+            if (finishedToggleBtn != null)
+            {
+                finishedToggleBtn.Position = new Vector2(rightW - Ui(96f), Ui(4f));
+                finishedToggleBtn.Size = new Vector2(Ui(88f), Ui(14f));
+                finishedToggleBtn.Label.TextScale = Ts(0.72f);
+                ModernUiFonts.ApplyBody(finishedToggleBtn);
+            }
+
+            float btnH = Ui(18f);
+            float btnW = (rightW - DetailPadX * 2f - Ui(6f)) * 0.5f;
+            float btnY = contentH - btnH - Ui(6f);
+            if (primaryActionBtn != null)
+            {
+                primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
+                primaryActionBtn.Size = new Vector2(btnW, btnH);
+                primaryActionBtn.Label.TextScale = Ts(0.76f);
+                ModernUiFonts.ApplyBody(primaryActionBtn);
+            }
+            if (secondaryActionBtn != null)
+            {
+                secondaryActionBtn.Position = new Vector2(DetailPadX + Ui(6f) + btnW, btnY);
+                secondaryActionBtn.Size = new Vector2(btnW, btnH);
+                secondaryActionBtn.Label.TextScale = Ts(0.76f);
+                ModernUiFonts.ApplyBody(secondaryActionBtn);
+            }
+
+            if (footerLabel != null)
+            {
+                footerLabel.Position = new Vector2(Ui(14f), height - Ui(14f));
+                footerLabel.Size = new Vector2(width - Ui(28f), Ui(12f));
+                footerLabel.TextScale = Ts(0.72f);
+                ModernUiFonts.ApplyBody(footerLabel);
+            }
+
+            lastParentW = parentW;
+            lastParentH = parentH;
+            if (detailPanel != null)
+                RelayoutDetailContent(rightW, contentH);
+        }
+
+        void EnsureParentPanelChromeLayout()
+        {
+            if (!chromeBuilt || ParentPanel == null)
+                return;
+            float parentW = ParentPanel.Size.x;
+            float parentH = ParentPanel.Size.y;
+            float previousScale = uiScale;
+            ResolveUiScale();
+            if (Mathf.Abs(parentW - lastParentW) < 0.5f
+                && Mathf.Abs(parentH - lastParentH) < 0.5f
+                && Mathf.Abs(uiScale - previousScale) < 0.05f)
+                return;
+            ApplyParentPanelChromeLayout();
+            RebuildListRows();
+        }
+
+        TextLabel MakeHeaderLabel(Panel parent, Vector2 pos, string text, Color color, float scale)
+        {
+            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, Ts(scale));
+            ModernUiFonts.ApplyHeader(label);
+            return label;
+        }
+
+        TextLabel MakeBodyLabel(Panel parent, Vector2 pos, string text, Color color, float scale)
+        {
+            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, Ts(scale));
+            ModernUiFonts.ApplyBody(label);
+            return label;
+        }
+
+        Button MakeFlatButton(Panel parent, Rect rect, string text, Color bg)
+        {
+            Button button = ModernMenuStyle.MakeButton(parent, rect, text, bg);
+            button.Outline.Enabled = false;
+            button.BackgroundColor = bg;
+            ModernUiFonts.ApplyBody(button);
+            button.Label.TextScale = Ts(0.76f);
+            return button;
+        }
+
+        void ApplyPanelClip(Panel child)
+        {
+            if (child == null || detailViewportPanel == null)
+                return;
+            child.RestrictedRenderAreaCoordinateType = BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            child.RestrictedRenderAreaCustomParent = detailViewportPanel;
         }
 
         void ApplyDetailLabelClip(TextLabel label)
@@ -563,50 +770,77 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // during scroll — that was the vanishing-description bug).
             CaptureDetailSourceTexts();
 
-            const float sectionGap = 6f;
+            float sectionGap = Ui(6f);
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f - DetailScrollBarW - 2f));
             float contentW = Mathf.Max(40f, rightW - DetailPadX * 2f - DetailScrollBarW - 2f);
             float fullContentW = rightW - DetailPadX * 2f;
-            float btnW = (fullContentW - 4f) * 0.5f;
-            float btnY = panelH - 18f;
+            float btnH = Ui(18f);
+            float btnW = (fullContentW - Ui(6f)) * 0.5f;
+            float btnY = panelH - btnH - Ui(6f);
 
             if (primaryActionBtn != null)
+            {
                 primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
+                primaryActionBtn.Size = new Vector2(btnW, btnH);
+            }
             if (secondaryActionBtn != null)
-                secondaryActionBtn.Position = new Vector2(DetailPadX + 4f + btnW, btnY);
+            {
+                secondaryActionBtn.Position = new Vector2(DetailPadX + Ui(6f) + btnW, btnY);
+                secondaryActionBtn.Size = new Vector2(btnW, btnH);
+            }
 
             // Pinned header: title → meta → stage (never scrolls).
-            float headerCursorY = 4f;
+            float headerCursorY = Ui(8f);
             if (detailTitleLabel != null)
             {
                 detailTitleLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                detailTitleLabel.TextScale = 1.05f;
+                detailTitleLabel.TextScale = Ts(1.05f);
+                ModernUiFonts.ApplyHeader(detailTitleLabel);
                 detailTitleLabel.MaxWidth = wrapW;
                 detailTitleLabel.WrapText = true;
                 detailTitleLabel.WrapWords = true;
                 detailTitleLabel.RefreshLayout();
-                float titleH = Mathf.Max(12f, detailTitleLabel.TextHeight);
+                float titleH = Mathf.Max(Ui(12f), detailTitleLabel.TextHeight);
                 detailTitleLabel.Size = new Vector2(fullContentW, titleH);
-                headerCursorY += titleH + 3f;
+                headerCursorY += titleH + Ui(4f);
             }
             if (detailMetaLabel != null)
             {
-                const float trackedBadgeW = 48f;
-                const float trackedBadgeH = 9f;
-                const float trackedBadgeGap = 4f;
+                float trackedBadgeW = Ui(52f);
+                float trackedBadgeH = Ui(12f);
+                float trackedBadgeGap = Ui(4f);
                 bool showTracked = detailTrackedVisible && detailTrackedBadge != null;
+                bool hasMeta = !string.IsNullOrEmpty(detailMetaLabel.Text);
+                float pillPadX = Ui(8f);
                 float metaAvailW = showTracked
                     ? Mathf.Max(24f, fullContentW - trackedBadgeW - trackedBadgeGap)
                     : fullContentW;
 
-                detailMetaLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                detailMetaLabel.TextScale = 0.78f;
-                detailMetaLabel.MaxWidth = Mathf.Max(20, (int)metaAvailW);
+                detailMetaLabel.TextScale = Ts(0.72f);
+                ModernUiFonts.ApplyBody(detailMetaLabel);
+                detailMetaLabel.MaxWidth = Mathf.Max(20, (int)(metaAvailW - pillPadX * 2f));
                 detailMetaLabel.RefreshLayout();
-                float metaH = Mathf.Max(9f, detailMetaLabel.TextHeight);
+                float metaH = Mathf.Max(Ui(12f), detailMetaLabel.TextHeight + Ui(4f));
                 if (showTracked)
                     metaH = Mathf.Max(metaH, trackedBadgeH);
-                detailMetaLabel.Size = new Vector2(metaAvailW, metaH);
+
+                float pillW = hasMeta
+                    ? Mathf.Min(metaAvailW, Mathf.Max(Ui(36f), detailMetaLabel.TextWidth + pillPadX * 2f))
+                    : 0f;
+                if (detailStatusPill != null)
+                {
+                    detailStatusPill.Enabled = hasMeta;
+                    if (hasMeta)
+                    {
+                        detailStatusPill.Position = new Vector2(DetailPadX, headerCursorY);
+                        detailStatusPill.Size = new Vector2(pillW, metaH);
+                        detailStatusPill.BackgroundColor = StatusPillBg;
+                        detailStatusPill.Outline.Enabled = false;
+                    }
+                }
+                detailMetaLabel.Enabled = hasMeta;
+                detailMetaLabel.Position = new Vector2(DetailPadX + pillPadX, headerCursorY + Ui(1f));
+                detailMetaLabel.Size = new Vector2(Mathf.Max(Ui(20f), pillW - pillPadX * 2f), metaH);
 
                 if (detailTrackedBadge != null)
                 {
@@ -619,17 +853,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         detailTrackedBadge.Size = new Vector2(trackedBadgeW, trackedBadgeH);
                         detailTrackedBadge.BackgroundColor = TrackedBadgeBg;
                         if (detailTrackedBadge.Outline != null)
-                            detailTrackedBadge.Outline.Color = TrackedGold;
+                            detailTrackedBadge.Outline.Enabled = false;
                         if (detailTrackedBadgeLabel != null)
                         {
                             detailTrackedBadgeLabel.Text = "TRACKED";
                             detailTrackedBadgeLabel.TextColor = TrackedBadgeText;
-                            detailTrackedBadgeLabel.TextScale = 0.58f;
+                            detailTrackedBadgeLabel.TextScale = Ts(0.58f);
+                            ModernUiFonts.ApplyHeader(detailTrackedBadgeLabel);
                         }
                     }
                 }
 
-                headerCursorY += metaH + 3f;
+                headerCursorY += metaH + Ui(6f);
             }
             else if (detailTrackedBadge != null)
             {
@@ -642,12 +877,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (hasStage)
                 {
                     detailStageLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailStageLabel.TextScale = 0.78f;
+                    detailStageLabel.TextScale = Ts(0.78f);
+                    ModernUiFonts.ApplyBody(detailStageLabel);
                     detailStageLabel.MaxWidth = wrapW;
                     detailStageLabel.WrapText = true;
                     detailStageLabel.WrapWords = true;
                     detailStageLabel.RefreshLayout();
-                    float stageH = Mathf.Max(10f, detailStageLabel.TextHeight);
+                    float stageH = Mathf.Max(Ui(10f), detailStageLabel.TextHeight);
                     detailStageLabel.Size = new Vector2(fullContentW, stageH);
                     headerCursorY += stageH + sectionGap;
                 }
@@ -659,13 +895,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (hasVenue)
                 {
                     detailVenueLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailVenueLabel.TextScale = 0.78f;
+                    detailVenueLabel.TextScale = Ts(0.78f);
+                    ModernUiFonts.ApplyBody(detailVenueLabel);
                     detailVenueLabel.TextColor = ReadyGold;
                     detailVenueLabel.MaxWidth = wrapW;
                     detailVenueLabel.WrapText = true;
                     detailVenueLabel.WrapWords = true;
                     detailVenueLabel.RefreshLayout();
-                    float venueH = Mathf.Max(10f, detailVenueLabel.TextHeight);
+                    float venueH = Mathf.Max(Ui(10f), detailVenueLabel.TextHeight);
                     detailVenueLabel.Size = new Vector2(fullContentW, venueH);
                     headerCursorY += venueH + sectionGap;
                 }
@@ -677,20 +914,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (hasStakes)
                 {
                     detailContractStakesLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailContractStakesLabel.TextScale = 0.92f;
+                    detailContractStakesLabel.TextScale = Ts(0.92f);
+                    ModernUiFonts.ApplyBody(detailContractStakesLabel);
                     detailContractStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
                     detailContractStakesLabel.MaxWidth = wrapW;
                     detailContractStakesLabel.WrapText = true;
                     detailContractStakesLabel.WrapWords = true;
                     detailContractStakesLabel.RefreshLayout();
-                    float stakesH = Mathf.Max(10f, detailContractStakesLabel.TextHeight);
+                    float stakesH = Mathf.Max(Ui(10f), detailContractStakesLabel.TextHeight);
                     detailContractStakesLabel.Size = new Vector2(fullContentW, stakesH);
                     headerCursorY += stakesH + sectionGap;
                 }
             }
 
             detailViewportTop = headerCursorY;
-            float hintReserve = 10f;
+            float hintReserve = Ui(10f);
 
             // Measure pinned status first so the clipped viewport never slices it in half.
             float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
@@ -727,8 +965,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailScrollHintLabel != null)
             {
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - 9f);
-                detailScrollHintLabel.Size = new Vector2(fullContentW, 8f);
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(10f));
+                detailScrollHintLabel.Size = new Vector2(fullContentW, Ui(8f));
+                detailScrollHintLabel.TextScale = Ts(0.64f);
+                ModernUiFonts.ApplyBody(detailScrollHintLabel);
             }
             UpdateDetailScrollChrome(viewportH, maxScroll, btnY);
         }
@@ -765,7 +1005,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ScrollItem item = cachedDetailScrollItems[i];
                 if (item.Kind == ScrollItemKind.BodyParagraph)
                 {
-                    TextLabel paraLabel = ModernMenuStyle.Label(
+                    TextLabel paraLabel = MakeBodyLabel(
                         host,
                         new Vector2(0f, 0f),
                         item.Text,
@@ -785,7 +1025,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailBodyLabel != null)
                     {
                         detailBodyLabel.Text = item.Text;
-                        detailBodyLabel.TextScale = 1.02f;
+                        detailBodyLabel.TextScale = Ts(1.02f);
+                        ModernUiFonts.ApplyBody(detailBodyLabel);
                         detailBodyLabel.MaxWidth = wrapW;
                         detailBodyLabel.WrapText = true;
                         detailBodyLabel.WrapWords = true;
@@ -799,8 +1040,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailObjectiveLabel != null)
                     {
                         detailObjectiveLabel.Text = item.Text;
-                        detailObjectiveLabel.TextScale = 0.92f;
-                        detailObjectiveLabel.MaxWidth = wrapW;
+                        detailObjectiveLabel.TextScale = Ts(0.92f);
+                        ModernUiFonts.ApplyBody(detailObjectiveLabel);
+                        detailObjectiveLabel.MaxWidth = Mathf.Max(20, wrapW - (int)Ui(10f));
                         detailObjectiveLabel.WrapText = true;
                         detailObjectiveLabel.WrapWords = true;
                         detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
@@ -813,13 +1055,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailBodyLabel.Enabled = false;
             if (detailObjectiveLabel != null && !hasObjective)
                 detailObjectiveLabel.Enabled = false;
+            SetObjectiveChromeVisible(hasObjective);
+        }
+
+        void SetObjectiveChromeVisible(bool visible)
+        {
+            if (detailObjectiveHeader != null)
+                detailObjectiveHeader.Enabled = visible;
+            if (detailObjectiveStrip != null)
+                detailObjectiveStrip.Enabled = visible;
+            if (detailObjectiveAccent != null)
+                detailObjectiveAccent.Enabled = visible;
         }
 
         /// <summary>
         /// Reposition existing scroll child labels from detailScrollY. Zero allocations.
         /// </summary>
-        void ApplyDetailScrollPositions(float sectionGap = 6f, int wrapW = -1, float contentW = -1f)
+        void ApplyDetailScrollPositions(float sectionGap = -1f, int wrapW = -1, float contentW = -1f)
         {
+            if (sectionGap < 0f)
+                sectionGap = Ui(6f);
             float viewportH = Mathf.Max(12f, detailViewportBottom - detailViewportTop);
             float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
             detailScrollY = Mathf.Clamp(detailScrollY, 0f, maxScroll);
@@ -857,15 +1112,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else if (item.Kind == ScrollItemKind.Objective && detailObjectiveLabel != null)
                 {
+                    float headerH = Ui(12f);
+                    float accentW = Mathf.Max(3f, Ui(3.5f));
+                    float inset = accentW + Ui(8f);
                     detailObjectiveLabel.Enabled = true;
-                    detailObjectiveLabel.Position = new Vector2(0f, itemTop);
-                    detailObjectiveLabel.Size = new Vector2(contentW, item.Height);
+                    detailObjectiveLabel.Position = new Vector2(inset, itemTop + headerH);
+                    detailObjectiveLabel.Size = new Vector2(Mathf.Max(20f, contentW - inset), Mathf.Max(Ui(10f), item.Height - headerH));
+                    if (detailObjectiveStrip != null)
+                    {
+                        detailObjectiveStrip.Enabled = true;
+                        detailObjectiveStrip.Position = new Vector2(0f, itemTop);
+                        detailObjectiveStrip.Size = new Vector2(contentW, item.Height);
+                    }
+                    if (detailObjectiveAccent != null)
+                    {
+                        detailObjectiveAccent.Enabled = true;
+                        detailObjectiveAccent.Position = new Vector2(0f, itemTop);
+                        detailObjectiveAccent.Size = new Vector2(accentW, item.Height);
+                    }
+                    if (detailObjectiveHeader != null)
+                    {
+                        detailObjectiveHeader.Enabled = true;
+                        detailObjectiveHeader.Text = "CURRENT OBJECTIVE";
+                        detailObjectiveHeader.TextScale = Ts(0.70f);
+                        ModernUiFonts.ApplyHeader(detailObjectiveHeader);
+                        detailObjectiveHeader.Position = new Vector2(inset, itemTop + Ui(2f));
+                        detailObjectiveHeader.Size = new Vector2(Mathf.Max(20f, contentW - inset), headerH);
+                    }
                 }
 
                 contentCursorY += item.Height + sectionGap;
             }
 
-            UpdateDetailScrollChrome(viewportH, maxScroll, detailPanelH > 0f ? detailPanelH - 18f : 140f);
+            float btnH = Ui(18f);
+            UpdateDetailScrollChrome(viewportH, maxScroll, detailPanelH > 0f ? detailPanelH - btnH - Ui(6f) : Ui(140f));
         }
 
         void UpdateDetailScrollChrome(float viewportH, float maxScroll, float btnY)
@@ -876,7 +1156,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailScrollTrack.Enabled = show;
                 detailScrollTrack.Position = new Vector2(
-                    detailViewportPanel.Position.x + detailViewportPanel.Size.x + 1.5f,
+                    detailViewportPanel.Position.x + detailViewportPanel.Size.x + Ui(1.5f),
                     detailViewportPanel.Position.y);
                 detailScrollTrack.Size = new Vector2(DetailScrollBarW, viewportH);
             }
@@ -886,7 +1166,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float trackH = detailScrollTrack.Size.y;
                 float thumbH = Mathf.Clamp(
                     trackH * (viewportH / Mathf.Max(viewportH, detailContentHeight)),
-                    8f,
+                    Ui(8f),
                     trackH);
                 float travel = Mathf.Max(0f, trackH - thumbH);
                 float thumbYOff = maxScroll > 0.01f ? (detailScrollY / maxScroll) * travel : 0f;
@@ -905,7 +1185,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailScrollHintLabel != null)
             {
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - 9f);
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(10f));
                 if (show)
                 {
                     detailScrollHintLabel.Enabled = true;
@@ -941,7 +1221,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         string para = paragraphs[i].Trim();
                         if (string.IsNullOrEmpty(para))
                             continue;
-                        float h = MeasureLabelHeight(para, wrapW, contentW, 1.02f, 10f);
+                        float h = MeasureLabelHeight(para, wrapW, contentW, Ts(1.02f), Ui(10f));
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodyParagraph, Text = para, Height = h });
                     }
                 }
@@ -950,17 +1230,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailBodyLabel != null)
                     {
                         detailBodyLabel.Text = bodyText;
-                        detailBodyLabel.TextScale = 1.02f;
+                        detailBodyLabel.TextScale = Ts(1.02f);
+                        ModernUiFonts.ApplyBody(detailBodyLabel);
                         detailBodyLabel.MaxWidth = wrapW;
                         detailBodyLabel.WrapText = true;
                         detailBodyLabel.WrapWords = true;
                         detailBodyLabel.RefreshLayout();
-                        float h = Mathf.Max(12f, detailBodyLabel.TextHeight);
+                        float h = Mathf.Max(Ui(12f), detailBodyLabel.TextHeight);
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
                     }
                     else
                     {
-                        float h = MeasureLabelHeight(bodyText, wrapW, contentW, 1.02f, 12f);
+                        float h = MeasureLabelHeight(bodyText, wrapW, contentW, Ts(1.02f), Ui(12f));
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
                     }
                 }
@@ -975,16 +1256,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (detailObjectiveLabel != null)
                 {
                     detailObjectiveLabel.Text = objectiveText;
-                    detailObjectiveLabel.TextScale = 0.92f;
-                    detailObjectiveLabel.MaxWidth = wrapW;
+                    detailObjectiveLabel.TextScale = Ts(0.92f);
+                    ModernUiFonts.ApplyBody(detailObjectiveLabel);
+                    detailObjectiveLabel.MaxWidth = Mathf.Max(20, wrapW - (int)Ui(10f));
                     detailObjectiveLabel.WrapText = true;
                     detailObjectiveLabel.WrapWords = true;
                     detailObjectiveLabel.RefreshLayout();
-                    objH = Mathf.Max(14f, detailObjectiveLabel.TextHeight + 4f);
+                    objH = Mathf.Max(Ui(28f), detailObjectiveLabel.TextHeight + Ui(16f));
                 }
                 else
                 {
-                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, 0.92f, 14f) + 4f;
+                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, Ts(0.92f), Ui(14f)) + Ui(16f);
                 }
                 dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = objectiveText, Height = objH });
             }
@@ -999,13 +1281,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return 0f;
 
             detailStatusLine.Text = statusText;
-            detailStatusLine.TextScale = 0.72f;
+            detailStatusLine.TextScale = Ts(0.72f);
+            ModernUiFonts.ApplyBody(detailStatusLine);
             detailStatusLine.MaxWidth = wrapW;
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
-            detailStatusLine.Size = new Vector2(contentW, 40f);
+            detailStatusLine.Size = new Vector2(contentW, Ui(40f));
             detailStatusLine.RefreshLayout();
-            return Mathf.Max(10f, detailStatusLine.TextHeight + 2f);
+            return Mathf.Max(Ui(10f), detailStatusLine.TextHeight + Ui(2f));
         }
 
         void LayoutPinnedStatusLine(int wrapW, float contentW, float statusH, float btnY, float hintReserve)
@@ -1027,7 +1310,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             detailStatusLine.Enabled = true;
             detailStatusLine.Text = statusText;
-            detailStatusLine.TextScale = 0.72f;
+            detailStatusLine.TextScale = Ts(0.72f);
+            ModernUiFonts.ApplyBody(detailStatusLine);
             detailStatusLine.MaxWidth = wrapW;
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
@@ -1042,13 +1326,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (host == null)
                 return minH;
             // Temporary measure label — removed immediately after reading TextHeight.
-            TextLabel probe = ModernMenuStyle.Label(
+            TextLabel probe = MakeBodyLabel(
                 host,
                 new Vector2(-1000f, -1000f),
                 text,
                 ModernMenuStyle.BodyText,
-                scale);
-            probe.Size = new Vector2(contentW, 200f);
+                scale / Mathf.Max(0.01f, uiScale));
+            probe.TextScale = scale;
+            probe.Size = new Vector2(contentW, Ui(200f));
             probe.MaxWidth = wrapW;
             probe.WrapText = true;
             probe.WrapWords = true;
@@ -1089,12 +1374,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Right Stick Y — invert so up stick scrolls content up (reveal lower text).
             Vector2 rightStick = AndroidXboxGamepadAdapter.RightStick;
             if (Mathf.Abs(rightStick.y) > 0.25f)
-                ScrollDetail(-rightStick.y * 48f * Time.unscaledDeltaTime);
+                ScrollDetail(-rightStick.y * Ui(48f) * Time.unscaledDeltaTime);
 
             // Mouse wheel (editor / desktop testing).
             float wheel = Input.GetAxis("Mouse ScrollWheel");
             if (Mathf.Abs(wheel) > 0.01f)
-                ScrollDetail(-wheel * 40f);
+                ScrollDetail(-wheel * Ui(40f));
 
             // Touch / mouse drag inside the clipped body viewport.
             // DFU Rectangle is top-down; Unity Input.mousePosition.y is bottom-up.
@@ -1114,9 +1399,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else if (Input.GetMouseButton(0) && detailDragging)
             {
                 float dy = mouse.y - detailDragLast.y;
-                // Top-down Y: finger moves up (dy negative) → increase scroll (reveal lower text).
-                float nativeScale = NativePanel != null ? Mathf.Max(1f, NativePanel.LocalScale.y) : 1f;
-                ScrollDetail(-dy / nativeScale);
+                // ParentPanel local units are screen pixels (LocalScale 1).
+                ScrollDetail(-dy);
                 detailDragLast = mouse;
             }
             else if (Input.GetMouseButtonUp(0))
@@ -1212,11 +1496,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public override void Update()
         {
             base.Update();
+            EnsureParentPanelChromeLayout();
             EnsureControllerLegend();
             ApplyControllerLegendLayout();
             ApplyInlineActionVisibility();
             RefreshFooter();
             UpdateDetailScrolling();
+            UpdateListScrolling();
 
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
@@ -1363,8 +1649,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!onQuests)
                 return;
             finishedToggleBtn.Label.Text = showFinishedQuests ? "Hide Done" : "Show Done";
-            finishedToggleBtn.BackgroundColor = showFinishedQuests ? ChipActive : ChipIdle;
-            finishedToggleBtn.Outline.Color = showFinishedQuests ? Gold : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+            finishedToggleBtn.BackgroundColor = showFinishedQuests
+                ? new Color(0.28f, 0.22f, 0.08f, 0.85f)
+                : new Color(0.12f, 0.14f, 0.18f, 0.55f);
+            finishedToggleBtn.Outline.Enabled = false;
+            finishedToggleBtn.Label.TextColor = showFinishedQuests ? GoldSoft : ModernMenuStyle.MutedText;
+            ModernUiFonts.ApplyBody(finishedToggleBtn);
         }
 
         void ScrollList(int delta)
@@ -1410,9 +1700,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 bool on = i == (int)tab;
                 if (tabButtons[i] != null)
                 {
-                    tabButtons[i].BackgroundColor = on ? ChipActive : ChipIdle;
-                    tabButtons[i].Outline.Color = on ? Gold : new Color(0.45f, 0.5f, 0.55f, 0.7f);
+                    tabButtons[i].BackgroundColor = Color.clear;
+                    tabButtons[i].Outline.Enabled = false;
                     tabButtons[i].Label.TextColor = on ? GoldSoft : ModernMenuStyle.MutedText;
+                    ModernUiFonts.ApplyHeader(tabButtons[i]);
                 }
                 if (tabUnderlines[i] != null)
                     tabUnderlines[i].Enabled = on;
@@ -2555,7 +2846,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.TextScale = 1.05f;
+                detailTitleLabel.TextScale = Ts(1.05f);
+                ModernUiFonts.ApplyHeader(detailTitleLabel);
                 detailTitleLabel.Text = string.IsNullOrEmpty(categoryLabel) ? "World Status" : categoryLabel;
             }
             if (detailMetaLabel != null)
@@ -2609,7 +2901,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ClearStatusStatLabels();
                 statusLabelsCategoryId = null;
                 detailCanScroll = false;
-                UpdateDetailScrollChrome(1f, 0f, detailPanelH - 18f);
+                UpdateDetailScrollChrome(1f, 0f, detailPanelH - Ui(18f) - Ui(6f));
                 return;
             }
 
@@ -2618,14 +2910,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 : null);
 
             // Start below the header stack with even vertical rhythm for Fold 8 readability.
-            float statusCursorY = 36f;
+            float statusCursorY = Ui(36f);
             if (detailMetaLabel != null && detailMetaLabel.Enabled)
-                statusCursorY = Mathf.Max(statusCursorY, detailMetaLabel.Position.y + detailMetaLabel.Size.y + 8f);
+                statusCursorY = Mathf.Max(statusCursorY, detailMetaLabel.Position.y + detailMetaLabel.Size.y + Ui(8f));
 
-            const float lineH = 16f;
+            float lineH = Ui(16f);
             float panelW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
             float contentW = Mathf.Max(40f, panelW - DetailPadX * 2f - DetailScrollBarW - 2f);
-            float statusMaxY = detailPanelH - DetailButtonReserve - 12f;
+            float statusMaxY = detailPanelH - DetailButtonReserve - Ui(12f);
             float statusViewportH = Mathf.Max(12f, statusMaxY - statusCursorY);
 
             detailViewportTop = statusCursorY;
@@ -2654,9 +2946,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     string line = lines[i] ?? string.Empty;
                     bool isExplanation = i > 0 && !line.Contains(":");
                     // Standing & Law: larger readable font, full wrap, no ellipsis truncation.
-                    float scale = standingLaw
+                    float scale = Ts(standingLaw
                         ? (isExplanation ? 0.84f : 1.0f)
-                        : (isExplanation ? 0.72f : 0.86f);
+                        : (isExplanation ? 0.72f : 0.86f));
                     float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
                     cachedDetailScrollItems.Add(new ScrollItem
                     {
@@ -2664,14 +2956,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         Text = line,
                         Height = h
                     });
-                    statusContentH += h + 4f;
+                    statusContentH += h + Ui(4f);
 
-                    TextLabel rowLabel = ModernMenuStyle.Label(
+                    TextLabel rowLabel = MakeBodyLabel(
                         host,
                         new Vector2(0f, 0f),
                         line,
                         isExplanation ? ModernMenuStyle.MutedText : ModernMenuStyle.BodyText,
-                        scale);
+                        scale / Mathf.Max(0.01f, uiScale));
+                    rowLabel.TextScale = scale;
                     rowLabel.Size = new Vector2(contentW, h);
                     rowLabel.MaxWidth = (int)contentW;
                     rowLabel.WrapText = true;
@@ -2713,10 +3006,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 rowLabel.Size = new Vector2(
                     detailViewportPanel != null ? detailViewportPanel.Size.x : rowLabel.Size.x,
                     item.Height);
-                drawY += item.Height + 4f;
+                drawY += item.Height + Ui(4f);
             }
 
-            UpdateDetailScrollChrome(statusViewportH, statusMaxScroll, detailPanelH - 18f);
+            UpdateDetailScrollChrome(statusViewportH, statusMaxScroll, detailPanelH - Ui(18f) - Ui(6f));
         }
 
         void ClearStatusStatLabels()
@@ -2945,7 +3238,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (returnLabel.Length > 42)
                     returnLabel = "Return to town";
                 primaryActionBtn.Label.Text = returnLabel;
-                primaryActionBtn.BackgroundColor = ChipIdle;
+                StyleActionButton(primaryActionBtn, returnLabel);
             }
             else if (c.VenueKind == ContractVenueKind.TownHideout && atOrigin)
             {
@@ -3027,6 +3320,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             rowButtons.Clear();
             rowShells.Clear();
+            rowAccentBars.Clear();
 
             contentListCount = CountContentEntries();
             if (pageLabel != null)
@@ -3048,14 +3342,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             RefreshScrollButtons();
 
-            // Symmetric 1px shell border (DFU Outline draws left/top inside and right/bottom outside,
-            // which caused the left-edge strip + clipped right highlight).
-            const float RowLeftPad = 6f;
-            const float RowRightPad = 6f;
-            const float Border = 1f;
-            const float TrackBarW = 2.5f;
-            const float TrackPipSize = 4f;
-            float rowY = 2f;
+            float RowLeftPad = Ui(6f);
+            float RowRightPad = Ui(6f);
+            float TrackBarW = Mathf.Max(3f, Ui(3.5f));
+            float TrackPipSize = Ui(4f);
+            float rowY = Ui(2f);
             float rowW = Mathf.Max(20f, listHost.Size.x - RowLeftPad - RowRightPad);
             int shown = 0;
             for (int i = listOffset; i < listEntries.Count && shown < MaxVisibleRows; i++, shown++)
@@ -3068,18 +3359,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Position = new Vector2(RowLeftPad, rowY),
                     Size = new Vector2(rowW, ListRowHeight),
-                    BackgroundColor = new Color(0.45f, 0.5f, 0.55f, 0.7f),
+                    BackgroundColor = Color.clear,
                 };
                 listHost.Components.Add(shell);
                 rowShells.Add(shell);
 
+                Panel accent = new Panel
+                {
+                    Position = new Vector2(0f, 0f),
+                    Size = new Vector2(TrackBarW, ListRowHeight),
+                    BackgroundColor = Gold,
+                    Enabled = false,
+                };
+                shell.Components.Add(accent);
+                rowAccentBars.Add(accent);
+
                 Button b = DaggerfallUI.AddButton(
-                    new Vector2(Border, Border),
-                    new Vector2(rowW - Border * 2f, ListRowHeight - Border * 2f),
+                    new Vector2(0f, 0f),
+                    new Vector2(rowW, ListRowHeight),
                     shell);
                 string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
                 b.Label.Text = entry.Label + badge;
-                b.Label.TextScale = 0.78f;
+                b.Label.TextScale = Ts(0.78f);
+                ModernUiFonts.ApplyBody(b);
                 b.Label.TextColor = tracked
                     ? TrackedTitleGold
                     : (entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText);
@@ -3087,18 +3389,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Do NOT use LeftMargin to clear the track bar — DFU shifts ALL children by LeftMargin,
                 // which stacked trackBar / trackPip / Label on top of each other.
                 b.LeftMargin = 0;
-                float labelX = tracked ? 12f : 5f;
+                float labelX = tracked ? Ui(14f) : Ui(8f);
                 b.Label.HorizontalAlignment = HorizontalAlignment.None;
                 b.Label.VerticalAlignment = VerticalAlignment.Middle;
                 b.Label.Position = new Vector2(labelX, 0f);
-                float labelMaxW = Mathf.Max(20f, b.Size.x - labelX - 4f);
+                float labelMaxW = Mathf.Max(20f, b.Size.x - labelX - Ui(4f));
                 b.Label.MaxWidth = (int)labelMaxW;
-                b.BackgroundColor = RowBg;
+                b.BackgroundColor = Color.clear;
                 b.Outline.Enabled = false;
 
                 if (tracked)
                 {
-                    float innerH = ListRowHeight - Border * 2f;
+                    float innerH = ListRowHeight;
                     Panel trackBar = new Panel
                     {
                         Position = new Vector2(0f, 0f),
@@ -3109,7 +3411,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                     Panel trackPip = new Panel
                     {
-                        Position = new Vector2(4.5f, (innerH - TrackPipSize) * 0.5f),
+                        Position = new Vector2(Ui(5.5f), (innerH - TrackPipSize) * 0.5f),
                         Size = new Vector2(TrackPipSize, TrackPipSize),
                         BackgroundColor = TrackedGold,
                     };
@@ -3131,41 +3433,72 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshScrollButtons()
         {
-            // D-pad scrolls cleanly in controller mode — hide the tiny ^ / v touch arrows.
-            if (IsControllerUiActive())
-            {
-                if (scrollUpBtn != null) scrollUpBtn.Enabled = false;
-                if (scrollDownBtn != null) scrollDownBtn.Enabled = false;
-                return;
-            }
-            bool canScroll = listEntries.Count > MaxVisibleRows;
-            bool canUp = canScroll && listOffset > 0;
-            bool canDown = canScroll && listOffset + MaxVisibleRows < listEntries.Count;
-            // Keep both arrows visible whenever the list can scroll so ^ is never "missing".
-            // When not scrollable, still show both with readable idle contrast (Fold 8 dark UI).
-            bool show = listEntries.Count > 0;
-            SetScrollButtonState(scrollUpBtn, canUp, show);
-            SetScrollButtonState(scrollDownBtn, canDown, show);
+            if (scrollUpBtn != null) scrollUpBtn.Enabled = false;
+            if (scrollDownBtn != null) scrollDownBtn.Enabled = false;
+            UpdateListScrollChrome();
         }
 
-        static void SetScrollButtonState(Button button, bool active, bool visible)
+        void UpdateListScrollChrome()
         {
-            if (button == null)
+            bool canScroll = listEntries.Count > MaxVisibleRows;
+            if (listScrollTrack != null)
+                listScrollTrack.Enabled = canScroll;
+            if (listScrollThumb == null)
                 return;
-            button.Enabled = visible;
-            if (!visible)
+            if (!canScroll)
+            {
+                listScrollThumb.Enabled = false;
                 return;
-            // Idle (^ at top) must stay readable — never near-invisible dark-on-dark.
-            button.BackgroundColor = active
-                ? new Color(0.18f, 0.19f, 0.24f, 0.98f)
-                : new Color(0.14f, 0.15f, 0.2f, 0.95f);
-            button.Label.TextColor = active
-                ? GoldSoft
-                : new Color(0.78f, 0.72f, 0.52f, 0.92f);
-            button.Outline.Enabled = true;
-            button.Outline.Color = active
-                ? Gold
-                : new Color(0.7f, 0.58f, 0.32f, 0.85f);
+            }
+
+            float trackH = listScrollTrack != null ? listScrollTrack.Size.y : (listHost != null ? listHost.Size.y : Ui(80f));
+            float thumbH = Mathf.Clamp(
+                trackH * (MaxVisibleRows / (float)Mathf.Max(1, listEntries.Count)),
+                Ui(12f),
+                trackH);
+            int maxOffset = Mathf.Max(1, listEntries.Count - MaxVisibleRows);
+            float travel = Mathf.Max(0f, trackH - thumbH);
+            float thumbYOff = (listOffset / (float)maxOffset) * travel;
+            listScrollThumb.Enabled = true;
+            if (listScrollTrack != null)
+            {
+                listScrollThumb.Position = new Vector2(
+                    listScrollTrack.Position.x,
+                    listScrollTrack.Position.y + thumbYOff);
+            }
+            listScrollThumb.Size = new Vector2(DetailScrollBarW, thumbH);
+        }
+
+        void UpdateListScrolling()
+        {
+            if (leftColumn == null || listEntries.Count <= MaxVisibleRows)
+            {
+                listDragging = false;
+                return;
+            }
+
+            Vector2 mouse = new Vector2(Input.mousePosition.x, AScreen.height - Input.mousePosition.y);
+            if (Input.GetMouseButtonDown(0))
+            {
+                if (leftColumn.Rectangle.Contains(mouse))
+                {
+                    listDragging = true;
+                    listDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButton(0) && listDragging)
+            {
+                float dy = mouse.y - listDragLast.y;
+                if (Mathf.Abs(dy) >= ListRowPitch * 0.55f)
+                {
+                    ScrollList(dy < 0f ? 1 : -1);
+                    listDragLast = mouse;
+                }
+            }
+            else if (Input.GetMouseButtonUp(0))
+            {
+                listDragging = false;
+            }
         }
 
         void RefreshListFocus()
@@ -3178,6 +3511,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (rowShells[i] != null)
                         rowShells[i].Enabled = false;
                 }
+                for (int i = 0; i < rowAccentBars.Count; i++)
+                {
+                    if (rowAccentBars[i] != null)
+                        rowAccentBars[i].Enabled = false;
+                }
                 return;
             }
 
@@ -3189,7 +3527,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     && IsListEntryTracked(listEntries[absolute]);
                 if (rowButtons[i] != null)
                 {
-                    rowButtons[i].BackgroundColor = on ? RowFocus : RowBg;
+                    rowButtons[i].BackgroundColor = on ? RowFocus : Color.clear;
                     Color idleText = ModernMenuStyle.BodyText;
                     if (absolute >= 0 && absolute < listEntries.Count)
                     {
@@ -3204,8 +3542,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (i < rowShells.Count && rowShells[i] != null)
                 {
                     rowShells[i].Enabled = true;
-                    rowShells[i].BackgroundColor = on ? RowFocusBorder : RowIdleBorder;
+                    rowShells[i].BackgroundColor = on ? RowFocus : Color.clear;
                 }
+                if (i < rowAccentBars.Count && rowAccentBars[i] != null)
+                    rowAccentBars[i].Enabled = on;
             }
         }
 
@@ -3254,12 +3594,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 secondaryActionBtn.Label.Text = string.Empty;
             }
             if (detailTitleLabel != null)
-                detailTitleLabel.TextScale = 1.05f;
+            {
+                detailTitleLabel.TextScale = Ts(1.05f);
+                ModernUiFonts.ApplyHeader(detailTitleLabel);
+            }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Text = string.Empty;
                 detailBodyLabel.Enabled = true;
-                detailBodyLabel.TextScale = 1.02f;
+                detailBodyLabel.TextScale = Ts(1.02f);
+                ModernUiFonts.ApplyBody(detailBodyLabel);
                 if (detailPanelW > 0)
                     detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f - DetailScrollBarW - 2f));
             }
@@ -3268,7 +3612,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailObjectiveLabel.Text = string.Empty;
                 detailObjectiveLabel.Enabled = true;
                 detailObjectiveLabel.TextColor = ActiveBlue;
+                ModernUiFonts.ApplyBody(detailObjectiveLabel);
             }
+            SetObjectiveChromeVisible(false);
+            if (detailStatusPill != null)
+                detailStatusPill.Enabled = false;
             if (detailStatusLine != null)
             {
                 detailStatusLine.Text = currentDetailStatusText;
@@ -3389,8 +3737,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 && label.IndexOf("Local Board", System.StringComparison.OrdinalIgnoreCase) >= 0;
             primaryActionBtn.Enabled = true;
             primaryActionBtn.Label.Text = label;
-            primaryActionBtn.BackgroundColor = ActionGold;
-            primaryActionBtn.Outline.Color = Gold;
+            StyleActionButton(primaryActionBtn, label);
             ApplyInlineActionVisibility();
         }
 
@@ -3403,10 +3750,39 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     || label.IndexOf("Untrack", System.StringComparison.OrdinalIgnoreCase) >= 0);
             secondaryActionBtn.Enabled = true;
             secondaryActionBtn.Label.Text = label;
-            secondaryActionBtn.BackgroundColor = secondaryIsTrackAction && IsDetailCurrentlyTracked()
-                ? ChipActive
-                : ChipIdle;
+            StyleActionButton(secondaryActionBtn, label);
             ApplyInlineActionVisibility();
+        }
+
+        void StyleActionButton(Button button, string label)
+        {
+            if (button == null)
+                return;
+            button.Outline.Enabled = false;
+            ModernUiFonts.ApplyBody(button);
+            button.Label.TextScale = Ts(0.76f);
+            string text = label ?? string.Empty;
+            if (text.IndexOf("Abandon", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                button.BackgroundColor = ActionAbandonBg;
+                button.Label.TextColor = ActionAbandonText;
+            }
+            else if (text.IndexOf("Map", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                button.BackgroundColor = ActionMapBg;
+                button.Label.TextColor = ActionMapText;
+            }
+            else if (text.IndexOf("Untrack", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("Track", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                button.BackgroundColor = ActionGold;
+                button.Label.TextColor = GoldSoft;
+            }
+            else
+            {
+                button.BackgroundColor = new Color(0.16f, 0.18f, 0.22f, 0.92f);
+                button.Label.TextColor = GoldSoft;
+            }
         }
 
         static string TrackActionLabel(bool pinned)
@@ -3464,7 +3840,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (secondaryAction != null && secondaryIsTrackAction && secondaryActionBtn != null)
             {
                 secondaryActionBtn.Label.Text = TrackActionLabel(pinned);
-                secondaryActionBtn.BackgroundColor = pinned ? ChipActive : ChipIdle;
+                StyleActionButton(secondaryActionBtn, secondaryActionBtn.Label.Text);
                 ApplyInlineActionVisibility();
             }
             RebuildListRows();
