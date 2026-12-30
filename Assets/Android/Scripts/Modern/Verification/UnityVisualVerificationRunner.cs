@@ -64,6 +64,13 @@ namespace DaggerfallWorkshop.Game
         int uiWidth = DefaultUiWidth;
         int uiHeight = DefaultUiHeight;
 
+        // DFU UI draws via GUI.DrawTexture / Graphics.DrawTexture — both require OnGUI(Repaint).
+        // Coroutine Draw() throws "You can only call GUI functions from inside OnGUI" on Linux CI.
+        IUserInterfaceWindow pendingDrawWindow;
+        bool pendingDrawRequested;
+        bool pendingDrawCompleted;
+        string pendingDrawError;
+
         public IEnumerator RunAllCoroutine(string outputDirOverride = null)
         {
             // Note: cannot yield inside try/catch (CS1626). Guard sync setup separately.
@@ -761,7 +768,8 @@ namespace DaggerfallWorkshop.Game
             Debug.Log("[UnityVisualVerification] CaptureWindowPng: after metrics (" + fileName + ")");
 
             string path = Path.Combine(OutputDirectory, fileName);
-            bool saved = SaveWindowToPng(window, path);
+            bool saved = false;
+            yield return SaveWindowToPngCoroutine(window, path, v => saved = v);
             if (saved)
                 report.screenshots.Add(fileName);
             else
@@ -771,22 +779,86 @@ namespace DaggerfallWorkshop.Game
             try { window.OnPop(); } catch { /* ignore */ }
         }
 
-        bool SaveWindowToPng(IUserInterfaceWindow window, string path)
+        void OnGUI()
+        {
+            if (!pendingDrawRequested || pendingDrawWindow == null || uiTarget == null)
+                return;
+            if (Event.current == null || Event.current.type != EventType.Repaint)
+                return;
+
+            RenderTexture rt = uiTarget.TargetTexture;
+            if (rt == null)
+            {
+                pendingDrawError = "TargetTexture null";
+                pendingDrawRequested = false;
+                pendingDrawCompleted = true;
+                return;
+            }
+
+            RenderTexture prev = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = rt;
+                uiTarget.Clear(uiTarget.ClearColor);
+                Debug.Log("[UnityVisualVerification] OnGUI: before window.Draw");
+                pendingDrawWindow.Draw();
+                Debug.Log("[UnityVisualVerification] OnGUI: after window.Draw");
+                pendingDrawError = null;
+            }
+            catch (Exception ex)
+            {
+                pendingDrawError = ex.Message;
+                Debug.LogWarning("[UnityVisualVerification] OnGUI Draw threw: " + ex.Message);
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                pendingDrawRequested = false;
+                pendingDrawCompleted = true;
+            }
+        }
+
+        IEnumerator SaveWindowToPngCoroutine(IUserInterfaceWindow window, string path, Action<bool> done)
         {
             if (uiTarget == null || uiTarget.TargetTexture == null || window == null)
-                return false;
+            {
+                done(false);
+                yield break;
+            }
+
+            pendingDrawWindow = window;
+            pendingDrawError = null;
+            pendingDrawCompleted = false;
+            pendingDrawRequested = true;
+            Debug.Log("[UnityVisualVerification] SaveWindowToPng: waiting for OnGUI Repaint (" + path + ")");
+
+            float deadline = Time.realtimeSinceStartup + 3f;
+            while (!pendingDrawCompleted && Time.realtimeSinceStartup < deadline)
+                yield return null;
+
+            pendingDrawRequested = false;
+            pendingDrawWindow = null;
+
+            if (!pendingDrawCompleted)
+            {
+                report.warnings.Add("SaveWindowToPng(" + path + "): OnGUI Repaint never fired (batchmode?)");
+                Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng: OnGUI timed out (" + path + ")");
+                done(false);
+                yield break;
+            }
+            if (!string.IsNullOrEmpty(pendingDrawError))
+            {
+                report.warnings.Add("SaveWindowToPng(" + path + "): " + pendingDrawError);
+                done(false);
+                yield break;
+            }
 
             RenderTexture rt = uiTarget.TargetTexture;
             RenderTexture prev = RenderTexture.active;
             try
             {
                 RenderTexture.active = rt;
-                uiTarget.Clear(uiTarget.ClearColor);
-                Debug.Log("[UnityVisualVerification] SaveWindowToPng: before Draw (" + path + ")");
-                // Match DaggerfallUI.CustomRenderTarget path: draw the real window into the RT.
-                window.Draw();
-                Debug.Log("[UnityVisualVerification] SaveWindowToPng: after Draw, before ReadPixels (" + path + ")");
-
+                Debug.Log("[UnityVisualVerification] SaveWindowToPng: before ReadPixels (" + path + ")");
                 Texture2D tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
                 tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 tex.Apply(false, false);
@@ -795,13 +867,13 @@ namespace DaggerfallWorkshop.Game
                 Destroy(tex);
                 File.WriteAllBytes(path, png);
                 Debug.Log("[UnityVisualVerification] SaveWindowToPng: after WriteAllBytes bytes=" + (png != null ? png.Length : 0) + " (" + path + ")");
-                return png != null && png.Length > 0;
+                done(png != null && png.Length > 0);
             }
             catch (Exception ex)
             {
                 report.warnings.Add("SaveWindowToPng(" + path + "): " + ex.Message);
                 Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng threw: " + ex.Message);
-                return false;
+                done(false);
             }
             finally
             {
@@ -925,6 +997,7 @@ namespace DaggerfallWorkshop.Game
                 GameObject root = null;
                 try
                 {
+                    Debug.Log("[UnityVisualVerification] CaptureCamp: before VerifySpawnCampLayout " + campId);
                     // proxyGeometryOnly=true avoids MeshReader/BSA hangs under game-ci OpenGL.
                     root = controller.VerifySpawnCampLayout(
                         campId,
@@ -933,6 +1006,8 @@ namespace DaggerfallWorkshop.Game
                         spawnEnemyProxies: true,
                         out layout,
                         proxyGeometryOnly: true);
+                    Debug.Log("[UnityVisualVerification] CaptureCamp: after VerifySpawnCampLayout " + campId
+                        + " root=" + (root != null) + " layout=" + (layout != null));
                     campReport.displayName = layout != null ? layout.DisplayName : campId;
                     campReport.radius = layout != null ? layout.Radius : 0f;
                     campReport.spawned = root != null;
