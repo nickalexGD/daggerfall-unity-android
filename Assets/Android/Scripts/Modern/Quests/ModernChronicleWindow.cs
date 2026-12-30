@@ -528,9 +528,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             float scale = 1f;
             if (NativePanel != null && NativePanel.LocalScale.y > 1.05f)
-                scale = NativePanel.LocalScale.y;
+            {
+                // Classic NativePanel scale — clamp so SDF Petrock/Fell stay readable.
+                scale = Mathf.Clamp(NativePanel.LocalScale.y, 1f, 2.4f);
+            }
             else if (ParentPanel != null && ParentPanel.Size.y > 1f)
-                scale = ParentPanel.Size.y / 200f;
+            {
+                // ParentPanel is screen pixels (LocalScale ≈ 1). Comfort scale — NOT /200
+                // (that exploded ~7.5× on Fold 2009×1517 and clipped the journal).
+                scale = Mathf.Clamp(ParentPanel.Size.y / 900f, 1.0f, 2.2f);
+            }
             uiScale = Mathf.Max(1f, scale);
             ListRowHeight = Ui(22f);
             ListRowPitch = Ui(26f);

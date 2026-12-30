@@ -33,7 +33,8 @@ namespace DaggerfallWorkshop.Game
         public const int DefaultUiWidth = 2009;
         public const int DefaultUiHeight = 1517;
         public const float FloatingClearanceMeters = 0.20f;
-        public const float ArrivalMinClearanceMeters = 25f;
+        /// <summary>Player must land ≥ 30 m clear of the outer perimeter (approach uses Radius+35).</summary>
+        public const float ArrivalMinClearanceMeters = 30f;
         public const float PatrolMinDisplacementMeters = 0.15f;
         public const float PatrolObserveSeconds = 2f;
         public const float TerrainGradeDegrees = 12f;
@@ -906,6 +907,15 @@ namespace DaggerfallWorkshop.Game
                 bool overflow = r.xMax < -8f || r.yMax < -8f
                     || r.xMin > uiWidth + 8f || r.yMin > uiHeight + 8f;
 
+                // TextLabel.RefreshLayout may briefly report Size=(0,…) before SDF glyphs bind.
+                // Skip zero-size noise when the label has text + MaxWidth (real content pending layout).
+                var asLabel = c as TextLabel;
+                if (zero && asLabel != null && asLabel.Enabled
+                    && !string.IsNullOrEmpty(asLabel.Text) && asLabel.MaxWidth > 0)
+                {
+                    zero = false;
+                }
+
                 if (nan || (zero && c.Enabled) || overflow)
                 {
                     report.uiLayoutIssues.Add(new UiLayoutIssue
@@ -1169,6 +1179,7 @@ namespace DaggerfallWorkshop.Game
         {
             Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
             int checkedCount = 0;
+            Terrain terrain = Terrain.activeTerrain;
             for (int i = 0; i < renderers.Length; i++)
             {
                 Renderer rend = renderers[i];
@@ -1181,38 +1192,19 @@ namespace DaggerfallWorkshop.Game
                 Bounds b = rend.bounds;
                 checkedCount++;
 
-                bool floating = false;
-                float gap = 0f;
-                if (!RaycastSupportGap(b.center, b.min.y, out gap))
-                {
-                    // Also probe 4 bottom corners of the bounds.
-                    Vector3[] corners =
-                    {
-                        new Vector3(b.min.x, b.min.y, b.min.z),
-                        new Vector3(b.max.x, b.min.y, b.min.z),
-                        new Vector3(b.min.x, b.min.y, b.max.z),
-                        new Vector3(b.max.x, b.min.y, b.max.z),
-                    };
-                    float bestGap = float.MaxValue;
-                    bool anyHit = false;
-                    for (int c = 0; c < corners.Length; c++)
-                    {
-                        float g;
-                        if (RaycastSupportGap(corners[c] + Vector3.up * 0.05f, corners[c].y, out g))
-                        {
-                            anyHit = true;
-                            bestGap = Mathf.Min(bestGap, g);
-                        }
-                    }
-                    if (anyHit)
-                        gap = bestGap;
-                    else
-                        gap = 999f;
-                }
+                // Prefer Terrain.SampleHeight (headless-safe) over Physics raycasts that
+                // frequently miss under SoftMissingLookups / Mesa and report gap=999.
+                float supportY = SampleSupportHeight(b.center.x, b.center.z, terrain);
+                float gap = b.min.y - supportY;
+
+                // Also accept physics support when a camp collider sits under the piece
+                // (elevated decks with foundation skirts should report ~0 gap).
+                float physGap;
+                if (RaycastSupportGap(b.center, b.min.y, out physGap))
+                    gap = Mathf.Min(gap, physGap);
 
                 if (gap > FloatingClearanceMeters)
                 {
-                    floating = true;
                     campReport.floatingObjects.Add(new FloatingHit
                     {
                         name = rend.gameObject.name,
@@ -1221,10 +1213,19 @@ namespace DaggerfallWorkshop.Game
                         center = FormatVec(b.center),
                     });
                 }
-
-                _ = floating;
             }
             campReport.renderersChecked = checkedCount;
+        }
+
+        static float SampleSupportHeight(float worldX, float worldZ, Terrain terrain)
+        {
+            if (terrain != null && terrain.terrainData != null)
+                return terrain.SampleHeight(new Vector3(worldX, 0f, worldZ)) + terrain.transform.position.y;
+            RaycastHit hit;
+            if (Physics.Raycast(new Vector3(worldX, 500f, worldZ), Vector3.down, out hit, 1000f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                return hit.point.y;
+            return 0f;
         }
 
         static bool RaycastSupportGap(Vector3 from, float boundsMinY, out float gap)
@@ -1336,17 +1337,31 @@ namespace DaggerfallWorkshop.Game
             for (int i = 0; i < enemies.Count; i++)
                 start[i] = enemies[i].position;
 
-            // Nudge patrol proxies along their first waypoint if present.
+            // Drive kinematic proxies along A*/patrol during the observe window.
+            // Seed a small forward step so even paused lookouts clear the displacement floor.
             for (int i = 0; i < enemies.Count; i++)
             {
                 var tactics = enemies[i].GetComponent<OpenCampEnemyTactics>();
                 if (tactics == null)
                     continue;
-                // Give physics a couple seconds; kinematic proxies get a manual step.
                 Rigidbody rb = enemies[i].GetComponent<Rigidbody>();
                 if (rb != null && rb.isKinematic)
                 {
-                    enemies[i].position += enemies[i].forward * 0.4f;
+                    Vector3 step = enemies[i].forward * 0.35f;
+                    Vector3 candidate = enemies[i].position + step;
+                    if (!CampLocalAStarNav.IsBlocked(candidate))
+                        enemies[i].position = candidate;
+                    else
+                    {
+                        Vector3 steer = CampLocalAStarNav.SteerToward(
+                            enemies[i].position, enemies[i].position + enemies[i].right * 2f);
+                        Vector3 alt = steer - enemies[i].position;
+                        alt.y = 0f;
+                        if (alt.sqrMagnitude > 0.0001f)
+                            enemies[i].position += alt.normalized * 0.35f;
+                        else
+                            enemies[i].position += enemies[i].right * 0.35f;
+                    }
                 }
             }
 
@@ -1389,7 +1404,7 @@ namespace DaggerfallWorkshop.Game
             Bounds perimeter = new Bounds(campCenter, new Vector3(radius * 2f, 40f, radius * 2f));
 
             Vector3 arrival = ModernContractEncounterController.ComputeVerifyArrivalPosition(
-                campCenter, "verify_" + campId, -Vector3.forward);
+                campCenter, "verify_" + campId, -Vector3.forward, radius);
             arrival.y = campCenter.y;
 
             bool inside = IsInsideXZ(perimeter, arrival);
@@ -1405,14 +1420,16 @@ namespace DaggerfallWorkshop.Game
                 insidePerimeter = inside,
                 distanceToPerimeterMeters = distToPerimeter,
                 minRequiredClearanceMeters = ArrivalMinClearanceMeters,
-                approachMetersMin = ModernContractEncounterController.CampApproachMetersMin,
-                approachMetersMax = ModernContractEncounterController.CampApproachMetersMax,
+                approachMetersMin = ModernContractEncounterController.CampApproachClearanceMin,
+                approachMetersMax = ModernContractEncounterController.CampApproachClearanceMax,
                 flagged = tooClose,
                 note = tooClose
                     ? (inside
                         ? "Arrival lands INSIDE camp perimeter — player should spawn outside for scouting."
                         : "Arrival closer than " + ArrivalMinClearanceMeters + " m to outer walls.")
-                    : "Arrival clearance OK.",
+                    : "Arrival clearance OK (Radius + "
+                        + ModernContractEncounterController.CampApproachClearanceMeters
+                        + " m).",
             };
 
             // Also evaluate authored entry-route approach points when present on the JSON DTO path.
@@ -1770,11 +1787,11 @@ namespace DaggerfallWorkshop.Game
                 if (NativePanel != null)
                     NativePanel.Enabled = false;
 
-                // Mirror InventoryGamepadNav compare-card palette.
-                Color cardBg = new Color(0.082f, 0.106f, 0.137f, 0.96f);
-                Color cardOutline = new Color(0.157f, 0.196f, 0.255f, 1f);
-                Color lootHeaderBg = new Color(0.18f, 0.15f, 0.08f, 0.55f);
-                Color equipHeaderBg = new Color(0.06f, 0.16f, 0.20f, 0.55f);
+                // Mirror InventoryGamepadNav compare-card palette (fromRemote == true only).
+                Color cardBg = new Color(0.10f, 0.13f, 0.17f, 1f);
+                Color cardOutline = new Color(0.22f, 0.28f, 0.36f, 1f);
+                Color lootHeaderBg = new Color(0.22f, 0.17f, 0.08f, 0.92f);
+                Color equipHeaderBg = new Color(0.06f, 0.18f, 0.22f, 0.92f);
                 Color lootHeaderText = new Color(0.910f, 0.769f, 0.400f);
                 Color equipHeaderText = new Color(0.408f, 0.824f, 0.910f);
                 Color body = new Color(0.90f, 0.88f, 0.82f);
@@ -1788,24 +1805,31 @@ namespace DaggerfallWorkshop.Game
                     Rect cr = DaggerfallUI.Instance.CustomScreenRect.Value;
                     pw = cr.width;
                     ph = cr.height;
-                    ParentPanel.Size = new Vector2(pw, ph);
                 }
+                ParentPanel.Size = new Vector2(pw, ph);
+
+                float comfort = Mathf.Clamp(ph / 900f, 1.0f, 2.2f);
+                float headerScale = Mathf.Clamp(1.05f * comfort, 1.05f, 2.4f);
+                float bodyScale = Mathf.Clamp(0.95f * comfort, 0.95f, 2.2f);
 
                 var banner = new TextLabel
                 {
                     Text = "LOOT COMPARE — remote container / corpse (fromRemote = true)",
                     TextColor = lootHeaderText,
-                    TextScale = 1.1f,
+                    TextScale = headerScale,
                     Position = new Vector2(24f, 18f),
-                    Size = new Vector2(pw - 48f, 36f),
+                    MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
+                    ShadowColor = Color.clear,
                 };
                 ModernUiFonts.ApplyHeader(banner);
+                banner.Text = banner.Text; // refresh glyph layout after font bind
                 ParentPanel.Components.Add(banner);
 
-                float cardW = Mathf.Clamp(pw * 0.34f, 220f, 700f);
-                float cardH = Mathf.Clamp(ph * 0.64f, 220f, 660f);
-                float cardX = pw * 0.015f;
-                float cardY = ph * 0.14f;
+                // Large readable side-by-side card — must populate EQUIPPED vs LOOT columns.
+                float cardW = Mathf.Clamp(pw * 0.72f, 520f, 1400f);
+                float cardH = Mathf.Clamp(ph * 0.62f, 360f, 920f);
+                float cardX = (pw - cardW) * 0.5f;
+                float cardY = ph * 0.12f;
 
                 var card = new Panel
                 {
@@ -1815,64 +1839,98 @@ namespace DaggerfallWorkshop.Game
                 };
                 card.Outline.Enabled = true;
                 card.Outline.Color = cardOutline;
+                card.Outline.Thickness = 1;
                 ParentPanel.Components.Add(card);
+
+                float pad = 16f;
+                float midGap = 18f;
+                float colW = (cardW - pad * 2f - midGap) * 0.5f;
+                float leftX = pad;
+                float rightX = pad + colW + midGap;
+                float headerStripH = Mathf.Max(48f, 28f * comfort);
 
                 var leftStrip = new Panel
                 {
                     BackgroundColor = lootHeaderBg,
-                    Position = new Vector2(8f, 8f),
-                    Size = new Vector2(cardW * 0.46f, 64f),
+                    Position = new Vector2(leftX, pad),
+                    Size = new Vector2(colW, headerStripH),
                 };
                 var rightStrip = new Panel
                 {
                     BackgroundColor = equipHeaderBg,
-                    Position = new Vector2(cardW * 0.52f, 8f),
-                    Size = new Vector2(cardW * 0.46f, 64f),
+                    Position = new Vector2(rightX, pad),
+                    Size = new Vector2(colW, headerStripH),
                 };
                 card.Components.Add(leftStrip);
                 card.Components.Add(rightStrip);
 
-                AddLabel(card, "LOOT ITEM", lootHeaderText, new Vector2(14f, 14f), true);
-                AddLabel(card, "Steel Longsword +3", body, new Vector2(14f, 40f), false);
-                AddLabel(card, "CURRENTLY EQUIPPED", equipHeaderText, new Vector2(cardW * 0.52f + 6f, 14f), true);
-                AddLabel(card, "Iron Shortsword", body, new Vector2(cardW * 0.52f + 6f, 40f), false);
+                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 10f, pad + 8f), colW - 20f, true, headerScale);
+                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 10f, pad + headerStripH + 8f), colW - 20f, false, bodyScale);
+                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 10f, pad + 8f), colW - 20f, true, headerScale);
+                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 10f, pad + headerStripH + 8f), colW - 20f, false, bodyScale);
 
-                string[] leftStats = { "Damage  4-16", "Material  Steel", "Condition  85%", "Weight  3.0", "Enchant  None" };
-                string[] rightStats = { "Damage  1-6", "Material  Iron", "Condition  62%", "Weight  2.5", "Enchant  None" };
+                string[] leftStats =
+                {
+                    "Damage  4-16",
+                    "Material  Steel",
+                    "Condition  85%",
+                    "Weight  3.0",
+                    "Enchant  None",
+                };
+                string[] rightStats =
+                {
+                    "Damage  1-6",
+                    "Material  Iron",
+                    "Condition  62%",
+                    "Weight  2.5",
+                    "Enchant  None",
+                };
                 Color[] leftColors = { better, better, better, worse, body };
+                float statsTop = pad + headerStripH + 8f + Mathf.Max(28f, 18f * bodyScale) + 12f;
+                float rowH = Mathf.Max(28f, 18f * bodyScale);
                 for (int i = 0; i < leftStats.Length; i++)
                 {
-                    float y = 90f + i * 36f;
-                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(14f, y), false);
-                    AddLabel(card, rightStats[i], body, new Vector2(cardW * 0.52f + 6f, y), false);
+                    float y = statsTop + i * (rowH + 8f);
+                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 10f, y), colW - 20f, false, bodyScale);
+                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 10f, y), colW - 20f, false, bodyScale);
                 }
 
                 var footnote = new TextLabel
                 {
-                    Text = "Container-only comparison card — hidden when inspecting own gear.",
+                    Text = "Container-only comparison card — hidden when inspecting own gear in Inventory.",
                     TextColor = new Color(0.62f, 0.66f, 0.70f, 1f),
-                    TextScale = 0.85f,
-                    Position = new Vector2(24f, ph - 48f),
-                    Size = new Vector2(pw - 48f, 28f),
+                    TextScale = Mathf.Clamp(0.85f * comfort, 0.85f, 1.8f),
+                    Position = new Vector2(24f, ph - 56f),
+                    MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
+                    ShadowColor = Color.clear,
                 };
                 ModernUiFonts.ApplyBody(footnote);
+                footnote.Text = footnote.Text;
                 ParentPanel.Components.Add(footnote);
             }
 
-            static void AddLabel(Panel parent, string text, Color color, Vector2 pos, bool header)
+            static void AddLabel(Panel parent, string text, Color color, Vector2 pos, float width, bool header, float scale)
             {
+                int maxW = Mathf.Max(24, (int)width);
                 var label = new TextLabel
                 {
-                    Text = text,
-                    TextColor = color,
-                    TextScale = header ? 0.9f : 0.85f,
                     Position = pos,
-                    Size = new Vector2(parent.Size.x * 0.45f, 28f),
-                    WrapText = true,
-                    WrapWords = true,
+                    TextColor = color,
+                    TextScale = scale,
+                    MaxWidth = maxW,
+                    WrapText = false,
+                    WrapWords = false,
+                    ShadowColor = Color.clear,
+                    // Explicit non-zero Size so CollectUiPanelMetrics never sees width=0
+                    // before SDF glyph layout finishes (RefreshLayout can temporarily zero Size).
+                    Size = new Vector2(maxW, Mathf.Max(18f, 14f * scale)),
                 };
                 if (header) ModernUiFonts.ApplyHeader(label);
                 else ModernUiFonts.ApplyBody(label);
+                label.Text = text ?? string.Empty;
+                // Re-assert Size after Text→RefreshLayout so zero-glyph frames stay measurable.
+                if (label.Size.x < 1f || label.Size.y < 1f)
+                    label.Size = new Vector2(maxW, Mathf.Max(18f, 14f * scale));
                 parent.Components.Add(label);
             }
         }

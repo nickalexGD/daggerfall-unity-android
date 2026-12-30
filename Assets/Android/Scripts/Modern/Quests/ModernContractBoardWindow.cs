@@ -321,16 +321,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         float ResolvePixelScale()
         {
+            // Classic NativePanel path: LocalScale maps 320×200 → screen.
             if (NativePanel != null)
             {
                 Vector2 ns = NativePanel.LocalScale;
                 if (ns.y >= 1.05f)
-                    return ns.y;
+                    return Mathf.Clamp(ns.y, 1f, 2.4f);
             }
-            float ph = ParentPanel != null ? ParentPanel.Size.y : 200f;
+
+            // ParentPanel-hosted chrome is already in screen pixels (LocalScale ≈ 1).
+            // NEVER use ParentPanel.Size.y / 200 — that blows TextScale ~7.5× on Fold
+            // (2009×1517) and clips the board. Map height to a comfort reading scale.
+            float ph = ParentPanel != null ? ParentPanel.Size.y : 900f;
             if (ph < 8f)
-                ph = 200f;
-            return Mathf.Max(1f, ph / 200f);
+                ph = 900f;
+            return Mathf.Clamp(ph / 900f, 1.0f, 2.2f);
         }
 
         void ApplyBoardLayout(bool force)
