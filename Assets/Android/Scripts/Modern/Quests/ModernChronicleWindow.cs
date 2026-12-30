@@ -2915,8 +2915,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         box.SetText(new[]
                         {
                             "How do you settle this contract?",
-                            "Yes = Standard Turn-In (sponsor standing).",
-                            "No = Quiet Cut (extra gold, Underworld favor).",
+                            "Yes = Standard turn-in (Bailiff / sponsor standing).",
+                            "No = Alternate turn-in (Broker / extra gold, Underworld favor).",
                         });
                         box.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
                         box.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);

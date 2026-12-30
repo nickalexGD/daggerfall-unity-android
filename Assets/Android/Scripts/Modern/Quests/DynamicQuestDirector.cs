@@ -5584,32 +5584,37 @@ namespace DaggerfallWorkshop.Game
         {
             ContractTemplate t;
             bool hasTemplate = TryGetTemplateForContract(c, out t);
-            if (hasTemplate && !string.IsNullOrEmpty(t.BoardStakesLine))
-            {
-                if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
-                    return "[Specialist - Stealth or Force]  " + t.BoardStakesLine;
-                return t.BoardStakesLine;
-            }
+            bool specialist = hasTemplate && (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob);
 
+            // Prefer numeric profile formatting so board/journal never show "+Nobility +6".
             if (hasTemplate && t.Archetype != ContractArchetypeKind.ClassicKill && t.StandardStakes.IsSet)
             {
                 string built = FormatProfileStakesSummary(t);
-                if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
+                if (specialist)
                     return "[Specialist - Stealth or Force]  " + built;
                 return built;
             }
 
-            // Classic: "+Sponsor +N" and optional Quiet Cut.
+            if (hasTemplate && !string.IsNullOrEmpty(t.BoardStakesLine))
+            {
+                string rewritten = RewriteBoardStakesLine(t.BoardStakesLine, specialist);
+                if (specialist)
+                    return "[Specialist - Stealth or Force]  " + rewritten;
+                return rewritten;
+            }
+
+            // Classic: plain-English Bailiff / Broker turn-in stakes (no double signs).
             ModernFactionGroup sponsor = ModernFactionStanding.ResolveSponsorGroup(c.Title);
             if (c.SponsorGroup > 0 && c.SponsorGroup <= 4)
                 sponsor = (ModernFactionGroup)c.SponsorGroup;
             int grant = Mathf.Max(1, c.RepDelta);
-            string line = "Standing: +" + ModernFactionStanding.GroupDisplayName(sponsor) + " +" + grant;
+            string line = "Standard turn-in (Bailiff): "
+                + ModernFactionStanding.GroupDisplayName(sponsor) + " +" + grant;
             if (ModernFactionStanding.CanOfferShadyTurnIn(c))
             {
-                line += " | Quiet Cut: +Underworld +4, -Nobility -3";
+                line += " | Alternate turn-in (Broker): Underworld +4, Nobility -3";
                 if (sponsor != ModernFactionGroup.Underworld && sponsor != ModernFactionGroup.Nobility)
-                    line += ", -" + ModernFactionStanding.GroupDisplayName(sponsor) + " -2";
+                    line += ", " + ModernFactionStanding.GroupDisplayName(sponsor) + " -2";
             }
             return line;
         }
@@ -5832,17 +5837,18 @@ namespace DaggerfallWorkshop.Game
             if (t.Specialist || t.Archetype == ContractArchetypeKind.SpecialistJob)
             {
                 // Quiet = AlternateStakes, Force = StandardStakes (as authored in T2).
-                string quiet = FormatProfileDeltasCompact(t.AlternateStakes, "Quiet ");
-                string force = FormatProfileDeltasCompact(t.StandardStakes, "Force ");
-                return "Standing: " + quiet + " | " + force;
+                string quiet = FormatProfileDeltasCompact(t.AlternateStakes, null);
+                string force = FormatProfileDeltasCompact(t.StandardStakes, null);
+                return "Quiet: " + quiet + " | Force: " + force;
             }
             if (t.HasAlternate && t.AlternateStakes.IsSet)
             {
                 string std = FormatProfileDeltasCompact(t.StandardStakes, null);
                 string alt = FormatProfileDeltasCompact(t.AlternateStakes, null);
-                return "Standing: " + std + " | Alt: " + alt;
+                return "Standard turn-in (Bailiff): " + std
+                    + " | Alternate turn-in (Broker): " + alt;
             }
-            return "Standing: " + FormatProfileDeltasCompact(t.StandardStakes, null);
+            return "Standard turn-in (Bailiff): " + FormatProfileDeltasCompact(t.StandardStakes, null);
         }
 
         static string FormatProfileDeltasCompact(FactionRepProfile profile, string prefix)
@@ -5863,8 +5869,51 @@ namespace DaggerfallWorkshop.Game
         {
             if (delta == 0 || parts == null)
                 return;
-            string sign = delta > 0 ? "+" : "-";
-            parts.Add(sign + ModernFactionStanding.GroupDisplayName(group));
+            // Plain English: "Nobility +6" / "Underworld -3" — never "+Nobility +6".
+            parts.Add(ModernFactionStanding.GroupDisplayName(group) + " "
+                + (delta > 0 ? "+" : string.Empty) + delta);
+        }
+
+        /// <summary>
+        /// Rewrite authored BoardStakesLine copy into plain-English labels without double signs.
+        /// </summary>
+        static string RewriteBoardStakesLine(string line, bool specialist)
+        {
+            if (string.IsNullOrEmpty(line))
+                return string.Empty;
+
+            string s = line.Trim();
+            s = s.Replace("Quiet Cut:", "Alternate turn-in (Broker):");
+            s = s.Replace(" | Alt: ", " | Alternate turn-in (Broker): ");
+            s = s.Replace("| Alt: ", " | Alternate turn-in (Broker): ");
+            if (s.StartsWith("Standing: ", System.StringComparison.Ordinal))
+                s = s.Substring("Standing: ".Length);
+
+            // Strip a leading '+' immediately before a faction name ("+Nobility" -> "Nobility").
+            var sb = new System.Text.StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch == '+' && i + 1 < s.Length && char.IsLetter(s[i + 1]))
+                    continue;
+                sb.Append(ch);
+            }
+            s = sb.ToString();
+
+            if (specialist)
+            {
+                s = s.Replace("Quiet ", "Quiet: ");
+                s = s.Replace("Force ", "Force: ");
+                s = s.Replace("Quiet: :", "Quiet: ");
+                s = s.Replace("Force: :", "Force: ");
+                return s.Trim();
+            }
+
+            if (s.StartsWith("Standard turn-in", System.StringComparison.Ordinal)
+                || s.StartsWith("Alternate turn-in", System.StringComparison.Ordinal))
+                return s.Trim();
+
+            return ("Standard turn-in (Bailiff): " + s).Trim();
         }
 
         /// <summary>Travel-time hint from the player to the contract origin town (on foot).</summary>

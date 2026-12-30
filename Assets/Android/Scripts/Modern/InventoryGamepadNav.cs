@@ -89,12 +89,13 @@ namespace DaggerfallWorkshop.Game
         static readonly TextLabel[] compareRightStats = new TextLabel[CompareStatRows];
         static bool compareCardBuilt;
 
-        static readonly Color CompareLootHeaderText = new Color(0.96f, 0.77f, 0.26f);
-        static readonly Color CompareLootHeaderBg = new Color(0.28f, 0.20f, 0.06f, 0.95f);
-        static readonly Color CompareEquipHeaderText = new Color(0.36f, 0.88f, 0.90f);
-        static readonly Color CompareEquipHeaderBg = new Color(0.06f, 0.22f, 0.26f, 0.95f);
-        static readonly Color CompareCardBg = new Color(0.07f, 0.09f, 0.12f, 0.96f);
-        static readonly Color CompareCardOutline = new Color(0.76f, 0.62f, 0.30f, 0.85f);
+        // v5 minimalistic loot compare — gold loot / cyan equipped headers, slate card, thin edge.
+        static readonly Color CompareLootHeaderText = new Color(0.910f, 0.769f, 0.400f); // #E8C466
+        static readonly Color CompareLootHeaderBg = new Color(0.18f, 0.15f, 0.08f, 0.55f);
+        static readonly Color CompareEquipHeaderText = new Color(0.408f, 0.824f, 0.910f); // #68D2E8
+        static readonly Color CompareEquipHeaderBg = new Color(0.06f, 0.16f, 0.20f, 0.55f);
+        static readonly Color CompareCardBg = new Color(0.082f, 0.106f, 0.137f, 0.96f); // #151B23
+        static readonly Color CompareCardOutline = new Color(0.157f, 0.196f, 0.255f, 1f); // #283241 whisper edge
         static readonly Color CompareBetterBright = new Color(0.40f, 0.89f, 0.48f);
         static readonly Color CompareWorseBright = new Color(1.00f, 0.42f, 0.42f);
         static readonly Color CompareNeutralBright = new Color(0.90f, 0.88f, 0.82f);
@@ -918,9 +919,12 @@ namespace DaggerfallWorkshop.Game
             bool fromRemote,
             bool gamepadChrome)
         {
-            if (window == null || window.ParentPanel == null)
+            // Container/corpse ONLY — never show while inspecting own gear in normal Inventory.
+            if (!fromRemote || item == null || window == null || window.ParentPanel == null)
             {
                 HideCompareCard();
+                if (!gamepadChrome && window != null && window.ModernItemInfoPanel != null)
+                    window.ModernItemInfoPanel.Enabled = true;
                 return;
             }
 
@@ -946,7 +950,7 @@ namespace DaggerfallWorkshop.Game
 
             ApplyCompareCardLayout(window, gamepadChrome);
 
-            compareLeftRole.Text = fromRemote ? "LOOT ITEM" : "SELECTED ITEM";
+            compareLeftRole.Text = "LOOT ITEM";
             compareLeftRole.TextColor = CompareLootHeaderText;
             compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
             compareRightRole.Text = "CURRENTLY EQUIPPED";
@@ -1086,14 +1090,18 @@ namespace DaggerfallWorkshop.Game
             compareCard.Position = new Vector2(cardX, cardY);
             compareCard.Size = new Vector2(cardW, cardH);
             compareCard.BackgroundColor = CompareCardBg;
+            // Whisper-thin slate edge — never thick gold CompareCardOutline.
             compareCard.Outline.Enabled = true;
             compareCard.Outline.Color = CompareCardOutline;
+            compareCard.Outline.Thickness = 1;
 
-            float accentH = Mathf.Clamp(cardH * 0.012f, 1.5f, 3f);
+            // 2–3 px warm-gold top rule (not a bottom accent bar).
+            float accentH = Mathf.Clamp(cardH * 0.008f, 2f, 3f);
             if (compareAccent != null)
             {
-                compareAccent.Position = new Vector2(0f, cardH - accentH);
+                compareAccent.Position = new Vector2(0f, 0f);
                 compareAccent.Size = new Vector2(cardW, accentH);
+                compareAccent.BackgroundColor = CompareLootHeaderText;
             }
 
             Vector2 nativeScale = GetNativeScreenScale(window);
@@ -1116,28 +1124,29 @@ namespace DaggerfallWorkshop.Game
             float roleH = Mathf.Max(14f, 10f * roleScale);
             float nameH = Mathf.Max(16f, 12f * nameScale);
             float statH = Mathf.Max(13f, 10f * statScale);
-            float headerStripH = roleH + 4f;
+            float headerRuleH = 2f;
+            float headerStripH = headerRuleH + roleH + 4f;
 
-            float y = pad;
+            float y = pad + accentH;
             if (compareLeftHeaderStrip != null)
             {
                 compareLeftHeaderStrip.Position = new Vector2(leftX, y);
-                compareLeftHeaderStrip.Size = new Vector2(colW, headerStripH);
-                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderBg;
+                compareLeftHeaderStrip.Size = new Vector2(colW, headerRuleH);
+                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderText;
             }
             if (compareRightHeaderStrip != null)
             {
                 float rightY = sideBySide ? y : (y + headerStripH + nameH + pad + 8f);
                 compareRightHeaderStrip.Position = new Vector2(rightX, rightY);
-                compareRightHeaderStrip.Size = new Vector2(colW, headerStripH);
-                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderBg;
+                compareRightHeaderStrip.Size = new Vector2(colW, headerRuleH);
+                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderText;
             }
 
-            LayoutCompareLabel(compareLeftRole, leftX + 2f, y + 2f, colW - 4f, roleH, roleScale);
+            LayoutCompareLabel(compareLeftRole, leftX, y + headerRuleH + 2f, colW, roleH, roleScale);
             if (compareLeftRole != null)
                 compareLeftRole.TextColor = CompareLootHeaderText;
 
-            float rightHeaderY = sideBySide ? (y + 2f) : (y + headerStripH + nameH + pad + 10f);
+            float rightHeaderY = sideBySide ? (y + headerRuleH + 2f) : (y + headerStripH + nameH + pad + 10f);
             LayoutCompareLabel(compareRightRole, rightX + 2f, rightHeaderY, colW - 4f, roleH, roleScale);
             if (compareRightRole != null)
                 compareRightRole.TextColor = CompareEquipHeaderText;

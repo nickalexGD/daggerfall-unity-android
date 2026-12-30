@@ -1566,10 +1566,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void UpdateCrosshair()
         {
+            if (!RegionSelected)
+                return;
+
+            // Find flash still plots the destination. Idle region view must not park a
+            // player-position crosshair on the map — pin selection / gamepad cursor stay.
             if (FindingLocation)
+            {
                 UpdateIdentifyTextureForPosition(MapsFile.GetPixelFromPixelID(locationSummary.ID), locationSummary.RegionIndex);
-            else
-                UpdateIdentifyTextureForPosition(TravelTimeCalculator.GetPlayerTravelPosition(), selectedRegion);
+                return;
+            }
+
+            if (campPixelSelected)
+            {
+                UpdateIdentifyTextureForPosition(selectedCampPixel, selectedRegion);
+                return;
+            }
+
+            if (locationSelected)
+            {
+                UpdateIdentifyTextureForPosition(MapsFile.GetPixelFromPixelID(locationSummary.ID), locationSummary.RegionIndex);
+                return;
+            }
+
+            ClearRegionIdentifyTarget();
         }
 
         protected virtual void UpdateIdentifyTextureForPosition(DFPosition pos, int regionIndex = -1)
@@ -1623,10 +1643,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (identifyTargetRegion != selectedRegion)
                 return;
 
-            // Show during identify flash OR while a browsed/selected destination is focused.
-            bool flashOn = identifying && identifyState;
+            // Hide the idle player-follow / center crosshair. Keep Find flash and
+            // browsed location/camp pin highlights. Gamepad cursor is a separate panel.
             bool browseHighlight = locationSelected || campPixelSelected;
-            if (!flashOn && !browseHighlight)
+            bool findFlash = FindingLocation && identifying && identifyState;
+            if (!findFlash && !browseHighlight)
                 return;
 
             // Precision gamepad cursor owns the empty-map cross — but never hide a Find flash
@@ -2178,21 +2199,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 else if (isCampMarker)
                                 {
                                     // Full Open Camp title — never truncate with ellipses.
+                                    // Prefer "Location - Quest" (no double colon).
+                                    string loc = cachedTravelContractLocation;
                                     string title = drawFromFocusCamp
-                                        ? focusCampLabel
-                                        : (!string.IsNullOrEmpty(cachedTravelContractTitle)
+                                        ? SanitizeMarkerLabel(focusCampLabel)
+                                        : SanitizeMarkerLabel(!string.IsNullOrEmpty(cachedTravelContractTitle)
                                             ? cachedTravelContractTitle
-                                            : cachedTravelContractLocation);
-                                    nextLabel = string.IsNullOrEmpty(title) ? "Open Camp" : ("Open Camp: " + title);
+                                            : loc);
+                                    if (!string.IsNullOrEmpty(loc) && !string.IsNullOrEmpty(title)
+                                        && !string.Equals(loc, title, StringComparison.OrdinalIgnoreCase)
+                                        && title.IndexOf(loc, StringComparison.OrdinalIgnoreCase) < 0)
+                                        nextLabel = loc + " - " + title;
+                                    else if (!string.IsNullOrEmpty(title))
+                                        nextLabel = title;
+                                    else
+                                        nextLabel = "Open Camp";
                                 }
                                 else
                                 {
                                     nextLabel = cachedTravelContractLocation ?? string.Empty;
                                 }
-                                // Offset label away from the You marker so they never overlap.
+                                nextLabel = SanitizeMarkerLabel(nextLabel);
+                                // Anchor label to the same zoomed/panned pin transform as the diamond.
                                 Vector2 labelPos = PlaceMarkerLabelAwayFromYou(cPos, cSize, nextLabel);
                                 contractMarkerLabel.Position = labelPos;
                             }
+                            nextLabel = SanitizeMarkerLabel(nextLabel);
                             if (!string.Equals(lastContractMarkerText, nextLabel, StringComparison.Ordinal))
                             {
                                 contractMarkerLabel.Text = nextLabel;
@@ -2454,9 +2486,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             reticleHoverLabel.Text = locationName;
             reticleHoverLabel.HorizontalAlignment = HorizontalAlignment.None;
             Vector2 tip = PlaceMarkerLabelAwayFromYou(lastMousePos, 8f, locationName);
-            // Prefer above the reticle when near the bottom chrome.
-            if (lastMousePos.y > 150f)
-                tip.y = Mathf.Max(2f, lastMousePos.y - 14f);
+            // Prefer above the reticle when near the bottom of the live map viewport.
+            float mapBottom = regionPanelOffset + regionTextureOverlayPanelRect.height;
+            if (lastMousePos.y > mapBottom - 22f)
+                tip.y = Mathf.Max(regionPanelOffset + 2f, lastMousePos.y - 14f);
             reticleHoverLabel.Position = tip;
         }
 
@@ -2491,10 +2524,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // Keep inside the native map panel (leave room above the opaque filter bar at y=174).
-            labelX = Mathf.Clamp(labelX, 2f, 320f - Mathf.Max(24f, approxW));
-            labelY = Mathf.Clamp(labelY, 2f, 168f);
+            // Clamp to the live region map viewport so zoom/pan keep the label on the pin.
+            float mapLeft = regionTextureOverlayPanelRect.x;
+            float mapTop = regionPanelOffset;
+            float mapRight = regionTextureOverlayPanelRect.x + regionTextureOverlayPanelRect.width;
+            float mapBottom = regionPanelOffset + regionTextureOverlayPanelRect.height;
+            float maxLabelX = mapRight - Mathf.Max(24f, approxW);
+            if (maxLabelX < mapLeft + 2f)
+                maxLabelX = mapLeft + 2f;
+            float maxLabelY = mapBottom - 10f;
+            if (maxLabelY < mapTop + 2f)
+                maxLabelY = mapTop + 2f;
+            labelX = Mathf.Clamp(labelX, mapLeft + 2f, maxLabelX);
+            labelY = Mathf.Clamp(labelY, mapTop + 2f, maxLabelY);
             return new Vector2(labelX, labelY);
+        }
+
+        static string SanitizeMarkerLabel(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            text = text.Replace("::", " - ").Replace(": :", " - ");
+            while (text.Contains("  -  - "))
+                text = text.Replace("  -  - ", " - ");
+            return text.Trim();
         }
 
         string GetLocationNameForSummary(ContentReader.MapSummary summary)
