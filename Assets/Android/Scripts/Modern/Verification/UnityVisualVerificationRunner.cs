@@ -64,12 +64,14 @@ namespace DaggerfallWorkshop.Game
 
         public IEnumerator RunAllCoroutine(string outputDirOverride = null)
         {
+            // Note: cannot yield inside try/catch (CS1626). Guard sync setup separately.
             Status = RunnerStatus.Running;
             LastError = string.Empty;
             CriticalSetupFailed = false;
             report.Reset();
             report.startedUtc = DateTime.UtcNow.ToString("o");
 
+            string arena2 = null;
             try
             {
                 OutputDirectory = ResolveOutputDir(outputDirOverride);
@@ -77,38 +79,37 @@ namespace DaggerfallWorkshop.Game
                 ReportPath = Path.Combine(OutputDirectory, "verification_report.json");
                 report.outputDir = OutputDirectory;
 
-                string arena2 = ResolveArena2Path();
+                arena2 = ResolveArena2Path();
                 report.arena2Path = arena2 ?? string.Empty;
-                if (string.IsNullOrEmpty(arena2) || !Directory.Exists(arena2))
-                {
-                    CriticalSetupFailed = true;
-                    FailCritical("ARENA2 path missing. Set DFU_VERIFY_ARENA2_PATH or -dfuVerifyArena2Path.");
-                    yield break;
-                }
-
-                yield return SetupDaggerfallRuntime(arena2);
-                if (CriticalSetupFailed)
-                    yield break;
-
-                yield return CaptureUiScreenshots();
-                yield return CaptureCampScreenshotsAndAudit();
-
-                report.finishedUtc = DateTime.UtcNow.ToString("o");
-                report.criticalSetupFailed = CriticalSetupFailed;
-                WriteReport();
-                Status = CriticalSetupFailed ? RunnerStatus.Failed : RunnerStatus.Succeeded;
             }
             catch (Exception ex)
             {
-                CriticalSetupFailed = true;
-                LastError = ex.Message;
-                report.criticalErrors.Add(ex.ToString());
-                report.finishedUtc = DateTime.UtcNow.ToString("o");
-                report.criticalSetupFailed = true;
-                try { WriteReport(); } catch { /* best effort */ }
-                Status = RunnerStatus.Failed;
+                FailCritical("Verification setup threw: " + ex.Message);
                 Debug.LogException(ex);
+                yield break;
             }
+
+            if (string.IsNullOrEmpty(arena2) || !Directory.Exists(arena2))
+            {
+                FailCritical("ARENA2 path missing. Set DFU_VERIFY_ARENA2_PATH or -dfuVerifyArena2Path.");
+                yield break;
+            }
+
+            yield return SetupDaggerfallRuntime(arena2);
+            if (CriticalSetupFailed)
+                yield break;
+
+            yield return CaptureUiScreenshots();
+            yield return CaptureCampScreenshotsAndAudit();
+
+            report.finishedUtc = DateTime.UtcNow.ToString("o");
+            report.criticalSetupFailed = CriticalSetupFailed;
+            try { WriteReport(); }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[UnityVisualVerification] WriteReport failed: " + ex.Message);
+            }
+            Status = CriticalSetupFailed ? RunnerStatus.Failed : RunnerStatus.Succeeded;
         }
 
         void FailCritical(string message)
@@ -577,18 +578,21 @@ namespace DaggerfallWorkshop.Game
         IEnumerator CaptureLootComparePng()
         {
             const string fileName = "ui_loot_compare.png";
+            // Build a ParentPanel-hosted compare card matching InventoryGamepadNav remote-loot mode
+            // (fromRemote == true). Full inventory bootstrap needs PlayerEntity gear tables; this
+            // path still renders the real card chrome via the same fonts/colors into CustomRenderTarget.
+            LootCompareVerifyWindow host = null;
             try
             {
-                // Build a ParentPanel-hosted compare card matching InventoryGamepadNav remote-loot mode
-                // (fromRemote == true). Full inventory bootstrap needs PlayerEntity gear tables; this
-                // path still renders the real card chrome via the same fonts/colors into CustomRenderTarget.
-                var host = new LootCompareVerifyWindow(DaggerfallUI.UIManager);
-                yield return CaptureWindowPng(fileName, () => host, CollectUiPanelMetrics);
+                host = new LootCompareVerifyWindow(DaggerfallUI.UIManager);
             }
             catch (Exception ex)
             {
                 report.warnings.Add(fileName + ": " + ex.Message);
+                yield break;
             }
+
+            yield return CaptureWindowPng(fileName, () => host, CollectUiPanelMetrics);
         }
 
         IEnumerator CaptureCampScreenshotsAndAudit()
