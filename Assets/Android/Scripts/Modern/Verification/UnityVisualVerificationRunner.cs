@@ -27,8 +27,16 @@ namespace DaggerfallWorkshop.Game
     {
         public const string EnvArena2Path = "DFU_VERIFY_ARENA2_PATH";
         public const string EnvOutputDir = "DFU_VERIFY_OUTPUT_DIR";
+        public const string EnvVerifyMode = "VERIFY_MODE";
+        public const string EnvVerifyCampId = "VERIFY_CAMP_ID";
         public const string ArgArena2Path = "-dfuVerifyArena2Path";
         public const string ArgOutputDir = "-dfuVerifyOutputDir";
+        public const string ArgVerifyMode = "-dfuVerifyMode";
+        public const string ArgVerifyCampId = "-dfuVerifyCampId";
+
+        public const string ModeFull = "full";
+        public const string ModeUiOnly = "ui-only";
+        public const string ModeSingleCamp = "single-camp";
 
         public const int DefaultUiWidth = 2009;
         public const int DefaultUiHeight = 1517;
@@ -69,6 +77,8 @@ namespace DaggerfallWorkshop.Game
         public string OutputDirectory { get; private set; } = string.Empty;
         public string ReportPath { get; private set; } = string.Empty;
         public bool CriticalSetupFailed { get; private set; }
+        public string ActiveVerifyMode { get; private set; } = ModeFull;
+        public string ActiveVerifyCampId { get; private set; } = string.Empty;
 
         readonly VerificationReport report = new VerificationReport();
         UserInterfaceRenderTarget uiTarget;
@@ -87,6 +97,13 @@ namespace DaggerfallWorkshop.Game
             CriticalSetupFailed = false;
             report.Reset();
             report.startedUtc = DateTime.UtcNow.ToString("o");
+
+            ActiveVerifyMode = ResolveVerifyMode();
+            ActiveVerifyCampId = ResolveVerifyCampId();
+            report.verifyMode = ActiveVerifyMode;
+            report.verifyCampId = ActiveVerifyCampId ?? string.Empty;
+            Debug.Log("[UnityVisualVerification] VERIFY_MODE=" + ActiveVerifyMode
+                + (string.IsNullOrEmpty(ActiveVerifyCampId) ? string.Empty : (" VERIFY_CAMP_ID=" + ActiveVerifyCampId)));
 
             string arena2 = null;
             try
@@ -112,6 +129,13 @@ namespace DaggerfallWorkshop.Game
                 yield break;
             }
 
+            if (string.Equals(ActiveVerifyMode, ModeSingleCamp, StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrEmpty(ActiveVerifyCampId))
+            {
+                FailCritical("VERIFY_MODE=single-camp requires VERIFY_CAMP_ID (e.g. land_12_starpoint_bastion).");
+                yield break;
+            }
+
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: SetupDaggerfallRuntime begin");
             yield return SetupDaggerfallRuntime(arena2);
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: SetupDaggerfallRuntime done, critical=" + CriticalSetupFailed);
@@ -122,9 +146,17 @@ namespace DaggerfallWorkshop.Game
             yield return CaptureUiScreenshots();
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots done");
 
-            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit begin");
-            yield return CaptureCampScreenshotsAndAudit();
-            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit done");
+            if (string.Equals(ActiveVerifyMode, ModeUiOnly, StringComparison.OrdinalIgnoreCase))
+            {
+                report.uiSection.Add("VERIFY_MODE=ui-only — skipped all camp spawns, 3D renders, and AI patrol simulations");
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: ui-only mode — skipping camps");
+            }
+            else
+            {
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit begin");
+                yield return CaptureCampScreenshotsAndAudit();
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit done");
+            }
 
             report.finishedUtc = DateTime.UtcNow.ToString("o");
             report.criticalSetupFailed = CriticalSetupFailed;
@@ -134,7 +166,8 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogWarning("[UnityVisualVerification] WriteReport failed: " + ex.Message);
             }
             Status = CriticalSetupFailed ? RunnerStatus.Failed : RunnerStatus.Succeeded;
-            Debug.Log("[UnityVisualVerification] RunAllCoroutine: finished status=" + Status);
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: finished status=" + Status
+                + " mode=" + ActiveVerifyMode);
         }
 
         void FailCritical(string message)
@@ -192,6 +225,72 @@ namespace DaggerfallWorkshop.Game
                     return args[i + 1];
             }
             return null;
+        }
+
+        /// <summary>
+        /// Resolve VERIFY_MODE from env or <c>-dfuVerifyMode</c>. Defaults to <see cref="ModeFull"/>.
+        /// Accepted: full | ui-only | single-camp (aliases: ui_only, uionly, single_camp, single).
+        /// </summary>
+        public static string ResolveVerifyMode()
+        {
+            string raw = Environment.GetEnvironmentVariable(EnvVerifyMode);
+            if (string.IsNullOrEmpty(raw))
+                raw = FindCommandLineValue(ArgVerifyMode);
+            if (string.IsNullOrEmpty(raw))
+                return ModeFull;
+
+            string normalized = raw.Trim().ToLowerInvariant().Replace('_', '-');
+            if (normalized == "ui" || normalized == "uionly" || normalized == "ui-only")
+                return ModeUiOnly;
+            if (normalized == "single" || normalized == "singlecamp" || normalized == "single-camp")
+                return ModeSingleCamp;
+            if (normalized == "full" || normalized == "all")
+                return ModeFull;
+
+            Debug.LogWarning("[UnityVisualVerification] Unknown VERIFY_MODE='" + raw + "' — defaulting to full");
+            return ModeFull;
+        }
+
+        /// <summary>
+        /// Resolve VERIFY_CAMP_ID from env or <c>-dfuVerifyCampId</c> (used by single-camp mode).
+        /// </summary>
+        public static string ResolveVerifyCampId()
+        {
+            string raw = Environment.GetEnvironmentVariable(EnvVerifyCampId);
+            if (string.IsNullOrEmpty(raw))
+                raw = FindCommandLineValue(ArgVerifyCampId);
+            if (string.IsNullOrEmpty(raw))
+                return string.Empty;
+            raw = raw.Trim();
+            // CLI placeholders used when workflow_dispatch leaves camp_id blank.
+            if (raw == "_" || raw == "-" || raw == "none" || raw == "null")
+                return string.Empty;
+            // Guard against a missing value swallowing the next argv token.
+            if (raw.StartsWith("-", StringComparison.Ordinal))
+                return string.Empty;
+            return raw;
+        }
+
+        /// <summary>
+        /// Camp ids to audit for the active mode. Empty for ui-only.
+        /// Full mode enumerates every Phase-2 layout; single-camp uses VERIFY_CAMP_ID.
+        /// </summary>
+        string[] ResolveCampIdsForMode()
+        {
+            if (string.Equals(ActiveVerifyMode, ModeUiOnly, StringComparison.OrdinalIgnoreCase))
+                return Array.Empty<string>();
+
+            if (string.Equals(ActiveVerifyMode, ModeSingleCamp, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(ActiveVerifyCampId))
+                    return Array.Empty<string>();
+                return new[] { ActiveVerifyCampId };
+            }
+
+            string[] all = ResolveAllCampLayoutIds();
+            if (all != null && all.Length > 0)
+                return all;
+            return ScreenshotCampIds;
         }
 
         /// <summary>
@@ -1188,11 +1287,17 @@ namespace DaggerfallWorkshop.Game
             float terrainY = SampleTerrainY(origin.x, origin.z, terrain);
             origin.y = terrainY;
 
-            string[] allCampIds = ResolveAllCampLayoutIds();
-            report.uiSection.Add("Auditing " + allCampIds.Length + " open-camp layouts (screenshots for "
-                + ScreenshotCampIds.Length + ")");
-            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: layoutCount="
-                + allCampIds.Length);
+            string[] allCampIds = ResolveCampIdsForMode();
+            report.uiSection.Add("Auditing " + allCampIds.Length + " open-camp layout(s) (mode="
+                + ActiveVerifyMode + "; screenshot set size=" + ScreenshotCampIds.Length + ")");
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: mode=" + ActiveVerifyMode
+                + " layoutCount=" + allCampIds.Length);
+
+            if (allCampIds.Length == 0)
+            {
+                report.warnings.Add("No camp ids resolved for mode=" + ActiveVerifyMode);
+                yield break;
+            }
 
             for (int c = 0; c < allCampIds.Length; c++)
             {
@@ -1200,7 +1305,9 @@ namespace DaggerfallWorkshop.Game
                 if (string.IsNullOrEmpty(campId))
                     continue;
 
-                bool captureShots = IsScreenshotCamp(campId);
+                // single-camp always captures 3D views; full mode only for the screenshot set.
+                bool captureShots = string.Equals(ActiveVerifyMode, ModeSingleCamp, StringComparison.OrdinalIgnoreCase)
+                    || IsScreenshotCamp(campId);
                 float patrolObserve = captureShots ? PatrolObserveSeconds : BulkPatrolObserveSeconds;
 
                 Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId
@@ -1804,7 +1911,8 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(ReportPath))
                 return;
             // JsonUtility does not serialize List<> — emit JSON manually.
-            File.WriteAllText(ReportPath, BuildReportJson(report), Encoding.UTF8);
+            // UTF8Encoding(false) avoids a leading BOM that breaks json.load() in the CI summary.
+            File.WriteAllText(ReportPath, BuildReportJson(report), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             Debug.Log("[UnityVisualVerification] Wrote " + ReportPath);
         }
 
@@ -1819,6 +1927,8 @@ namespace DaggerfallWorkshop.Game
             sb.Append("{\n");
             AppendProp(sb, "startedUtc", r.startedUtc, true);
             AppendProp(sb, "finishedUtc", r.finishedUtc);
+            AppendProp(sb, "verifyMode", r.verifyMode);
+            AppendProp(sb, "verifyCampId", r.verifyCampId);
             AppendProp(sb, "outputDir", r.outputDir);
             AppendProp(sb, "arena2Path", r.arena2Path);
             AppendProp(sb, "daggerfallUnityReady", r.daggerfallUnityReady);
@@ -2005,6 +2115,8 @@ namespace DaggerfallWorkshop.Game
         {
             public string startedUtc;
             public string finishedUtc;
+            public string verifyMode;
+            public string verifyCampId;
             public string outputDir;
             public string arena2Path;
             public bool daggerfallUnityReady;
@@ -2023,6 +2135,8 @@ namespace DaggerfallWorkshop.Game
             public void Reset()
             {
                 startedUtc = finishedUtc = outputDir = arena2Path = string.Empty;
+                verifyMode = ModeFull;
+                verifyCampId = string.Empty;
                 daggerfallUnityReady = criticalSetupFailed = false;
                 uiWidth = uiHeight = uiPanelsChecked = 0;
                 screenshots = new List<string>();
