@@ -1831,13 +1831,25 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(tag))
                 return false;
-            return tag == "watch_deck"
+            if (tag == "watch_deck"
                 || tag == "watch_deck_2"
                 || tag == "elevated_prop"
                 || tag == "elevated_slab"
                 || tag == "tier2_deck"
                 || tag == "tier3_deck"
-                || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase);
+                || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // Jarvis v7 stealth crate-vault stairs: keep authored stack heights (no ground
+            // sink). Without this, levels below the 2.5 m elevated threshold sink 5 cm while
+            // taller stack mates do not — a discontinuity that floats mid-stack crates.
+            if (tag.IndexOf("elevated_step", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (tag.IndexOf("vault_", System.StringComparison.OrdinalIgnoreCase) >= 0
+                && tag.IndexOf("step", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+
+            return false;
         }
 
         /// <summary>
