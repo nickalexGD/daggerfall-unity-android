@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using UnityEngine;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Utility;
@@ -28,12 +29,12 @@ namespace DaggerfallWorkshop.Game
             Alerted = 2,
         }
 
-        public const float TacticalSightMeters = 19f;
-        public const float LookoutSightMeters = 26f;
+        public const float TacticalSightMeters = 12.0f;
+        public const float LookoutSightMeters = 15.0f;
         public const float UnalertedHalfFovDegrees = 58f;
-        public const float TacticalHearingMeters = 9.5f;
-        public const float QuietHearingMeters = 5.5f;
-        public const float AlertShoutRadiusMeters = 8.5f;
+        public const float TacticalHearingMeters = 5.5f;
+        public const float QuietHearingMeters = 3.5f;
+        public const float AlertShoutRadiusMeters = 7.0f;
         public const float SuspicionPauseSeconds = 1.5f;
         public const float InvestigateMaxSeconds = 5.0f;
         public const float InvestigateSpeedMeters = 1.6f;
@@ -55,6 +56,7 @@ namespace DaggerfallWorkshop.Game
         Vector3 campCenter;
         Vector3 spawnWorldXZ;
         float spawnYOffset;
+        string pocketId = "pocket_a";
 
         EnemySenses senses;
         EnemyMotor motor;
@@ -86,6 +88,7 @@ namespace DaggerfallWorkshop.Game
         Vector3 unstuckDir;
         int patrolStallCount;
         int unstuckLateralSign = 1;
+        bool motorDisabledForUnstuck;
 
         /// <summary>Horizontal patrol/investigate velocity direction (zero while paused / idle / alerted). Consumed in FixedUpdate.</summary>
         Vector3 patrolMoveDir;
@@ -107,13 +110,15 @@ namespace DaggerfallWorkshop.Game
             Vector3[] patrolWorldWaypoints,
             Vector3 preferredFacing,
             Vector3 campWorldCenter,
-            float lookoutYOffset = 0f)
+            float lookoutYOffset = 0f,
+            string enemyPocketId = null)
         {
             role = enemyRole;
             worldWaypoints = patrolWorldWaypoints;
             holdFacing = preferredFacing.sqrMagnitude > 0.001f ? preferredFacing.normalized : Vector3.forward;
             campCenter = campWorldCenter;
             spawnYOffset = lookoutYOffset;
+            pocketId = string.IsNullOrEmpty(enemyPocketId) ? "pocket_a" : enemyPocketId;
         }
 
         void Start()
@@ -155,7 +160,13 @@ namespace DaggerfallWorkshop.Game
 
         void OnDestroy()
         {
+            RestoreMotorAfterUnstuck();
             UnhookSenses();
+        }
+
+        void OnDisable()
+        {
+            RestoreMotorAfterUnstuck();
         }
 
         void LateUpdate()
@@ -178,6 +189,7 @@ namespace DaggerfallWorkshop.Game
 
             if (state == TacticalState.Alerted)
             {
+                ApplyAlertedCappedRadii();
                 ClampElevatedLookoutToDeck();
                 return;
             }
@@ -206,10 +218,24 @@ namespace DaggerfallWorkshop.Game
             if (unstuckTimer > 0f)
             {
                 unstuckTimer -= Time.fixedDeltaTime;
-                controller.SimpleMove(unstuckDir * 2.6f);
-                if (spawnYOffset >= ElevatedLookoutYOffset)
-                    SnapToElevatedSlab();
-                return;
+                if (motor != null && motor.enabled)
+                {
+                    motor.enabled = false;
+                    motorDisabledForUnstuck = true;
+                }
+                if (unstuckTimer > 0f)
+                {
+                    controller.SimpleMove(unstuckDir * Mathf.Max(moveSpeed, 2.2f));
+                    if (spawnYOffset >= ElevatedLookoutYOffset)
+                        SnapToElevatedSlab();
+                    return;
+                }
+
+                RestoreMotorAfterUnstuck();
+            }
+            else
+            {
+                RestoreMotorAfterUnstuck();
             }
 
             // Alerted foes yield CharacterController ownership to EnemyMotor when not stuck.
@@ -587,11 +613,68 @@ namespace DaggerfallWorkshop.Game
                 OpenCampEnemyTactics other = siblings[i];
                 if (other == null || other == this)
                     continue;
+                if (!string.Equals(pocketId, other.pocketId, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 Vector3 delta = other.transform.position - myPos;
                 if (delta.sqrMagnitude > shoutSq)
                     continue;
+                if (!HasUnobstructedSiblingLos(other))
+                    continue;
                 other.ReceiveLocalAlert(playerPos);
             }
+        }
+
+        /// <summary>
+        /// Eye-to-eye LOS to a sibling. Solid non-enemy hits block; other enemies are ignored.
+        /// A clear path, or a hit on the target sibling, allows the shout.
+        /// </summary>
+        bool HasUnobstructedSiblingLos(OpenCampEnemyTactics other)
+        {
+            if (other == null)
+                return false;
+
+            Vector3 eye = transform.position + Vector3.up * EnemyEyeHeight;
+            Vector3 otherEye = other.transform.position + Vector3.up * EnemyEyeHeight;
+            Vector3 delta = otherEye - eye;
+            float mag = delta.magnitude;
+            if (mag < 0.05f)
+                return true;
+
+            Vector3 dir = delta / mag;
+            RaycastHit[] hits = Physics.RaycastAll(eye, dir, mag, DFULayerMasks.CorporealMask);
+            if (hits == null || hits.Length == 0)
+                return true;
+
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            Transform otherT = other.transform;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Transform hitT = hits[i].transform;
+                if (hitT == null)
+                    continue;
+                if (hitT == transform || hitT.IsChildOf(transform))
+                    continue;
+                if (hitT == otherT || hitT.IsChildOf(otherT))
+                    return true;
+
+                DaggerfallEntityBehaviour hitEntity = hitT.GetComponent<DaggerfallEntityBehaviour>();
+                if (hitEntity == null)
+                    hitEntity = hitT.GetComponentInParent<DaggerfallEntityBehaviour>();
+                if (hitEntity != null)
+                    continue;
+                if (hitT.GetComponent<EnemyMotor>() != null || hitT.GetComponentInParent<EnemyMotor>() != null)
+                    continue;
+                if (hitT.GetComponent<CharacterController>() != null
+                    && hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != null)
+                    continue;
+                if (hitT.GetComponent<OpenCampEnemyTactics>() != null
+                    || hitT.GetComponentInParent<OpenCampEnemyTactics>() != null)
+                    continue;
+
+                return false;
+            }
+
+            return true;
         }
 
         bool IsElevatedLookout()
@@ -773,13 +856,16 @@ namespace DaggerfallWorkshop.Game
 
         void UnhookSenses()
         {
-            if (senses == null || !handlersHooked)
+            if (senses == null)
                 return;
+            // Restore original callbacks even after Alerted combat released the tactical hooks.
             if (originalCanSee != null)
                 senses.CanSeeTargetHandler = originalCanSee;
             if (originalCanHear != null)
                 senses.CanHearTargetHandler = originalCanHear;
-            if (state != TacticalState.Alerted)
+            // Dying camp enemies may restore stock callbacks; never put giant radii back
+            // onto a still-living Alerted unit. OnDestroy radii do not matter.
+            if (handlersHooked && state != TacticalState.Alerted)
             {
                 senses.SightRadius = defaultSightRadius;
                 senses.HearingRadius = defaultHearingRadius;
@@ -795,14 +881,25 @@ namespace DaggerfallWorkshop.Game
             senses.HearingRadius = CurrentHearingMeters();
         }
 
+        void ApplyAlertedCappedRadii()
+        {
+            if (senses == null)
+                return;
+            bool isLookout = role == OpenCampLayoutCatalog.EnemyRole.Lookout;
+            float cappedSight = isLookout ? LookoutSightMeters + 4f : TacticalSightMeters + 4f;
+            float cappedHearing = TacticalHearingMeters + 2f;
+            senses.SightRadius = Mathf.Min(defaultSightRadius > 0f ? defaultSightRadius : cappedSight, cappedSight);
+            senses.HearingRadius = Mathf.Min(defaultHearingRadius > 0f ? defaultHearingRadius : cappedHearing, cappedHearing);
+        }
+
         void ReleaseTacticalHold()
         {
             patrolMoveDir = Vector3.zero;
             if (senses != null)
             {
-                senses.SightRadius = defaultSightRadius > 0f ? defaultSightRadius : 4096 * MeshReader.GlobalScale;
-                senses.HearingRadius = defaultHearingRadius > 0f ? defaultHearingRadius : 25f;
-                // Restore stock handlers so combat uses full DFU detection.
+                // Never restore stock ~102 m sight / 25 m hearing on camp foes.
+                ApplyAlertedCappedRadii();
+                // Restore stock handlers so combat uses DFU detection against the capped radii.
                 if (originalCanSee != null)
                     senses.CanSeeTargetHandler = originalCanSee;
                 if (originalCanHear != null)
@@ -812,6 +909,15 @@ namespace DaggerfallWorkshop.Game
             }
             if (motor != null)
                 motor.IsHostile = true;
+        }
+
+        void RestoreMotorAfterUnstuck()
+        {
+            if (!motorDisabledForUnstuck)
+                return;
+            if (motor != null)
+                motor.enabled = true;
+            motorDisabledForUnstuck = false;
         }
 
         bool TacticalCanSeeTarget(DaggerfallEntityBehaviour target)

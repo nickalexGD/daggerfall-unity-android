@@ -114,6 +114,8 @@ namespace DaggerfallWorkshop.Game
             public Vector2[] Waypoints;
             public float YOffset;
             public float FacingYaw;
+            /// <summary>Encounter pocket id for same-pocket alert shouts (defaults to pocket_a).</summary>
+            public readonly string PocketId;
 
             public CampEnemySlot(EnemyRole role, float localX, float localZ, Vector2[] waypoints)
             {
@@ -123,6 +125,7 @@ namespace DaggerfallWorkshop.Game
                 Waypoints = waypoints ?? Array.Empty<Vector2>();
                 YOffset = 0f;
                 FacingYaw = 0f;
+                PocketId = "pocket_a";
             }
 
             public CampEnemySlot(
@@ -139,6 +142,25 @@ namespace DaggerfallWorkshop.Game
                 Waypoints = waypoints ?? Array.Empty<Vector2>();
                 YOffset = yOffset;
                 FacingYaw = facingYaw;
+                PocketId = "pocket_a";
+            }
+
+            public CampEnemySlot(
+                EnemyRole role,
+                float localX,
+                float localZ,
+                Vector2[] waypoints,
+                float yOffset,
+                float facingYaw,
+                string pocketId)
+            {
+                Role = role;
+                LocalX = localX;
+                LocalZ = localZ;
+                Waypoints = waypoints ?? Array.Empty<Vector2>();
+                YOffset = yOffset;
+                FacingYaw = facingYaw;
+                PocketId = string.IsNullOrEmpty(pocketId) ? "pocket_a" : pocketId;
             }
         }
 
@@ -432,6 +454,7 @@ namespace DaggerfallWorkshop.Game
             public float yOffset;
             public float facingYaw;
             public OpenWorldVec2Dto[] waypoints;
+            public string pocketId;
         }
 
         [Serializable]
@@ -774,7 +797,8 @@ namespace DaggerfallWorkshop.Game
                     e.z,
                     ConvertWaypoints(e.waypoints),
                     e.yOffset,
-                    e.facingYaw);
+                    e.facingYaw,
+                    e.pocketId);
             }
             return dst;
         }
