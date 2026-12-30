@@ -378,26 +378,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             canvasEdge.Size = new Vector2(cw, 1f);
 
             // Geometry tracks TextScale so arm's-length Fold comfort (~3.3×) never clips glyphs.
-            float headerH = Mathf.Max(52f, 30f * pixelScale * 0.72f);
+            // Stack title above town — never overlap (title glyphs are ~50px at Fold comfort).
+            float titleBlockH = Mathf.Max(34f, 18f * pixelScale);
+            float townBlockH = Mathf.Max(22f, 12f * pixelScale);
+            float headerH = Mathf.Max(72f, 6f + titleBlockH + 6f + townBlockH + 8f);
             headerBar.Position = new Vector2(0f, 6f);
             headerBar.Size = new Vector2(cw, headerH);
 
             titleLabel.TextScale = 0.92f * pixelScale;
-            titleLabel.Position = new Vector2(16f, 4f);
+            titleLabel.Position = new Vector2(16f, 6f);
             titleLabel.MaxWidth = (int)(cw * 0.55f);
 
             townLabel.TextScale = 0.62f * pixelScale;
-            townLabel.Position = new Vector2(16f, headerH * 0.52f);
+            townLabel.Position = new Vector2(16f, 6f + titleBlockH + 4f);
+            townLabel.MaxWidth = (int)(cw * 0.55f);
 
             float closeW = Mathf.Max(88f, 52f * pixelScale * 0.62f);
-            float closeH = Mathf.Max(32f, headerH - 10f);
-            closeBtn.Position = new Vector2(cw - closeW - 12f, 6f);
+            float closeH = Mathf.Max(36f, Mathf.Min(headerH - 12f, 22f * pixelScale));
+            closeBtn.Position = new Vector2(cw - closeW - 12f, 8f);
             closeBtn.Size = new Vector2(closeW, closeH);
             closeBtn.Label.TextScale = 0.62f * pixelScale;
 
             float bodyTop = headerH + 12f;
             float bodyH = Mathf.Max(40f, ch - bodyTop - 8f);
-            float railW = Mathf.Floor(cw / 3f);
+            // Wider list rail so arm's-length titles wrap instead of mid-word clipping.
+            float railW = Mathf.Floor(cw * 0.42f);
             float dividerW = 1f;
 
             listPanel.Position = new Vector2(0f, bodyTop);
@@ -448,7 +453,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             cachedListW = railW;
             cachedBodyH = bodyH;
-            cachedRowH = Mathf.Max(44f, 22f * pixelScale * 0.85f);
+            // Tall enough for 2-line wrapped titles at Fold comfort TextScale.
+            cachedRowH = Mathf.Max(58f, 30f * pixelScale * 0.85f);
             visibleRows = Mathf.Max(1, (int)((bodyH - 8f) / cachedRowH));
 
             RebuildContractList(railW, bodyH);
@@ -557,7 +563,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 b.Label.TextColor = TitleIvory;
                 b.Label.ShadowColor = Color.clear;
                 b.Label.MaxWidth = Mathf.Max(8, (int)(rowW - tagW - accentW - 12f));
+                b.Label.WrapText = true;
+                b.Label.WrapWords = true;
                 b.Label.HorizontalAlignment = HorizontalAlignment.None;
+                b.Label.VerticalAlignment = VerticalAlignment.Middle;
                 b.Label.Position = new Vector2(accentW + 8f, 0f);
                 ModernUiFonts.ApplyBody(b);
                 b.BackgroundColor = RowBg;

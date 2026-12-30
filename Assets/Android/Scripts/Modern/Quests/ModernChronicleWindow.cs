@@ -546,9 +546,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 scale = Mathf.Clamp(ParentPanel.Size.y / 520f, 1.4f, 3.2f);
             }
             uiScale = Mathf.Max(1f, scale);
-            ListRowHeight = Ui(22f);
-            ListRowPitch = Ui(26f);
-            DetailButtonReserve = Ui(34f);
+            // Room for 2-line wrapped list titles at Fold comfort TextScale.
+            ListRowHeight = Ui(28f);
+            ListRowPitch = Ui(34f);
+            DetailButtonReserve = Ui(42f);
             DetailPadX = Ui(12f);
             DetailScrollBarW = Mathf.Max(3f, Ui(3.5f));
         }
@@ -592,30 +593,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (titleLabel != null)
             {
                 titleLabel.Position = new Vector2(Ui(14f), Ui(10f));
-                titleLabel.Size = new Vector2(width - Ui(78f), Ui(16f));
+                titleLabel.Size = new Vector2(width - Ui(78f), Ui(22f));
                 titleLabel.TextScale = Ts(1.05f);
                 ModernUiFonts.ApplyHeader(titleLabel);
             }
             if (subtitleLabel != null)
             {
-                subtitleLabel.Position = new Vector2(Ui(14f), Ui(28f));
-                subtitleLabel.Size = new Vector2(width - Ui(28f), Ui(14f));
+                // Sit below the taller Fold title block — never overlap Petrock glyphs.
+                subtitleLabel.Position = new Vector2(Ui(14f), Ui(36f));
+                subtitleLabel.Size = new Vector2(width - Ui(28f), Ui(16f));
                 subtitleLabel.MaxWidth = Mathf.Max(40, (int)(width - Ui(28f)));
                 subtitleLabel.TextScale = Ts(0.62f);
                 ModernUiFonts.ApplyBody(subtitleLabel);
             }
             if (closeBtn != null)
             {
-                closeBtn.Position = new Vector2(width - Ui(62f), Ui(10f));
-                closeBtn.Size = new Vector2(Ui(50f), Ui(16f));
+                closeBtn.Position = new Vector2(width - Ui(70f), Ui(10f));
+                closeBtn.Size = new Vector2(Ui(56f), Ui(20f));
                 closeBtn.Label.TextScale = Ts(0.62f);
                 ModernUiFonts.ApplyBody(closeBtn);
             }
 
             float gap = Ui(10f);
             float tabW = (width - Ui(28f) - gap * 3f) / 4f;
-            float tabY = Ui(46f);
-            float tabH = Ui(16f);
+            float tabY = Ui(56f);
+            float tabH = Ui(20f);
             for (int i = 0; i < TabCount; i++)
             {
                 float x = Ui(14f) + i * (tabW + gap);
@@ -633,10 +635,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            float contentTop = Ui(68f);
-            float contentBottom = height - Ui(16f);
+            float contentTop = Ui(82f);
+            float contentBottom = height - Ui(18f);
             float contentH = Mathf.Max(Ui(80f), contentBottom - contentTop);
-            float leftW = Mathf.Floor(width * 0.40f);
+            float leftW = Mathf.Floor(width * 0.44f);
             float rightW = width - leftW - Ui(28f);
 
             if (leftColumn != null)
@@ -693,9 +695,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernUiFonts.ApplyBody(finishedToggleBtn);
             }
 
-            float btnH = Ui(18f);
+            float btnH = Ui(22f);
             float btnW = (rightW - DetailPadX * 2f - Ui(6f)) * 0.5f;
-            float btnY = contentH - btnH - Ui(6f);
+            float btnY = contentH - btnH - Ui(8f);
             if (primaryActionBtn != null)
             {
                 primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
@@ -809,9 +811,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f - DetailScrollBarW - 2f));
             float contentW = Mathf.Max(40f, rightW - DetailPadX * 2f - DetailScrollBarW - 2f);
             float fullContentW = rightW - DetailPadX * 2f;
-            float btnH = Ui(18f);
+            float btnH = Ui(22f);
             float btnW = (fullContentW - Ui(6f)) * 0.5f;
-            float btnY = panelH - btnH - Ui(6f);
+            float btnY = panelH - btnH - Ui(8f);
 
             if (primaryActionBtn != null)
             {
@@ -963,7 +965,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             detailViewportTop = headerCursorY;
-            float hintReserve = Ui(10f);
+            float hintReserve = Ui(18f);
 
             // Measure pinned status first so the clipped viewport never slices it in half.
             float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
@@ -1147,12 +1149,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else if (item.Kind == ScrollItemKind.Objective && detailObjectiveLabel != null)
                 {
-                    float headerH = Ui(12f);
+                    // Header + body stacked with explicit reserve so Fold glyphs never overlap.
+                    float headerH = Ui(16f);
                     float accentW = Mathf.Max(3f, Ui(3.5f));
                     float inset = accentW + Ui(8f);
+                    float bodyH = Mathf.Max(Ui(12f), item.Height - headerH - Ui(4f));
                     detailObjectiveLabel.Enabled = true;
                     detailObjectiveLabel.Position = new Vector2(inset, itemTop + headerH);
-                    detailObjectiveLabel.Size = new Vector2(Mathf.Max(20f, contentW - inset), Mathf.Max(Ui(10f), item.Height - headerH));
+                    detailObjectiveLabel.Size = new Vector2(Mathf.Max(20f, contentW - inset), bodyH);
                     if (detailObjectiveStrip != null)
                     {
                         detailObjectiveStrip.Enabled = true;
@@ -1172,7 +1176,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         detailObjectiveHeader.TextScale = Ts(0.70f);
                         ModernUiFonts.ApplyHeader(detailObjectiveHeader);
                         detailObjectiveHeader.Position = new Vector2(inset, itemTop + Ui(2f));
-                        detailObjectiveHeader.Size = new Vector2(Mathf.Max(20f, contentW - inset), headerH);
+                        detailObjectiveHeader.Size = new Vector2(Mathf.Max(20f, contentW - inset), headerH - Ui(2f));
                     }
                 }
 
@@ -1220,7 +1224,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailScrollHintLabel != null)
             {
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(10f));
+                // Keep hint above action buttons with Fold-scale clearance (was overlapping TRAVEL MAP).
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(18f));
                 if (show)
                 {
                     detailScrollHintLabel.Enabled = true;
@@ -1297,11 +1302,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailObjectiveLabel.WrapText = true;
                     detailObjectiveLabel.WrapWords = true;
                     detailObjectiveLabel.RefreshLayout();
-                    objH = Mathf.Max(Ui(28f), detailObjectiveLabel.TextHeight + Ui(16f));
+                    // Header reserve (CURRENT OBJECTIVE) + body + padding — no overlap at Fold scale.
+                    objH = Mathf.Max(Ui(36f), Ui(16f) + detailObjectiveLabel.TextHeight + Ui(10f));
                 }
                 else
                 {
-                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, Ts(0.92f), Ui(14f)) + Ui(16f);
+                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, Ts(0.92f), Ui(14f)) + Ui(26f);
                 }
                 dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = objectiveText, Height = objH });
             }
@@ -3441,6 +3447,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 b.Label.Position = new Vector2(labelX, 0f);
                 float labelMaxW = Mathf.Max(20f, b.Size.x - labelX - Ui(4f));
                 b.Label.MaxWidth = (int)labelMaxW;
+                b.Label.WrapText = true;
+                b.Label.WrapWords = true;
                 b.BackgroundColor = Color.clear;
                 b.Outline.Enabled = false;
 

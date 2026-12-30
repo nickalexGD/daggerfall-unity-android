@@ -1895,8 +1895,9 @@ namespace DaggerfallWorkshop.Game
                 // classic FONT0003, so keep TextScale near chronicle comfort — not comfort×2
                 // again (that clipped LONGSWORD / banner at 5.6×).
                 float comfort = Mathf.Clamp(ph / 520f, 1.4f, 3.2f);
-                float headerScale = Mathf.Clamp(1.15f * comfort, 2.4f, 4.0f);
-                float bodyScale = Mathf.Clamp(1.0f * comfort, 2.0f, 3.6f);
+                // Fill the compare card at arm's length without re-introducing horizontal clip.
+                float headerScale = Mathf.Clamp(1.28f * comfort, 2.6f, 4.2f);
+                float bodyScale = Mathf.Clamp(1.12f * comfort, 2.2f, 3.8f);
 
                 var banner = new TextLabel
                 {
@@ -1975,10 +1976,10 @@ namespace DaggerfallWorkshop.Game
                     "Enchant  None",
                 };
                 Color[] leftColors = { better, better, better, worse, body };
-                float nameBlockH = Mathf.Max(44f, 24f * bodyScale);
-                float statsTop = pad + headerStripH + 12f + nameBlockH + 16f;
-                float rowH = Mathf.Max(40f, 22f * bodyScale);
-                float rowGap = Mathf.Max(12f, 10f * Mathf.Min(comfort, 2.4f));
+                float nameBlockH = Mathf.Max(52f, 28f * bodyScale);
+                float statsTop = pad + headerStripH + 16f + nameBlockH + 20f;
+                float rowH = Mathf.Max(48f, 26f * bodyScale);
+                float rowGap = Mathf.Max(14f, 12f * Mathf.Min(comfort, 2.6f));
                 for (int i = 0; i < leftStats.Length; i++)
                 {
                     float y = statsTop + i * (rowH + rowGap);
