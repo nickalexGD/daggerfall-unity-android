@@ -1112,7 +1112,8 @@ namespace DaggerfallWorkshop.Game
                 if (TryPlaceTaggedCampFoe(
                     foePos, foe, contract.ContractId, role, facing, worldWps, campCenter,
                     spawnYOffset,
-                    applyCommanderBonus: role == OpenCampLayoutCatalog.EnemyRole.Commander))
+                    applyCommanderBonus: role == OpenCampLayoutCatalog.EnemyRole.Commander,
+                    pocketId: haveSlot ? slot.PocketId : "pocket_a"))
                     spawned++;
                 else
                     skipReason = "place_failed";
@@ -1351,13 +1352,20 @@ namespace DaggerfallWorkshop.Game
                 var placement = new OpenCampLayoutCatalog.CampPlacement(
                     ladder.ModelId, ladder.LocalX, ladder.LocalZ, ladder.RotYDegrees, ladder.GroundOffsetY,
                     ladder.Tag, ladder.Category);
+
+                Vector3 baseXz = TransformCampLocal(ladder.LocalX, ladder.LocalZ, campCenter);
+                // Ground-starting ladders follow local terrain; elevated bases stay on the
+                // compound campCenter.y so multi-tier climbs (3.2→6.4→9.6) remain aligned.
+                // Sample before spawning the mesh so the ladder collider cannot win the raycast.
+                float baseTerrainY = ladder.BaseY >= 2.5f || ladder.GroundOffsetY >= 2.5f
+                    ? campCenter.y
+                    : SampleTerrainHeight(baseXz.x, baseXz.z);
+                if (baseTerrainY <= float.MinValue * 0.5f)
+                    baseTerrainY = campCenter.y;
+
                 GameObject go = SpawnCampMesh(placement, campCenter, "OpenZoneLadder_" + i);
                 if (go == null)
                     continue;
-
-                Vector3 baseXz = TransformCampLocal(ladder.LocalX, ladder.LocalZ, campCenter);
-                // Compound baseTerrainY keeps multi-tier ladders (0→3.2→6.4→9.6) aligned.
-                float baseTerrainY = campCenter.y;
 
                 // 1.1 m in front of ladder base (local +Z relative to ladder yaw).
                 Quaternion yaw = Quaternion.Euler(0f, activeCampYawDegrees + ladder.RotYDegrees, 0f);
@@ -1814,13 +1822,133 @@ namespace DaggerfallWorkshop.Game
                 || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase);
         }
 
+        static bool IsStructuralFoundationCategory(string category)
+        {
+            if (string.IsNullOrEmpty(category))
+                return false;
+            switch (category)
+            {
+                case "wall_stone":
+                case "wall_timber":
+                case "fence_low":
+                case "pillar":
+                case "tower_keep":
+                case "tower_landmark":
+                case "citadel_keep":
+                case "gatehouse":
+                case "crag":
+                case "tall_crag":
+                case "monument_arch":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        static bool IsFlushInteractivePlacement(OpenCampLayoutCatalog.CampPlacement placement)
+        {
+            string category = placement.Category ?? string.Empty;
+            if (category == "stairs"
+                || category == "door"
+                || category == "ladder"
+                || category == "chest"
+                || category == "note")
+                return true;
+
+            string tag = placement.Tag ?? string.Empty;
+            if (string.IsNullOrEmpty(tag))
+                return false;
+            string t = tag.ToLowerInvariant();
+            return t.IndexOf("interactive", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("climbable", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("vault", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("chest", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("note", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("door", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("ladder", System.StringComparison.Ordinal) >= 0
+                || t.IndexOf("stair", System.StringComparison.Ordinal) >= 0;
+        }
+
+        static float SampleTerrainOrFallback(float worldX, float worldZ, float fallbackY)
+        {
+            float y = SampleTerrainHeight(worldX, worldZ);
+            return y <= float.MinValue * 0.5f ? fallbackY : y;
+        }
+
+        /// <summary>
+        /// Ground-level mesh Y from a 5-point terrain sample (center + yaw-rotated footprint corners).
+        /// Structural foundations sink into the downhill side; stairs/interactives sit flush.
+        /// </summary>
+        float ComputeGroundedCampMeshY(
+            OpenCampLayoutCatalog.CampPlacement placement,
+            Vector3 xz,
+            Vector3 campCenter,
+            float halfW,
+            float halfD)
+        {
+            float fallbackY = campCenter.y;
+            float minCornerY = SampleTerrainOrFallback(xz.x, xz.z, fallbackY);
+            float maxCornerY = minCornerY;
+
+            float yawRad = (activeCampYawDegrees + placement.RotYDegrees) * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(yawRad);
+            float sin = Mathf.Sin(yawRad);
+            for (int ix = -1; ix <= 1; ix += 2)
+            {
+                for (int iz = -1; iz <= 1; iz += 2)
+                {
+                    float lx = ix * halfW;
+                    float lz = iz * halfD;
+                    float rx = lx * cos - lz * sin;
+                    float rz = lx * sin + lz * cos;
+                    float cornerY = SampleTerrainOrFallback(xz.x + rx, xz.z + rz, fallbackY);
+                    if (cornerY < minCornerY)
+                        minCornerY = cornerY;
+                    if (cornerY > maxCornerY)
+                        maxCornerY = cornerY;
+                }
+            }
+
+            float slopeDelta = maxCornerY - minCornerY;
+            if (IsStructuralFoundationCategory(placement.Category))
+            {
+                float sink = Mathf.Clamp(0.65f + slopeDelta * 0.35f, 0.65f, 1.15f);
+                return minCornerY + placement.GroundOffsetY - sink;
+            }
+
+            if (placement.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId)
+                return minCornerY + placement.GroundOffsetY;
+
+            // Climbable stairs/doors/ladders/crate-vault steps/interactive props/chests/notes
+            // and default ground props sit flush on the lowest sampled corner.
+            if (IsFlushInteractivePlacement(placement))
+                return minCornerY + placement.GroundOffsetY - 0.05f;
+            return minCornerY + placement.GroundOffsetY - 0.05f;
+        }
+
+        static void SetCollidersEnabled(GameObject go, bool enabled)
+        {
+            if (go == null)
+                return;
+            Collider[] cols = go.GetComponentsInChildren<Collider>(true);
+            if (cols == null)
+                return;
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (cols[i] != null)
+                    cols[i].enabled = enabled;
+            }
+        }
+
         bool TrySpawnCampStructure(OpenCampLayoutCatalog.CampPlacement placement, Vector3 campCenter)
         {
             return SpawnCampMesh(placement, campCenter, null) != null;
         }
 
         /// <summary>
-        /// Spawn an ARCH3D mesh seated on the zone compound baseTerrainY + groundOffsetY.
+        /// Spawn an ARCH3D mesh seated on local terrain + groundOffsetY.
+        /// Elevated decks keep their authored offset with no slope sink.
+        /// Ground meshes sample a yaw-rotated footprint so hillsides do not float.
         /// Upper slabs/pillars are never tilted by terrain normals so multi-tier bridges align.
         /// </summary>
         GameObject SpawnCampMesh(
@@ -1831,19 +1959,20 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 Vector3 xz = TransformCampLocal(placement.LocalX, placement.LocalZ, campCenter);
-                // Anchor every structure to the compound baseTerrainY (camp center),
-                // not per-XZ terrain samples, so 3.2/6.4/9.6 m tiers stay flush.
-                float baseTerrainY = campCenter.y;
-
                 bool elevated = IsElevatedPlacementTag(placement.Tag)
                     || placement.GroundOffsetY >= 2.5f;
-                float seat = 0f;
-                if (!elevated)
+
+                float y;
+                if (elevated)
                 {
-                    // Stairs stay flush; other meshes seat slightly to avoid hillside float.
-                    seat = placement.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId ? 0f : 0.08f;
+                    // Elevated decks/ramps: local supporting terrain (or camp center) + authored offset.
+                    float baseTerrainY = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                    y = baseTerrainY + placement.GroundOffsetY;
                 }
-                float y = baseTerrainY + placement.GroundOffsetY - seat;
+                else
+                {
+                    y = ComputeGroundedCampMeshY(placement, xz, campCenter, 1.6f, 1.6f);
+                }
 
                 GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
                     placement.ModelId,
@@ -1860,6 +1989,24 @@ namespace DaggerfallWorkshop.Game
                 go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + placement.RotYDegrees, 0f);
                 if (!string.IsNullOrEmpty(objectName))
                     go.name = objectName;
+
+                if (!elevated)
+                {
+                    MeshFilter mf = go.GetComponent<MeshFilter>();
+                    if (mf == null)
+                        mf = go.GetComponentInChildren<MeshFilter>();
+                    if (mf != null && mf.sharedMesh != null)
+                    {
+                        Vector3 extents = mf.sharedMesh.bounds.extents;
+                        float halfW = extents.x > 0.01f ? extents.x : 1.6f;
+                        float halfD = extents.z > 0.01f ? extents.z : 1.6f;
+                        // Disable this mesh's colliders so the resample hits terrain, not the prop.
+                        SetCollidersEnabled(go, false);
+                        y = ComputeGroundedCampMeshY(placement, xz, campCenter, halfW, halfD);
+                        SetCollidersEnabled(go, true);
+                        go.transform.position = new Vector3(xz.x, y, xz.z);
+                    }
+                }
 
                 // Ensure solid MeshCollider so ClimbingMotor can climb outer walls / stairs.
                 if (go.GetComponent<MeshCollider>() == null
@@ -2295,7 +2442,8 @@ namespace DaggerfallWorkshop.Game
             Vector3[] worldWaypoints,
             Vector3 campCenter,
             float spawnYOffset = 0f,
-            bool applyCommanderBonus = false)
+            bool applyCommanderBonus = false,
+            string pocketId = null)
         {
             GameObject go;
             bool guard = false;
@@ -2331,7 +2479,7 @@ namespace DaggerfallWorkshop.Game
 
             // Camp-only tactical overlay (sight/hearing caps + patrol). Never used for hideouts.
             OpenCampEnemyTactics tactics = go.AddComponent<OpenCampEnemyTactics>();
-            tactics.Configure(role, worldWaypoints, facing, campCenter, spawnYOffset);
+            tactics.Configure(role, worldWaypoints, facing, campCenter, spawnYOffset, pocketId);
             if (facing.sqrMagnitude > 0.001f)
             {
                 Vector3 flat = facing;
