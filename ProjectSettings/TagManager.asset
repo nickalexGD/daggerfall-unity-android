@@ -8,6 +8,7 @@ TagManager:
   - QuestFoe
   - QuestItem
   - StaticGeometry
+  - Enemy
   layers:
   - Default
   - TransparentFX

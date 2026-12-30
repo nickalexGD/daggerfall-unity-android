@@ -2537,7 +2537,11 @@ namespace DaggerfallWorkshop.Game
                 GameObject go = new GameObject("VerifyEnemy_" + slot.Role + "_" + i);
                 go.transform.SetParent(activeCampRoot.transform, true);
                 go.transform.position = new Vector3(xz.x, y + 0.10f + slot.YOffset, xz.z);
-                go.tag = "Enemy";
+                try { go.tag = "Enemy"; }
+                catch (UnityException)
+                {
+                    // Tag may be missing in headless/TagManager-minimal environments.
+                }
                 CapsuleCollider capsule = go.AddComponent<CapsuleCollider>();
                 capsule.height = 1.8f;
                 capsule.radius = 0.35f;

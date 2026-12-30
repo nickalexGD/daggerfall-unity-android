@@ -325,6 +325,9 @@ namespace DaggerfallWorkshop.Game
                 eem = go.AddComponent<EntityEffectManager>();
             eem.enabled = false;
 
+            // StartGameBehaviour is required by DaggerfallBillboard.Start (ShowEditorFlats).
+            EnsureStartGameBehaviour();
+
             // Cache into GameManager so later getters short-circuit without re-resolving.
             if (GameManager.Instance != null)
             {
@@ -337,6 +340,26 @@ namespace DaggerfallWorkshop.Game
                 if (entityBehaviour.Entity is PlayerEntity pe)
                     GameManager.Instance.PlayerEntity = pe;
             }
+        }
+
+        static void EnsureStartGameBehaviour()
+        {
+            var existing = FindObjectOfType<DaggerfallWorkshop.Game.Utility.StartGameBehaviour>();
+            if (existing != null)
+            {
+                existing.enabled = false;
+                if (GameManager.Instance != null)
+                    GameManager.Instance.StartGameBehaviour = existing;
+                return;
+            }
+
+            GameObject go = new GameObject("StartGameBehaviour_VerifyStub");
+            var sgb = go.AddComponent<DaggerfallWorkshop.Game.Utility.StartGameBehaviour>();
+            sgb.ShowEditorFlats = false;
+            sgb.enabled = false; // prevent Start()/Update startup flows
+            DontDestroyOnLoad(go);
+            if (GameManager.Instance != null)
+                GameManager.Instance.StartGameBehaviour = sgb;
         }
 
         static void EnsureTaggedStub(string tag, bool addCamera = false)
@@ -813,6 +836,10 @@ namespace DaggerfallWorkshop.Game
 
         IEnumerator CaptureCampScreenshotsAndAudit()
         {
+            // UI windows may have spun up directors — quiet them again before camp work.
+            QuiesceAmbientSystems();
+            EnsureVerifyPlayerAndCamera();
+
             Terrain terrain = BuildSlopedTerrain(TerrainGradeDegrees);
             yield return null;
 
@@ -833,18 +860,29 @@ namespace DaggerfallWorkshop.Game
                 Vector3 campCenter = origin + new Vector3(c * 220f, 0f, 0f);
                 campCenter.y = SampleTerrainY(campCenter.x, campCenter.z, terrain);
 
-                OpenCampLayoutCatalog.OpenCampLayout layout;
-                GameObject root = controller.VerifySpawnCampLayout(
-                    campId, campCenter, yawDegrees: 15f + c * 20f, spawnEnemyProxies: true, out layout);
-
                 var campReport = new CampAudit
                 {
                     layoutId = campId,
-                    displayName = layout != null ? layout.DisplayName : campId,
-                    radius = layout != null ? layout.Radius : 0f,
                     campCenter = FormatVec(campCenter),
-                    spawned = root != null,
                 };
+
+                OpenCampLayoutCatalog.OpenCampLayout layout = null;
+                GameObject root = null;
+                try
+                {
+                    root = controller.VerifySpawnCampLayout(
+                        campId, campCenter, yawDegrees: 15f + c * 20f, spawnEnemyProxies: true, out layout);
+                    campReport.displayName = layout != null ? layout.DisplayName : campId;
+                    campReport.radius = layout != null ? layout.Radius : 0f;
+                    campReport.spawned = root != null;
+                }
+                catch (Exception ex)
+                {
+                    campReport.errors.Add("Spawn threw: " + ex.Message);
+                    report.camps.Add(campReport);
+                    report.warnings.Add("Camp spawn threw: " + campId + " — " + ex.Message);
+                    continue;
+                }
 
                 if (root == null || layout == null)
                 {
@@ -862,9 +900,17 @@ namespace DaggerfallWorkshop.Game
                 yield return CaptureCampCamera(root, campCenter, layout.Radius, "ground", campId, campReport);
                 yield return CaptureCampCamera(root, campCenter, layout.Radius, "entrance", campId, campReport);
 
-                // Geometry audits.
-                AuditFloatingGeometry(root, campReport);
-                AuditDoors(root, campReport);
+                // Geometry audits (arrival check #4 always runs even if patrol soft-fails).
+                try
+                {
+                    AuditFloatingGeometry(root, campReport);
+                    AuditDoors(root, campReport);
+                }
+                catch (Exception ex)
+                {
+                    campReport.errors.Add("Geometry audit: " + ex.Message);
+                }
+
                 yield return AuditEnemyPatrolAndOverlap(root, campReport);
                 AuditPlayerArrival(campCenter, layout, campId, campReport);
 
