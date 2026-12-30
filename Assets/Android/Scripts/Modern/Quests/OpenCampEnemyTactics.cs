@@ -150,7 +150,7 @@ namespace DaggerfallWorkshop.Game
                 && worldWaypoints.Length >= 2)
             {
                 waypointIndex = 0;
-                pauseRemaining = Random.Range(PatrolPauseMinSeconds, PatrolPauseMaxSeconds);
+                pauseRemaining = UnityEngine.Random.Range(PatrolPauseMinSeconds, PatrolPauseMaxSeconds);
             }
             else
             {
@@ -594,7 +594,7 @@ namespace DaggerfallWorkshop.Game
             localAlertReceived = true;
             hasPendingLocalAlert = true;
             pendingAlertPos = playerPos;
-            pendingAlertDelay = Random.Range(0.8f, 1.8f);
+            pendingAlertDelay = UnityEngine.Random.Range(0.8f, 1.8f);
             if (state == TacticalState.Unalerted)
                 EnterSuspicious(playerPos);
         }
@@ -964,7 +964,7 @@ namespace DaggerfallWorkshop.Game
             if (dist <= WaypointArriveMeters)
             {
                 waypointIndex = (waypointIndex + 1) % worldWaypoints.Length;
-                pauseRemaining = Random.Range(PatrolPauseMinSeconds, PatrolPauseMaxSeconds);
+                pauseRemaining = UnityEngine.Random.Range(PatrolPauseMinSeconds, PatrolPauseMaxSeconds);
                 patrolMoveDir = Vector3.zero;
                 return;
             }
