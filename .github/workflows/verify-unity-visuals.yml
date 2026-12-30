@@ -36,6 +36,12 @@ jobs:
     runs-on: ubuntu-latest
     # Unity boots + PlayMode enter in ~5m cold / ~1–2m warm. NEVER let a hang burn Actions minutes.
     timeout-minutes: 25
+    # game-ci posts a Checks API run after tests; without checks:write the step fails
+    # even when PlayMode already passed (seen on run 52776870821).
+    permissions:
+      contents: read
+      checks: write
+      statuses: write
 
     steps:
       - name: Checkout
@@ -153,6 +159,7 @@ jobs:
           # Same OpenGL/Mesa image proven by build-android-release (Build #146).
           customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
           testMode: PlayMode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
           # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
           # -assemblyNames limits to our suite; -burst-disable-compilation avoids SIGSEGV.
           customParameters: '-assemblyNames Android.PlayModeTests -dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
