@@ -2127,6 +2127,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Paints the v7 remote-loot comparison card (fromRemote == true) for screenshot capture.
         /// No captions outside the card.
+        /// Optical lift: -0.15 TextHeight (ci4 ink-bounds; shared -0.20 overshoots tall rows).
         /// </summary>
         sealed class LootCompareVerifyWindow : DaggerfallPopupWindow
         {
