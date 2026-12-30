@@ -504,6 +504,11 @@ namespace DaggerfallWorkshop.Game
 
             ui.CustomRenderTarget = uiTarget;
             ui.CustomScreenRect = new Rect(0, 0, uiWidth, uiHeight);
+            // Capture draws directly into the Fold RT with LoadPixelMatrix(rt size).
+            // UserInterfaceRenderTarget.CheckTargetTexture sets ParentPanel.Scale =
+            // AScreen/CustomSize (often << 1 in headless), which shrinks LocalScale and
+            // cancels arm's-length TextScale. Force 1:1 pixel Scale for authentic PNGs.
+            EnsureCaptureParentPanelScale();
 
             if (ModernQuestStateStore.Instance == null)
             {
@@ -814,6 +819,17 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        void EnsureCaptureParentPanelScale()
+        {
+            if (uiTarget == null || uiTarget.ParentPanel == null)
+                return;
+            Panel root = uiTarget.ParentPanel;
+            root.AutoSize = AutoSizeModes.None;
+            root.Scale = Vector2.one;
+            root.RootSize = new Vector2(uiWidth, uiHeight);
+            root.Size = new Vector2(uiWidth, uiHeight);
+        }
+
         bool SaveWindowToPng(IUserInterfaceWindow window, string path)
         {
             if (uiTarget == null || uiTarget.TargetTexture == null || window == null)
@@ -839,6 +855,8 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallUI.ForceImmediateGuiDraw = true;
                     // Ensure UI blend/blit materials exist (Awake may not have run under headless stubs).
                     EnsureUiDrawMaterials();
+                    // Re-assert 1:1 Scale each capture — CheckTargetTexture may rewrite it.
+                    EnsureCaptureParentPanelScale();
                     RenderTexture.active = rt;
                     // Camera renders into an 8×8 dummy RT — without resetting viewport/projection
                     // to the capture RT, Graphics.DrawTexture panels clip to that tiny frustum
