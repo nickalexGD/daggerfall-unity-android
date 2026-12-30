@@ -849,6 +849,8 @@ namespace DaggerfallWorkshop.Game
                 report.warnings.Add("ModernContractEncounterController missing — camp spawn skipped");
                 yield break;
             }
+            // Keep Instance alive for VerifySpawnCampLayout, but stop its Update maintain loop.
+            controller.enabled = false;
 
             Vector3 origin = new Vector3(120f, 0f, 120f);
             float terrainY = SampleTerrainY(origin.x, origin.z, terrain);
@@ -870,11 +872,18 @@ namespace DaggerfallWorkshop.Game
                 GameObject root = null;
                 try
                 {
+                    // proxyGeometryOnly=true avoids MeshReader/BSA hangs under game-ci OpenGL.
                     root = controller.VerifySpawnCampLayout(
-                        campId, campCenter, yawDegrees: 15f + c * 20f, spawnEnemyProxies: true, out layout);
+                        campId,
+                        campCenter,
+                        yawDegrees: 15f + c * 20f,
+                        spawnEnemyProxies: true,
+                        out layout,
+                        proxyGeometryOnly: true);
                     campReport.displayName = layout != null ? layout.DisplayName : campId;
                     campReport.radius = layout != null ? layout.Radius : 0f;
                     campReport.spawned = root != null;
+                    report.warnings.Add(campId + ": spawned with proxyGeometryOnly (no BSA mesh load)");
                 }
                 catch (Exception ex)
                 {

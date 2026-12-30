@@ -2430,16 +2430,18 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// CI / PlayMode visual verification: spawn a Phase-2 open camp by layout id through the
-        /// real prop/door/ladder/loot path onto prepared terrain. Optionally plants proxy enemies
-        /// at authored slots when full mobile spawn is unavailable (headless CI).
+        /// CI / PlayMode visual verification: spawn a Phase-2 open camp by layout id.
+        /// When <paramref name="proxyGeometryOnly"/> is true (recommended for headless CI),
+        /// plants colored box proxies at authored structure/door/loot locals instead of loading
+        /// BSA meshes via MeshReader — which can hang indefinitely under game-ci OpenGL.
         /// </summary>
         public GameObject VerifySpawnCampLayout(
             string layoutId,
             Vector3 campCenter,
             float yawDegrees,
             bool spawnEnemyProxies,
-            out OpenCampLayoutCatalog.OpenCampLayout layout)
+            out OpenCampLayoutCatalog.OpenCampLayout layout,
+            bool proxyGeometryOnly = false)
         {
             layout = OpenCampLayoutCatalog.GetById(layoutId);
             if (layout == null)
@@ -2481,12 +2483,106 @@ namespace DaggerfallWorkshop.Game
                 CampLabel = layout.DisplayName,
             };
 
-            SpawnCampProps(contract, campCenter);
+            if (proxyGeometryOnly || GameManager.SoftMissingLookups)
+                SpawnCampProxyGeometry(layout, campCenter, contract);
+            else
+                SpawnCampProps(contract, campCenter);
 
             if (spawnEnemyProxies && layout.Enemies != null)
                 VerifySpawnEnemyProxies(layout, campCenter, contractId);
 
             return activeCampRoot;
+        }
+
+        /// <summary>
+        /// Headless-safe camp stand-in: boxes/capsules at authored locals (no MeshReader/BSA).
+        /// Preserves perimeter, door positions, and enemy slots for geometry + arrival audits.
+        /// </summary>
+        void SpawnCampProxyGeometry(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 campCenter,
+            ModernContractState contract)
+        {
+            if (layout == null || activeCampRoot == null)
+                return;
+
+            Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+            float fireY = SampleTerrainOrFallback(fireWorld.x, fireWorld.z, campCenter.y);
+            fireWorld.y = fireY;
+
+            GameObject fire = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            fire.name = "ProxyCampfire";
+            fire.transform.SetParent(activeCampRoot.transform, true);
+            fire.transform.position = fireWorld + Vector3.up * 0.4f;
+            fire.transform.localScale = new Vector3(1.2f, 0.4f, 1.2f);
+            var fireRend = fire.GetComponent<Renderer>();
+            if (fireRend != null)
+                fireRend.material.color = new Color(1f, 0.45f, 0.1f, 1f);
+
+            GameObject lightGo = new GameObject("CampfireLight");
+            lightGo.transform.SetParent(activeCampRoot.transform, false);
+            lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
+            campfireLight = lightGo.AddComponent<Light>();
+            campfireLight.type = LightType.Point;
+            campfireLight.range = 48f;
+            campfireLight.intensity = 1.15f;
+            campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
+
+            SpawnProxyPlacements(layout.Structures, campCenter, "ProxyStructure", new Color(0.55f, 0.5f, 0.42f), new Vector3(3.2f, 2.4f, 3.2f));
+            SpawnProxyPlacements(layout.Props, campCenter, "ProxyProp", new Color(0.45f, 0.4f, 0.35f), new Vector3(1.4f, 1.2f, 1.4f));
+
+            OpenCampLayoutCatalog.CampPlacement[] chestSource =
+                (layout.Chests != null && layout.Chests.Length > 0) ? layout.Chests : layout.Loot;
+            SpawnProxyPlacements(chestSource, campCenter, "ProxyChest", new Color(0.72f, 0.55f, 0.18f), new Vector3(0.9f, 0.7f, 0.9f));
+
+            if (layout.Doors != null)
+            {
+                for (int i = 0; i < layout.Doors.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampDoor door = layout.Doors[i];
+                    Vector3 xz = TransformCampLocal(door.LocalX, door.LocalZ, campCenter);
+                    float y = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y) + door.GroundOffsetY;
+                    GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    go.name = "ProxyDoor_" + i;
+                    go.transform.SetParent(activeCampRoot.transform, true);
+                    go.transform.position = new Vector3(xz.x, y + 1.0f, xz.z);
+                    go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + door.RotYDegrees, 0f);
+                    go.transform.localScale = new Vector3(1.2f, 2.0f, 0.25f);
+                    var rend = go.GetComponent<Renderer>();
+                    if (rend != null)
+                        rend.material.color = new Color(0.35f, 0.28f, 0.2f);
+                }
+            }
+
+            // Quiet unused formal parameter (kept for API symmetry with SpawnCampProps).
+            if (contract == null)
+                return;
+        }
+
+        void SpawnProxyPlacements(
+            OpenCampLayoutCatalog.CampPlacement[] placements,
+            Vector3 campCenter,
+            string namePrefix,
+            Color color,
+            Vector3 scale)
+        {
+            if (placements == null || activeCampRoot == null)
+                return;
+            for (int i = 0; i < placements.Length; i++)
+            {
+                OpenCampLayoutCatalog.CampPlacement p = placements[i];
+                Vector3 xz = TransformCampLocal(p.LocalX, p.LocalZ, campCenter);
+                float y = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y) + p.GroundOffsetY;
+                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.name = namePrefix + "_" + p.ModelId + "_" + i;
+                go.transform.SetParent(activeCampRoot.transform, true);
+                go.transform.position = new Vector3(xz.x, y + scale.y * 0.5f, xz.z);
+                go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + p.RotYDegrees, 0f);
+                go.transform.localScale = scale;
+                var rend = go.GetComponent<Renderer>();
+                if (rend != null)
+                    rend.material.color = color;
+            }
         }
 
         /// <summary>
