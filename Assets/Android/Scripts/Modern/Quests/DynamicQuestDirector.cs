@@ -4466,10 +4466,17 @@ namespace DaggerfallWorkshop.Game
 
             string pattern = AdaptObjectivePatternToVenue(contract.ObjectivePattern, contract.VenueKind);
             string site = ResolveContractSiteLabel(contract);
+            int count = GetContractKillTarget(contract);
+            string countText = count > 0 ? count.ToString() : string.Empty;
             string result = pattern
+                .Replace("{count}", countText)
                 .Replace("{site}", site)
                 .Replace("{town}", string.IsNullOrEmpty(town) ? "the Bay" : town);
-            return SanitizeContractTemplateText(result);
+            // Strip leftover tokens, then collapse whitespace left by empty {count}.
+            result = SanitizeContractTemplateText(result);
+            while (result.IndexOf("  ", System.StringComparison.Ordinal) >= 0)
+                result = result.Replace("  ", " ");
+            return result.Trim();
         }
 
         /// <summary>
@@ -6658,7 +6665,10 @@ namespace DaggerfallWorkshop.Game
                 }
                 sb.Append(ch);
             }
-            return sb.ToString().Trim();
+            string cleaned = sb.ToString().Trim();
+            while (cleaned.IndexOf("  ", System.StringComparison.Ordinal) >= 0)
+                cleaned = cleaned.Replace("  ", " ");
+            return cleaned;
         }
 
         static string SubstituteTownToken(string text, string town)

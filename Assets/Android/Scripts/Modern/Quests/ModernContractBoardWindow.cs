@@ -181,7 +181,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             headerHairline = new Panel { BackgroundColor = ModernV7Chrome.HeaderHairline };
             ParentPanel.Components.Add(headerHairline);
 
-            listPanel = new Panel { BackgroundColor = Color.white };
+            listPanel = new Panel { BackgroundColor = Color.clear };
             ParentPanel.Components.Add(listPanel);
             listPanel.OnMouseScrollUp += (s) => ScrollList(-1);
             listPanel.OnMouseScrollDown += (s) => ScrollList(1);
@@ -197,7 +197,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             listScrollThumb = new Panel { BackgroundColor = ModernV7Chrome.GoldSoft };
             listScrollTrack.Components.Add(listScrollThumb);
 
-            detailPanel = new Panel { BackgroundColor = Color.white };
+            detailPanel = new Panel { BackgroundColor = Color.clear };
             ParentPanel.Components.Add(detailPanel);
 
             detailViewport = new Panel { BackgroundColor = Color.clear };
@@ -299,7 +299,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int d = Mathf.Max(3, diameter);
             dot.Size = new Vector2(d, d);
             dot.BackgroundTexture = ModernV7Chrome.DotTexture(d, ModernV7Chrome.DotSeparator);
-            dot.BackgroundColor = Color.white;
+            dot.BackgroundColor = Color.clear;
             return dot;
         }
 
@@ -464,7 +464,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeKey.Position = new Vector2(closeW - keyW - S(18f), (closeH - keyH) * 0.5f);
             closeKey.BackgroundTexture = ModernV7Chrome.KeycapTexture(
                 Mathf.RoundToInt(keyW), Mathf.RoundToInt(keyH), Mathf.Max(1, Mathf.RoundToInt(S(5f))));
-            closeKey.BackgroundColor = Color.white;
+            closeKey.BackgroundColor = Color.clear;
             ApplyFont(closeKeyLabel, ModernV7Fonts.GaramondSemiBold, 19f, ModernV7Chrome.TextPrimary);
             closeKeyLabel.Text = "B";
             closeKeyLabel.Size = closeKey.Size;
@@ -509,7 +509,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             key.BackgroundTexture = ModernV7Chrome.KeycapTexture(
                 Mathf.Max(8, Mathf.RoundToInt(keyW)), Mathf.Max(8, Mathf.RoundToInt(keyH)),
                 Mathf.Max(1, Mathf.RoundToInt(S(5f))), Color.clear, keyBorder);
-            key.BackgroundColor = Color.white;
+            key.BackgroundColor = Color.clear;
             ApplyFont(keyLabel, ModernV7Fonts.GaramondSemiBold, 19f, text);
             keyLabel.Size = key.Size;
             keyLabel.Position = new Vector2(0f, S(1f));
@@ -713,7 +713,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 row.Seal.Position = new Vector2(sealCx - sealTex * 0.5f, cardH * 0.5f - sealTex * 0.5f);
                 Color tier = ModernV7Chrome.SealColorForContract(c);
                 row.Seal.BackgroundTexture = ModernV7Chrome.WaxSeal(sealD, tier);
-                row.Seal.BackgroundColor = Color.white;
+                row.Seal.BackgroundColor = Color.clear;
                 string glyph = ModernV7Chrome.SealGlyph(c);
                 float glyphPx = glyph.Length > 3 ? 20f : 22f;
                 row.SealGlyph = MakeLabel(row.Seal, ModernV7Fonts.GaramondSemiBold, glyphPx, tier, glyph);
@@ -963,7 +963,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int sealTex = sealD + 8;
                 detailSeal.Size = new Vector2(sealTex, sealTex);
                 detailSeal.BackgroundTexture = ModernV7Chrome.WaxSeal(sealD, tier);
-                detailSeal.BackgroundColor = Color.white;
+                detailSeal.BackgroundColor = Color.clear;
             }
             if (detailSealGlyph != null)
             {
@@ -1155,6 +1155,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 metaDot0.Size = new Vector2(dotD, dotD);
                 metaDot0.BackgroundTexture = ModernV7Chrome.DotTexture(dotD, ModernV7Chrome.DotSeparator);
+                metaDot0.BackgroundColor = Color.clear;
                 metaDot0.Position = new Vector2(mx + S(18f), metaY - dotD * 0.5f);
                 mx = metaDot0.Position.x + dotD;
             }
@@ -1165,6 +1166,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 metaDot1.Size = new Vector2(dotD, dotD);
                 metaDot1.BackgroundTexture = ModernV7Chrome.DotTexture(dotD, ModernV7Chrome.DotSeparator);
+                metaDot1.BackgroundColor = Color.clear;
                 metaDot1.Position = new Vector2(mx + S(18f), metaY - dotD * 0.5f);
                 mx = metaDot1.Position.x + dotD;
             }
@@ -1307,7 +1309,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 sb.Append(ch);
             }
-            return sb.ToString().Trim();
+            string cleaned = sb.ToString().Trim();
+            while (cleaned.IndexOf("  ", System.StringComparison.Ordinal) >= 0)
+                cleaned = cleaned.Replace("  ", " ");
+            return cleaned;
         }
 
         void DoPrimaryAction()

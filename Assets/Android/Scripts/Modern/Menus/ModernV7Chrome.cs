@@ -163,7 +163,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             roundedCache[key] = tex;
             return tex;
         }
@@ -208,7 +208,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             roundedCache[key] = tex;
             return tex;
         }
@@ -228,7 +228,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < pixels.Length; i++)
                 pixels[i] = c;
             tex.SetPixels32(pixels);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             roundedCache[key] = tex;
             return tex;
         }
@@ -260,7 +260,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
             tex.SetPixels32(pixels);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             roundedCache[key] = tex;
             return tex;
         }
@@ -371,7 +371,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
             tex.SetPixels32(lo);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             sealCache[key] = tex;
             return tex;
         }
@@ -407,7 +407,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
             tex.SetPixels32(pixels);
-            tex.Apply(false, true);
+            tex.Apply(false, false);
             sealCache[key] = tex;
             return tex;
         }
@@ -479,7 +479,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 panel.BackgroundTexture = RoundedCard(w, h, radius, fill, border, borderPx);
             else
                 panel.BackgroundTexture = RoundedRect(w, h, radius, fill, fill, 0);
-            panel.BackgroundColor = Color.white;
+            panel.BackgroundColor = Color.clear;
             panel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
         }
 
@@ -563,7 +563,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 keyPanel.Size = new Vector2(Mathf.Round(keyW), Mathf.Round(keyH));
                 keyPanel.BackgroundTexture = KeycapTexture(
                     Mathf.RoundToInt(keyW), Mathf.RoundToInt(keyH), keyRadius);
-                keyPanel.BackgroundColor = Color.white;
+                keyPanel.BackgroundColor = Color.clear;
                 keyPanel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
 
                 var keyLbl = DaggerfallUI.AddTextLabel(ModernV7Fonts.GaramondSemiBold, Vector2.zero, e.Key, keyPanel);

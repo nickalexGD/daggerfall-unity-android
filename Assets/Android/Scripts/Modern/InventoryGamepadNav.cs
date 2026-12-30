@@ -1091,7 +1091,7 @@ namespace DaggerfallWorkshop.Game
 
             compareCard = new Panel
             {
-                BackgroundColor = Color.white,
+                BackgroundColor = Color.clear,
                 Enabled = false,
                 HorizontalAlignment = HorizontalAlignment.None,
                 VerticalAlignment = VerticalAlignment.None
@@ -1130,7 +1130,7 @@ namespace DaggerfallWorkshop.Game
             compareCard.Components.Add(compareRightName);
             compareCard.Components.Add(compareRightType);
 
-            compareRightPill = new Panel { BackgroundColor = Color.white };
+            compareRightPill = new Panel { BackgroundColor = Color.clear };
             compareCard.Components.Add(compareRightPill);
             compareRightPillLabel = MakeV7Label(CompareGearPillText, ModernV7Fonts.GaramondSemiBold, 26f);
             compareRightPillLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -1150,7 +1150,7 @@ namespace DaggerfallWorkshop.Game
                 compareRightLabels[i] = MakeV7Label(CompareMuted, ModernV7Fonts.GaramondRegular, 40f);
                 compareRightValues[i] = MakeV7Label(CompareEquippedValue, ModernV7Fonts.GaramondMedium, 44f);
                 compareRightValues[i].HorizontalAlignment = HorizontalAlignment.Right;
-                compareMarkers[i] = new Panel { BackgroundColor = Color.white, Enabled = false };
+                compareMarkers[i] = new Panel { BackgroundColor = Color.clear, Enabled = false };
                 compareCard.Components.Add(compareLeftLabels[i]);
                 compareCard.Components.Add(compareLeftValues[i]);
                 compareCard.Components.Add(compareRightLabels[i]);
@@ -1233,7 +1233,7 @@ namespace DaggerfallWorkshop.Game
                 Mathf.Max(8, Mathf.RoundToInt(cardH)),
                 Mathf.Max(4, Mathf.RoundToInt(14f * s)),
                 CompareCardBg, CompareCardBorder, Mathf.Max(2, Mathf.RoundToInt(2f * s)));
-            compareCard.BackgroundColor = Color.white;
+            compareCard.BackgroundColor = Color.clear;
             compareCard.Outline.Enabled = false;
 
             float headerH = 106f * s;
@@ -1296,7 +1296,7 @@ namespace DaggerfallWorkshop.Game
                     Mathf.Max(8, Mathf.RoundToInt(pillH)),
                     Mathf.Max(2, Mathf.RoundToInt(pillH * 0.5f)),
                     CompareGearPillFill, CompareEquipTopRule, Mathf.Max(1, Mathf.RoundToInt(s)));
-                compareRightPill.BackgroundColor = Color.white;
+                compareRightPill.BackgroundColor = Color.clear;
             }
             if (compareRightPillLabel != null)
             {
@@ -1395,7 +1395,7 @@ namespace DaggerfallWorkshop.Game
                         Mathf.Max(4, Mathf.RoundToInt(mh)),
                         st.Delta > 0 ? CompareBetterBright : CompareWorseBright,
                         st.Delta > 0);
-                    compareMarkers[i].BackgroundColor = Color.white;
+                    compareMarkers[i].BackgroundColor = Color.clear;
                 }
             }
 
@@ -1606,7 +1606,7 @@ namespace DaggerfallWorkshop.Game
 
         static Panel MakeLootKeycap(Panel parent, string text, out TextLabel label)
         {
-            var cap = new Panel { BackgroundColor = Color.white };
+            var cap = new Panel { BackgroundColor = Color.clear };
             parent.Components.Add(cap);
             label = MakeV7Label(CompareNeutralBright, ModernV7Fonts.GaramondSemiBold, 27f);
             label.HorizontalAlignment = HorizontalAlignment.Center;
@@ -1634,7 +1634,7 @@ namespace DaggerfallWorkshop.Game
                 Mathf.Max(8, Mathf.RoundToInt(h)),
                 Mathf.Max(2, Mathf.RoundToInt(7f * s)),
                 HexColor("26221C"), HexColor("5A4F3E"), Mathf.Max(1, Mathf.RoundToInt(s)));
-            cap.BackgroundColor = Color.white;
+            cap.BackgroundColor = Color.clear;
             if (label != null)
             {
                 label.Position = Vector2.zero;
@@ -1656,7 +1656,7 @@ namespace DaggerfallWorkshop.Game
                 Mathf.Max(4, Mathf.RoundToInt(d)),
                 Mathf.Max(2, Mathf.RoundToInt(d * 0.5f)),
                 CompareDot, CompareDot, 0);
-            dot.BackgroundColor = Color.white;
+            dot.BackgroundColor = Color.clear;
         }
 
         static string DisplayItemName(DaggerfallUnityItem item)

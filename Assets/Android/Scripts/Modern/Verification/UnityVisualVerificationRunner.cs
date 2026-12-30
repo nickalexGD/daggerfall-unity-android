@@ -586,7 +586,7 @@ namespace DaggerfallWorkshop.Game
                     Title = "Starpoint Bastion Sweep",
                     Body = "A company of veteran sellswords has fortified the old Starpoint Bastion and taken to robbing caravans on the Verify road. Two hired blades sent before you never returned. Clear the warband from the bastion and bring word back to the bailiff.",
                     ObjectiveHint = "Defeat the warband at Starpoint Bastion",
-                    ObjectivePattern = "Defeat {count} foes at {site}.",
+                    ObjectivePattern = "Defeat foes at {site}.",
                     Type = "hunt",
                     GoldReward = 220,
                     RepDelta = 1,
@@ -987,6 +987,8 @@ namespace DaggerfallWorkshop.Game
             stack.Push(window.ParentPanel);
             int checkedCount = 0;
             const int maxNodes = 4096;
+            // Sibling TextLabels under the same Panel — used to catch Mid-aligned overlaps.
+            var labelsByParent = new Dictionary<Panel, List<TextLabel>>();
             while (stack.Count > 0 && checkedCount < maxNodes)
             {
                 BaseScreenComponent c = stack.Pop();
@@ -1023,6 +1025,19 @@ namespace DaggerfallWorkshop.Game
                     });
                 }
 
+                if (asLabel != null && asLabel.Enabled && !string.IsNullOrEmpty(asLabel.Text)
+                    && asLabel.Parent is Panel labelParent
+                    && r.width > 1f && r.height > 1f)
+                {
+                    List<TextLabel> siblings;
+                    if (!labelsByParent.TryGetValue(labelParent, out siblings))
+                    {
+                        siblings = new List<TextLabel>();
+                        labelsByParent[labelParent] = siblings;
+                    }
+                    siblings.Add(asLabel);
+                }
+
                 // Panel exposes Components; walk when available.
                 var panel = c as Panel;
                 if (panel != null && panel.Components != null)
@@ -1032,10 +1047,60 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
+            // Flag sibling TextLabels whose screen rects meaningfully overlap (catches
+            // VerticalAlignment.Middle stacking title/meta/detail mid-pane).
+            foreach (var kv in labelsByParent)
+            {
+                List<TextLabel> siblings = kv.Value;
+                for (int i = 0; i < siblings.Count; i++)
+                {
+                    Rect a = siblings[i].Rectangle;
+                    float aArea = Mathf.Max(1f, a.width * a.height);
+                    for (int j = i + 1; j < siblings.Count; j++)
+                    {
+                        Rect b = siblings[j].Rectangle;
+                        float xOverlap = Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin));
+                        float yOverlap = Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
+                        float overlapArea = xOverlap * yOverlap;
+                        if (overlapArea < 8f)
+                            continue;
+                        float bArea = Mathf.Max(1f, b.width * b.height);
+                        // Require ≥35% of the smaller label to be covered — ignores hairline grazes.
+                        float smaller = Mathf.Min(aArea, bArea);
+                        if (overlapArea < smaller * 0.35f)
+                            continue;
+                        string aText = TruncateUiText(siblings[i].Text, 28);
+                        string bText = TruncateUiText(siblings[j].Text, 28);
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        {
+                            screenshot = tag,
+                            component = "TextLabelOverlap",
+                            name = aText + " ⊗ " + bText,
+                            rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})∩({4:0.##},{5:0.##},{6:0.##},{7:0.##})",
+                                a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height),
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = false,
+                            overlap = true,
+                        });
+                    }
+                }
+            }
+
             if (stack.Count > 0)
                 report.warnings.Add(tag + ": CollectUiPanelMetrics hit maxNodes=" + maxNodes + " (possible cycle)");
 
             report.uiPanelsChecked += checkedCount;
+        }
+
+        static string TruncateUiText(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            string t = text.Replace('\n', ' ').Replace('\r', ' ').Trim();
+            if (t.Length <= maxChars)
+                return t;
+            return t.Substring(0, maxChars - 1) + "…";
         }
 
         IEnumerator CaptureLootComparePng()
@@ -1772,7 +1837,8 @@ namespace DaggerfallWorkshop.Game
                 sb.Append("\"rect\":").Append(JsonStr(issue.rect)).Append(',');
                 sb.Append("\"nan\":").Append(issue.nan ? "true" : "false").Append(',');
                 sb.Append("\"zeroSize\":").Append(issue.zeroSize ? "true" : "false").Append(',');
-                sb.Append("\"outOfBounds\":").Append(issue.outOfBounds ? "true" : "false");
+                sb.Append("\"outOfBounds\":").Append(issue.outOfBounds ? "true" : "false").Append(',');
+                sb.Append("\"overlap\":").Append(issue.overlap ? "true" : "false");
                 sb.Append("}");
                 if (i + 1 < r.uiLayoutIssues.Count) sb.Append(',');
                 sb.Append('\n');
@@ -1973,6 +2039,7 @@ namespace DaggerfallWorkshop.Game
             public bool nan;
             public bool zeroSize;
             public bool outOfBounds;
+            public bool overlap;
         }
 
         [Serializable]
@@ -2089,7 +2156,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     Position = new Vector2(cardX, cardY),
                     Size = new Vector2(cardW, cardH),
-                    BackgroundColor = Color.white,
+                    BackgroundColor = Color.clear,
                 };
                 card.BackgroundTexture = ModernV7Chrome.RoundedCard(
                     Mathf.Max(8, Mathf.RoundToInt(cardW)),
@@ -2127,7 +2194,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     Position = new Vector2(rightRight - pillW, (headerH - pillH) * 0.5f),
                     Size = new Vector2(pillW, pillH),
-                    BackgroundColor = Color.white,
+                    BackgroundColor = Color.clear,
                 };
                 pill.BackgroundTexture = ModernV7Chrome.RoundedCard(
                     Mathf.Max(8, Mathf.RoundToInt(pillW)),
@@ -2191,7 +2258,7 @@ namespace DaggerfallWorkshop.Game
                         {
                             Position = new Vector2(leftRight - 28f * s, y + (rowH - mh) * 0.5f),
                             Size = new Vector2(mw, mh),
-                            BackgroundColor = Color.white,
+                            BackgroundColor = Color.clear,
                         };
                         tri.BackgroundTexture = ModernV7Chrome.DeltaTriangle(
                             Mathf.Max(4, Mathf.RoundToInt(mw)),
@@ -2246,7 +2313,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     Position = new Vector2(x, y),
                     Size = new Vector2(w, h),
-                    BackgroundColor = Color.white,
+                    BackgroundColor = Color.clear,
                 };
                 cap.BackgroundTexture = ModernV7Chrome.RoundedCard(
                     Mathf.Max(8, Mathf.RoundToInt(w)),
@@ -2267,7 +2334,7 @@ namespace DaggerfallWorkshop.Game
                 {
                     Position = new Vector2(x, midY - d * 0.5f),
                     Size = new Vector2(d, d),
-                    BackgroundColor = Color.white,
+                    BackgroundColor = Color.clear,
                 };
                 dot.BackgroundTexture = ModernV7Chrome.RoundedRect(
                     Mathf.Max(4, Mathf.RoundToInt(d)),
