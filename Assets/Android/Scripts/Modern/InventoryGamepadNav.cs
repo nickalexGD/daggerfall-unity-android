@@ -1037,6 +1037,11 @@ namespace DaggerfallWorkshop.Game
             compareLeftName = MakeCompareLabel(HeaderText, 0.95f);
             compareRightRole = MakeCompareLabel(CompareEquipHeaderText, 0.85f);
             compareRightName = MakeCompareLabel(HeaderText, 0.95f);
+            // Nick's medieval pairing: Petrock headers, IM Fell body/stats.
+            ModernUiFonts.ApplyHeader(compareLeftRole);
+            ModernUiFonts.ApplyHeader(compareRightRole);
+            ModernUiFonts.ApplyBody(compareLeftName);
+            ModernUiFonts.ApplyBody(compareRightName);
             compareCard.Components.Add(compareLeftRole);
             compareCard.Components.Add(compareLeftName);
             compareCard.Components.Add(compareRightRole);
@@ -1046,6 +1051,8 @@ namespace DaggerfallWorkshop.Game
             {
                 compareLeftStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
                 compareRightStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
+                ModernUiFonts.ApplyBody(compareLeftStats[i]);
+                ModernUiFonts.ApplyBody(compareRightStats[i]);
                 compareCard.Components.Add(compareLeftStats[i]);
                 compareCard.Components.Add(compareRightStats[i]);
             }
