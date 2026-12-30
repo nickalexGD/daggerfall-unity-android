@@ -64,6 +64,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             public string Id;
             public string Label;
             public string StatusBadge;
+            public string MetaLine;
             public Color? LabelColor;
             public System.Action OnSelect;
             /// <summary>Vanilla quest UID to match against QuestPinStore, or 0.</summary>
@@ -72,42 +73,71 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             public string TrackArcId;
             /// <summary>Contract / freeform modern objective title for pin matching.</summary>
             public string TrackObjectiveTitle;
+            public ModernContractState Contract;
         }
 
-        static readonly Color CardBg = new Color(0x0D / 255f, 0x11 / 255f, 0x17 / 255f, 0.98f); // #0D1117 canvas
-        static readonly Color EdgeWhisper = new Color(0x28 / 255f, 0x32 / 255f, 0x41 / 255f, 1f); // #283241 thin edge
-        static readonly Color ColumnBg = new Color(0x12 / 255f, 0x18 / 255f, 0x21 / 255f, 0.98f); // #121821
-        static readonly Color DetailBg = new Color(0x15 / 255f, 0x1B / 255f, 0x23 / 255f, 0.98f); // soft slate
-        static readonly Color RowBg = new Color(0.08f, 0.10f, 0.14f, 0.0f);
-        // Selected row: #1C2430 fill + gold left accent, no full outline box.
-        static readonly Color RowFocus = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.98f);
-        static readonly Color RowFocusBorder = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.98f);
-        static readonly Color RowFocusText = new Color(0.99f, 0.96f, 0.88f, 1.0f);
+        const float RefW = 2009f;
+        const float RefH = 1517f;
+
+        static readonly Color CardBg = ModernV7Chrome.BgDeep;
+        static readonly Color EdgeWhisper = ModernV7Chrome.HeaderHairline;
+        static readonly Color ColumnBg = ModernV7Chrome.BgPanel;
+        static readonly Color DetailBg = ModernV7Chrome.BgPanel;
+        static readonly Color RowBg = ModernV7Chrome.BgCard;
+        static readonly Color RowFocus = ModernV7Chrome.BgCardHover;
+        static readonly Color RowFocusBorder = ModernV7Chrome.BgCardHover;
+        static readonly Color RowFocusText = ModernV7Chrome.TextIvory;
         static readonly Color RowIdleBorder = new Color(0f, 0f, 0f, 0f);
-        static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
-        static readonly Color GoldSoft = new Color(0.98f, 0.9f, 0.55f, 1f);
-        static readonly Color ReadyGold = new Color(1f, 0.84f, 0.28f, 1f);
-        static readonly Color ActiveBlue = new Color(0.72f, 0.82f, 0.95f, 1f);
-        static readonly Color DoneSage = new Color(0.7f, 0.9f, 0.72f, 1f);
+        static readonly Color Gold = ModernV7Chrome.Gold;
+        static readonly Color GoldSoft = ModernV7Chrome.GoldSoft;
+        static readonly Color ReadyGold = ModernV7Chrome.Hex("C9B27A");
+        static readonly Color ActiveBlue = ModernV7Chrome.Hex("CFC3AC");
+        static readonly Color DoneSage = ModernV7Chrome.Hex("6BC48A");
         static readonly Color ChipIdle = new Color(0.12f, 0.13f, 0.17f, 0.0f);
-        static readonly Color ChipActive = new Color(0.32f, 0.26f, 0.12f, 0.35f);
-        static readonly Color ActionGold = new Color(0.28f, 0.22f, 0.08f, 0.98f);
-        static readonly Color ActionMapBg = new Color(0x1A / 255f, 0x3A / 255f, 0x4A / 255f, 0.98f);
-        static readonly Color ActionMapText = new Color(0.72f, 0.88f, 0.95f, 1f);
-        static readonly Color ActionAbandonBg = new Color(0x30 / 255f, 0x17 / 255f, 0x1B / 255f, 0.98f);
-        static readonly Color ActionAbandonText = new Color(0xEC / 255f, 0x72 / 255f, 0x72 / 255f, 1f);
-        static readonly Color StatusPillBg = new Color(0x1C / 255f, 0x24 / 255f, 0x30 / 255f, 0.92f);
-        static readonly Color ObjectiveStripBg = new Color(0x12 / 255f, 0x18 / 255f, 0x21 / 255f, 0.92f);
+        static readonly Color ChipActive = ModernV7Chrome.Hex("221E17");
+        static readonly Color ActionGold = ModernV7Chrome.Hex("3A2F1B");
+        static readonly Color ActionMapBg = ModernV7Chrome.Hex("1B2A2E");
+        static readonly Color ActionMapText = ModernV7Chrome.Hex("CFE3E6");
+        static readonly Color ActionAbandonBg = ModernV7Chrome.Hex("221E19");
+        static readonly Color ActionAbandonText = ModernV7Chrome.TextIvory;
+        static readonly Color StatusPillBg = ModernV7Chrome.Hex("2A2419");
+        static readonly Color ObjectiveStripBg = ModernV7Chrome.Hex("221E18");
+        static readonly Color TabActiveFill = ModernV7Chrome.Hex("221E17");
+        static readonly Color TextPrimary = ModernV7Chrome.TextIvory;
+        static readonly Color TextCardUnselected = ModernV7Chrome.Hex("DDD4C4");
+        static readonly Color TextBody = ModernV7Chrome.Hex("E4DCCE");
+        static readonly Color TextMuted = ModernV7Chrome.TextStone;
+        static readonly Color TextMeta = ModernV7Chrome.Hex("B9AE9C");
+        static readonly Color TextMetaDetail = ModernV7Chrome.Hex("BDB2A0");
+        static readonly Color GoldReward = ModernV7Chrome.Hex("DCC58C");
+        static readonly Color Hairline = ModernV7Chrome.Hex("342E25");
+        static readonly Color ThreatLabelColor = ModernV7Chrome.Hex("D5DCE4");
+        static readonly Color PillFill = ModernV7Chrome.Hex("2A2419");
+        static readonly Color PillBorder = ModernV7Chrome.Hex("5A4B2C");
+        static readonly Color PillText = ModernV7Chrome.Hex("D9C48E");
+        static readonly Color PillActiveFill = ModernV7Chrome.Hex("2A251D");
+        static readonly Color PillActiveBorder = ModernV7Chrome.Hex("4A4133");
+        static readonly Color PillActiveText = ModernV7Chrome.Hex("CFC3AC");
+        static readonly Color PillTrackedFill = ModernV7Chrome.Gold;
+        static readonly Color PillTrackedText = ModernV7Chrome.Hex("1A160F");
+        static readonly Color KeycapFill = ModernV7Chrome.KeycapFill;
+        static readonly Color KeycapBorder = ModernV7Chrome.Hex("5A4F3E");
+        static readonly Color ButtonPrimaryBorder = ModernV7Chrome.Hex("8A7239");
+        static readonly Color ButtonPrimaryText = ModernV7Chrome.Hex("F1DDA6");
+        static readonly Color ButtonSecondaryBorder = ModernV7Chrome.Hex("3E5A61");
+        static readonly Color CloseFill = ModernV7Chrome.Hex("221E19");
+        static readonly Color CloseBorder = ModernV7Chrome.Hex("443C30");
+        static readonly Color CalloutSurface = ModernV7Chrome.Hex("221E18");
+        static readonly Color BetterGreen = ModernV7Chrome.Hex("6BC48A");
 
-        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1.0f);
-        static readonly Color ControllerLegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
-        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+        static readonly Color ControllerLegendBg = ModernV7Chrome.LegendBar;
+        static readonly Color ControllerLegendGold = ModernV7Chrome.HeaderHairline;
+        static readonly Color ControllerLegendText = ModernV7Chrome.LegendText;
 
-        // Tracked-quest chrome: distinct from selected-row amber fill.
-        static readonly Color TrackedGold = new Color(0.92f, 0.74f, 0.28f, 1f);
-        static readonly Color TrackedTitleGold = new Color(0.95f, 0.82f, 0.42f, 1f);
-        static readonly Color TrackedBadgeBg = new Color(0.28f, 0.22f, 0.08f, 0.96f);
-        static readonly Color TrackedBadgeText = new Color(0.98f, 0.90f, 0.55f, 1f);
+        static readonly Color TrackedGold = ModernV7Chrome.Gold;
+        static readonly Color TrackedTitleGold = ModernV7Chrome.TextIvory;
+        static readonly Color TrackedBadgeBg = ModernV7Chrome.Gold;
+        static readonly Color TrackedBadgeText = ModernV7Chrome.Hex("1A160F");
 
         Panel panel;
         TextLabel titleLabel;
@@ -121,11 +151,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly Button[] tabButtons = new Button[TabCount];
         readonly Panel[] tabUnderlines = new Panel[TabCount];
 
+        Panel headerBar;
+        Panel headerHairline;
+        Panel tabBar;
+        Panel tabBarHairline;
+        Panel lbKeycap;
+        TextLabel lbKeycapLabel;
+        Panel rbKeycap;
+        TextLabel rbKeycapLabel;
+        readonly Panel[] tabActiveFills = new Panel[TabCount];
+        Panel closeKeycap;
+        TextLabel closeKeycapLabel;
+        TextLabel listCountLabel;
+        Panel listHeadingRule;
         Panel leftColumn;
         Panel listHost;
         readonly List<Panel> rowShells = new List<Panel>();
         readonly List<Panel> rowAccentBars = new List<Panel>();
         readonly List<Button> rowButtons = new List<Button>();
+        readonly List<TextLabel> rowTitleLabels = new List<TextLabel>();
+        readonly List<TextLabel> rowMetaLabels = new List<TextLabel>();
+        readonly List<Panel> rowTrackedPills = new List<Panel>();
+        readonly List<Panel> rowActivePills = new List<Panel>();
         Panel listScrollTrack;
         Panel listScrollThumb;
         bool listDragging;
@@ -178,6 +225,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel detailTrackedBadge;
         TextLabel detailTrackedBadgeLabel;
         bool detailTrackedVisible;
+        Panel detailHairline;
+        Panel detailThreatSeal;
+        TextLabel detailThreatGlyph;
+        TextLabel detailThreatName;
+        TextLabel detailThreatTier;
+        Panel detailFactionRule;
+        TextLabel detailFactionLabel;
+        TextLabel detailFactionText;
+        Panel detailFooterRule;
+        Panel primaryKeycap;
+        TextLabel primaryKeycapLabel;
+        Panel secondaryKeycap;
+        TextLabel secondaryKeycapLabel;
+        ModernContractState detailContract;
+        float layoutOx;
+        float layoutOy;
         // Identity of the quest currently shown in the detail pane (for Track/Untrack refresh).
         ulong detailTrackVanillaUid;
         string detailTrackArcId;
@@ -207,6 +270,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool showFinishedQuests;
         bool isSelectingEntry;
         float uiScale = 1f;
+        float v7Scale = 1f;
         float lastParentW = -1f;
         float lastParentH = -1f;
         bool chromeBuilt;
@@ -219,7 +283,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected override void Setup()
         {
-            ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
+            ParentPanel.BackgroundColor = CardBg;
+            // v7 chrome lives on ParentPanel at 1:1 screen pixels. Never Petrock / IM Fell.
+            if (NativePanel != null)
+                NativePanel.Enabled = false;
+            ModernV7Fonts.Ensure();
             ResolveUiScale();
 
             panel = new Panel
@@ -228,24 +296,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 VerticalAlignment = VerticalAlignment.None,
                 BackgroundColor = CardBg
             };
-            panel.Outline.Enabled = true;
-            panel.Outline.Color = EdgeWhisper;
+            panel.Outline.Enabled = false;
             ParentPanel.Components.Add(panel);
 
-            titleLabel = MakeHeaderLabel(panel, Vector2.zero, "CHRONICLE — QUEST JOURNAL", GoldSoft, 1.05f);
+            headerBar = new Panel { BackgroundColor = ModernV7Chrome.HeaderBar };
+            panel.Components.Add(headerBar);
+            headerHairline = new Panel { BackgroundColor = ModernV7Chrome.HeaderHairline };
+            panel.Components.Add(headerHairline);
+
+            titleLabel = MakeHeaderLabel(panel, Vector2.zero, "Chronicle", ModernV7Chrome.TitleGold, 42f);
             subtitleLabel = MakeBodyLabel(panel, Vector2.zero,
-                "Active guild, main, and story quests in one list.",
-                ModernMenuStyle.MutedText, 0.62f);
+                "Quest Journal · Accepted contracts trackable anywhere",
+                TextMuted, 24f);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
 
-            closeBtn = MakeFlatButton(panel, new Rect(0, 0, 46, 12), "Close", ActionAbandonBg);
-            closeBtn.Label.TextColor = ActionAbandonText;
+            closeBtn = MakeFlatButton(panel, new Rect(0, 0, 46, 12), "Close", CloseFill);
+            closeBtn.Label.TextColor = TextPrimary;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 CloseWindow();
             };
+            closeKeycap = MakeKeycap(panel, "B", out closeKeycapLabel);
+
+            tabBar = new Panel { BackgroundColor = ModernV7Chrome.HeaderBar };
+            panel.Components.Add(tabBar);
+            tabBarHairline = new Panel { BackgroundColor = ModernV7Chrome.HeaderHairline };
+            panel.Components.Add(tabBarHairline);
+            lbKeycap = MakeKeycap(panel, "LB", out lbKeycapLabel);
+            rbKeycap = MakeKeycap(panel, "RB", out rbKeycapLabel);
 
             BuildTabBar();
 
@@ -256,7 +336,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             leftColumn.Outline.Enabled = false;
             panel.Components.Add(leftColumn);
 
-            pageLabel = MakeHeaderLabel(leftColumn, Vector2.zero, string.Empty, GoldSoft, 0.82f);
+            pageLabel = MakeBodyLabel(leftColumn, Vector2.zero, "CONTRACTS", GoldSoft, 20f);
+            ModernV7Fonts.Apply(pageLabel, ModernV7Fonts.GaramondSemiBold, 20f, v7Scale);
+            listCountLabel = MakeBodyLabel(leftColumn, Vector2.zero, string.Empty, TextMuted, 22f);
+            listCountLabel.HorizontalAlignment = HorizontalAlignment.None;
+            listCountLabel.VerticalAlignment = VerticalAlignment.None;
+            listHeadingRule = new Panel { BackgroundColor = Hairline };
+            leftColumn.Components.Add(listHeadingRule);
 
             // Slim list scrollbar — no ^ / v glyph buttons.
             scrollUpBtn = null;
@@ -274,8 +360,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             leftColumn.Components.Add(listScrollThumb);
 
-            // List starts directly under the page header — Y Notebook / Local Board live only in the
-            // bottom controller bar (no redundant top utility rows).
             listHost = new Panel
             {
                 BackgroundColor = Color.clear,
@@ -291,7 +375,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             BuildDetailPanel();
 
-            footerLabel = MakeBodyLabel(panel, Vector2.zero, string.Empty, ModernMenuStyle.MutedText, 0.80f);
+            footerLabel = MakeBodyLabel(panel, Vector2.zero, string.Empty, TextMuted, 21f);
+            footerLabel.Enabled = false;
 
             chromeBuilt = true;
             Debug.Log("[UnityVisualVerification] ModernChronicleWindow.Setup: chrome built, applying layout");
@@ -326,9 +411,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < TabCount; i++)
             {
                 int captured = i;
+                Panel fill = new Panel { BackgroundColor = TabActiveFill, Enabled = false };
+                panel.Components.Add(fill);
+                tabActiveFills[i] = fill;
+
                 Button chip = MakeFlatButton(panel, new Rect(0, 0, 40, 11), labels[i], Color.clear);
-                chip.Label.TextColor = ModernMenuStyle.MutedText;
-                ModernUiFonts.ApplyHeader(chip);
+                chip.Label.TextColor = TextMuted;
+                ModernV7Fonts.Apply(chip, ModernV7Fonts.GaramondMedium, 30f, v7Scale);
                 chip.OnMouseClick += (s, p) =>
                 {
                     tab = (Tab)captured;
@@ -360,33 +449,37 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildDetailPanel()
         {
-            detailTitleLabel = MakeHeaderLabel(detailPanel, Vector2.zero, string.Empty, GoldSoft, 1.05f);
+            detailTitleLabel = MakeHeaderLabel(detailPanel, Vector2.zero, string.Empty, ModernV7Chrome.DetailTitleGold, 44f);
             detailTitleLabel.WrapText = true;
             detailTitleLabel.WrapWords = true;
 
             detailStatusPill = new Panel
             {
-                BackgroundColor = StatusPillBg,
+                BackgroundColor = PillFill,
                 Enabled = false,
             };
-            detailStatusPill.Outline.Enabled = false;
+            detailStatusPill.Outline.Enabled = true;
+            detailStatusPill.Outline.Color = PillBorder;
             detailPanel.Components.Add(detailStatusPill);
 
-            detailMetaLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ReadyGold, 0.78f);
+            detailMetaLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, PillText, 19f);
+            // Alignment is applied after reparenting into detailStatusPill (Middle is safe there).
+            detailMetaLabel.HorizontalAlignment = HorizontalAlignment.None;
+            detailMetaLabel.VerticalAlignment = VerticalAlignment.None;
 
-            detailStageLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ModernMenuStyle.BodyText, 0.78f);
+            detailStageLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, TextMetaDetail, 27f);
             detailStageLabel.WrapText = true;
             detailStageLabel.WrapWords = true;
 
             // Separate venue/location line — DFU TextLabel ignores "\n", so Due + Location
             // must never share one label (they would mash as "Due: 7d leftLocation: ...").
-            detailVenueLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ReadyGold, 0.78f);
+            detailVenueLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, TextMetaDetail, 27f);
             detailVenueLabel.WrapText = true;
             detailVenueLabel.WrapWords = true;
             detailVenueLabel.Enabled = false;
 
             detailContractStakesLabel = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty,
-                new Color(0.96f, 0.88f, 0.62f), 0.92f);
+                TextMetaDetail, 27f);
             detailContractStakesLabel.WrapText = true;
             detailContractStakesLabel.WrapWords = true;
             detailContractStakesLabel.Enabled = false;
@@ -401,19 +494,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Components.Add(detailViewportPanel);
 
             // Large body text for Fold 8 arm's-length readability (single + multi-paragraph).
-            detailBodyLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, ModernMenuStyle.BodyText, 1.02f);
+            detailBodyLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, TextBody, 31f);
             detailBodyLabel.WrapText = true;
             detailBodyLabel.WrapWords = true;
             ApplyDetailLabelClip(detailBodyLabel);
 
+            // Do not ApplyPanelClip textured panels — CustomParent clip zeros Panel.BackgroundTexture
+            // the same way ClipTo wiped the Contract Board detail seal. Labels use ApplyDetailLabelClip.
             detailObjectiveStrip = new Panel
             {
-                BackgroundColor = ObjectiveStripBg,
+                BackgroundColor = Color.clear,
                 Enabled = false,
             };
             detailObjectiveStrip.Outline.Enabled = false;
             detailViewportPanel.Components.Add(detailObjectiveStrip);
-            ApplyPanelClip(detailObjectiveStrip);
 
             detailObjectiveAccent = new Panel
             {
@@ -421,19 +515,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Enabled = false,
             };
             detailViewportPanel.Components.Add(detailObjectiveAccent);
-            ApplyPanelClip(detailObjectiveAccent);
 
-            detailObjectiveHeader = MakeHeaderLabel(detailViewportPanel, Vector2.zero, "CURRENT OBJECTIVE", GoldSoft, 0.72f);
+            detailObjectiveHeader = MakeBodyLabel(detailViewportPanel, Vector2.zero, "CURRENT OBJECTIVE", GoldSoft, 20f);
+            ModernV7Fonts.Apply(detailObjectiveHeader, ModernV7Fonts.GaramondSemiBold, 20f, v7Scale);
             detailObjectiveHeader.Enabled = false;
             ApplyDetailLabelClip(detailObjectiveHeader);
 
-            detailObjectiveLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, ActiveBlue, 0.92f);
+            detailObjectiveLabel = MakeBodyLabel(detailViewportPanel, Vector2.zero, string.Empty, TextPrimary, 32f);
+            ModernV7Fonts.Apply(detailObjectiveLabel, ModernV7Fonts.GaramondMedium, 32f, v7Scale);
             detailObjectiveLabel.WrapText = true;
             detailObjectiveLabel.WrapWords = true;
             ApplyDetailLabelClip(detailObjectiveLabel);
 
             // Pinned below the clipped scroll viewport so "Tracking: ..." is never half-sliced.
-            detailStatusLine = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, DoneSage, 0.72f);
+            detailStatusLine = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, DoneSage, 22f);
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
 
@@ -460,8 +555,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailPanel,
                 Vector2.zero,
                 string.Empty,
-                ModernMenuStyle.MutedText,
-                0.64f);
+                TextMuted,
+                21f);
             detailScrollHintLabel.Enabled = false;
 
             primaryActionBtn = MakeFlatButton(detailPanel, new Rect(0, 0, 40, 16), string.Empty, ActionGold);
@@ -502,41 +597,84 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Components.Add(detailTrackedBadge);
             detailTrackedBadgeLabel = new TextLabel
             {
-                Font = ModernUiFonts.Header,
                 Text = "TRACKED",
                 TextColor = TrackedBadgeText,
                 ShadowColor = Color.clear,
-                TextScale = Ts(0.58f),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Middle,
                 Position = Vector2.zero,
             };
+            ModernV7Fonts.Apply(detailTrackedBadgeLabel, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
             detailTrackedBadge.Components.Add(detailTrackedBadgeLabel);
+
+            detailHairline = new Panel { BackgroundColor = Hairline, Enabled = false };
+            detailPanel.Components.Add(detailHairline);
+            detailThreatSeal = new Panel { BackgroundColor = Color.clear, Enabled = false };
+            detailPanel.Components.Add(detailThreatSeal);
+            detailThreatGlyph = MakeBodyLabel(detailThreatSeal, Vector2.zero, "III", ModernV7Chrome.SealSilver, 22f);
+            ModernV7Fonts.Apply(detailThreatGlyph, ModernV7Fonts.GaramondSemiBold, 22f, v7Scale);
+            detailThreatGlyph.HorizontalAlignment = HorizontalAlignment.None;
+            detailThreatGlyph.VerticalAlignment = VerticalAlignment.None;
+            detailThreatName = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ThreatLabelColor, 28f);
+            ModernV7Fonts.Apply(detailThreatName, ModernV7Fonts.GaramondSemiBold, 28f, v7Scale);
+            detailThreatName.Enabled = false;
+            detailThreatTier = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, TextMuted, 23f);
+            detailThreatTier.Enabled = false;
+            detailFactionRule = new Panel { BackgroundColor = Hairline, Enabled = false };
+            detailPanel.Components.Add(detailFactionRule);
+            detailFactionLabel = MakeBodyLabel(detailPanel, Vector2.zero, "FACTION IMPACT", GoldSoft, 20f);
+            ModernV7Fonts.Apply(detailFactionLabel, ModernV7Fonts.GaramondSemiBold, 20f, v7Scale);
+            detailFactionLabel.Enabled = false;
+            detailFactionText = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, TextMetaDetail, 27f);
+            detailFactionText.Enabled = false;
+            detailFooterRule = new Panel { BackgroundColor = Hairline };
+            detailPanel.Components.Add(detailFooterRule);
+            primaryKeycap = MakeKeycap(detailPanel, "A", out primaryKeycapLabel);
+            secondaryKeycap = MakeKeycap(detailPanel, "X", out secondaryKeycapLabel);
         }
 
         float Ui(float native)
         {
-            return native * uiScale;
+            return native * v7Scale;
         }
 
         float Ts(float nativeScale)
         {
-            return nativeScale * uiScale;
+            return nativeScale * v7Scale;
+        }
+
+        float Rx(float refX)
+        {
+            return layoutOx + refX * v7Scale;
+        }
+
+        float Ry(float refY)
+        {
+            return layoutOy + refY * v7Scale;
         }
 
         void ResolveUiScale()
         {
-            float scale = 1f;
-            if (NativePanel != null && NativePanel.LocalScale.y > 1.05f)
-                scale = NativePanel.LocalScale.y;
-            else if (ParentPanel != null && ParentPanel.Size.y > 1f)
-                scale = ParentPanel.Size.y / 200f;
-            uiScale = Mathf.Max(1f, scale);
-            ListRowHeight = Ui(22f);
-            ListRowPitch = Ui(26f);
-            DetailButtonReserve = Ui(34f);
-            DetailPadX = Ui(12f);
-            DetailScrollBarW = Mathf.Max(3f, Ui(3.5f));
+            float ws = 2009f;
+            float hs = 1517f;
+            if (ParentPanel != null)
+            {
+                if (ParentPanel.Size.x > 8f)
+                    ws = ParentPanel.Size.x;
+                if (ParentPanel.Size.y > 8f)
+                    hs = ParentPanel.Size.y;
+            }
+            v7Scale = Mathf.Min(ws / RefW, hs / RefH);
+            if (v7Scale < 0.35f)
+                v7Scale = 0.35f;
+            uiScale = v7Scale;
+            layoutOx = (ws - RefW * v7Scale) * 0.5f;
+            layoutOy = (hs - RefH * v7Scale) * 0.5f;
+            ListRowHeight = Ui(126f);
+            ListRowPitch = Ui(142f);
+            DetailButtonReserve = Ui(88f);
+            DetailPadX = Ui(48f);
+            DetailScrollBarW = Mathf.Max(3f, Ui(4f));
         }
 
         void ApplyParentPanelChromeLayout()
@@ -555,154 +693,190 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 parentH = r.height;
             }
 
-            float top = 48f;
-            float bottom = 104f;
-            if (parentH - top - bottom < Ui(160f))
-            {
-                top = Mathf.Max(8f, parentH * 0.06f);
-                bottom = Mathf.Max(16f, parentH * 0.14f);
-            }
-            float side = Mathf.Max(8f, Ui(8f));
-            float width = Mathf.Max(Ui(240f), parentW - side * 2f);
-            float height = Mathf.Max(Ui(140f), parentH - top - bottom);
+            float s = v7Scale;
+            float hair = Mathf.Max(1f, Mathf.Round(1f * s));
 
             panel.HorizontalAlignment = HorizontalAlignment.None;
             panel.VerticalAlignment = VerticalAlignment.None;
-            panel.Position = new Vector2(side, top);
-            panel.Size = new Vector2(width, height);
+            panel.Position = Vector2.zero;
+            panel.Size = new Vector2(parentW, parentH);
             panel.BackgroundColor = CardBg;
-            panel.Outline.Enabled = true;
-            panel.Outline.Color = EdgeWhisper;
+            panel.Outline.Enabled = false;
+            ParentPanel.BackgroundColor = CardBg;
+
+            if (headerBar != null)
+            {
+                headerBar.Position = new Vector2(0f, 0f);
+                headerBar.Size = new Vector2(parentW, Mathf.Max(Ui(84f), Ry(84f)));
+                headerBar.BackgroundColor = ModernV7Chrome.HeaderBar;
+            }
+            if (headerHairline != null)
+            {
+                headerHairline.Position = new Vector2(0f, Ry(84f) - hair);
+                headerHairline.Size = new Vector2(parentW, hair);
+            }
 
             if (titleLabel != null)
             {
-                titleLabel.Position = new Vector2(Ui(14f), Ui(10f));
-                titleLabel.Size = new Vector2(width - Ui(78f), Ui(16f));
-                titleLabel.TextScale = Ts(1.05f);
-                ModernUiFonts.ApplyHeader(titleLabel);
+                // Parent is full-screen `panel` at (0,0) — use Ui() only (not Rx/Ry) for children.
+                ModernV7Fonts.Apply(titleLabel, ModernV7Fonts.CinzelMedium, 42f, s);
+                titleLabel.TextColor = ModernV7Chrome.TitleGold;
+                titleLabel.Text = "Chronicle";
+                titleLabel.WrapText = false;
+                titleLabel.VerticalAlignment = VerticalAlignment.None;
+                titleLabel.HorizontalAlignment = HorizontalAlignment.None;
+                titleLabel.RefreshLayout();
+                float titleH = Mathf.Max(titleLabel.TextHeight, Ui(32f));
+                titleLabel.Size = new Vector2(Ui(900f), titleH);
+                titleLabel.Position = new Vector2(Ui(48f), Ui(84f * 0.5f - 17f) - titleH * 0.5f);
             }
             if (subtitleLabel != null)
             {
-                subtitleLabel.Position = new Vector2(Ui(14f), Ui(28f));
-                subtitleLabel.Size = new Vector2(width - Ui(28f), Ui(14f));
-                subtitleLabel.MaxWidth = Mathf.Max(40, (int)(width - Ui(28f)));
-                subtitleLabel.TextScale = Ts(0.62f);
-                ModernUiFonts.ApplyBody(subtitleLabel);
+                ModernV7Fonts.Apply(subtitleLabel, ModernV7Fonts.GaramondRegular, 24f, s);
+                subtitleLabel.TextColor = TextMuted;
+                subtitleLabel.WrapText = false;
+                subtitleLabel.VerticalAlignment = VerticalAlignment.None;
+                subtitleLabel.HorizontalAlignment = HorizontalAlignment.None;
+                subtitleLabel.RefreshLayout();
+                float subH = Mathf.Max(subtitleLabel.TextHeight, Ui(20f));
+                subtitleLabel.Size = new Vector2(Ui(1100f), subH);
+                subtitleLabel.MaxWidth = Mathf.Max(40, (int)Ui(1100f));
+                subtitleLabel.Position = new Vector2(Ui(49f), Ui(84f * 0.5f + 25f) - subH * 0.5f);
             }
             if (closeBtn != null)
             {
-                closeBtn.Position = new Vector2(width - Ui(62f), Ui(10f));
-                closeBtn.Size = new Vector2(Ui(50f), Ui(16f));
-                closeBtn.Label.TextScale = Ts(0.62f);
-                ModernUiFonts.ApplyBody(closeBtn);
+                float closeW = Ui(140f);
+                float closeH = Ui(54f);
+                float closeX = Rx(1961f) - closeW;
+                float closeY = (Ry(84f) - closeH) * 0.5f;
+                closeBtn.Position = new Vector2(closeX, closeY);
+                closeBtn.Size = new Vector2(closeW, closeH);
+                closeBtn.BackgroundColor = Color.clear;
+                closeBtn.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(closeW)),
+                    Mathf.Max(8, Mathf.RoundToInt(closeH)),
+                    Mathf.Max(2, Mathf.RoundToInt(6f * s)),
+                    CloseFill, CloseBorder, Mathf.Max(1, Mathf.RoundToInt(hair)));
+                closeBtn.Label.Text = "Close";
+                closeBtn.Label.TextColor = TextPrimary;
+                ModernV7Fonts.Apply(closeBtn, ModernV7Fonts.GaramondSemiBold, 25f, s);
+                closeBtn.Label.RefreshLayout();
+                float closeLblH = Mathf.Max(closeBtn.Label.TextHeight, Ui(24f));
+                closeBtn.Label.HorizontalAlignment = HorizontalAlignment.None;
+                closeBtn.Label.VerticalAlignment = VerticalAlignment.None;
+                closeBtn.Label.Position = new Vector2(
+                    Ui(22f),
+                    (closeH - closeLblH) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(closeLblH));
+                LayoutKeycap(closeKeycap, closeKeycapLabel, closeX + Ui(92f), closeY + (closeH - Ui(30f)) * 0.5f, "B", s);
             }
 
-            float gap = Ui(10f);
-            float tabW = (width - Ui(28f) - gap * 3f) / 4f;
-            float tabY = Ui(46f);
-            float tabH = Ui(16f);
+            if (tabBar != null)
+            {
+                tabBar.Position = new Vector2(0f, Ry(84f));
+                tabBar.Size = new Vector2(parentW, Ui(56f));
+                tabBar.BackgroundColor = ModernV7Chrome.HeaderBar;
+            }
+            // Keep the tab strip flush under a full-width header even when letterboxed.
+            if (tabBarHairline != null)
+            {
+                tabBarHairline.Position = new Vector2(0f, Ry(140f) - hair);
+                tabBarHairline.Size = new Vector2(parentW, hair);
+            }
+            LayoutKeycap(lbKeycap, lbKeycapLabel, Rx(48f), Ry(112f) - Ui(15f), "LB", s);
+            float rbW = KeycapWidth("RB", s);
+            LayoutKeycap(rbKeycap, rbKeycapLabel, Rx(1961f) - rbW, Ry(112f) - Ui(15f), "RB", s);
+
+            float tabSlot0 = 150f;
+            float tabSlotW = (1859f - 150f) / 4f;
             for (int i = 0; i < TabCount; i++)
             {
-                float x = Ui(14f) + i * (tabW + gap);
+                float slotCenter = tabSlot0 + tabSlotW * (i + 0.5f);
+                string tabText = tabButtons[i] != null && tabButtons[i].Label != null
+                    ? tabButtons[i].Label.Text : string.Empty;
+                float textW = ModernV7Chrome.ApproximateTextWidth(tabText, 30f * s);
+                float fillW = textW + Ui(68f);
+                float fillX = Rx(slotCenter) - fillW * 0.5f;
+                if (tabActiveFills[i] != null)
+                {
+                    tabActiveFills[i].Position = new Vector2(fillX, Ry(90f));
+                    tabActiveFills[i].Size = new Vector2(fillW, Ui(44f));
+                    tabActiveFills[i].BackgroundTexture = ModernV7Chrome.RoundedRect(
+                        Mathf.Max(8, Mathf.RoundToInt(fillW)),
+                        Mathf.Max(8, Mathf.RoundToInt(Ui(44f))),
+                        Mathf.Max(2, Mathf.RoundToInt(6f * s)),
+                        TabActiveFill, TabActiveFill, 0);
+                    tabActiveFills[i].BackgroundColor = Color.clear;
+                }
                 if (tabButtons[i] != null)
                 {
-                    tabButtons[i].Position = new Vector2(x, tabY);
-                    tabButtons[i].Size = new Vector2(tabW, tabH);
-                    tabButtons[i].Label.TextScale = Ts(0.82f);
-                    ModernUiFonts.ApplyHeader(tabButtons[i]);
+                    tabButtons[i].Position = new Vector2(Rx(slotCenter) - Ui(tabSlotW * 0.5f), Ry(84f));
+                    tabButtons[i].Size = new Vector2(Ui(tabSlotW), Ui(56f));
+                    tabButtons[i].Label.HorizontalAlignment = HorizontalAlignment.Center;
+                    tabButtons[i].Label.VerticalAlignment = VerticalAlignment.Middle;
+                    bool on = i == (int)tab;
+                    ModernV7Fonts.Apply(tabButtons[i],
+                        on ? ModernV7Fonts.GaramondSemiBold : ModernV7Fonts.GaramondMedium,
+                        30f, s);
+                    tabButtons[i].Label.TextColor = on ? ModernV7Chrome.DetailTitleGold : TextMuted;
                 }
                 if (tabUnderlines[i] != null)
                 {
-                    tabUnderlines[i].Position = new Vector2(x + Ui(6f), tabY + tabH - Ui(1.5f));
-                    tabUnderlines[i].Size = new Vector2(Mathf.Max(Ui(12f), tabW - Ui(12f)), Mathf.Max(2f, Ui(2f)));
+                    float underW = textW + Ui(20f);
+                    tabUnderlines[i].Position = new Vector2(Rx(slotCenter) - underW * 0.5f, Ry(137f));
+                    tabUnderlines[i].Size = new Vector2(underW, Mathf.Max(2f, Ui(3f)));
+                    tabUnderlines[i].BackgroundColor = Gold;
                 }
             }
 
-            float contentTop = Ui(68f);
-            float contentBottom = height - Ui(16f);
-            float contentH = Mathf.Max(Ui(80f), contentBottom - contentTop);
-            float leftW = Mathf.Floor(width * 0.40f);
-            float rightW = width - leftW - Ui(28f);
+            float contentTop = Ry(168f);
+            float contentH = Ui(1433f - 168f);
+            float leftX = Rx(36f);
+            float leftW = Ui(727f);
+            float rightX = Rx(787f);
+            float rightW = Ui(1186f);
 
-            if (leftColumn != null)
+            ApplyRoundedPane(leftColumn, leftX, contentTop, leftW, contentH, s);
+            ApplyRoundedPane(detailPanel, rightX, contentTop, rightW, contentH, s);
+            detailPanelW = rightW;
+            detailPanelH = contentH;
+
+            LayoutListHeading(leftW, s);
+            if (listHeadingRule != null)
             {
-                leftColumn.Position = new Vector2(Ui(12f), contentTop);
-                leftColumn.Size = new Vector2(leftW, contentH);
-                leftColumn.BackgroundColor = ColumnBg;
-                leftColumn.Outline.Enabled = false;
+                listHeadingRule.Position = new Vector2(Ui(28f), Ui(72f));
+                listHeadingRule.Size = new Vector2(leftW - Ui(56f), hair);
             }
 
-            float leftPad = Ui(8f);
-            if (pageLabel != null)
-            {
-                pageLabel.Position = new Vector2(leftPad, Ui(4f));
-                pageLabel.Size = new Vector2(leftW - Ui(18f) - leftPad, Ui(12f));
-                pageLabel.TextScale = Ts(0.82f);
-                ModernUiFonts.ApplyHeader(pageLabel);
-            }
-
-            float listTop = Ui(18f);
+            float listTop = Ui(96f);
             if (listHost != null)
             {
                 listHost.Position = new Vector2(0f, listTop);
-                listHost.Size = new Vector2(leftW - Ui(8f), contentH - listTop);
+                listHost.Size = new Vector2(leftW, contentH - listTop);
             }
             if (listScrollTrack != null)
             {
-                listScrollTrack.Position = new Vector2(leftW - Ui(6f), listTop);
+                listScrollTrack.Position = new Vector2(leftW - Ui(10f), listTop);
                 listScrollTrack.Size = new Vector2(DetailScrollBarW, contentH - listTop);
             }
             if (listScrollThumb != null)
             {
-                listScrollThumb.Position = new Vector2(leftW - Ui(6f), listTop);
-                listScrollThumb.Size = new Vector2(DetailScrollBarW, Ui(16f));
+                listScrollThumb.Position = new Vector2(leftW - Ui(10f), listTop);
+                listScrollThumb.Size = new Vector2(DetailScrollBarW, Ui(24f));
             }
 
-            MaxVisibleRows = Mathf.Max(5, Mathf.FloorToInt((contentH - listTop - Ui(4f)) / ListRowPitch));
-
-            if (detailPanel != null)
-            {
-                detailPanel.Position = new Vector2(Ui(16f) + leftW, contentTop);
-                detailPanel.Size = new Vector2(rightW, contentH);
-                detailPanel.BackgroundColor = DetailBg;
-                detailPanel.Outline.Enabled = false;
-            }
-            detailPanelW = rightW;
-            detailPanelH = contentH;
+            MaxVisibleRows = Mathf.Max(4, Mathf.FloorToInt((contentH - listTop - Ui(8f)) / ListRowPitch));
 
             if (finishedToggleBtn != null)
             {
-                finishedToggleBtn.Position = new Vector2(rightW - Ui(96f), Ui(4f));
-                finishedToggleBtn.Size = new Vector2(Ui(88f), Ui(14f));
-                finishedToggleBtn.Label.TextScale = Ts(0.72f);
-                ModernUiFonts.ApplyBody(finishedToggleBtn);
+                finishedToggleBtn.Position = new Vector2(rightW - Ui(160f), Ui(12f));
+                finishedToggleBtn.Size = new Vector2(Ui(140f), Ui(36f));
+                ModernV7Fonts.Apply(finishedToggleBtn, ModernV7Fonts.GaramondMedium, 22f, s);
             }
 
-            float btnH = Ui(18f);
-            float btnW = (rightW - DetailPadX * 2f - Ui(6f)) * 0.5f;
-            float btnY = contentH - btnH - Ui(6f);
-            if (primaryActionBtn != null)
-            {
-                primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
-                primaryActionBtn.Size = new Vector2(btnW, btnH);
-                primaryActionBtn.Label.TextScale = Ts(0.76f);
-                ModernUiFonts.ApplyBody(primaryActionBtn);
-            }
-            if (secondaryActionBtn != null)
-            {
-                secondaryActionBtn.Position = new Vector2(DetailPadX + Ui(6f) + btnW, btnY);
-                secondaryActionBtn.Size = new Vector2(btnW, btnH);
-                secondaryActionBtn.Label.TextScale = Ts(0.76f);
-                ModernUiFonts.ApplyBody(secondaryActionBtn);
-            }
+            LayoutDetailActionButtons(rightW, contentH, s);
 
             if (footerLabel != null)
-            {
-                footerLabel.Position = new Vector2(Ui(14f), height - Ui(14f));
-                footerLabel.Size = new Vector2(width - Ui(28f), Ui(12f));
-                footerLabel.TextScale = Ts(0.72f);
-                ModernUiFonts.ApplyBody(footerLabel);
-            }
+                footerLabel.Enabled = false;
 
             lastParentW = parentW;
             lastParentH = parentH;
@@ -726,17 +900,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RebuildListRows();
         }
 
-        TextLabel MakeHeaderLabel(Panel parent, Vector2 pos, string text, Color color, float scale)
+        TextLabel MakeHeaderLabel(Panel parent, Vector2 pos, string text, Color color, float refPx)
         {
-            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, Ts(scale));
-            ModernUiFonts.ApplyHeader(label);
+            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, 1f);
+            ModernV7Fonts.Apply(label, ModernV7Fonts.CinzelMedium, refPx, v7Scale);
+            label.TextColor = color;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
             return label;
         }
 
-        TextLabel MakeBodyLabel(Panel parent, Vector2 pos, string text, Color color, float scale)
+        TextLabel MakeBodyLabel(Panel parent, Vector2 pos, string text, Color color, float refPx)
         {
-            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, Ts(scale));
-            ModernUiFonts.ApplyBody(label);
+            TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, 1f);
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondRegular, refPx, v7Scale);
+            label.TextColor = color;
+            // DFU Middle/Right align against the parent rect, not Size — pin None and
+            // place with explicit Position (PlaceLm / PlaceRm).
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
             return label;
         }
 
@@ -745,8 +927,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Button button = ModernMenuStyle.MakeButton(parent, rect, text, bg);
             button.Outline.Enabled = false;
             button.BackgroundColor = bg;
-            ModernUiFonts.ApplyBody(button);
-            button.Label.TextScale = Ts(0.76f);
+            ModernV7Fonts.Apply(button, ModernV7Fonts.GaramondSemiBold, 27f, v7Scale);
             return button;
         }
 
@@ -790,101 +971,84 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // during scroll — that was the vanishing-description bug).
             CaptureDetailSourceTexts();
 
-            float sectionGap = Ui(6f);
+            float sectionGap = Ui(16f);
             int wrapW = Mathf.Max(40, (int)(rightW - DetailPadX * 2f - DetailScrollBarW - 2f));
             float contentW = Mathf.Max(40f, rightW - DetailPadX * 2f - DetailScrollBarW - 2f);
             float fullContentW = rightW - DetailPadX * 2f;
-            float btnH = Ui(18f);
-            float btnW = (fullContentW - Ui(6f)) * 0.5f;
-            float btnY = panelH - btnH - Ui(6f);
+            LayoutDetailActionButtons(rightW, panelH, v7Scale);
+            float btnH = Ui(64f);
+            float btnY = panelH - Ui(24f) - btnH;
 
-            if (primaryActionBtn != null)
+            // Pinned header: title + ACTIVE pill, metadata, threat/faction (never scrolls).
+            float headerCursorY = Ui(40f);
+            float pillReserve = 0f;
+            if (detailMetaLabel != null && !string.IsNullOrEmpty(detailMetaLabel.Text))
             {
-                primaryActionBtn.Position = new Vector2(DetailPadX, btnY);
-                primaryActionBtn.Size = new Vector2(btnW, btnH);
+                ApplyV7Semi(detailMetaLabel, 19f);
+                detailMetaLabel.RefreshLayout();
+                pillReserve = Mathf.Max(Ui(96f), detailMetaLabel.TextWidth + Ui(36f)) + Ui(16f);
             }
-            if (secondaryActionBtn != null)
-            {
-                secondaryActionBtn.Position = new Vector2(DetailPadX + Ui(6f) + btnW, btnY);
-                secondaryActionBtn.Size = new Vector2(btnW, btnH);
-            }
-
-            // Pinned header: title → meta → stage (never scrolls).
-            float headerCursorY = Ui(8f);
             if (detailTitleLabel != null)
             {
                 detailTitleLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                detailTitleLabel.TextScale = Ts(1.05f);
-                ModernUiFonts.ApplyHeader(detailTitleLabel);
-                detailTitleLabel.MaxWidth = wrapW;
+                ApplyV7Title(detailTitleLabel, 44f);
+                detailTitleLabel.TextColor = ModernV7Chrome.DetailTitleGold;
+                detailTitleLabel.MaxWidth = Mathf.Max(40, (int)(fullContentW - pillReserve));
                 detailTitleLabel.WrapText = true;
                 detailTitleLabel.WrapWords = true;
                 detailTitleLabel.RefreshLayout();
-                float titleH = Mathf.Max(Ui(12f), detailTitleLabel.TextHeight);
-                detailTitleLabel.Size = new Vector2(fullContentW, titleH);
-                headerCursorY += titleH + Ui(4f);
+                float titleH = Mathf.Max(Ui(44f), detailTitleLabel.TextHeight);
+                detailTitleLabel.Size = new Vector2(Mathf.Max(40f, fullContentW - pillReserve), titleH);
+                // Never Middle — DFU centers Middle labels in the parent panel.
+                // Spec §5: title center y 230 (pane top 168 → relative 62).
+                PlaceLm(detailTitleLabel, DetailPadX, headerCursorY + titleH * 0.5f);
+                headerCursorY += titleH + Ui(16f);
             }
             if (detailMetaLabel != null)
             {
-                float trackedBadgeW = Ui(52f);
-                float trackedBadgeH = Ui(12f);
-                float trackedBadgeGap = Ui(4f);
-                bool showTracked = detailTrackedVisible && detailTrackedBadge != null;
                 bool hasMeta = !string.IsNullOrEmpty(detailMetaLabel.Text);
-                float pillPadX = Ui(8f);
-                float metaAvailW = showTracked
-                    ? Mathf.Max(24f, fullContentW - trackedBadgeW - trackedBadgeGap)
-                    : fullContentW;
-
-                detailMetaLabel.TextScale = Ts(0.72f);
-                ModernUiFonts.ApplyBody(detailMetaLabel);
-                detailMetaLabel.MaxWidth = Mathf.Max(20, (int)(metaAvailW - pillPadX * 2f));
+                float pillH = Ui(40f);
+                ApplyV7Semi(detailMetaLabel, 19f);
                 detailMetaLabel.RefreshLayout();
-                float metaH = Mathf.Max(Ui(12f), detailMetaLabel.TextHeight + Ui(4f));
-                if (showTracked)
-                    metaH = Mathf.Max(metaH, trackedBadgeH);
-
                 float pillW = hasMeta
-                    ? Mathf.Min(metaAvailW, Mathf.Max(Ui(36f), detailMetaLabel.TextWidth + pillPadX * 2f))
+                    ? Mathf.Max(Ui(96f), detailMetaLabel.TextWidth + Ui(36f))
                     : 0f;
                 if (detailStatusPill != null)
                 {
                     detailStatusPill.Enabled = hasMeta;
                     if (hasMeta)
                     {
-                        detailStatusPill.Position = new Vector2(DetailPadX, headerCursorY);
-                        detailStatusPill.Size = new Vector2(pillW, metaH);
-                        detailStatusPill.BackgroundColor = StatusPillBg;
+                        float pillX = rightW - DetailPadX - pillW;
+                        float pillY = Ui(42f);
+                        detailStatusPill.Position = new Vector2(pillX, pillY);
+                        detailStatusPill.Size = new Vector2(pillW, pillH);
+                        detailStatusPill.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                            Mathf.Max(8, Mathf.RoundToInt(pillW)),
+                            Mathf.Max(8, Mathf.RoundToInt(pillH)),
+                            Mathf.Max(2, Mathf.RoundToInt(pillH * 0.5f)),
+                            PillFill, PillBorder, Mathf.Max(1, Mathf.RoundToInt(v7Scale)));
+                        detailStatusPill.BackgroundColor = Color.clear;
                         detailStatusPill.Outline.Enabled = false;
                     }
                 }
                 detailMetaLabel.Enabled = hasMeta;
-                detailMetaLabel.Position = new Vector2(DetailPadX + pillPadX, headerCursorY + Ui(1f));
-                detailMetaLabel.Size = new Vector2(Mathf.Max(Ui(20f), pillW - pillPadX * 2f), metaH);
-
-                if (detailTrackedBadge != null)
+                if (hasMeta && detailStatusPill != null)
                 {
-                    detailTrackedBadge.Enabled = showTracked;
-                    if (showTracked)
+                    // detailMetaLabel is the ACTIVE pill caption. The gold metadata line
+                    // under the title is detailStageLabel (220 gp · town · site).
+                    detailMetaLabel.TextColor = PillText;
+                    // Parent pill so the label sits inside the rounded chip.
+                    if (detailMetaLabel.Parent != detailStatusPill)
                     {
-                        detailTrackedBadge.Position = new Vector2(
-                            rightW - DetailPadX - trackedBadgeW,
-                            headerCursorY + Mathf.Max(0f, (metaH - trackedBadgeH) * 0.5f));
-                        detailTrackedBadge.Size = new Vector2(trackedBadgeW, trackedBadgeH);
-                        detailTrackedBadge.BackgroundColor = TrackedBadgeBg;
-                        if (detailTrackedBadge.Outline != null)
-                            detailTrackedBadge.Outline.Enabled = false;
-                        if (detailTrackedBadgeLabel != null)
-                        {
-                            detailTrackedBadgeLabel.Text = "TRACKED";
-                            detailTrackedBadgeLabel.TextColor = TrackedBadgeText;
-                            detailTrackedBadgeLabel.TextScale = Ts(0.58f);
-                            ModernUiFonts.ApplyHeader(detailTrackedBadgeLabel);
-                        }
+                        if (detailMetaLabel.Parent is Panel oldParent)
+                            oldParent.Components.Remove(detailMetaLabel);
+                        detailStatusPill.Components.Add(detailMetaLabel);
                     }
+                    ModernV7Chrome.CenterLabelInBox(detailMetaLabel, pillW, pillH);
                 }
 
-                headerCursorY += metaH + Ui(6f);
+                if (detailTrackedBadge != null)
+                    detailTrackedBadge.Enabled = false;
             }
             else if (detailTrackedBadge != null)
             {
@@ -897,15 +1061,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (hasStage)
                 {
                     detailStageLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailStageLabel.TextScale = Ts(0.78f);
-                    ModernUiFonts.ApplyBody(detailStageLabel);
+                    detailStageLabel.HorizontalAlignment = HorizontalAlignment.None;
+                    detailStageLabel.VerticalAlignment = VerticalAlignment.None;
+                    ApplyV7Body(detailStageLabel, 27f);
+                    detailStageLabel.TextColor = tab == Tab.Contracts ? GoldReward : TextMetaDetail;
                     detailStageLabel.MaxWidth = wrapW;
                     detailStageLabel.WrapText = true;
                     detailStageLabel.WrapWords = true;
                     detailStageLabel.RefreshLayout();
-                    float stageH = Mathf.Max(Ui(10f), detailStageLabel.TextHeight);
+                    float stageH = Mathf.Max(Ui(27f), detailStageLabel.TextHeight);
                     detailStageLabel.Size = new Vector2(fullContentW, stageH);
-                    headerCursorY += stageH + sectionGap;
+                    headerCursorY += stageH + Ui(16f);
                 }
             }
             if (detailVenueLabel != null)
@@ -915,40 +1081,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (hasVenue)
                 {
                     detailVenueLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailVenueLabel.TextScale = Ts(0.78f);
-                    ModernUiFonts.ApplyBody(detailVenueLabel);
-                    detailVenueLabel.TextColor = ReadyGold;
+                    ApplyV7Body(detailVenueLabel, 27f);
+                    detailVenueLabel.TextColor = TextMetaDetail;
                     detailVenueLabel.MaxWidth = wrapW;
                     detailVenueLabel.WrapText = true;
                     detailVenueLabel.WrapWords = true;
                     detailVenueLabel.RefreshLayout();
-                    float venueH = Mathf.Max(Ui(10f), detailVenueLabel.TextHeight);
+                    float venueH = Mathf.Max(Ui(27f), detailVenueLabel.TextHeight);
                     detailVenueLabel.Size = new Vector2(fullContentW, venueH);
                     headerCursorY += venueH + sectionGap;
                 }
             }
+            if (detailHairline != null)
+            {
+                bool showRule = tab == Tab.Contracts && detailContract != null;
+                detailHairline.Enabled = showRule;
+                if (showRule)
+                {
+                    detailHairline.Position = new Vector2(DetailPadX, headerCursorY);
+                    detailHairline.Size = new Vector2(fullContentW, Mathf.Max(1f, v7Scale));
+                    headerCursorY += Ui(22f);
+                }
+            }
+            headerCursorY = LayoutContractThreatRow(headerCursorY, fullContentW);
             if (detailContractStakesLabel != null)
             {
-                bool hasStakes = !string.IsNullOrEmpty(detailContractStakesLabel.Text);
+                bool hasStakes = tab != Tab.Contracts && !string.IsNullOrEmpty(detailContractStakesLabel.Text);
                 detailContractStakesLabel.Enabled = hasStakes;
                 if (hasStakes)
                 {
                     detailContractStakesLabel.Position = new Vector2(DetailPadX, headerCursorY);
-                    detailContractStakesLabel.TextScale = Ts(0.92f);
-                    ModernUiFonts.ApplyBody(detailContractStakesLabel);
-                    detailContractStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
+                    ApplyV7Body(detailContractStakesLabel, 27f);
+                    detailContractStakesLabel.TextColor = TextMetaDetail;
                     detailContractStakesLabel.MaxWidth = wrapW;
                     detailContractStakesLabel.WrapText = true;
                     detailContractStakesLabel.WrapWords = true;
                     detailContractStakesLabel.RefreshLayout();
-                    float stakesH = Mathf.Max(Ui(10f), detailContractStakesLabel.TextHeight);
+                    float stakesH = Mathf.Max(Ui(27f), detailContractStakesLabel.TextHeight);
                     detailContractStakesLabel.Size = new Vector2(fullContentW, stakesH);
                     headerCursorY += stakesH + sectionGap;
                 }
             }
 
             detailViewportTop = headerCursorY;
-            float hintReserve = Ui(10f);
+            float hintReserve = Ui(28f);
 
             // Measure pinned status first so the clipped viewport never slices it in half.
             float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
@@ -988,7 +1164,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(10f));
                 detailScrollHintLabel.Size = new Vector2(fullContentW, Ui(8f));
                 detailScrollHintLabel.TextScale = Ts(0.64f);
-                ModernUiFonts.ApplyBody(detailScrollHintLabel);
+                ApplyV7Body(detailScrollHintLabel);
             }
             UpdateDetailScrollChrome(viewportH, maxScroll, btnY);
         }
@@ -1029,13 +1205,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         host,
                         new Vector2(0f, 0f),
                         item.Text,
-                        ModernMenuStyle.BodyText,
-                        1.02f);
+                        TextBody,
+                        31f);
                     paraLabel.Size = new Vector2(contentW, item.Height);
                     paraLabel.MaxWidth = wrapW;
                     paraLabel.WrapText = true;
                     paraLabel.WrapWords = true;
                     paraLabel.HorizontalAlignment = HorizontalAlignment.None;
+                    paraLabel.TextColor = TextBody;
+                    ApplyV7Body(paraLabel, 31f);
                     ApplyDetailLabelClip(paraLabel);
                     detailBodyParagraphLabels.Add(paraLabel);
                 }
@@ -1045,8 +1223,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailBodyLabel != null)
                     {
                         detailBodyLabel.Text = item.Text;
-                        detailBodyLabel.TextScale = Ts(1.02f);
-                        ModernUiFonts.ApplyBody(detailBodyLabel);
+                        ApplyV7Body(detailBodyLabel, 31f);
+                        detailBodyLabel.TextColor = TextBody;
                         detailBodyLabel.MaxWidth = wrapW;
                         detailBodyLabel.WrapText = true;
                         detailBodyLabel.WrapWords = true;
@@ -1060,8 +1238,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailObjectiveLabel != null)
                     {
                         detailObjectiveLabel.Text = item.Text;
-                        detailObjectiveLabel.TextScale = Ts(0.92f);
-                        ModernUiFonts.ApplyBody(detailObjectiveLabel);
+                        ApplyV7Medium(detailObjectiveLabel, 32f);
+                        detailObjectiveLabel.TextColor = TextPrimary;
                         detailObjectiveLabel.MaxWidth = Mathf.Max(20, wrapW - (int)Ui(10f));
                         detailObjectiveLabel.WrapText = true;
                         detailObjectiveLabel.WrapWords = true;
@@ -1132,32 +1310,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else if (item.Kind == ScrollItemKind.Objective && detailObjectiveLabel != null)
                 {
-                    float headerH = Ui(12f);
-                    float accentW = Mathf.Max(3f, Ui(3.5f));
-                    float inset = accentW + Ui(8f);
+                    // Header + body stacked with explicit reserve so Fold glyphs never overlap.
+                    float headerH = Ui(28f);
+                    float accentW = Mathf.Max(3f, Ui(3f));
+                    float inset = Ui(28f);
+                    float bodyH = Mathf.Max(Ui(32f), item.Height - headerH - Ui(16f));
                     detailObjectiveLabel.Enabled = true;
-                    detailObjectiveLabel.Position = new Vector2(inset, itemTop + headerH);
-                    detailObjectiveLabel.Size = new Vector2(Mathf.Max(20f, contentW - inset), Mathf.Max(Ui(10f), item.Height - headerH));
+                    detailObjectiveLabel.Position = new Vector2(inset, itemTop + headerH + Ui(8f));
+                    detailObjectiveLabel.Size = new Vector2(Mathf.Max(20f, contentW - inset - Ui(16f)), bodyH);
+                    ApplyV7Medium(detailObjectiveLabel, 32f);
                     if (detailObjectiveStrip != null)
                     {
                         detailObjectiveStrip.Enabled = true;
                         detailObjectiveStrip.Position = new Vector2(0f, itemTop);
                         detailObjectiveStrip.Size = new Vector2(contentW, item.Height);
+                        detailObjectiveStrip.BackgroundTexture = ModernV7Chrome.RoundedRect(
+                            Mathf.Max(8, Mathf.RoundToInt(contentW)),
+                            Mathf.Max(8, Mathf.RoundToInt(item.Height)),
+                            Mathf.Max(2, Mathf.RoundToInt(6f * v7Scale)),
+                            CalloutSurface, CalloutSurface, 0);
+                        detailObjectiveStrip.BackgroundColor = Color.clear;
                     }
                     if (detailObjectiveAccent != null)
                     {
                         detailObjectiveAccent.Enabled = true;
-                        detailObjectiveAccent.Position = new Vector2(0f, itemTop);
-                        detailObjectiveAccent.Size = new Vector2(accentW, item.Height);
+                        detailObjectiveAccent.Position = new Vector2(0f, itemTop + Ui(8f));
+                        detailObjectiveAccent.Size = new Vector2(accentW, Mathf.Max(Ui(16f), item.Height - Ui(16f)));
+                        detailObjectiveAccent.BackgroundColor = Gold;
                     }
                     if (detailObjectiveHeader != null)
                     {
                         detailObjectiveHeader.Enabled = true;
                         detailObjectiveHeader.Text = "CURRENT OBJECTIVE";
-                        detailObjectiveHeader.TextScale = Ts(0.70f);
-                        ModernUiFonts.ApplyHeader(detailObjectiveHeader);
-                        detailObjectiveHeader.Position = new Vector2(inset, itemTop + Ui(2f));
-                        detailObjectiveHeader.Size = new Vector2(Mathf.Max(20f, contentW - inset), headerH);
+                        ApplyV7Semi(detailObjectiveHeader, 20f);
+                        detailObjectiveHeader.TextColor = GoldSoft;
+                        // Match Contract Board OBJECTIVE: optically center header in the top band.
+                        PlaceLm(detailObjectiveHeader, inset, itemTop + Ui(24f));
+                        detailObjectiveHeader.Size = new Vector2(
+                            Mathf.Max(20f, contentW - inset),
+                            Mathf.Max(headerH, detailObjectiveHeader.TextHeight));
                     }
                 }
 
@@ -1205,7 +1396,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailScrollHintLabel != null)
             {
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(10f));
+                // Keep hint above action buttons with crisp vertical gap (never crowds TRAVEL MAP).
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(22f));
                 if (show)
                 {
                     detailScrollHintLabel.Enabled = true;
@@ -1241,7 +1433,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         string para = paragraphs[i].Trim();
                         if (string.IsNullOrEmpty(para))
                             continue;
-                        float h = MeasureLabelHeight(para, wrapW, contentW, Ts(1.02f), Ui(10f));
+                        float h = MeasureLabelHeight(para, wrapW, contentW, 31f, Ui(46f));
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodyParagraph, Text = para, Height = h });
                     }
                 }
@@ -1250,18 +1442,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     if (detailBodyLabel != null)
                     {
                         detailBodyLabel.Text = bodyText;
-                        detailBodyLabel.TextScale = Ts(1.02f);
-                        ModernUiFonts.ApplyBody(detailBodyLabel);
+                        ApplyV7Body(detailBodyLabel, 31f);
                         detailBodyLabel.MaxWidth = wrapW;
                         detailBodyLabel.WrapText = true;
                         detailBodyLabel.WrapWords = true;
                         detailBodyLabel.RefreshLayout();
-                        float h = Mathf.Max(Ui(12f), detailBodyLabel.TextHeight);
+                        float h = Mathf.Max(Ui(46f), detailBodyLabel.TextHeight);
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
                     }
                     else
                     {
-                        float h = MeasureLabelHeight(bodyText, wrapW, contentW, Ts(1.02f), Ui(12f));
+                        float h = MeasureLabelHeight(bodyText, wrapW, contentW, 31f, Ui(46f));
                         dest.Add(new ScrollItem { Kind = ScrollItemKind.BodySingle, Text = bodyText, Height = h });
                     }
                 }
@@ -1276,17 +1467,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (detailObjectiveLabel != null)
                 {
                     detailObjectiveLabel.Text = objectiveText;
-                    detailObjectiveLabel.TextScale = Ts(0.92f);
-                    ModernUiFonts.ApplyBody(detailObjectiveLabel);
-                    detailObjectiveLabel.MaxWidth = Mathf.Max(20, wrapW - (int)Ui(10f));
+                    ApplyV7Medium(detailObjectiveLabel, 32f);
+                    detailObjectiveLabel.MaxWidth = Mathf.Max(20, wrapW - (int)Ui(28f));
                     detailObjectiveLabel.WrapText = true;
                     detailObjectiveLabel.WrapWords = true;
                     detailObjectiveLabel.RefreshLayout();
-                    objH = Mathf.Max(Ui(28f), detailObjectiveLabel.TextHeight + Ui(16f));
+                    objH = Mathf.Max(Ui(132f), Ui(36f) + detailObjectiveLabel.TextHeight + Ui(28f));
                 }
                 else
                 {
-                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, Ts(0.92f), Ui(14f)) + Ui(16f);
+                    objH = MeasureLabelHeight(objectiveText, wrapW, contentW, 32f, Ui(32f)) + Ui(48f);
                 }
                 dest.Add(new ScrollItem { Kind = ScrollItemKind.Objective, Text = objectiveText, Height = objH });
             }
@@ -1301,8 +1491,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return 0f;
 
             detailStatusLine.Text = statusText;
-            detailStatusLine.TextScale = Ts(0.72f);
-            ModernUiFonts.ApplyBody(detailStatusLine);
+            ApplyV7Body(detailStatusLine, 22f);
             detailStatusLine.MaxWidth = wrapW;
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
@@ -1330,8 +1519,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             detailStatusLine.Enabled = true;
             detailStatusLine.Text = statusText;
-            detailStatusLine.TextScale = Ts(0.72f);
-            ModernUiFonts.ApplyBody(detailStatusLine);
+            ApplyV7Body(detailStatusLine, 22f);
             detailStatusLine.MaxWidth = wrapW;
             detailStatusLine.WrapText = true;
             detailStatusLine.WrapWords = true;
@@ -1351,8 +1539,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new Vector2(-1000f, -1000f),
                 text,
                 ModernMenuStyle.BodyText,
-                scale / Mathf.Max(0.01f, uiScale));
-            probe.TextScale = scale;
+                scale);
+            ApplyV7Body(probe, scale);
             probe.Size = new Vector2(contentW, Ui(200f));
             probe.MaxWidth = wrapW;
             probe.WrapText = true;
@@ -1448,12 +1636,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void ApplyInlineActionVisibility()
         {
-            bool controller = IsControllerUiActive();
-            // Track / Local Board prompts already live on the bottom controller bar.
-            if (secondaryActionBtn != null && secondaryIsTrackAction && secondaryAction != null)
-                secondaryActionBtn.Enabled = !controller;
-            if (primaryActionBtn != null && primaryIsLocalBoardAction && primaryAction != null)
-                primaryActionBtn.Enabled = !controller;
+            // v7 keeps Travel Map / Track visible in the detail footer on every input mode.
+            if (secondaryActionBtn != null && secondaryAction != null)
+                secondaryActionBtn.Enabled = true;
+            if (primaryActionBtn != null && primaryAction != null)
+                primaryActionBtn.Enabled = true;
         }
 
         /// <summary>
@@ -1674,7 +1861,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 : new Color(0.12f, 0.14f, 0.18f, 0.55f);
             finishedToggleBtn.Outline.Enabled = false;
             finishedToggleBtn.Label.TextColor = showFinishedQuests ? GoldSoft : ModernMenuStyle.MutedText;
-            ModernUiFonts.ApplyBody(finishedToggleBtn);
+            ApplyV7Body(finishedToggleBtn);
         }
 
         void ScrollList(int delta)
@@ -1696,20 +1883,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (subtitleLabel == null)
                 return;
-            switch (tab)
+            subtitleLabel.Text = "Quest Journal · Accepted contracts trackable anywhere";
+        }
+
+        void RefreshTabCountLabels(int count = -1)
+        {
+            if (count < 0)
+                count = CountContentEntries();
+            string[] bases = { "Active", "Town", "Contracts", "Status" };
+            for (int i = 0; i < TabCount; i++)
             {
-                case Tab.Town:
-                    subtitleLabel.Text = "Local news and leads for this town.";
-                    break;
-                case Tab.Status:
-                    subtitleLabel.Text = "Region reputation, titles, and world progress.";
-                    break;
-                case Tab.Contracts:
-                    subtitleLabel.Text = "Local Board in towns. Accepted contracts trackable anywhere.";
-                    break;
-                default:
-                    subtitleLabel.Text = "Guild, main, and Chronicle arcs together.";
-                    break;
+                if (tabButtons[i] == null || tabButtons[i].Label == null)
+                    continue;
+                // Only the active list tab shows a count — avoids a stray "2" over the first row.
+                if (i == (int)tab && (tab == Tab.Quests || tab == Tab.Contracts) && count >= 0)
+                    tabButtons[i].Label.Text = string.Format("{0} ({1})", bases[i], count);
+                else
+                    tabButtons[i].Label.Text = bases[i];
             }
         }
 
@@ -1722,9 +1912,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     tabButtons[i].BackgroundColor = Color.clear;
                     tabButtons[i].Outline.Enabled = false;
-                    tabButtons[i].Label.TextColor = on ? GoldSoft : ModernMenuStyle.MutedText;
-                    ModernUiFonts.ApplyHeader(tabButtons[i]);
+                    tabButtons[i].Label.TextColor = on ? ModernV7Chrome.DetailTitleGold : TextMuted;
+                    ModernV7Fonts.Apply(tabButtons[i],
+                        on ? ModernV7Fonts.GaramondSemiBold : ModernV7Fonts.GaramondMedium,
+                        30f, v7Scale);
                 }
+                if (tabActiveFills[i] != null)
+                    tabActiveFills[i].Enabled = on;
                 if (tabUnderlines[i] != null)
                     tabUnderlines[i].Enabled = on;
             }
@@ -2877,9 +3071,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.TextScale = Ts(1.05f);
-                ModernUiFonts.ApplyHeader(detailTitleLabel);
                 detailTitleLabel.Text = string.IsNullOrEmpty(categoryLabel) ? "World Status" : categoryLabel;
+                ApplyV7Title(detailTitleLabel);
             }
             if (detailMetaLabel != null)
             {
@@ -2977,9 +3170,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     string line = lines[i] ?? string.Empty;
                     bool isExplanation = i > 0 && !line.Contains(":");
                     // Standing & Law: larger readable font, full wrap, no ellipsis truncation.
-                    float scale = Ts(standingLaw
-                        ? (isExplanation ? 0.84f : 1.0f)
-                        : (isExplanation ? 0.72f : 0.86f));
+                    float scale = standingLaw
+                        ? (isExplanation ? 25f : 28f)
+                        : (isExplanation ? 23f : 26f);
                     float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
                     cachedDetailScrollItems.Add(new ScrollItem
                     {
@@ -2993,9 +3186,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         host,
                         new Vector2(0f, 0f),
                         line,
-                        isExplanation ? ModernMenuStyle.MutedText : ModernMenuStyle.BodyText,
-                        scale / Mathf.Max(0.01f, uiScale));
-                    rowLabel.TextScale = scale;
+                        isExplanation ? TextMuted : TextPrimary,
+                        25f);
+                    ApplyV7Body(rowLabel, 25f);
                     rowLabel.Size = new Vector2(contentW, h);
                     rowLabel.MaxWidth = (int)contentW;
                     rowLabel.WrapText = true;
@@ -3081,10 +3274,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 listEntries.Add(new ListEntry
                 {
                     Id = c.ContractId,
-                    Label = c.Title,
+                    Label = CleanListTitle(c.Title),
                     StatusBadge = badge,
+                    MetaLine = FormatChronicleListMeta(c),
                     LabelColor = ready && atOrigin ? ReadyGold : ActiveBlue,
                     TrackObjectiveTitle = c.Title,
+                    Contract = captured,
                     OnSelect = () => ShowContractDetail(captured)
                 });
             }
@@ -3175,27 +3370,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 && DynamicQuestDirector.Instance != null)
                 DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(c);
 
-            detailTitleLabel.Text = c.Title ?? "Contract";
-            detailMetaLabel.Text = "Active";
-            detailMetaLabel.TextColor = ActiveBlue;
+            detailContract = c;
+            detailTitleLabel.Text = CleanListTitle(c.Title ?? "Contract");
+            detailMetaLabel.Text = "ACTIVE";
+            detailMetaLabel.TextColor = PillText;
 
-            // Stage row: structured metadata only (warm gold) — never mashed into the body.
-            // Venue/location is a separate label: DFU TextLabel ignores "\n" and would mash Due+Location.
-            string meta = DynamicQuestDirector.FormatContractMetaLine(c);
-            detailStageLabel.Text = meta ?? string.Empty;
-            detailStageLabel.TextColor = ReadyGold;
+            detailStageLabel.Text = FormatChronicleDetailMeta(c);
+            detailStageLabel.TextColor = TextMetaDetail;
             if (detailVenueLabel != null)
             {
-                detailVenueLabel.Text = DynamicQuestDirector.FormatContractVenueLocationLine(c) ?? string.Empty;
-                detailVenueLabel.TextColor = ReadyGold;
+                detailVenueLabel.Text = string.Empty;
+                detailVenueLabel.Enabled = false;
             }
             if (detailContractStakesLabel != null)
             {
-                string stakes = DynamicQuestDirector.FormatContractStakesLine(c) ?? string.Empty;
-                stakes = stakes.Replace('\n', ' ').Replace('\r', ' ').Trim();
-                detailContractStakesLabel.Text = stakes;
-                detailContractStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
+                detailContractStakesLabel.Text = string.Empty;
+                detailContractStakesLabel.Enabled = false;
             }
+            ApplyContractThreatChrome(c);
 
             // Body: clean contract story only — never ObjectiveHint / Reward / From / Due.
             detailBodyLabel.Text = NormalizeDetailBody(c.Body ?? string.Empty);
@@ -3204,8 +3396,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
             string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
 
-            detailObjectiveLabel.Text = DynamicQuestDirector.FormatContractObjectiveLine(c);
-            detailObjectiveLabel.TextColor = ActiveBlue;
+            string objLine = DynamicQuestDirector.FormatContractObjectiveLine(c) ?? string.Empty;
+            if (objLine.StartsWith("Objective:", System.StringComparison.OrdinalIgnoreCase))
+                objLine = objLine.Substring("Objective:".Length).TrimStart();
+            if (!string.IsNullOrEmpty(c.ObjectiveHint)
+                && c.Accepted
+                && !DynamicQuestDirector.IsContractObjectiveMet(c)
+                && c.TargetFoeCount > 0)
+            {
+                objLine = c.ObjectiveHint.Trim();
+                int current = Mathf.Min(DynamicQuestDirector.GetContractKillProgress(c), c.TargetFoeCount);
+                if (objLine.IndexOf('/') < 0)
+                    objLine += " (" + current + "/" + c.TargetFoeCount + ")";
+            }
+            // Collapse leftover double spaces from board patterns ("Defeat  foes").
+            detailObjectiveLabel.Text = NormalizeDetailBody(objLine);
+            detailObjectiveLabel.TextColor = TextPrimary;
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;
 
@@ -3288,7 +3494,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 // Travel Map focus (dungeon / camp / away-from-town hideout).
                 ModernContractState mapTarget = c;
-                SetPrimaryAction("Travel Map  [A]", () =>
+                SetPrimaryAction("Travel Map", () =>
                 {
                     CloseWindow();
                     QuestPinStore.ShowContractOnTravelMap(mapTarget);
@@ -3352,103 +3558,110 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             rowButtons.Clear();
             rowShells.Clear();
             rowAccentBars.Clear();
+            rowTitleLabels.Clear();
+            rowMetaLabels.Clear();
+            rowTrackedPills.Clear();
+            rowActivePills.Clear();
 
             contentListCount = CountContentEntries();
-            if (pageLabel != null)
-            {
-                if (tab == Tab.Town)
-                    pageLabel.Text = "Town";
-                else if (tab == Tab.Status)
-                    pageLabel.Text = "Status";
-                else if (contentListCount <= 0)
-                    pageLabel.Text = "0";
-                else if (listEntries.Count > MaxVisibleRows)
-                {
-                    int start = listOffset + 1;
-                    int end = Mathf.Min(listEntries.Count, listOffset + MaxVisibleRows);
-                    pageLabel.Text = string.Format("{0}-{1} of {2}", start, end, contentListCount);
-                }
-                else
-                    pageLabel.Text = string.Format("{0}", contentListCount);
-            }
+            RefreshListHeading();
+            RefreshTabCountLabels(contentListCount);
             RefreshScrollButtons();
 
-            float RowLeftPad = Ui(6f);
-            float RowRightPad = Ui(6f);
-            float TrackBarW = Mathf.Max(3f, Ui(3.5f));
-            float TrackPipSize = Ui(4f);
-            float rowY = Ui(2f);
-            float rowW = Mathf.Max(20f, listHost.Size.x - RowLeftPad - RowRightPad);
+            float RowLeftPad = Ui(16f);
+            float rowY = Ui(0f);
+            float rowW = Mathf.Max(20f, (listHost != null ? listHost.Size.x : Ui(727f)) - Ui(32f));
             int shown = 0;
             for (int i = listOffset; i < listEntries.Count && shown < MaxVisibleRows; i++, shown++)
             {
                 ListEntry entry = listEntries[i];
                 int capturedIndex = i;
                 bool tracked = IsListEntryTracked(entry);
+                string title = CleanListTitle(entry.Label);
 
                 Panel shell = new Panel
                 {
                     Position = new Vector2(RowLeftPad, rowY),
                     Size = new Vector2(rowW, ListRowHeight),
-                    BackgroundColor = Color.clear,
+                    BackgroundColor = RowBg,
                 };
+                ApplyRoundedCard(shell, rowW, ListRowHeight, 6f, RowBg, RowBg);
                 listHost.Components.Add(shell);
                 rowShells.Add(shell);
 
                 Panel accent = new Panel
                 {
-                    Position = new Vector2(0f, 0f),
-                    Size = new Vector2(TrackBarW, ListRowHeight),
+                    Position = new Vector2(0f, Ui(10f)),
+                    Size = new Vector2(Mathf.Max(3f, Ui(3f)), ListRowHeight - Ui(20f)),
                     BackgroundColor = Gold,
                     Enabled = false,
                 };
                 shell.Components.Add(accent);
                 rowAccentBars.Add(accent);
 
+                float pillH = Ui(34f);
+                float pillsRight = rowW - Ui(22f);
+                Panel activePill = null;
+                Panel trackedPill = null;
+                float pillsW = 0f;
+                bool showActive = tab == Tab.Contracts || string.Equals(entry.StatusBadge, "Active", System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entry.StatusBadge, "Ready", System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entry.StatusBadge, "Return", System.StringComparison.OrdinalIgnoreCase);
+                if (showActive)
+                {
+                    string activeText = string.IsNullOrEmpty(entry.StatusBadge) ? "Active" : entry.StatusBadge;
+                    if (string.Equals(activeText, "Ready", System.StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(activeText, "Return", System.StringComparison.OrdinalIgnoreCase))
+                        activeText = entry.StatusBadge;
+                    else
+                        activeText = "Active";
+                    float activeW = Mathf.Max(Ui(72f), ModernV7Chrome.ApproximateTextWidth(activeText, 19f * v7Scale) + Ui(26f));
+                    activePill = MakeStatusPill(shell, activeText, activeW, pillH, PillActiveFill, PillActiveBorder, PillActiveText);
+                    activePill.Position = new Vector2(pillsRight - activeW, Ui(27f));
+                    pillsW += activeW;
+                    pillsRight -= activeW + Ui(10f);
+                }
+                if (tracked)
+                {
+                    float trackedW = Mathf.Max(Ui(84f), ModernV7Chrome.ApproximateTextWidth("Tracked", 19f * v7Scale) + Ui(26f));
+                    trackedPill = MakeStatusPill(shell, "Tracked", trackedW, pillH, PillTrackedFill, PillTrackedFill, PillTrackedText);
+                    trackedPill.Position = new Vector2(pillsRight - trackedW, Ui(27f));
+                    pillsW += trackedW + Ui(10f);
+                }
+                rowTrackedPills.Add(trackedPill);
+                rowActivePills.Add(activePill);
+
+                float titleX = Ui(28f);
+                float titleMax = Mathf.Max(40f, rowW - titleX - pillsW - Ui(28f));
+                TextLabel titleLbl = MakeBodyLabel(shell, new Vector2(titleX, Ui(18f)), title, TextCardUnselected, 33f);
+                ApplyV7Medium(titleLbl, 33f);
+                titleLbl.Size = new Vector2(titleMax, Ui(40f));
+                titleLbl.MaxWidth = (int)titleMax;
+                titleLbl.WrapText = true;
+                titleLbl.WrapWords = true;
+                // Spec §5: title center y = cardTop+44. Never Middle (centers in the full card).
+                PlaceLm(titleLbl, titleX, Ui(44f));
+                rowTitleLabels.Add(titleLbl);
+
+                string meta = !string.IsNullOrEmpty(entry.MetaLine)
+                    ? entry.MetaLine
+                    : (entry.StatusBadge ?? string.Empty);
+                Color metaColor = TextMeta;
+                if (tab == Tab.Contracts && meta.IndexOf(" gp", System.StringComparison.Ordinal) >= 0)
+                    metaColor = ReadyGold;
+                TextLabel metaLbl = MakeBodyLabel(shell, new Vector2(titleX, Ui(68f)), meta, metaColor, 25f);
+                metaLbl.Size = new Vector2(rowW - titleX - Ui(16f), Ui(32f));
+                // Spec §5: metadata center y = cardTop+88 — never the same Y as the title.
+                PlaceLm(metaLbl, titleX, Ui(88f));
+                rowMetaLabels.Add(metaLbl);
+
                 Button b = DaggerfallUI.AddButton(
                     new Vector2(0f, 0f),
                     new Vector2(rowW, ListRowHeight),
                     shell);
-                string badge = string.IsNullOrEmpty(entry.StatusBadge) ? string.Empty : ("  -  " + entry.StatusBadge);
-                b.Label.Text = entry.Label + badge;
-                b.Label.TextScale = Ts(0.78f);
-                ModernUiFonts.ApplyBody(b);
-                b.Label.TextColor = tracked
-                    ? TrackedTitleGold
-                    : (entry.LabelColor.HasValue ? entry.LabelColor.Value : ModernMenuStyle.BodyText);
-                b.Label.ShadowColor = Color.clear;
-                // Do NOT use LeftMargin to clear the track bar — DFU shifts ALL children by LeftMargin,
-                // which stacked trackBar / trackPip / Label on top of each other.
-                b.LeftMargin = 0;
-                float labelX = tracked ? Ui(14f) : Ui(8f);
-                b.Label.HorizontalAlignment = HorizontalAlignment.None;
-                b.Label.VerticalAlignment = VerticalAlignment.Middle;
-                b.Label.Position = new Vector2(labelX, 0f);
-                float labelMaxW = Mathf.Max(20f, b.Size.x - labelX - Ui(4f));
-                b.Label.MaxWidth = (int)labelMaxW;
+                b.Label.Text = string.Empty;
                 b.BackgroundColor = Color.clear;
                 b.Outline.Enabled = false;
-
-                if (tracked)
-                {
-                    float innerH = ListRowHeight;
-                    Panel trackBar = new Panel
-                    {
-                        Position = new Vector2(0f, 0f),
-                        Size = new Vector2(TrackBarW, innerH),
-                        BackgroundColor = TrackedGold,
-                    };
-                    b.Components.Add(trackBar);
-
-                    Panel trackPip = new Panel
-                    {
-                        Position = new Vector2(Ui(5.5f), (innerH - TrackPipSize) * 0.5f),
-                        Size = new Vector2(TrackPipSize, TrackPipSize),
-                        BackgroundColor = TrackedGold,
-                    };
-                    b.Components.Add(trackPip);
-                }
-
                 b.OnMouseClick += (s, p) =>
                 {
                     focusIndex = capturedIndex;
@@ -3557,23 +3770,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 bool tracked = absolute >= 0 && absolute < listEntries.Count
                     && IsListEntryTracked(listEntries[absolute]);
                 if (rowButtons[i] != null)
-                {
-                    rowButtons[i].BackgroundColor = on ? RowFocus : Color.clear;
-                    Color idleText = ModernMenuStyle.BodyText;
-                    if (absolute >= 0 && absolute < listEntries.Count)
-                    {
-                        if (tracked)
-                            idleText = TrackedTitleGold;
-                        else if (listEntries[absolute].LabelColor.HasValue)
-                            idleText = listEntries[absolute].LabelColor.Value;
-                    }
-                    // Selected row keeps focus text; tracked gold only on idle rows so selection stays clear.
-                    rowButtons[i].Label.TextColor = on ? RowFocusText : idleText;
-                }
+                    rowButtons[i].BackgroundColor = Color.clear;
+                if (i < rowTitleLabels.Count && rowTitleLabels[i] != null)
+                    rowTitleLabels[i].TextColor = on ? TextPrimary : TextCardUnselected;
                 if (i < rowShells.Count && rowShells[i] != null)
                 {
                     rowShells[i].Enabled = true;
-                    rowShells[i].BackgroundColor = on ? RowFocus : Color.clear;
+                    Color fill = on ? RowFocus : RowBg;
+                    ApplyRoundedCard(rowShells[i], rowShells[i].Size.x, rowShells[i].Size.y, 6f, fill, fill);
                 }
                 if (i < rowAccentBars.Count && rowAccentBars[i] != null)
                     rowAccentBars[i].Enabled = on;
@@ -3605,6 +3809,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             secondaryAction = null;
             secondaryIsTrackAction = false;
             primaryIsLocalBoardAction = false;
+            detailContract = null;
+            HideContractThreatChrome();
             SetDetailTrackIdentity(0, null, null);
             SetDetailTrackedBadge(false);
             ResetDetailScroll();
@@ -3626,15 +3832,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (detailTitleLabel != null)
             {
-                detailTitleLabel.TextScale = Ts(1.05f);
-                ModernUiFonts.ApplyHeader(detailTitleLabel);
+                ApplyV7Title(detailTitleLabel);
             }
             if (detailBodyLabel != null)
             {
                 detailBodyLabel.Text = string.Empty;
                 detailBodyLabel.Enabled = true;
-                detailBodyLabel.TextScale = Ts(1.02f);
-                ModernUiFonts.ApplyBody(detailBodyLabel);
+                ApplyV7Body(detailBodyLabel);
                 if (detailPanelW > 0)
                     detailBodyLabel.MaxWidth = Mathf.Max(40, (int)(detailPanelW - DetailPadX * 2f - DetailScrollBarW - 2f));
             }
@@ -3643,7 +3847,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailObjectiveLabel.Text = string.Empty;
                 detailObjectiveLabel.Enabled = true;
                 detailObjectiveLabel.TextColor = ActiveBlue;
-                ModernUiFonts.ApplyBody(detailObjectiveLabel);
+                ApplyV7Body(detailObjectiveLabel);
             }
             SetObjectiveChromeVisible(false);
             if (detailStatusPill != null)
@@ -3657,7 +3861,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailStageLabel.Text = string.Empty;
                 detailStageLabel.Enabled = true;
-                detailStageLabel.TextColor = ModernMenuStyle.BodyText;
+                detailStageLabel.TextColor = TextMetaDetail;
             }
             if (detailVenueLabel != null)
             {
@@ -3752,7 +3956,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.TextColor = ReadyGold;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = NormalizeDetailBody(body ?? string.Empty);
-            detailObjectiveLabel.Text = objective ?? string.Empty;
+            detailObjectiveLabel.Text = NormalizeDetailBody(objective ?? string.Empty);
             detailStatusLine.Text = inlineStatus ?? string.Empty;
             if (!string.IsNullOrEmpty(primaryLabel) && primary != null)
                 SetPrimaryAction(primaryLabel, primary);
@@ -3790,35 +3994,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (button == null)
                 return;
             button.Outline.Enabled = false;
-            ModernUiFonts.ApplyBody(button);
-            button.Label.TextScale = Ts(0.76f);
-            string text = label ?? string.Empty;
+            string text = StripActionHint(label);
+            button.Label.Text = text;
+            ModernV7Fonts.Apply(button, ModernV7Fonts.GaramondSemiBold, 27f, v7Scale);
+            Color fill;
+            Color border;
+            Color textColor;
             if (text.IndexOf("Abandon", System.StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                button.BackgroundColor = ActionAbandonBg;
-                button.Label.TextColor = ActionAbandonText;
+                fill = ActionAbandonBg;
+                border = CloseBorder;
+                textColor = ActionAbandonText;
             }
             else if (text.IndexOf("Map", System.StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                button.BackgroundColor = ActionMapBg;
-                button.Label.TextColor = ActionMapText;
+                fill = ActionMapBg;
+                border = ButtonSecondaryBorder;
+                textColor = ActionMapText;
             }
             else if (text.IndexOf("Untrack", System.StringComparison.OrdinalIgnoreCase) >= 0
                 || text.IndexOf("Track", System.StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                button.BackgroundColor = ActionGold;
-                button.Label.TextColor = GoldSoft;
+                fill = ActionGold;
+                border = ButtonPrimaryBorder;
+                textColor = ButtonPrimaryText;
             }
             else
             {
-                button.BackgroundColor = new Color(0.16f, 0.18f, 0.22f, 0.92f);
-                button.Label.TextColor = GoldSoft;
+                fill = CloseFill;
+                border = CloseBorder;
+                textColor = TextPrimary;
+            }
+            button.BackgroundColor = fill;
+            button.Label.TextColor = textColor;
+            ApplyRoundedCard(button, button.Size.x, button.Size.y, 6f, fill, border);
+            // Optical vertical center only here; LayoutDetailActionButtons places the
+            // label+keycap pair as a horizontally centered group (matches Contract Board).
+            if (button.Size.x > 1f && button.Size.y > 1f && button.Label != null)
+            {
+                button.Label.RefreshLayout();
+                float th = Mathf.Max(button.Label.TextHeight, Ui(24f));
+                button.Label.HorizontalAlignment = HorizontalAlignment.None;
+                button.Label.VerticalAlignment = VerticalAlignment.None;
+                button.Label.Size = new Vector2(Mathf.Max(button.Label.TextWidth, Ui(8f)), th);
+                button.Label.Position = new Vector2(
+                    button.Label.Position.x,
+                    (button.Size.y - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
             }
         }
 
         static string TrackActionLabel(bool pinned)
         {
-            return pinned ? "Untrack  [X]" : "Track  [X]";
+            return pinned ? "Untrack" : "Track";
         }
 
         void SetDetailTrackIdentity(ulong vanillaUid, string arcId, string objectiveTitle)
@@ -3887,16 +4114,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void EnsureControllerLegend()
         {
-            bool show = GamepadMapInput.IsActive
-                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
-
-            if (!show)
-            {
-                if (controllerLegendBar != null)
-                    controllerLegendBar.Enabled = false;
-                return;
-            }
-
             if (!controllerLegendAdded)
             {
                 controllerLegendBar = new Panel
@@ -3906,22 +4123,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     VerticalAlignment = VerticalAlignment.None,
                     Enabled = false
                 };
-                controllerLegendAccent = new Panel
-                {
-                    BackgroundColor = ControllerLegendGold,
-                    HorizontalAlignment = HorizontalAlignment.None,
-                    VerticalAlignment = VerticalAlignment.None
-                };
-                controllerLegendBar.Components.Add(controllerLegendAccent);
-                controllerLegendLabel = new TextLabel
-                {
-                    TextColor = ControllerLegendText,
-                    ShadowColor = Color.clear,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Middle,
-                    Position = Vector2.zero
-                };
-                controllerLegendBar.Components.Add(controllerLegendLabel);
                 ParentPanel.Components.Add(controllerLegendBar);
                 controllerLegendAdded = true;
             }
@@ -3929,63 +4130,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void ApplyControllerLegendLayout()
         {
-            if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
+            if (controllerLegendBar == null || ParentPanel == null)
                 return;
-
-            bool gamepad = GamepadMapInput.IsActive
-                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
-            if (!gamepad)
-            {
-                controllerLegendBar.Enabled = false;
-                if (footerLabel != null)
-                    footerLabel.Enabled = true;
-                return;
-            }
-
-            float letterboxBelow = 0f;
-            Rect parentR = ParentPanel.Rectangle;
-            Rect nativeR = parentR;
-            if (NativePanel != null)
-            {
-                _ = NativePanel.Rectangle;
-                nativeR = NativePanel.Rectangle;
-                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
-            }
-
-            const float minBottomLetterbox = 18f;
-            if (letterboxBelow < minBottomLetterbox)
-            {
-                controllerLegendBar.Enabled = false;
-                if (footerLabel != null)
-                    footerLabel.Enabled = true;
-                return;
-            }
-
-            Vector2 nativeScale = Vector2.one;
-            if (NativePanel != null)
-                nativeScale = NativePanel.LocalScale;
-            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
-            {
-                float pw = ParentPanel.Size.x;
-                float ph = ParentPanel.Size.y;
-                if (pw > 1f && ph > 1f)
-                {
-                    float scale = pw > ph ? ph / 200f : pw / 320f;
-                    if (320f * scale > pw)
-                        scale = pw / 320f;
-                    if (scale >= 1.05f)
-                        nativeScale = new Vector2(scale, scale);
-                }
-            }
 
             float parentW = ParentPanel.Size.x;
-            if (parentW < 8f)
-                parentW = parentR.width;
+            float parentH = ParentPanel.Size.y;
+            if (parentW < 8f || parentH < 8f)
+            {
+                Rect parentR = ParentPanel.Rectangle;
+                if (parentW < 8f) parentW = parentR.width;
+                if (parentH < 8f) parentH = parentR.height;
+            }
 
-            float barY = nativeR.yMax - parentR.yMin;
-            float barH = letterboxBelow;
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            float s = v7Scale;
+            float barH = 56f * s;
+            float barY = parentH - barH;
+            if (footerLabel != null)
+                footerLabel.Enabled = false;
+
+            string promptKey = tab + "|" + (secondaryIsTrackAction && IsDetailCurrentlyTracked() ? "U" : "T")
+                + "|" + parentW.ToString("0") + "|" + parentH.ToString("0");
+            bool layoutUnchanged =
+                string.Equals(promptKey, lastLegendPromptText, System.StringComparison.Ordinal)
+                && Mathf.Abs(parentW - lastLegendParentW) < 0.05f
+                && Mathf.Abs(barH - lastLegendBarH) < 0.05f
+                && controllerLegendBar.Components.Count > 0;
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = ControllerLegendBg;
@@ -3994,49 +4163,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             controllerLegendBar.Position = new Vector2(0f, barY);
             controllerLegendBar.Size = new Vector2(parentW, barH);
 
-            if (controllerLegendAccent != null)
-            {
-                controllerLegendAccent.Position = new Vector2(0f, 0f);
-                controllerLegendAccent.Size = new Vector2(parentW, accentH);
-                controllerLegendAccent.BackgroundColor = ControllerLegendGold;
-            }
-
-            string promptText = GetJournalControllerPrompt();
-            float maxScaleForHeight = Mathf.Max(1.0f, ((barH - accentH) * 0.42f) / 7f);
-            float textScale = Mathf.Clamp(0.80f * sx, 1.0f, Mathf.Min(4.2f, maxScaleForHeight));
-
-            // Fit-to-width estimate without assigning Text (avoids RefreshLayout GC churn).
-            float maxW = Mathf.Max(8f, parentW - 24f);
-            float estW = promptText != null ? promptText.Length * 5.5f * textScale : 0f;
-            if (estW > maxW && estW > 0.01f)
-                textScale *= maxW / estW;
-
-            bool layoutUnchanged =
-                string.Equals(promptText, lastLegendPromptText, System.StringComparison.Ordinal)
-                && Mathf.Abs(parentW - lastLegendParentW) < 0.05f
-                && Mathf.Abs(barH - lastLegendBarH) < 0.05f
-                && Mathf.Abs(textScale - lastLegendTextScale) < 0.001f;
-
             if (!layoutUnchanged)
             {
-                lastLegendPromptText = promptText;
+                lastLegendPromptText = promptKey;
                 lastLegendParentW = parentW;
                 lastLegendBarH = barH;
-                lastLegendTextScale = textScale;
-
-                controllerLegendLabel.TextColor = ControllerLegendText;
-                controllerLegendLabel.TextScale = textScale;
-                controllerLegendLabel.Text = promptText;
+                lastLegendTextScale = 21f * s;
+                RebuildV7LegendContents(parentW, barH, s);
             }
+        }
 
-            // Center in the bar; nudge by half the accent so text sits clear of the gold line.
-            // Do not force Size — leave TextLabel auto size from RefreshLayout so Center/Middle work.
-            controllerLegendLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            controllerLegendLabel.VerticalAlignment = VerticalAlignment.Middle;
-            controllerLegendLabel.Position = new Vector2(0f, accentH * 0.5f);
-
-            if (footerLabel != null)
-                footerLabel.Enabled = false;
+        void RebuildV7LegendContents(float barW, float barH, float s)
+        {
+            string trackLabel = secondaryIsTrackAction && IsDetailCurrentlyTracked() ? "Untrack" : "Track";
+            var entries = new List<ModernV7Chrome.LegendEntry>
+            {
+                new ModernV7Chrome.LegendEntry("LB / RB", "Switch Tab"),
+                new ModernV7Chrome.LegendEntry("D-Pad", "Select Quest"),
+                new ModernV7Chrome.LegendEntry("A", tab == Tab.Contracts ? "Travel Map" : "Action"),
+                new ModernV7Chrome.LegendEntry("X", trackLabel),
+                new ModernV7Chrome.LegendEntry("B", "Close"),
+            };
+            // Rebuild into the existing bar using chrome's centered layout.
+            controllerLegendBar.Components.Clear();
+            controllerLegendBar.Size = new Vector2(barW, barH);
+            controllerLegendBar.BackgroundColor = ModernV7Chrome.LegendBar;
+            var built = ModernV7Chrome.BuildLegendBar(null, barW, barH, s, entries);
+            // Steal children from the throwaway bar so we keep our existing panel reference.
+            var moved = new List<BaseScreenComponent>();
+            foreach (BaseScreenComponent child in built.Components)
+                moved.Add(child);
+            for (int i = 0; i < moved.Count; i++)
+            {
+                built.Components.Remove(moved[i]);
+                controllerLegendBar.Components.Add(moved[i]);
+            }
         }
 
         void RefreshFooter()
@@ -4071,9 +4232,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         "Tap row / tabs   Close");
                 case Tab.Contracts:
                     return ModernMenuStyle.GamepadPrompt(
-                        "D-Pad Select | LB/RB Tabs" + trackBit + " | Y Local Board"
-                            + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",
-                        "Tap row   Local Board   Close");
+                        "Tap Row / D-Pad: Select   |   LB/RB: Tabs   |   A: Travel Map   |   X: Track   |   Y: Local Board   |   B: Close",
+                        "Tap Row / D-Pad: Select   |   LB/RB: Tabs   |   A: Travel Map   |   X: Track   |   Y: Local Board   |   B: Close");
                 case Tab.Status:
                     return ModernMenuStyle.GamepadPrompt(
                         "D-Pad Select | LB/RB Tabs" + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",
@@ -4083,6 +4243,536 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         "D-Pad Select | LB/RB Tabs | B Close",
                         "Tap row / tabs   Close");
             }
+        }
+
+        #endregion
+
+        #region v7 chrome helpers
+
+        void ApplyV7Title(TextLabel label)
+        {
+            ApplyV7Title(label, 44f);
+        }
+
+        void ApplyV7Title(TextLabel label, float refPx)
+        {
+            ModernV7Fonts.Apply(label, ModernV7Fonts.CinzelMedium, refPx, v7Scale);
+        }
+
+        void ApplyV7Title(Button button)
+        {
+            ModernV7Fonts.Apply(button, ModernV7Fonts.GaramondSemiBold, 30f, v7Scale);
+        }
+
+        void ApplyV7Body(TextLabel label)
+        {
+            ApplyV7Body(label, 27f);
+        }
+
+        void ApplyV7Body(TextLabel label, float refPx)
+        {
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondRegular, refPx, v7Scale);
+        }
+
+        void ApplyV7Body(Button button)
+        {
+            ModernV7Fonts.Apply(button, ModernV7Fonts.GaramondMedium, 25f, v7Scale);
+        }
+
+        void ApplyV7Medium(TextLabel label, float refPx)
+        {
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondMedium, refPx, v7Scale);
+        }
+
+        void ApplyV7Semi(TextLabel label, float refPx)
+        {
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, refPx, v7Scale);
+        }
+
+        /// <summary>
+        /// DFU VerticalAlignment.Middle / HorizontalAlignment.Right are parent-relative
+        /// and ignore Position. Pin None and place from the text box top-left.
+        /// </summary>
+        void PinLabel(TextLabel label)
+        {
+            if (label == null)
+                return;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+        }
+
+        void PlaceLm(TextLabel label, float x, float centerY)
+        {
+            if (label == null)
+                return;
+            PinLabel(label);
+            label.RefreshLayout();
+            float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
+            label.Position = new Vector2(x, centerY - h * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(h));
+        }
+
+        void PlaceRm(TextLabel label, float right, float centerY)
+        {
+            if (label == null)
+                return;
+            PinLabel(label);
+            label.RefreshLayout();
+            float w = label.TextWidth > 0.5f ? label.TextWidth : Mathf.Max(1f, label.Size.x);
+            float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
+            label.Size = new Vector2(Mathf.Max(w, Ui(8f)), Mathf.Max(h, Ui(16f)));
+            label.Position = new Vector2(right - w, centerY - h * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(h));
+        }
+
+        void LayoutListHeading(float leftW, float s)
+        {
+            // Spec §5: CONTRACTS x 64, center y 208; "2 accepted" right edge 735.
+            // Left pane is x 36..763, y 168 → relative x 28, center y 40, right 699.
+            float headingCenterY = Ui(40f);
+            if (pageLabel != null)
+            {
+                pageLabel.Enabled = true;
+                ModernV7Fonts.Apply(pageLabel, ModernV7Fonts.GaramondSemiBold, 20f, s);
+                pageLabel.TextColor = GoldSoft;
+                pageLabel.Size = new Vector2(Mathf.Max(Ui(80f), leftW - Ui(200f)), Ui(24f));
+                PlaceLm(pageLabel, Ui(28f), headingCenterY);
+            }
+            if (listCountLabel != null)
+            {
+                ModernV7Fonts.Apply(listCountLabel, ModernV7Fonts.GaramondRegular, 22f, s);
+                listCountLabel.TextColor = TextMuted;
+                PlaceRm(listCountLabel, leftW - Ui(28f), headingCenterY);
+            }
+        }
+
+        void ApplyRoundedPane(Panel pane, float x, float y, float w, float h, float s)
+        {
+            if (pane == null)
+                return;
+            pane.Position = new Vector2(x, y);
+            pane.Size = new Vector2(w, h);
+            pane.BackgroundColor = Color.clear;
+            pane.BackgroundTexture = ModernV7Chrome.RoundedRect(
+                Mathf.Max(8, Mathf.RoundToInt(w)),
+                Mathf.Max(8, Mathf.RoundToInt(h)),
+                Mathf.Max(2, Mathf.RoundToInt(8f * s)),
+                ColumnBg, ColumnBg, 0);
+            pane.Outline.Enabled = false;
+        }
+
+        void ApplyRoundedCard(BaseScreenComponent target, float w, float h, float radiusRef, Color fill, Color border)
+        {
+            if (target == null)
+                return;
+            int iw = Mathf.Max(8, Mathf.RoundToInt(w));
+            int ih = Mathf.Max(8, Mathf.RoundToInt(h));
+            int radius = Mathf.Max(2, Mathf.RoundToInt(radiusRef * v7Scale));
+            int borderPx = fill == border ? 0 : Mathf.Max(1, Mathf.RoundToInt(v7Scale));
+            target.BackgroundTexture = borderPx > 0
+                ? ModernV7Chrome.RoundedCard(iw, ih, radius, fill, border, borderPx)
+                : ModernV7Chrome.RoundedRect(iw, ih, radius, fill, fill, 0);
+            target.BackgroundColor = Color.clear;
+        }
+
+        Panel MakeKeycap(Panel parent, string text, out TextLabel label)
+        {
+            var cap = new Panel { BackgroundColor = Color.clear };
+            parent.Components.Add(cap);
+            label = DaggerfallUI.AddTextLabel(
+                ModernV7Fonts.GaramondSemiBold,
+                Vector2.zero,
+                text ?? string.Empty,
+                cap);
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.TextColor = TextPrimary;
+            label.ShadowColor = Color.clear;
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
+            return cap;
+        }
+
+        float KeycapWidth(string text, float s)
+        {
+            return Mathf.Max(31f * s, ModernV7Chrome.ApproximateTextWidth(text, 19f * s) + 16f * s);
+        }
+
+        void LayoutKeycap(Panel cap, TextLabel label, float x, float y, string text, float s)
+        {
+            LayoutKeycap(cap, label, x, y, text, s, KeycapFill, KeycapBorder, TextPrimary);
+        }
+
+        void LayoutKeycap(Panel cap, TextLabel label, float x, float y, string text, float s,
+            Color fill, Color border, Color textColor)
+        {
+            if (cap == null)
+                return;
+            float w = KeycapWidth(text, s);
+            float h = 30f * s;
+            cap.Position = new Vector2(Mathf.Round(x), Mathf.Round(y));
+            cap.Size = new Vector2(Mathf.Round(w), Mathf.Round(h));
+            cap.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                Mathf.Max(8, Mathf.RoundToInt(w)),
+                Mathf.Max(8, Mathf.RoundToInt(h)),
+                Mathf.Max(2, Mathf.RoundToInt(5f * s)),
+                fill, border, Mathf.Max(1, Mathf.RoundToInt(s)));
+            cap.BackgroundColor = Color.clear;
+            cap.Enabled = true;
+            if (label != null)
+            {
+                label.Text = text ?? string.Empty;
+                label.TextColor = textColor;
+                ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 19f, s);
+                ModernV7Chrome.CenterLabelInBox(label, w, h);
+            }
+        }
+
+        Panel MakeStatusPill(Panel parent, string text, float w, float h, Color fill, Color border, Color textColor)
+        {
+            var pill = new Panel();
+            parent.Components.Add(pill);
+            pill.Size = new Vector2(w, h);
+            pill.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                Mathf.Max(8, Mathf.RoundToInt(w)),
+                Mathf.Max(8, Mathf.RoundToInt(h)),
+                Mathf.Max(2, Mathf.RoundToInt(h * 0.5f)),
+                fill, border, Mathf.Max(1, Mathf.RoundToInt(v7Scale)));
+            pill.BackgroundColor = Color.clear;
+            var lbl = DaggerfallUI.AddTextLabel(
+                ModernV7Fonts.GaramondSemiBold,
+                Vector2.zero,
+                text ?? string.Empty,
+                pill);
+            lbl.TextColor = textColor;
+            lbl.ShadowColor = Color.clear;
+            ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
+            ModernV7Chrome.CenterLabelInBox(lbl, w, h);
+            return pill;
+        }
+
+        void LayoutDetailActionButtons(float rightW, float panelH, float s)
+        {
+            float btnH = 64f * s;
+            float btnY = panelH - 24f * s - btnH;
+            float trackW = 300f * s;
+            float mapW = 300f * s;
+            float gap = 20f * s;
+            float trackX = rightW - 48f * s - trackW;
+            float mapX = trackX - gap - mapW;
+            if (detailFooterRule != null)
+            {
+                detailFooterRule.Position = new Vector2(0f, panelH - 88f * s);
+                detailFooterRule.Size = new Vector2(rightW, Mathf.Max(1f, s));
+                detailFooterRule.BackgroundColor = Hairline;
+            }
+            if (primaryActionBtn != null)
+            {
+                primaryActionBtn.Position = new Vector2(mapX, btnY);
+                primaryActionBtn.Size = new Vector2(mapW, btnH);
+            }
+            if (secondaryActionBtn != null)
+            {
+                secondaryActionBtn.Position = new Vector2(trackX, btnY);
+                secondaryActionBtn.Size = new Vector2(trackW, btnH);
+            }
+            bool primaryOn = primaryActionBtn != null && primaryActionBtn.Enabled;
+            bool secondaryOn = secondaryActionBtn != null && secondaryActionBtn.Enabled;
+            if (primaryKeycap != null)
+                primaryKeycap.Enabled = primaryOn;
+            if (secondaryKeycap != null)
+                secondaryKeycap.Enabled = secondaryOn;
+            if (primaryActionBtn != null && primaryActionBtn.Enabled)
+                StyleActionButton(primaryActionBtn, primaryActionBtn.Label != null ? primaryActionBtn.Label.Text : string.Empty);
+            if (secondaryActionBtn != null && secondaryActionBtn.Enabled)
+                StyleActionButton(secondaryActionBtn, secondaryActionBtn.Label != null ? secondaryActionBtn.Label.Text : string.Empty);
+            if (primaryOn)
+            {
+                string key = primaryIsLocalBoardAction ? "Y" : "A";
+                float kw = KeycapWidth(key, s);
+                bool map = primaryActionBtn != null && primaryActionBtn.Label != null
+                    && primaryActionBtn.Label.Text.IndexOf("Map", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                float labelW = primaryActionBtn.Label != null ? primaryActionBtn.Label.TextWidth : 0f;
+                float pairW = labelW + 16f * s + kw;
+                float x0 = (mapW - pairW) * 0.5f;
+                if (primaryActionBtn.Label != null)
+                {
+                    float th = Mathf.Max(primaryActionBtn.Label.TextHeight, Ui(24f));
+                    primaryActionBtn.Label.Position = new Vector2(
+                        x0,
+                        (btnH - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
+                }
+                LayoutKeycap(primaryKeycap, primaryKeycapLabel,
+                    mapX + x0 + labelW + 16f * s, btnY + (btnH - 30f * s) * 0.5f, key, s,
+                    Color.clear,
+                    map ? ModernV7Chrome.ButtonSecondaryKeyBorder : ModernV7Chrome.ButtonPrimaryKeyBorder,
+                    map ? ActionMapText : ButtonPrimaryText);
+            }
+            if (secondaryOn)
+            {
+                float kw = KeycapWidth("X", s);
+                float labelW = secondaryActionBtn.Label != null ? secondaryActionBtn.Label.TextWidth : 0f;
+                float pairW = labelW + 16f * s + kw;
+                float x0 = (trackW - pairW) * 0.5f;
+                if (secondaryActionBtn.Label != null)
+                {
+                    float th = Mathf.Max(secondaryActionBtn.Label.TextHeight, Ui(24f));
+                    secondaryActionBtn.Label.Position = new Vector2(
+                        x0,
+                        (btnH - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
+                }
+                LayoutKeycap(secondaryKeycap, secondaryKeycapLabel,
+                    trackX + x0 + labelW + 16f * s, btnY + (btnH - 30f * s) * 0.5f, "X", s,
+                    Color.clear, ModernV7Chrome.ButtonPrimaryKeyBorder, ButtonPrimaryText);
+            }
+        }
+
+        void RefreshListHeading()
+        {
+            string heading;
+            string countText = string.Empty;
+            switch (tab)
+            {
+                case Tab.Town:
+                    heading = "TOWN";
+                    break;
+                case Tab.Status:
+                    heading = "STATUS";
+                    break;
+                case Tab.Contracts:
+                    heading = "CONTRACTS";
+                    countText = listEntries.Count == 1 ? "1 accepted" : listEntries.Count + " accepted";
+                    break;
+                default:
+                    heading = "ACTIVE";
+                    countText = listEntries.Count == 1 ? "1 quest" : listEntries.Count + " quests";
+                    break;
+            }
+            if (pageLabel != null)
+            {
+                pageLabel.Enabled = true;
+                pageLabel.Text = heading;
+            }
+            if (listCountLabel != null)
+                listCountLabel.Text = countText;
+            float leftW = leftColumn != null && leftColumn.Size.x > 8f ? leftColumn.Size.x : Ui(727f);
+            LayoutListHeading(leftW, v7Scale);
+        }
+
+        static string CleanListTitle(string title)
+        {
+            if (string.IsNullOrEmpty(title))
+                return string.Empty;
+            string t = title.Trim();
+            string[] prefixes =
+            {
+                "ACTIVE — ", "ACTIVE - ", "Active — ", "Active - ",
+                "Story — ", "Story - ", "Tier I — ", "Tier II — ", "Tier III — ",
+                "Tier IV — ", "Tier V — ", "Non-Combat — "
+            };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (t.StartsWith(prefixes[i], System.StringComparison.OrdinalIgnoreCase))
+                {
+                    t = t.Substring(prefixes[i].Length).Trim();
+                    break;
+                }
+            }
+            string[] suffixes = { " — ACTIVE", " - ACTIVE", " — Active", " - Active", "- Active" };
+            for (int i = 0; i < suffixes.Length; i++)
+            {
+                if (t.EndsWith(suffixes[i], System.StringComparison.OrdinalIgnoreCase))
+                {
+                    t = t.Substring(0, t.Length - suffixes[i].Length).Trim();
+                    break;
+                }
+            }
+            return t;
+        }
+
+        static string FormatChronicleListMeta(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+            string gold = c.GoldReward > 0 ? c.GoldReward + " gp" : string.Empty;
+            string venue;
+            if (c.VenueKind == ContractVenueKind.TownHideout)
+                venue = "Story";
+            else if (c.VenueKind == ContractVenueKind.WildernessCamp)
+                venue = "Open Camp";
+            else
+                venue = "Dungeon";
+            if (string.IsNullOrEmpty(gold))
+                return venue;
+            return gold + "  ·  " + venue;
+        }
+
+        static string FormatChronicleDetailMeta(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+            var parts = new List<string>(3);
+            if (c.GoldReward > 0)
+                parts.Add(c.GoldReward + " gp");
+            if (!string.IsNullOrEmpty(c.OriginTown))
+                parts.Add(c.OriginTown);
+            string site = !string.IsNullOrEmpty(c.TargetLocationName)
+                ? c.TargetLocationName
+                : (!string.IsNullOrEmpty(c.CampLabel) ? c.CampLabel : string.Empty);
+            if (!string.IsNullOrEmpty(site))
+                parts.Add(site);
+            return string.Join("  ·  ", parts.ToArray());
+        }
+
+        void ApplyContractThreatChrome(ModernContractState c)
+        {
+            detailContract = c;
+            if (c == null)
+            {
+                HideContractThreatChrome();
+                return;
+            }
+            Color tier = ModernV7Chrome.SealColorForContract(c);
+            string glyph = ModernV7Chrome.SealGlyph(c);
+            if (detailThreatSeal != null)
+            {
+                detailThreatSeal.Enabled = true;
+                int d = Mathf.Max(16, Mathf.RoundToInt(52f * v7Scale));
+                detailThreatSeal.Size = new Vector2(d + 8f * v7Scale, d + 8f * v7Scale);
+                detailThreatSeal.BackgroundTexture = ModernV7Chrome.WaxSeal(d, tier);
+                detailThreatSeal.BackgroundColor = Color.clear;
+            }
+            if (detailThreatGlyph != null)
+            {
+                detailThreatGlyph.Enabled = true;
+                detailThreatGlyph.Text = glyph;
+                detailThreatGlyph.TextColor = tier;
+                ApplyV7Semi(detailThreatGlyph, glyph.Length > 3 ? 20f : 22f);
+                if (detailThreatSeal != null)
+                    ModernV7Chrome.CenterLabelInBox(detailThreatGlyph, detailThreatSeal.Size.x, detailThreatSeal.Size.y);
+            }
+            if (detailThreatName != null)
+            {
+                detailThreatName.Enabled = true;
+                detailThreatName.Text = ThreatNameFor(c);
+                detailThreatName.TextColor = ThreatLabelColor;
+            }
+            if (detailThreatTier != null)
+            {
+                // Chronicle §5 keeps the threat word on the seal row; tier caption stays hidden.
+                detailThreatTier.Enabled = false;
+                detailThreatTier.Text = "Tier " + ModernV7Chrome.SealGlyph(c);
+            }
+            if (detailFactionLabel != null)
+            {
+                detailFactionLabel.Enabled = true;
+                detailFactionLabel.Text = "FACTION IMPACT";
+            }
+            if (detailFactionText != null)
+            {
+                detailFactionText.Enabled = true;
+                detailFactionText.Text = FormatFactionImpact(c);
+            }
+            if (detailFactionRule != null)
+                detailFactionRule.Enabled = true;
+        }
+
+        void HideContractThreatChrome()
+        {
+            if (detailThreatSeal != null) detailThreatSeal.Enabled = false;
+            if (detailThreatGlyph != null) detailThreatGlyph.Enabled = false;
+            if (detailThreatName != null) detailThreatName.Enabled = false;
+            if (detailThreatTier != null) detailThreatTier.Enabled = false;
+            if (detailFactionRule != null) detailFactionRule.Enabled = false;
+            if (detailFactionLabel != null) detailFactionLabel.Enabled = false;
+            if (detailFactionText != null) detailFactionText.Enabled = false;
+            if (detailHairline != null) detailHairline.Enabled = false;
+        }
+
+        float LayoutContractThreatRow(float y, float contentW)
+        {
+            if (detailContract == null || tab != Tab.Contracts)
+            {
+                HideContractThreatChrome();
+                return y;
+            }
+            float seal = Ui(52f);
+            if (detailThreatSeal != null)
+            {
+                detailThreatSeal.Enabled = true;
+                detailThreatSeal.Position = new Vector2(DetailPadX - Ui(4f), y);
+                detailThreatSeal.Size = new Vector2(seal + Ui(8f), seal + Ui(8f));
+            }
+            if (detailThreatGlyph != null && detailThreatSeal != null)
+                ModernV7Chrome.CenterLabelInBox(detailThreatGlyph, detailThreatSeal.Size.x, detailThreatSeal.Size.y);
+            float textX = DetailPadX + seal + Ui(12f);
+            float rowCenterY = y + seal * 0.5f;
+            float nameW = Ui(80f);
+            if (detailThreatName != null)
+            {
+                detailThreatName.Enabled = true;
+                ApplyV7Semi(detailThreatName, 28f);
+                PlaceLm(detailThreatName, textX, rowCenterY);
+                nameW = Mathf.Max(Ui(40f), detailThreatName.TextWidth);
+            }
+            // Spec §5: hairline after the threat word, then FACTION IMPACT, then impact text.
+            float ruleX = Mathf.Max(DetailPadX + Ui(200f), textX + nameW + Ui(16f));
+            float factionLabelX = ruleX + Ui(16f);
+            if (detailFactionRule != null)
+            {
+                detailFactionRule.Enabled = true;
+                detailFactionRule.Position = new Vector2(ruleX, y + Ui(10f));
+                detailFactionRule.Size = new Vector2(Mathf.Max(1f, v7Scale), Ui(36f));
+            }
+            float factionLabelW = Ui(160f);
+            if (detailFactionLabel != null)
+            {
+                detailFactionLabel.Enabled = true;
+                ApplyV7Semi(detailFactionLabel, 20f);
+                PlaceLm(detailFactionLabel, factionLabelX, rowCenterY);
+                factionLabelW = Mathf.Max(Ui(40f), detailFactionLabel.TextWidth);
+            }
+            if (detailFactionText != null)
+            {
+                float factionTextX = factionLabelX + factionLabelW + Ui(22f);
+                detailFactionText.Enabled = true;
+                ApplyV7Body(detailFactionText, 27f);
+                detailFactionText.MaxWidth = Mathf.Max(40, (int)(contentW - (factionTextX - DetailPadX)));
+                detailFactionText.WrapText = true;
+                detailFactionText.WrapWords = true;
+                PlaceLm(detailFactionText, factionTextX, rowCenterY);
+            }
+            return y + seal + Ui(28f);
+        }
+
+        static string ThreatNameFor(ModernContractState c)
+        {
+            if (DynamicQuestDirector.IsNonCombatContract(c))
+                return "Non-Combat";
+            switch (DynamicQuestDirector.GetEffectiveThreatTier(c))
+            {
+                case 2: return "Dangerous";
+                case 3: return "Perilous";
+                case 4: return "Deadly";
+                case 5: return "Legendary";
+                default: return "Common";
+            }
+        }
+
+        static string FormatFactionImpact(ModernContractState c)
+        {
+            if (c == null)
+                return string.Empty;
+            int grant = Mathf.Max(1, c.RepDelta);
+            return "Standard turn-in (Bailiff)  ·  Commonfolk +" + grant;
+        }
+
+        static string StripActionHint(string label)
+        {
+            if (string.IsNullOrEmpty(label))
+                return string.Empty;
+            string t = label.Trim();
+            int bracket = t.LastIndexOf('[');
+            if (bracket > 0)
+                t = t.Substring(0, bracket).Trim();
+            return t;
         }
 
         #endregion

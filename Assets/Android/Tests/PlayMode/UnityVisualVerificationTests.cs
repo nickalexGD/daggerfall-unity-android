@@ -45,8 +45,20 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             yield break;
         }
 
+        // Matches OpenCampLayoutCatalog.LayoutCount / Phase 2 zone catalog size.
+        const int ExpectedCampLayoutCount = 64;
+
+        // Screenshot-capture set (overview/ground/entrance PNGs).
+        static readonly string[] ScreenshotCampIds =
+        {
+            "land_01_falcon_crescent",
+            "land_12_starpoint_bastion",
+            "compact_04_diamond_toll_redoubt",
+            "fort_01_ironwatch_redoubt",
+        };
+
         [UnityTest]
-        [Timeout(600000)]
+        [Timeout(1500000)] // 25 minutes — full 64-camp bulk audit + UI/screenshots
         public IEnumerator VisualVerification_ProducesScreenshotsAndReport()
         {
             LogAssert.ignoreFailingMessages = true;
@@ -92,27 +104,182 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsFalse(string.IsNullOrEmpty(reportPath), "ReportPath empty");
             Assert.IsTrue(File.Exists(reportPath), "verification_report.json missing at " + reportPath);
 
-            // Soft expectations: screenshots should exist when Arena2 + MeshReader are healthy.
-            // Geometry findings are recorded in the JSON and do not fail this baseline PR.
             string[] expectedUi =
             {
                 "ui_contract_board.png",
                 "ui_chronicle_journal.png",
                 "ui_loot_compare.png",
             };
-            int uiHits = 0;
             for (int i = 0; i < expectedUi.Length; i++)
             {
-                if (File.Exists(Path.Combine(outputDir, expectedUi[i])))
-                    uiHits++;
+                Assert.IsTrue(
+                    File.Exists(Path.Combine(outputDir, expectedUi[i])),
+                    "Missing UI screenshot: " + expectedUi[i]);
             }
-            Assert.Greater(uiHits, 0, "Expected at least one UI screenshot in " + outputDir);
+
+            // Screenshot camps must produce overview/ground/entrance PNGs.
+            string[] angles = { "overview", "ground", "entrance" };
+            for (int c = 0; c < ScreenshotCampIds.Length; c++)
+            {
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    string fileName = "camp_" + ScreenshotCampIds[c] + "_" + angles[a] + ".png";
+                    Assert.IsTrue(
+                        File.Exists(Path.Combine(outputDir, fileName)),
+                        "Missing camp screenshot: " + fileName);
+                }
+            }
 
             string reportText = File.ReadAllText(reportPath);
             Assert.IsTrue(reportText.Contains("\"arrival\""), "Report missing arrival checks");
             Assert.IsTrue(reportText.Contains("floatingObjects"), "Report missing floatingObjects");
             Assert.IsTrue(reportText.Contains("doorIssues"), "Report missing doorIssues");
             Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
+            Assert.IsTrue(reportText.Contains("aiStatesOk"), "Report missing aiStatesOk");
+
+            // Hard gates — must match verification_report.json acceptance criteria.
+            Assert.IsFalse(
+                reportText.Contains("\"criticalSetupFailed\": true")
+                || reportText.Contains("\"criticalSetupFailed\":true"),
+                "criticalSetupFailed must be false");
+
+            int uiLayoutIssues = CountJsonArrayItems(reportText, "uiLayoutIssues");
+            Assert.AreEqual(0, uiLayoutIssues, "uiLayoutIssues must be 0");
+
+            // Gate EVERY camp in the report (all Phase 2 layouts), not just the screenshot set.
+            string[] campIds = ExtractAllCampLayoutIds(reportText);
+            Assert.GreaterOrEqual(
+                campIds.Length,
+                ExpectedCampLayoutCount,
+                "Expected ≥" + ExpectedCampLayoutCount + " camp audits, got " + campIds.Length);
+
+            for (int c = 0; c < campIds.Length; c++)
+            {
+                string campId = campIds[c];
+                string campBlock = ExtractCampBlock(reportText, campId);
+                Assert.IsFalse(string.IsNullOrEmpty(campBlock), "Missing camp audit: " + campId);
+                Assert.AreEqual(0, CountJsonArrayItems(campBlock, "floatingObjects"),
+                    campId + ": floatingObjects must be 0");
+                Assert.AreEqual(0, CountJsonArrayItems(campBlock, "doorIssues"),
+                    campId + ": doorIssues must be 0");
+                Assert.AreEqual(0, CountJsonArrayItems(campBlock, "patrolStalls"),
+                    campId + ": patrolStalls must be 0");
+                Assert.IsFalse(
+                    campBlock.Contains("\"flagged\": true") || campBlock.Contains("\"flagged\":true"),
+                    campId + ": arrival.flagged must be false");
+                Assert.IsFalse(
+                    campBlock.Contains("\"aiStatesOk\": false") || campBlock.Contains("\"aiStatesOk\":false"),
+                    campId + ": aiStatesOk must be true");
+            }
+
+            // Screenshot set must be present among audited camps.
+            for (int c = 0; c < ScreenshotCampIds.Length; c++)
+            {
+                Assert.IsFalse(
+                    string.IsNullOrEmpty(ExtractCampBlock(reportText, ScreenshotCampIds[c])),
+                    "Missing screenshot-set camp audit: " + ScreenshotCampIds[c]);
+            }
+        }
+
+        static string[] ExtractAllCampLayoutIds(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return Array.Empty<string>();
+
+            var ids = new System.Collections.Generic.List<string>(ExpectedCampLayoutCount);
+            const string key = "\"layoutId\"";
+            int searchFrom = 0;
+            while (searchFrom < json.Length)
+            {
+                int keyIdx = json.IndexOf(key, searchFrom, StringComparison.Ordinal);
+                if (keyIdx < 0)
+                    break;
+                int colon = json.IndexOf(':', keyIdx + key.Length);
+                if (colon < 0)
+                    break;
+                int q1 = json.IndexOf('"', colon + 1);
+                if (q1 < 0)
+                    break;
+                int q2 = json.IndexOf('"', q1 + 1);
+                if (q2 < 0)
+                    break;
+                string id = json.Substring(q1 + 1, q2 - q1 - 1);
+                if (!string.IsNullOrEmpty(id))
+                    ids.Add(id);
+                searchFrom = q2 + 1;
+            }
+            return ids.ToArray();
+        }
+
+        static int CountJsonArrayItems(string json, string key)
+        {
+            string needle = "\"" + key + "\"";
+            int keyIdx = json.IndexOf(needle, StringComparison.Ordinal);
+            if (keyIdx < 0)
+                return -1;
+            int bracket = json.IndexOf('[', keyIdx);
+            if (bracket < 0)
+                return -1;
+            int depth = 0;
+            int items = 0;
+            bool inString = false;
+            bool escape = false;
+            for (int i = bracket; i < json.Length; i++)
+            {
+                char ch = json[i];
+                if (inString)
+                {
+                    if (escape) escape = false;
+                    else if (ch == '\\') escape = true;
+                    else if (ch == '"') inString = false;
+                    continue;
+                }
+                if (ch == '"') { inString = true; continue; }
+                if (ch == '[')
+                {
+                    depth++;
+                    continue;
+                }
+                if (ch == ']')
+                {
+                    depth--;
+                    if (depth == 0)
+                        return items;
+                    continue;
+                }
+                if (depth == 1 && ch == '{')
+                    items++;
+            }
+            return items;
+        }
+
+        static string ExtractCampBlock(string json, string layoutId)
+        {
+            string needle = "\"layoutId\": \"" + layoutId + "\"";
+            int idx = json.IndexOf(needle, StringComparison.Ordinal);
+            if (idx < 0)
+            {
+                needle = "\"layoutId\":\"" + layoutId + "\"";
+                idx = json.IndexOf(needle, StringComparison.Ordinal);
+            }
+            if (idx < 0)
+                return null;
+            // Walk back to owning '{'
+            int start = idx;
+            while (start > 0 && json[start] != '{')
+                start--;
+            int depth = 0;
+            for (int i = start; i < json.Length; i++)
+            {
+                if (json[i] == '{') depth++;
+                else if (json[i] == '}')
+                {
+                    depth--;
+                    if (depth == 0)
+                        return json.Substring(start, i - start + 1);
+                }
+            }
+            return null;
         }
 
         static void InvokeRunnerStatic(string methodName)

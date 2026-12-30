@@ -3,6 +3,7 @@
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Utility;
@@ -11,8 +12,10 @@ namespace DaggerfallWorkshop.Game
 {
     /// <summary>
     /// Camp-only Phase 2 tactical AI for Contract Board Open Camp foes.
-    /// Three-state machine (Unalerted / Suspicious / Alerted) with capped sight/hearing,
-    /// FOV-gated LOS, investigate walks, and one-hop alert shouts.
+    /// Four-state machine: Patrol (Unalerted) → Investigate (Suspicious) →
+    /// Role-Based Local Pocket Combat (Alerted) → Search &amp; Reset.
+    /// Routes along collider-baked local A* (<see cref="CampLocalAStarNav"/>)
+    /// with steering / stuck-recovery fallback so foes never walk into carts/walls.
     /// Never attached to dungeon/overworld enemies — does not alter global
     /// <see cref="EnemySenses"/> defaults.
     /// Execution order is after <see cref="EnemySenses"/> / <see cref="EnemyMotor"/> so we
@@ -24,9 +27,10 @@ namespace DaggerfallWorkshop.Game
     {
         public enum TacticalState
         {
-            Unalerted = 0,
-            Suspicious = 1,
-            Alerted = 2,
+            Unalerted = 0,   // Patrol
+            Suspicious = 1,  // Investigate
+            Alerted = 2,     // Role-Based Local Pocket Combat
+            Searching = 3,   // Search & Reset after broken sightline
         }
 
         public const float TacticalSightMeters = 12.0f;
@@ -49,6 +53,10 @@ namespace DaggerfallWorkshop.Game
         public const float ElevatedLookoutYOffset = 2.5f;
         public const float ElevatedLookoutHoldRadius = 2.2f;
         public const float ElevatedLookoutReleaseDistance = 6f;
+        public const float SearchMaxSeconds = 4.5f;
+        public const float SearchSpeedMeters = 1.45f;
+        public const float ArcherHoldDistance = 9.5f;
+        public const float CombatPocketMeters = 14f;
 
         OpenCampLayoutCatalog.EnemyRole role;
         Vector3[] worldWaypoints;
@@ -81,6 +89,8 @@ namespace DaggerfallWorkshop.Game
         Vector3 investigatePos;
         float suspicionTimer;
         float investigateTimer;
+        float searchTimer;
+        Vector3 searchPos;
         float moveSpeed = PatrolSpeedMeters;
         Vector3 lastProgressPos;
         float progressSampleTimer;
@@ -89,6 +99,9 @@ namespace DaggerfallWorkshop.Game
         int patrolStallCount;
         int unstuckLateralSign = 1;
         bool motorDisabledForUnstuck;
+        float lostSightTimer;
+        List<Vector3> activePath;
+        int activePathIndex;
 
         /// <summary>Horizontal patrol/investigate velocity direction (zero while paused / idle / alerted). Consumed in FixedUpdate.</summary>
         Vector3 patrolMoveDir;
@@ -100,6 +113,15 @@ namespace DaggerfallWorkshop.Game
         }
 
         public TacticalState CurrentState { get { return state; } }
+
+        /// <summary>
+        /// CI / visual-verification hook: force this unit into Suspicious (Investigate)
+        /// without broadcasting a camp shout. Does not affect sibling AI.
+        /// </summary>
+        public void ForceInvestigateForVerify(Vector3 investigateWorldPos)
+        {
+            EnterSuspicious(investigateWorldPos);
+        }
 
         /// <summary>
         /// Configure role, optional patrol path, hold facing, camp center, and optional lookout deck elevation.
@@ -191,6 +213,7 @@ namespace DaggerfallWorkshop.Game
             {
                 ApplyAlertedCappedRadii();
                 ClampElevatedLookoutToDeck();
+                TickAlertedCombatSteering();
                 return;
             }
 
@@ -204,6 +227,26 @@ namespace DaggerfallWorkshop.Game
                 case TacticalState.Suspicious:
                     TickSuspicious();
                     break;
+                case TacticalState.Searching:
+                    TickSearching();
+                    break;
+            }
+
+            // Kinematic CI proxies (no CharacterController): advance along A* / patrol in Update.
+            if (controller == null && patrolMoveDir.sqrMagnitude > 0.0001f)
+            {
+                Vector3 step = patrolMoveDir.normalized * (moveSpeed * Time.deltaTime);
+                Vector3 next = transform.position + step;
+                if (!CampLocalAStarNav.IsBlocked(next))
+                    transform.position = next;
+                else
+                {
+                    Vector3 steer = CampLocalAStarNav.SteerToward(
+                        transform.position, transform.position + patrolMoveDir * 3f);
+                    Vector3 alt = Flatten(steer - transform.position);
+                    if (alt.sqrMagnitude > 0.0001f)
+                        transform.position += alt.normalized * (moveSpeed * Time.deltaTime);
+                }
             }
         }
 
@@ -238,8 +281,8 @@ namespace DaggerfallWorkshop.Game
                 RestoreMotorAfterUnstuck();
             }
 
-            // Alerted foes yield CharacterController ownership to EnemyMotor when not stuck.
-            if (state == TacticalState.Alerted)
+            // Alerted melee/ranged may still steer around obstacles via A* when motor is soft.
+            if (state == TacticalState.Alerted && motor != null && motor.enabled && unstuckTimer <= 0f)
                 return;
 
             // EnemyMotor owns movement once pursuing.
@@ -537,22 +580,214 @@ namespace DaggerfallWorkshop.Game
             investigateTimer -= Time.deltaTime;
             if (investigateTimer <= 0f)
             {
-                // Lost the trail — resume unalerted idle/patrol.
-                state = TacticalState.Unalerted;
-                patrolMoveDir = Vector3.zero;
-                ApplyTacticalRadii();
+                // Lost the trail — brief search then resume patrol.
+                EnterSearching(investigatePos);
                 return;
             }
 
             if (horizDist > WaypointArriveMeters)
             {
-                patrolMoveDir = toInvest / horizDist;
+                Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, investigatePos, 2.2f);
+                Vector3 dir = Flatten(steer - transform.position);
+                if (dir.sqrMagnitude < 0.0001f)
+                    dir = toInvest;
+                if (dir.sqrMagnitude > 0.0001f)
+                    patrolMoveDir = dir.normalized;
+                else
+                    patrolMoveDir = Vector3.zero;
                 moveSpeed = InvestigateSpeedMeters;
             }
             else
             {
                 patrolMoveDir = Vector3.zero;
                 moveSpeed = InvestigateSpeedMeters;
+            }
+        }
+
+        void EnterSearching(Vector3 lastKnown)
+        {
+            state = TacticalState.Searching;
+            searchPos = lastKnown;
+            searchTimer = SearchMaxSeconds;
+            patrolMoveDir = Vector3.zero;
+            moveSpeed = SearchSpeedMeters;
+            activePath = null;
+            activePathIndex = 0;
+            if (senses != null)
+                senses.DetectedTarget = false;
+            // Re-hook tactical senses after combat release.
+            if (!handlersHooked)
+                HookSenses();
+            ApplyTacticalRadii();
+        }
+
+        void TickSearching()
+        {
+            if (WasDamaged())
+            {
+                EnterAlerted(GetPlayerPosition(), broadcast: true);
+                return;
+            }
+
+            DaggerfallEntityBehaviour player = GameManager.Instance != null
+                ? GameManager.Instance.PlayerEntityBehaviour
+                : null;
+            bool clearSight = player != null && HasClearTacticalSight(player);
+            float dist = senses != null ? senses.DistanceToTarget : float.MaxValue;
+
+            if (clearSight && dist <= CloseInstantAlertMeters)
+            {
+                EnterAlerted(player.transform.position, broadcast: true);
+                return;
+            }
+            if ((clearSight && dist <= RoleSightMeters()) || CanHearPlayer())
+            {
+                EnterSuspicious(player != null ? player.transform.position : searchPos);
+                return;
+            }
+
+            if (senses != null)
+                senses.DetectedTarget = false;
+
+            searchTimer -= Time.deltaTime;
+            if (searchTimer <= 0f)
+            {
+                state = TacticalState.Unalerted;
+                patrolMoveDir = Vector3.zero;
+                ApplyTacticalRadii();
+                return;
+            }
+
+            Vector3 toSearch = Flatten(searchPos - transform.position);
+            float horiz = toSearch.magnitude;
+            if (horiz > WaypointArriveMeters)
+            {
+                Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, searchPos, 2.0f);
+                Vector3 dir = Flatten(steer - transform.position);
+                if (dir.sqrMagnitude < 0.0001f)
+                    dir = toSearch;
+                if (dir.sqrMagnitude > 0.0001f)
+                {
+                    patrolMoveDir = dir.normalized;
+                    FaceDirection(patrolMoveDir);
+                }
+                else
+                    patrolMoveDir = Vector3.zero;
+                moveSpeed = SearchSpeedMeters;
+            }
+            else
+            {
+                // Scan in place at last-known pocket.
+                patrolMoveDir = Vector3.zero;
+                FaceDirection(Quaternion.Euler(0f, Time.time * 55f, 0f) * Vector3.forward);
+            }
+        }
+
+        /// <summary>
+        /// Role-based local pocket combat: melee advance/flank via A*; archers/casters hold mid-range cover.
+        /// De-escalates to Search when sightline breaks outside the local pocket.
+        /// </summary>
+        void TickAlertedCombatSteering()
+        {
+            Vector3 playerPos = GetPlayerPosition();
+            Vector3 toPlayer = Flatten(playerPos - transform.position);
+            float dist = toPlayer.magnitude;
+
+            DaggerfallEntityBehaviour player = GameManager.Instance != null
+                ? GameManager.Instance.PlayerEntityBehaviour
+                : null;
+            bool clearSight = player != null && HasClearTacticalSight(player);
+
+            // Contained fights — leave Alerted if player leaves the local encounter pocket.
+            if (dist > CombatPocketMeters && !clearSight)
+            {
+                lostSightTimer += Time.deltaTime;
+                if (lostSightTimer > 1.2f)
+                {
+                    lostSightTimer = 0f;
+                    EnterSearching(playerPos);
+                }
+                return;
+            }
+            lostSightTimer = 0f;
+
+            if (!clearSight && dist > CloseInstantAlertMeters)
+            {
+                lostSightTimer += Time.deltaTime;
+                if (lostSightTimer > 2.0f)
+                {
+                    lostSightTimer = 0f;
+                    EnterSearching(playerPos);
+                }
+                return;
+            }
+
+            // Lookouts / elevated: hold deck unless player is close.
+            if (IsElevatedLookout() && dist > ElevatedLookoutReleaseDistance)
+            {
+                patrolMoveDir = Vector3.zero;
+                return;
+            }
+
+            bool rangedRole = role == OpenCampLayoutCatalog.EnemyRole.Lookout
+                || role == OpenCampLayoutCatalog.EnemyRole.FireGuard;
+
+            if (rangedRole)
+            {
+                // Hold mid-range cover/vantage; reposition via A* if too close or blocked.
+                if (dist < ArcherHoldDistance - 2f)
+                {
+                    Vector3 away = Flatten(transform.position - playerPos);
+                    Vector3 retreatGoal = transform.position
+                        + (away.sqrMagnitude > 0.01f ? away.normalized : -transform.forward) * 4f;
+                    Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, retreatGoal, 2.4f);
+                    Vector3 dir = Flatten(steer - transform.position);
+                    patrolMoveDir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.zero;
+                    moveSpeed = PatrolSpeedMeters;
+                }
+                else if (dist > ArcherHoldDistance + 3f && clearSight)
+                {
+                    Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, playerPos, 2.4f);
+                    Vector3 dir = Flatten(steer - transform.position);
+                    patrolMoveDir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.zero;
+                    moveSpeed = PatrolSpeedMeters * 0.85f;
+                }
+                else
+                {
+                    patrolMoveDir = Vector3.zero;
+                    FaceDirection(toPlayer);
+                }
+                return;
+            }
+
+            // Melee / commander: advance & flank around obstacles via A*.
+            if (dist > 2.2f)
+            {
+                Vector3 flank = playerPos + Vector3.Cross(Vector3.up, toPlayer).normalized * 2.5f;
+                Vector3 goal = (Time.frameCount / 45) % 2 == 0 ? playerPos : flank;
+                Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, goal, 2.6f);
+                Vector3 dir = Flatten(steer - transform.position);
+                if (dir.sqrMagnitude > 0.0001f)
+                {
+                    patrolMoveDir = dir.normalized;
+                    moveSpeed = PatrolSpeedMeters * 1.15f;
+                    // Soft-disable motor briefly so SimpleMove / proxy step can clear a cart.
+                    if (CampLocalAStarNav.IsBlocked(transform.position + patrolMoveDir * 1.2f)
+                        && motor != null && motor.enabled)
+                    {
+                        motor.enabled = false;
+                        motorDisabledForUnstuck = true;
+                        unstuckTimer = 0.55f;
+                        unstuckDir = patrolMoveDir;
+                    }
+                }
+                else
+                    patrolMoveDir = Vector3.zero;
+            }
+            else
+            {
+                patrolMoveDir = Vector3.zero;
+                FaceDirection(toPlayer);
             }
         }
 
@@ -938,7 +1173,8 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Updates patrol waypoint / pause / facing state only. Movement runs in FixedUpdate via SimpleMove.
+        /// Cover-aware A* patrol between waypoints with brief natural lookout pauses.
+        /// Movement runs in FixedUpdate via SimpleMove (or Update for kinematic proxies).
         /// </summary>
         void TickPatrolState()
         {
@@ -955,6 +1191,7 @@ namespace DaggerfallWorkshop.Game
                 Vector3 next = worldWaypoints[waypointIndex];
                 FaceDirection(Flatten(next - transform.position));
                 patrolMoveDir = Vector3.zero;
+                activePath = null;
                 return;
             }
 
@@ -966,10 +1203,49 @@ namespace DaggerfallWorkshop.Game
                 waypointIndex = (waypointIndex + 1) % worldWaypoints.Length;
                 pauseRemaining = UnityEngine.Random.Range(PatrolPauseMinSeconds, PatrolPauseMaxSeconds);
                 patrolMoveDir = Vector3.zero;
+                activePath = null;
+                activePathIndex = 0;
                 return;
             }
 
-            Vector3 dir = to / dist;
+            // Refresh A* path periodically or when blocked.
+            if (activePath == null || activePathIndex >= (activePath != null ? activePath.Count : 0)
+                || CampLocalAStarNav.IsBlocked(transform.position + to.normalized * 1.1f))
+            {
+                activePath = CampLocalAStarNav.FindPath(transform.position, targetWp);
+                activePathIndex = 0;
+            }
+
+            Vector3 steerTarget = targetWp;
+            if (activePath != null && activePath.Count > 0)
+            {
+                while (activePathIndex < activePath.Count)
+                {
+                    Vector3 node = activePath[activePathIndex];
+                    Vector3 toNode = Flatten(node - transform.position);
+                    if (toNode.magnitude <= WaypointArriveMeters)
+                    {
+                        activePathIndex++;
+                        continue;
+                    }
+                    steerTarget = node;
+                    break;
+                }
+            }
+            else
+            {
+                steerTarget = CampLocalAStarNav.SteerToward(transform.position, targetWp, 2.5f);
+            }
+
+            Vector3 dir = Flatten(steerTarget - transform.position);
+            if (dir.sqrMagnitude < 0.0001f)
+                dir = to;
+            if (dir.sqrMagnitude < 0.0001f)
+            {
+                patrolMoveDir = Vector3.zero;
+                return;
+            }
+            dir.Normalize();
             FaceDirection(dir);
             patrolMoveDir = dir;
             moveSpeed = PatrolSpeedMeters;

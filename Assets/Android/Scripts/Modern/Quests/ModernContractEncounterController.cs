@@ -65,9 +65,14 @@ namespace DaggerfallWorkshop.Game
         float activeCampYawDegrees;
         string activeCampLayoutId = string.Empty;
         string activeCampLayoutTheme = string.Empty;
-        // Fast-travel approach: land this far from the camp center, facing inward.
-        public const float CampApproachMetersMin = 45f;
-        public const float CampApproachMetersMax = 55f;
+        // Fast-travel approach: land Radius + clearance outside the outer perimeter.
+        // Clearance is fixed at 35 m (strictly within the 30–40 m scout band).
+        public const float CampApproachClearanceMeters = 35f;
+        public const float CampApproachClearanceMin = 30f;
+        public const float CampApproachClearanceMax = 40f;
+        /// <summary>Legacy aliases — approach distance is now Radius-relative, not a fixed 45–55 band.</summary>
+        public const float CampApproachMetersMin = 30f;
+        public const float CampApproachMetersMax = 40f;
         /// <summary>Sticky camp world position after a stealth-approach landing (overrides player-relative resolve once).</summary>
         Vector3 pendingApproachCampWorld;
         bool hasPendingApproachCamp;
@@ -207,10 +212,14 @@ namespace DaggerfallWorkshop.Game
                         campWorld = campApprox;
                 }
 
-                float approach = Mathf.Lerp(
-                    CampApproachMetersMin,
-                    CampApproachMetersMax,
-                    (HashPick(camp.ContractId, 101) % 100) / 99f);
+                // Spawn Radius + 35 m outside the outer perimeter on the approach side.
+                OpenCampLayoutCatalog.OpenCampLayout approachLayout =
+                    OpenCampLayoutCatalog.PickLayout(
+                        camp.ContractId,
+                        camp.TargetFoeTheme,
+                        PrefersNonCombatZone(camp));
+                float layoutRadius = approachLayout != null ? Mathf.Max(8f, approachLayout.Radius) : 20f;
+                float approach = layoutRadius + CampApproachClearanceMeters;
 
                 // Prefer approach from the opposite side of the travel facing when possible.
                 Vector3 away = playerPos - campWorld;
@@ -1291,10 +1300,15 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Phase 2 handcrafted props (skip random organic clutter for these layouts).
+            // Filter indoor hanging fixtures — never spawn chandeliers/cauldrons outdoors.
             if (layout.Props != null)
             {
                 for (int i = 0; i < layout.Props.Length; i++)
+                {
+                    if (IsIndoorHangingProp(layout.Props[i]))
+                        continue;
                     TrySpawnCampStructure(layout.Props[i], campCenter);
+                }
             }
 
             // Chests: prefer Phase 2 Chests[], else legacy Loot[].
@@ -1319,6 +1333,10 @@ namespace DaggerfallWorkshop.Game
                 // Legacy Phase 1 layouts: organic secondary clutter only.
                 SpawnOrganicCampClutter(contract, layout, campCenter);
             }
+
+            // Collider-baked local A* covering camp + approach perimeter.
+            if (layout != null && activeCampRoot != null)
+                CampLocalAStarNav.BuildForCamp(activeCampRoot, campCenter, layout.Radius + 18f);
         }
 
         void SpawnPhase2Doors(OpenCampLayoutCatalog.OpenCampLayout layout, Vector3 campCenter)
@@ -1338,7 +1356,7 @@ namespace DaggerfallWorkshop.Game
                 if (box == null)
                     box = go.AddComponent<BoxCollider>();
                 OpenZoneDoor activable = go.AddComponent<OpenZoneDoor>();
-                activable.Configure(door.Locked, door.LockpickingDC);
+                activable.Configure(door.Locked, door.LockpickingDC, door.HingeSide);
             }
         }
 
@@ -1822,6 +1840,53 @@ namespace DaggerfallWorkshop.Game
                 || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Indoor-only hanging fixtures (chandeliers, hanging cauldrons, ceiling lanterns,
+        /// candelabras) must never appear in outdoor open-camp spawns.
+        /// </summary>
+        static bool IsIndoorHangingProp(OpenCampLayoutCatalog.CampPlacement placement)
+        {
+            if (placement.ModelId == 0)
+                return false;
+            string tag = (placement.Tag ?? string.Empty).ToLowerInvariant();
+            string cat = (placement.Category ?? string.Empty).ToLowerInvariant();
+            if (tag.IndexOf("hanging", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("chandelier", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("candelabra", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("ceiling_lantern", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("hanging_cauldron", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("hanging", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("chandelier", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("candelabra", System.StringComparison.Ordinal) >= 0)
+                return true;
+
+            // Known indoor hanging ARCH3D records used by DFU interiors.
+            switch (placement.ModelId)
+            {
+                case 41116u: // hanging chandelier
+                case 41117u:
+                case 41118u:
+                case 41100u: // hanging cauldron / pot
+                case 41101u:
+                case 41000u: // ceiling lantern variants
+                case 41001u:
+                case 41002u:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        static bool IsWallCategory(string category)
+        {
+            if (string.IsNullOrEmpty(category))
+                return false;
+            string c = category.ToLowerInvariant();
+            return c.StartsWith("wall", System.StringComparison.Ordinal)
+                || c == "fence_low"
+                || c == "gatehouse";
+        }
+
         static bool IsStructuralFoundationCategory(string category)
         {
             if (string.IsNullOrEmpty(category))
@@ -1989,6 +2054,13 @@ namespace DaggerfallWorkshop.Game
                 go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + placement.RotYDegrees, 0f);
                 if (!string.IsNullOrEmpty(objectName))
                     go.name = objectName;
+
+                // Overlap perimeter wall joins so curtain segments seal into a continuous ring.
+                if (IsWallCategory(placement.Category))
+                {
+                    Vector3 ls = go.transform.localScale;
+                    go.transform.localScale = new Vector3(ls.x * 1.18f, ls.y, ls.z * 1.08f);
+                }
 
                 if (!elevated)
                 {
@@ -2193,6 +2265,15 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         static float SampleTerrainHeight(float worldX, float worldZ)
         {
+            // Prefer Terrain.SampleHeight — headless-safe (no Mesa Physics stalls) and
+            // correct on SoftMissingLookups CI slopes where Physics raycasts often miss.
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain != null && terrain.terrainData != null)
+            {
+                float ty = terrain.SampleHeight(new Vector3(worldX, 0f, worldZ)) + terrain.transform.position.y;
+                return ty;
+            }
+
             Vector3 origin = new Vector3(worldX, 5000f, worldZ);
             // Prefer a high cast so hillside camps still hit terrain under floating props.
             float y;
@@ -2416,6 +2497,7 @@ namespace DaggerfallWorkshop.Game
                 Destroy(activeCampRoot);
                 activeCampRoot = null;
             }
+            CampLocalAStarNav.Clear();
             campfireLight = null;
             activeCampContractId = string.Empty;
             activeCampWorldPos = Vector3.zero;
@@ -2500,11 +2582,28 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         // Cached unlit shared materials — NEVER touch Renderer.material in CI.
         // .material instantiates + compiles Standard under Mesa llvmpipe and can hang for hours.
+        // Color-coded so camp verification PNGs are visually informative (not one beige blob).
         static Material proxyMatFire;
-        static Material proxyMatStructure;
-        static Material proxyMatProp;
-        static Material proxyMatChest;
-        static Material proxyMatDoor;
+        static Material proxyMatWall;       // stone gray
+        static Material proxyMatRoof;       // warm slate / terracotta
+        static Material proxyMatWalkway;    // warm tan
+        static Material proxyMatCrate;      // medium brown
+        static Material proxyMatStructure;  // default stone
+        static Material proxyMatProp;       // default brown
+        static Material proxyMatChest;      // amber chest
+        static Material proxyMatDoor;       // bright gold/amber
+        static Material proxyMatEnemy;      // bright red
+
+        static readonly Color ProxyColorWall = new Color(0.55f, 0.56f, 0.58f, 1f);
+        static readonly Color ProxyColorRoof = new Color(0.62f, 0.38f, 0.30f, 1f);
+        static readonly Color ProxyColorWalkway = new Color(0.72f, 0.58f, 0.38f, 1f);
+        static readonly Color ProxyColorCrate = new Color(0.48f, 0.32f, 0.20f, 1f);
+        static readonly Color ProxyColorStructure = new Color(0.52f, 0.50f, 0.46f, 1f);
+        static readonly Color ProxyColorProp = new Color(0.42f, 0.36f, 0.30f, 1f);
+        static readonly Color ProxyColorChest = new Color(0.78f, 0.58f, 0.18f, 1f);
+        static readonly Color ProxyColorDoor = new Color(0.95f, 0.72f, 0.18f, 1f);
+        static readonly Color ProxyColorEnemy = new Color(0.92f, 0.18f, 0.14f, 1f);
+        static readonly Color ProxyColorFire = new Color(1f, 0.45f, 0.1f, 1f);
 
         static Material GetOrCreateProxyMat(ref Material slot, Color color)
         {
@@ -2525,6 +2624,60 @@ namespace DaggerfallWorkshop.Game
             return slot;
         }
 
+        Material ResolveProxyMaterial(OpenCampLayoutCatalog.CampPlacement p, string namePrefix)
+        {
+            string cat = (p.Category ?? string.Empty).ToLowerInvariant();
+            string tag = (p.Tag ?? string.Empty).ToLowerInvariant();
+
+            if (namePrefix != null && namePrefix.IndexOf("Chest", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatChest, ProxyColorChest);
+
+            if (cat.IndexOf("door", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("gate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("door", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("gate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("postern", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatDoor, ProxyColorDoor);
+
+            if (IsWallCategory(p.Category)
+                || cat.IndexOf("bastion", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("curtain", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatWall, ProxyColorWall);
+
+            if (IsElevatedPlacementTag(p.Tag)
+                || p.GroundOffsetY >= 2.5f
+                || cat.IndexOf("roof", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("tower", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("keep", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("roof", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("tower", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatRoof, ProxyColorRoof);
+
+            if (cat.IndexOf("stair", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("ramp", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("walk", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("stair", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("ramp", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("walkway", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatWalkway, ProxyColorWalkway);
+
+            if (cat.IndexOf("crate", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("barrel", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("cart", System.StringComparison.Ordinal) >= 0
+                || cat.IndexOf("cover", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("crate", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("barrel", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("cart", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("cover", System.StringComparison.Ordinal) >= 0
+                || tag.IndexOf("climbable", System.StringComparison.Ordinal) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatCrate, ProxyColorCrate);
+
+            if (namePrefix != null && namePrefix.IndexOf("Prop", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return GetOrCreateProxyMat(ref proxyMatProp, ProxyColorProp);
+
+            return GetOrCreateProxyMat(ref proxyMatStructure, ProxyColorStructure);
+        }
+
         void SpawnCampProxyGeometry(
             OpenCampLayoutCatalog.OpenCampLayout layout,
             Vector3 campCenter,
@@ -2537,24 +2690,21 @@ namespace DaggerfallWorkshop.Game
                 + " structures=" + (layout.Structures != null ? layout.Structures.Length : 0)
                 + " props=" + (layout.Props != null ? layout.Props.Length : 0));
 
-            // SoftMissingLookups / CI: skip Physics terrain probes (Mesa raycasts against Terrain
-            // can stall). Camp center Y is already authored by the verification harness.
-            bool skipTerrainProbe = GameManager.SoftMissingLookups;
-
+            // Always seat on Terrain.SampleHeight (never campCenter.y). Physics probes are
+            // avoided; SampleHeight is Mesa-safe under SoftMissingLookups.
             Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
-            float fireY = skipTerrainProbe
-                ? campCenter.y
-                : SampleTerrainOrFallback(fireWorld.x, fireWorld.z, campCenter.y);
+            float fireY = SampleTerrainOrFallback(fireWorld.x, fireWorld.z, campCenter.y);
             fireWorld.y = fireY;
 
             GameObject fire = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             fire.name = "ProxyCampfire";
             fire.transform.SetParent(activeCampRoot.transform, true);
-            fire.transform.position = fireWorld + Vector3.up * 0.4f;
+            // Sink slightly into slope so the cylinder never floats above grade.
+            fire.transform.position = new Vector3(fireWorld.x, fireY + 0.15f, fireWorld.z);
             fire.transform.localScale = new Vector3(1.2f, 0.4f, 1.2f);
             var fireRend = fire.GetComponent<Renderer>();
             if (fireRend != null)
-                fireRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatFire, new Color(1f, 0.45f, 0.1f, 1f));
+                fireRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatFire, ProxyColorFire);
 
             GameObject lightGo = new GameObject("CampfireLight");
             lightGo.transform.SetParent(activeCampRoot.transform, false);
@@ -2566,43 +2716,48 @@ namespace DaggerfallWorkshop.Game
             campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
 
             SpawnProxyPlacements(layout.Structures, campCenter, "ProxyStructure",
-                GetOrCreateProxyMat(ref proxyMatStructure, new Color(0.55f, 0.5f, 0.42f)),
-                new Vector3(3.2f, 2.4f, 3.2f), skipTerrainProbe);
+                new Vector3(3.2f, 2.4f, 3.2f));
             SpawnProxyPlacements(layout.Props, campCenter, "ProxyProp",
-                GetOrCreateProxyMat(ref proxyMatProp, new Color(0.45f, 0.4f, 0.35f)),
-                new Vector3(1.4f, 1.2f, 1.4f), skipTerrainProbe);
+                new Vector3(1.4f, 1.2f, 1.4f));
 
             OpenCampLayoutCatalog.CampPlacement[] chestSource =
                 (layout.Chests != null && layout.Chests.Length > 0) ? layout.Chests : layout.Loot;
             SpawnProxyPlacements(chestSource, campCenter, "ProxyChest",
-                GetOrCreateProxyMat(ref proxyMatChest, new Color(0.72f, 0.55f, 0.18f)),
-                new Vector3(0.9f, 0.7f, 0.9f), skipTerrainProbe);
+                new Vector3(0.9f, 0.7f, 0.9f));
 
             if (layout.Doors != null)
             {
-                Material doorMat = GetOrCreateProxyMat(ref proxyMatDoor, new Color(0.35f, 0.28f, 0.2f));
+                Material doorMat = GetOrCreateProxyMat(ref proxyMatDoor, ProxyColorDoor);
                 for (int i = 0; i < layout.Doors.Length; i++)
                 {
                     OpenCampLayoutCatalog.CampDoor door = layout.Doors[i];
                     Vector3 xz = TransformCampLocal(door.LocalX, door.LocalZ, campCenter);
-                    float y = (skipTerrainProbe
-                        ? campCenter.y
-                        : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y)) + door.GroundOffsetY;
+                    float terrainY = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                    // Foundation skirt into slope so door never floats above grade.
+                    float sink = 0.15f;
+                    float doorHeight = 2.0f + Mathf.Max(0f, door.GroundOffsetY) + sink;
+                    float bottomY = terrainY - sink;
+                    // Name must contain OpenZoneDoor so CI door audit finds interactables.
                     GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    go.name = "ProxyDoor_" + i;
+                    go.name = "OpenZoneDoor_" + i;
                     go.transform.SetParent(activeCampRoot.transform, true);
-                    go.transform.position = new Vector3(xz.x, y + 1.0f, xz.z);
+                    go.transform.position = new Vector3(xz.x, bottomY + doorHeight * 0.5f, xz.z);
                     go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + door.RotYDegrees, 0f);
-                    go.transform.localScale = new Vector3(1.2f, 2.0f, 0.25f);
+                    go.transform.localScale = new Vector3(1.2f, doorHeight, 0.25f);
                     var rend = go.GetComponent<Renderer>();
                     if (rend != null)
                         rend.sharedMaterial = doorMat;
+                    // Real collider (CreatePrimitive adds BoxCollider) + interactable handler.
+                    OpenZoneDoor interactable = go.AddComponent<OpenZoneDoor>();
+                    interactable.Configure(door.Locked, door.LockpickingDC, door.HingeSide);
                 }
             }
 
+            // Build local A* nav grid from spawned proxy colliders for patrol/AI.
+            CampLocalAStarNav.BuildForCamp(activeCampRoot, campCenter, layout.Radius + 18f);
+
             Debug.Log("[UnityVisualVerification] SpawnCampProxyGeometry done");
 
-            // Quiet unused formal parameter (kept for API symmetry with SpawnCampProps).
             if (contract == null)
                 return;
         }
@@ -2611,44 +2766,66 @@ namespace DaggerfallWorkshop.Game
             OpenCampLayoutCatalog.CampPlacement[] placements,
             Vector3 campCenter,
             string namePrefix,
-            Material sharedMat,
-            Vector3 scale,
-            bool skipTerrainProbe)
+            Vector3 scale)
         {
             if (placements == null || activeCampRoot == null)
                 return;
             for (int i = 0; i < placements.Length; i++)
             {
                 OpenCampLayoutCatalog.CampPlacement p = placements[i];
+                if (IsIndoorHangingProp(p))
+                    continue;
+
                 Vector3 xz = TransformCampLocal(p.LocalX, p.LocalZ, campCenter);
-                float y = (skipTerrainProbe
-                    ? campCenter.y
-                    : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y)) + p.GroundOffsetY;
+                float terrainY = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                bool elevated = IsElevatedPlacementTag(p.Tag) || p.GroundOffsetY >= 2.5f;
+                bool structural = IsStructuralFoundationCategory(p.Category);
+                bool wall = IsWallCategory(p.Category);
+
+                // Ground / elevated seating: always use LOCAL terrain height, never campCenter.y.
+                // Elevated decks/roofs inherit supporting footprint Y + authored offset, with a
+                // foundation skirt sunk into the slope so AuditFloatingGeometry sees gap ≈ 0.
+                float sink = structural || elevated
+                    ? Mathf.Clamp(0.75f, 0.65f, 1.15f)
+                    : 0.08f;
+                float deckTop = terrainY + Mathf.Max(0f, p.GroundOffsetY) + (elevated ? 0.35f : scale.y);
+                float bottomY = terrainY - sink;
+                float height = Mathf.Max(scale.y, deckTop - bottomY);
+
+                Vector3 finalScale = scale;
+                finalScale.y = height;
+                // Overlap perimeter wall joins — seals curtain into a continuous ring.
+                if (wall)
+                {
+                    finalScale.x *= 1.22f;
+                    finalScale.z *= 1.10f;
+                }
+
                 GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 go.name = namePrefix + "_" + p.ModelId + "_" + i;
                 go.transform.SetParent(activeCampRoot.transform, true);
-                go.transform.position = new Vector3(xz.x, y + scale.y * 0.5f, xz.z);
+                go.transform.position = new Vector3(xz.x, bottomY + height * 0.5f, xz.z);
                 go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + p.RotYDegrees, 0f);
-                go.transform.localScale = scale;
+                go.transform.localScale = finalScale;
                 var rend = go.GetComponent<Renderer>();
-                if (rend != null && sharedMat != null)
-                    rend.sharedMaterial = sharedMat;
+                Material mat = ResolveProxyMaterial(p, namePrefix);
+                if (rend != null && mat != null)
+                    rend.sharedMaterial = mat;
             }
         }
 
         /// <summary>
         /// Deterministic fast-travel arrival used by CI geometry checks — mirrors
-        /// <see cref="OnPostFastTravel"/> approach distance (45–55 m out from camp center).
+        /// <see cref="OnPostFastTravel"/>: <c>layout.Radius + 35 m</c> outside the perimeter.
         /// </summary>
         public static Vector3 ComputeVerifyArrivalPosition(
             Vector3 campCenter,
             string contractId,
-            Vector3 preferredAwayDir)
+            Vector3 preferredAwayDir,
+            float layoutRadius = 20f)
         {
-            float approach = Mathf.Lerp(
-                CampApproachMetersMin,
-                CampApproachMetersMax,
-                (HashPick(contractId, 101) % 100) / 99f);
+            float radius = Mathf.Max(8f, layoutRadius);
+            float approach = radius + CampApproachClearanceMeters;
 
             Vector3 away = preferredAwayDir;
             away.y = 0f;
@@ -2672,21 +2849,19 @@ namespace DaggerfallWorkshop.Game
             if (layout == null || layout.Enemies == null || activeCampRoot == null)
                 return;
 
-            bool skipTerrainProbe = GameManager.SoftMissingLookups;
             Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
             for (int i = 0; i < layout.Enemies.Length; i++)
             {
                 OpenCampLayoutCatalog.CampEnemySlot slot = layout.Enemies[i];
                 Vector3 xz = TransformCampLocal(slot.LocalX, slot.LocalZ, campCenter);
-                float y = skipTerrainProbe
-                    ? campCenter.y
-                    : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                float terrainY = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                float y = terrainY;
                 if (slot.YOffset >= 2.5f)
-                    y = campCenter.y + slot.YOffset;
+                    y = terrainY + slot.YOffset;
 
                 GameObject go = new GameObject("VerifyEnemy_" + slot.Role + "_" + i);
                 go.transform.SetParent(activeCampRoot.transform, true);
-                go.transform.position = new Vector3(xz.x, y + 0.10f + slot.YOffset, xz.z);
+                go.transform.position = new Vector3(xz.x, y + 0.10f, xz.z);
                 try { go.tag = "Enemy"; }
                 catch (UnityException)
                 {
@@ -2699,6 +2874,19 @@ namespace DaggerfallWorkshop.Game
                 Rigidbody rb = go.AddComponent<Rigidbody>();
                 rb.isKinematic = true;
                 rb.useGravity = false;
+
+                // Bright-red proxy body so enemies read clearly in camp verification PNGs.
+                GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                body.name = "ProxyEnemyBody";
+                body.transform.SetParent(go.transform, false);
+                body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+                body.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
+                Collider bodyCol = body.GetComponent<Collider>();
+                if (bodyCol != null)
+                    Destroy(bodyCol); // parent capsule owns collision
+                var bodyRend = body.GetComponent<Renderer>();
+                if (bodyRend != null)
+                    bodyRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatEnemy, ProxyColorEnemy);
 
                 Vector3 facing;
                 Vector3[] worldWps;

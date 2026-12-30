@@ -264,9 +264,13 @@ namespace DaggerfallWorkshop.Game.UserInterface
             // mat.SetFloat("_SmoothRange",  0.1f);
             mat.SetPass(0);
 
-            // 2) Inverted pixel matrix: y=0 at top
+            // 2) Inverted pixel matrix: y=0 at top.
+            // Prefer CustomScreenRect / active RT so headless CI captures (ForceImmediateGuiDraw)
+            // are not clipped to the (often smaller) Screen.width × Screen.height.
+            float matrixW, matrixH;
+            ResolveDrawPixelMatrixSize(out matrixW, out matrixH);
             GL.PushMatrix();
-            GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0);
+            GL.LoadPixelMatrix(0, matrixW, matrixH, 0);
 
             // 3) Precompute constants
             float scaleY   = LocalScale.y * textScale;
@@ -341,9 +345,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
             
             mat.SetPass(0);
 
-            // 2) Inverted pixel matrix: y=0 at top
+            // 2) Inverted pixel matrix: y=0 at top (CustomScreenRect / active RT aware).
+            float matrixW, matrixH;
+            ResolveDrawPixelMatrixSize(out matrixW, out matrixH);
             GL.PushMatrix();
-            GL.LoadPixelMatrix(0, Screen.width, Screen.height, 0);
+            GL.LoadPixelMatrix(0, matrixW, matrixH, 0);
 
             // 3) Precompute constants
             float scaleX = LocalScale.x * textScale;
@@ -525,13 +531,45 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             Vector4 scissorRect;
             Rect myRect = this.Rectangle;
-            Rect screenRect = new Rect(0, 0, AScreen.width, AScreen.height);
+            float sw, sh;
+            ResolveDrawPixelMatrixSize(out sw, out sh);
+            Rect screenRect = new Rect(0, 0, sw, sh);
             scissorRect.x = xMinScreen / screenRect.width;
             scissorRect.y = xMaxScreen / screenRect.width;
             scissorRect.z = 1.0f - yMaxScreen / screenRect.height;
             scissorRect.w = 1.0f - yMinScreen / screenRect.height;
 
             return scissorRect;
+        }
+
+        /// <summary>
+        /// Pixel-matrix size for GL text draws. Prefer CustomScreenRect / active RT over
+        /// Screen.width so ForceImmediateGuiDraw captures (Fold RT) are not clipped.
+        /// </summary>
+        static void ResolveDrawPixelMatrixSize(out float width, out float height)
+        {
+            if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.CustomScreenRect.HasValue)
+            {
+                Rect cr = DaggerfallUI.Instance.CustomScreenRect.Value;
+                if (cr.width > 8f && cr.height > 8f)
+                {
+                    width = cr.width;
+                    height = cr.height;
+                    return;
+                }
+            }
+
+            if (RenderTexture.active != null
+                && RenderTexture.active.width > 8
+                && RenderTexture.active.height > 8)
+            {
+                width = RenderTexture.active.width;
+                height = RenderTexture.active.height;
+                return;
+            }
+
+            width = Screen.width > 0 ? Screen.width : AScreen.width;
+            height = Screen.height > 0 ? Screen.height : AScreen.height;
         }
 
         #endregion

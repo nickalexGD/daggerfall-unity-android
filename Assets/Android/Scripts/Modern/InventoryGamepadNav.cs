@@ -29,11 +29,10 @@ namespace DaggerfallWorkshop.Game
         static readonly Color LegendGold = new Color(0.85f, 0.68f, 0.25f, 0.85f);
         static readonly Color LegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
         static readonly Color HeaderText = new Color(0.96f, 0.93f, 0.82f, 1f);
-        static readonly Color CompareBetter = new Color(0.35f, 0.88f, 0.42f, 1f);
-        static readonly Color CompareWorse = new Color(0.95f, 0.38f, 0.38f, 1f);
-        static readonly Color CompareNeutral = new Color(0.90f, 0.90f, 0.86f, 1f);
-        static readonly Color CompareMuted = new Color(0.62f, 0.62f, 0.58f, 1f);
-        static readonly Color CompareHeader = new Color(0.95f, 0.86f, 0.45f, 1f);
+        static readonly Color CompareBetter = new Color(0.420f, 0.769f, 0.541f, 1f);
+        static readonly Color CompareWorse = new Color(0.851f, 0.467f, 0.467f, 1f);
+        static readonly Color CompareNeutral = new Color(0.929f, 0.902f, 0.847f, 1f);
+        static readonly Color CompareHeader = new Color(0.910f, 0.812f, 0.557f, 1f);
 
         // Native 320x200 rects matching DaggerfallInventoryWindow tab / list layout
         static readonly Rect WeaponsArmorRect = new Rect(0, 0, 92, 10);
@@ -75,30 +74,94 @@ namespace DaggerfallWorkshop.Game
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
-        // Side-by-side equip comparison card over the left paperdoll column.
-        const int CompareStatRows = 6;
+        // Side-by-side equip comparison card. Shown only while looting (fromRemote).
+        const int CompareStatRows = 5;
+        const float CompareRefW = 2009f;
+        const float CompareRefH = 1517f;
+        const float CompareCardRefW = 1560f;
+        const float CompareCardRefH = 880f;
+
+        static Panel compareBackdrop;
         static Panel compareCard;
-        static Panel compareAccent;
         static Panel compareLeftHeaderStrip;
         static Panel compareRightHeaderStrip;
+        static Panel compareLeftTopRule;
+        static Panel compareRightTopRule;
+        static Panel compareColumnDivider;
+        static Panel compareTableDivider;
+        static Panel compareFooterDivider;
         static TextLabel compareLeftRole;
+        static TextLabel compareLeftTag;
         static TextLabel compareLeftName;
+        static TextLabel compareLeftType;
         static TextLabel compareRightRole;
+        static Panel compareRightPill;
+        static TextLabel compareRightPillLabel;
         static TextLabel compareRightName;
-        static readonly TextLabel[] compareLeftStats = new TextLabel[CompareStatRows];
-        static readonly TextLabel[] compareRightStats = new TextLabel[CompareStatRows];
+        static TextLabel compareRightType;
+        static readonly TextLabel[] compareLeftLabels = new TextLabel[CompareStatRows];
+        static readonly TextLabel[] compareLeftValues = new TextLabel[CompareStatRows];
+        static readonly TextLabel[] compareRightLabels = new TextLabel[CompareStatRows];
+        static readonly TextLabel[] compareRightValues = new TextLabel[CompareStatRows];
+        static readonly Panel[] compareMarkers = new Panel[CompareStatRows];
+        static readonly Panel[] compareZebra = new Panel[CompareStatRows];
+        static readonly Panel[] compareRowRules = new Panel[CompareStatRows];
+        static Panel compareFooterA;
+        static TextLabel compareFooterALabel;
+        static TextLabel compareFooterAText;
+        static Panel compareFooterX;
+        static TextLabel compareFooterXLabel;
+        static TextLabel compareFooterXText;
+        static Panel compareFooterB;
+        static TextLabel compareFooterBLabel;
+        static TextLabel compareFooterBText;
+        static Panel compareFooterDot1;
+        static Panel compareFooterDot2;
         static bool compareCardBuilt;
 
-        // v5 minimalistic loot compare — gold loot / cyan equipped headers, slate card, thin edge.
-        static readonly Color CompareLootHeaderText = new Color(0.910f, 0.769f, 0.400f); // #E8C466
-        static readonly Color CompareLootHeaderBg = new Color(0.18f, 0.15f, 0.08f, 0.55f);
-        static readonly Color CompareEquipHeaderText = new Color(0.408f, 0.824f, 0.910f); // #68D2E8
-        static readonly Color CompareEquipHeaderBg = new Color(0.06f, 0.16f, 0.20f, 0.55f);
-        static readonly Color CompareCardBg = new Color(0.082f, 0.106f, 0.137f, 0.96f); // #151B23
-        static readonly Color CompareCardOutline = new Color(0.157f, 0.196f, 0.255f, 1f); // #283241 whisper edge
-        static readonly Color CompareBetterBright = new Color(0.40f, 0.89f, 0.48f);
-        static readonly Color CompareWorseBright = new Color(1.00f, 0.42f, 0.42f);
-        static readonly Color CompareNeutralBright = new Color(0.90f, 0.88f, 0.82f);
+        struct CompareStat
+        {
+            public string Label;
+            public string Left;
+            public string Right;
+            public int Delta; // 1 better, -1 worse, 0 none
+            public bool MutedRight;
+        }
+
+        static readonly CompareStat[] compareStats = new CompareStat[CompareStatRows];
+
+        static readonly Color CompareLootHeaderText = HexColor("E8CF8E");
+        static readonly Color CompareLootHeaderBg = HexColor("2E2518");
+        static readonly Color CompareLootTopRule = HexColor("C9A455");
+        static readonly Color CompareContainerTag = HexColor("A89878");
+        static readonly Color CompareEquipHeaderText = HexColor("A9DCE6");
+        static readonly Color CompareEquipHeaderBg = HexColor("18262C");
+        static readonly Color CompareEquipTopRule = HexColor("5FA8B8");
+        static readonly Color CompareGearPillFill = HexColor("23404A");
+        static readonly Color CompareGearPillText = HexColor("CDEDF3");
+        static readonly Color CompareCardBg = HexColor("171512");
+        static readonly Color CompareCardBorder = HexColor("3A3329");
+        static readonly Color CompareBackdrop = new Color(0x0C / 255f, 0x0B / 255f, 0x0A / 255f, 0.92f);
+        static readonly Color CompareBetterBright = HexColor("6BC48A");
+        static readonly Color CompareWorseBright = HexColor("D97777");
+        static readonly Color CompareNeutralBright = HexColor("EDE6D8");
+        static readonly Color CompareMuted = HexColor("A69B8A");
+        static readonly Color CompareEquippedValue = HexColor("CFC7B9");
+        static readonly Color CompareMutedNone = HexColor("8A8072");
+        static readonly Color CompareZebra = HexColor("1B1915");
+        static readonly Color CompareRowLine = HexColor("26221C");
+        static readonly Color CompareColumnLine = HexColor("2E2922");
+        static readonly Color CompareItemRight = HexColor("DCD5C8");
+        static readonly Color CompareLegendText = HexColor("CFC5B3");
+        static readonly Color CompareDot = HexColor("6E6353");
+
+        static Color HexColor(string hex)
+        {
+            Color c;
+            if (ColorUtility.TryParseHtmlString("#" + hex, out c))
+                return c;
+            return Color.magenta;
+        }
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
@@ -855,6 +918,8 @@ namespace DaggerfallWorkshop.Game
         {
             if (compareCard != null)
                 compareCard.Enabled = false;
+            if (compareBackdrop != null)
+                compareBackdrop.Enabled = false;
         }
 
         static bool IsEquippableGear(DaggerfallUnityItem item)
@@ -948,25 +1013,33 @@ namespace DaggerfallWorkshop.Game
             EquipSlots slot = ResolveCompareSlot(item, table);
             DaggerfallUnityItem equipped = slot != EquipSlots.None ? table.GetItem(slot) : null;
 
-            ApplyCompareCardLayout(window, gamepadChrome);
-
-            compareLeftRole.Text = "LOOT ITEM";
+            compareLeftRole.Text = "LOOT";
             compareLeftRole.TextColor = CompareLootHeaderText;
-            compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
-            compareRightRole.Text = "CURRENTLY EQUIPPED";
+            if (compareLeftTag != null)
+                compareLeftTag.Text = "CONTAINER";
+            compareLeftName.Text = DisplayItemName(item);
+            if (compareLeftType != null)
+                compareLeftType.Text = ItemTypeLabel(item);
+            compareRightRole.Text = "EQUIPPED";
             compareRightRole.TextColor = CompareEquipHeaderText;
             if (equipped != null)
             {
-                compareRightName.Text = equipped.LongName ?? equipped.shortName ?? "Item";
-                compareRightName.TextColor = HeaderText;
+                compareRightName.Text = DisplayItemName(equipped);
+                compareRightName.TextColor = CompareItemRight;
+                if (compareRightType != null)
+                    compareRightType.Text = ItemTypeLabel(equipped);
             }
             else
             {
                 compareRightName.Text = "Empty Slot";
                 compareRightName.TextColor = CompareMuted;
+                if (compareRightType != null)
+                    compareRightType.Text = string.Empty;
             }
 
+            // Fill stats before layout so card height matches active row count (v6).
             FillCompareStats(item, equipped);
+            ApplyCompareCardLayout(window, gamepadChrome);
 
             compareCard.Enabled = true;
             if (window.ModernItemInfoPanel != null)
@@ -985,9 +1058,10 @@ namespace DaggerfallWorkshop.Game
             if (compareCard != null && compareCard.Parent == window.ParentPanel && compareCardBuilt)
                 return;
 
+            RemoveFromParent(compareBackdrop);
             RemoveFromParent(compareCard);
+            compareBackdrop = null;
             compareCard = null;
-            compareAccent = null;
             compareLeftHeaderStrip = null;
             compareRightHeaderStrip = null;
             compareLeftRole = null;
@@ -996,68 +1070,109 @@ namespace DaggerfallWorkshop.Game
             compareRightName = null;
             for (int i = 0; i < CompareStatRows; i++)
             {
-                compareLeftStats[i] = null;
-                compareRightStats[i] = null;
+                compareLeftLabels[i] = null;
+                compareLeftValues[i] = null;
+                compareRightLabels[i] = null;
+                compareRightValues[i] = null;
+                compareMarkers[i] = null;
+                compareZebra[i] = null;
+                compareRowRules[i] = null;
             }
             compareCardBuilt = false;
 
-            compareCard = new Panel
+            compareBackdrop = new Panel
             {
-                BackgroundColor = CompareCardBg,
+                BackgroundColor = CompareBackdrop,
                 Enabled = false,
                 HorizontalAlignment = HorizontalAlignment.None,
                 VerticalAlignment = VerticalAlignment.None
             };
-            compareCard.Outline.Enabled = true;
-            compareCard.Outline.Color = CompareCardOutline;
-            compareAccent = new Panel
-            {
-                BackgroundColor = LegendGold,
-                HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.None
-            };
-            compareCard.Components.Add(compareAccent);
+            window.ParentPanel.Components.Add(compareBackdrop);
 
-            compareLeftHeaderStrip = new Panel
+            compareCard = new Panel
             {
-                BackgroundColor = CompareLootHeaderBg,
+                BackgroundColor = Color.clear,
+                Enabled = false,
                 HorizontalAlignment = HorizontalAlignment.None,
                 VerticalAlignment = VerticalAlignment.None
             };
-            compareRightHeaderStrip = new Panel
-            {
-                BackgroundColor = CompareEquipHeaderBg,
-                HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.None
-            };
+            compareCard.Outline.Enabled = false;
+            window.ParentPanel.Components.Add(compareCard);
+
+            compareLeftHeaderStrip = new Panel { BackgroundColor = CompareLootHeaderBg };
+            compareRightHeaderStrip = new Panel { BackgroundColor = CompareEquipHeaderBg };
+            compareLeftTopRule = new Panel { BackgroundColor = CompareLootTopRule };
+            compareRightTopRule = new Panel { BackgroundColor = CompareEquipTopRule };
+            compareColumnDivider = new Panel { BackgroundColor = CompareColumnLine };
+            compareTableDivider = new Panel { BackgroundColor = HexColor("342E25") };
+            compareFooterDivider = new Panel { BackgroundColor = CompareColumnLine };
             compareCard.Components.Add(compareLeftHeaderStrip);
             compareCard.Components.Add(compareRightHeaderStrip);
+            compareCard.Components.Add(compareLeftTopRule);
+            compareCard.Components.Add(compareRightTopRule);
+            compareCard.Components.Add(compareColumnDivider);
+            compareCard.Components.Add(compareTableDivider);
+            compareCard.Components.Add(compareFooterDivider);
 
-            compareLeftRole = MakeCompareLabel(CompareLootHeaderText, 0.85f);
-            compareLeftName = MakeCompareLabel(HeaderText, 0.95f);
-            compareRightRole = MakeCompareLabel(CompareEquipHeaderText, 0.85f);
-            compareRightName = MakeCompareLabel(HeaderText, 0.95f);
-            // Nick's medieval pairing: Petrock headers, IM Fell body/stats.
-            ModernUiFonts.ApplyHeader(compareLeftRole);
-            ModernUiFonts.ApplyHeader(compareRightRole);
-            ModernUiFonts.ApplyBody(compareLeftName);
-            ModernUiFonts.ApplyBody(compareRightName);
+            compareLeftRole = MakeV7Label(CompareLootHeaderText, ModernV7Fonts.CinzelMedium, 44f);
+            compareLeftTag = MakeV7Label(CompareContainerTag, ModernV7Fonts.GaramondSemiBold, 26f);
+            compareLeftTag.HorizontalAlignment = HorizontalAlignment.Right;
+            compareLeftName = MakeV7Label(CompareNeutralBright, ModernV7Fonts.GaramondSemiBold, 54f);
+            compareLeftType = MakeV7Label(CompareMuted, ModernV7Fonts.GaramondRegular, 34f);
+            compareRightRole = MakeV7Label(CompareEquipHeaderText, ModernV7Fonts.CinzelMedium, 44f);
+            compareRightName = MakeV7Label(CompareItemRight, ModernV7Fonts.GaramondSemiBold, 54f);
+            compareRightType = MakeV7Label(CompareMuted, ModernV7Fonts.GaramondRegular, 34f);
             compareCard.Components.Add(compareLeftRole);
+            compareCard.Components.Add(compareLeftTag);
             compareCard.Components.Add(compareLeftName);
+            compareCard.Components.Add(compareLeftType);
             compareCard.Components.Add(compareRightRole);
             compareCard.Components.Add(compareRightName);
+            compareCard.Components.Add(compareRightType);
+
+            compareRightPill = new Panel { BackgroundColor = Color.clear };
+            compareCard.Components.Add(compareRightPill);
+            compareRightPillLabel = MakeV7Label(CompareGearPillText, ModernV7Fonts.GaramondSemiBold, 26f);
+            compareRightPillLabel.Text = "YOUR GEAR";
+            compareRightPill.Components.Add(compareRightPillLabel);
 
             for (int i = 0; i < CompareStatRows; i++)
             {
-                compareLeftStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
-                compareRightStats[i] = MakeCompareLabel(CompareNeutral, 0.82f);
-                ModernUiFonts.ApplyBody(compareLeftStats[i]);
-                ModernUiFonts.ApplyBody(compareRightStats[i]);
-                compareCard.Components.Add(compareLeftStats[i]);
-                compareCard.Components.Add(compareRightStats[i]);
+                compareZebra[i] = new Panel { BackgroundColor = CompareZebra, Enabled = false };
+                compareRowRules[i] = new Panel { BackgroundColor = CompareRowLine, Enabled = false };
+                compareCard.Components.Add(compareZebra[i]);
+                compareCard.Components.Add(compareRowRules[i]);
+                compareLeftLabels[i] = MakeV7Label(CompareMuted, ModernV7Fonts.GaramondRegular, 40f);
+                compareLeftValues[i] = MakeV7Label(CompareBetterBright, ModernV7Fonts.GaramondMedium, 44f);
+                compareLeftValues[i].HorizontalAlignment = HorizontalAlignment.Right;
+                compareRightLabels[i] = MakeV7Label(CompareMuted, ModernV7Fonts.GaramondRegular, 40f);
+                compareRightValues[i] = MakeV7Label(CompareEquippedValue, ModernV7Fonts.GaramondMedium, 44f);
+                compareRightValues[i].HorizontalAlignment = HorizontalAlignment.Right;
+                compareMarkers[i] = new Panel { BackgroundColor = Color.clear, Enabled = false };
+                compareCard.Components.Add(compareLeftLabels[i]);
+                compareCard.Components.Add(compareLeftValues[i]);
+                compareCard.Components.Add(compareRightLabels[i]);
+                compareCard.Components.Add(compareRightValues[i]);
+                compareCard.Components.Add(compareMarkers[i]);
             }
 
-            window.ParentPanel.Components.Add(compareCard);
+            compareFooterA = MakeLootKeycap(compareCard, "A", out compareFooterALabel);
+            compareFooterAText = MakeV7Label(CompareLegendText, ModernV7Fonts.GaramondMedium, 34f);
+            compareFooterAText.Text = "Equip";
+            compareFooterX = MakeLootKeycap(compareCard, "X", out compareFooterXLabel);
+            compareFooterXText = MakeV7Label(CompareLegendText, ModernV7Fonts.GaramondMedium, 34f);
+            compareFooterXText.Text = "Take";
+            compareFooterB = MakeLootKeycap(compareCard, "B", out compareFooterBLabel);
+            compareFooterBText = MakeV7Label(CompareLegendText, ModernV7Fonts.GaramondMedium, 34f);
+            compareFooterBText.Text = "Close";
+            compareFooterDot1 = new Panel { BackgroundColor = CompareDot };
+            compareFooterDot2 = new Panel { BackgroundColor = CompareDot };
+            compareCard.Components.Add(compareFooterAText);
+            compareCard.Components.Add(compareFooterXText);
+            compareCard.Components.Add(compareFooterBText);
+            compareCard.Components.Add(compareFooterDot1);
+            compareCard.Components.Add(compareFooterDot2);
+
             compareCardBuilt = true;
         }
 
@@ -1077,256 +1192,555 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Anchor the opaque comparison card over the left paperdoll column inside nativeR —
-        /// below WEAPONS/ARMOR/INGREDIENTS tabs, never overlapping inventory/loot grids.
+        /// v7 loot comparison card: 1560×880, centered, container/corpse only.
         /// </summary>
         static void ApplyCompareCardLayout(DaggerfallInventoryWindow window, bool gamepadChrome)
         {
             if (compareCard == null || window == null || window.ParentPanel == null)
                 return;
 
-            Rect parentR = window.ParentPanel.Rectangle;
-            Rect nativeR = window.ModernNativePanel != null
-                ? window.ModernNativePanel.Rectangle
-                : parentR;
-
-            float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
-            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.14f;
-            float cardW = Mathf.Clamp(nativeR.width * 0.34f, 220f, 700f);
-            float cardH = Mathf.Clamp(nativeR.height * 0.64f, 220f, 660f);
-            compareCard.Position = new Vector2(cardX, cardY);
-            compareCard.Size = new Vector2(cardW, cardH);
-            compareCard.BackgroundColor = CompareCardBg;
-            // Whisper-thin slate edge — never thick gold CompareCardOutline.
-            compareCard.Outline.Enabled = true;
-            compareCard.Outline.Color = CompareCardOutline;
-            compareCard.Outline.Thickness = 1;
-
-            // 2–3 px warm-gold top rule (not a bottom accent bar).
-            float accentH = Mathf.Clamp(cardH * 0.008f, 2f, 3f);
-            if (compareAccent != null)
+            float pw = window.ParentPanel.Size.x;
+            float ph = window.ParentPanel.Size.y;
+            if (pw < 8f || ph < 8f)
             {
-                compareAccent.Position = new Vector2(0f, 0f);
-                compareAccent.Size = new Vector2(cardW, accentH);
-                compareAccent.BackgroundColor = CompareLootHeaderText;
+                Rect parentR = window.ParentPanel.Rectangle;
+                pw = parentR.width;
+                ph = parentR.height;
             }
 
-            Vector2 nativeScale = GetNativeScreenScale(window);
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float pad = Mathf.Max(8f, 10f * sx * 0.25f);
-            float midGap = Mathf.Max(8f, 10f * sx * 0.2f);
+            float s = Mathf.Min(pw / CompareRefW, ph / CompareRefH);
+            if (s < 0.35f)
+                s = 0.35f;
+            float cardW = CompareCardRefW * s;
+            float cardH = CompareCardRefH * s;
+            float cardX = (pw - cardW) * 0.5f;
+            float cardY = (ph - cardH) * 0.5f;
 
-            // Side-by-side on Z Fold 8 unfolded; stacked on narrow/folded cover.
-            bool sideBySide = cardW >= 420f;
-            float colW = sideBySide
-                ? Mathf.Max(40f, (cardW - pad * 2f - midGap) * 0.5f)
-                : Mathf.Max(40f, cardW - pad * 2f);
-            float leftX = pad;
-            float rightX = sideBySide ? (pad + colW + midGap) : pad;
+            if (compareBackdrop != null)
+            {
+                compareBackdrop.Enabled = true;
+                compareBackdrop.Position = Vector2.zero;
+                compareBackdrop.Size = new Vector2(pw, ph);
+                compareBackdrop.BackgroundColor = CompareBackdrop;
+            }
 
-            float roleScale = Mathf.Clamp(0.95f * sx, 1.0f, 2.8f);
-            float nameScale = Mathf.Clamp(1.15f * sx, 1.15f, 3.2f);
-            float statScale = Mathf.Clamp(1.05f * sx, 1.05f, 2.9f);
+            compareCard.Position = new Vector2(cardX, cardY);
+            compareCard.Size = new Vector2(cardW, cardH);
+            compareCard.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                Mathf.Max(8, Mathf.RoundToInt(cardW)),
+                Mathf.Max(8, Mathf.RoundToInt(cardH)),
+                Mathf.Max(4, Mathf.RoundToInt(14f * s)),
+                CompareCardBg, CompareCardBorder, Mathf.Max(2, Mathf.RoundToInt(2f * s)));
+            compareCard.BackgroundColor = Color.clear;
+            compareCard.Outline.Enabled = false;
 
-            float roleH = Mathf.Max(14f, 10f * roleScale);
-            float nameH = Mathf.Max(16f, 12f * nameScale);
-            float statH = Mathf.Max(13f, 10f * statScale);
-            float headerRuleH = 2f;
-            float headerStripH = headerRuleH + roleH + 4f;
+            float headerH = 106f * s;
+            float mid = cardW * 0.5f;
+            float leftPad = 56f * s;
+            float rightPad = mid + 56f * s;
+            float leftRight = mid - 56f * s;
+            float rightRight = cardW - 56f * s;
 
-            float y = pad + accentH;
             if (compareLeftHeaderStrip != null)
             {
-                compareLeftHeaderStrip.Position = new Vector2(leftX, y);
-                compareLeftHeaderStrip.Size = new Vector2(colW, headerRuleH);
-                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderText;
+                compareLeftHeaderStrip.Position = new Vector2(2f * s, 2f * s);
+                compareLeftHeaderStrip.Size = new Vector2(mid - 2f * s, headerH);
+                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderBg;
             }
             if (compareRightHeaderStrip != null)
             {
-                float rightY = sideBySide ? y : (y + headerStripH + nameH + pad + 8f);
-                compareRightHeaderStrip.Position = new Vector2(rightX, rightY);
-                compareRightHeaderStrip.Size = new Vector2(colW, headerRuleH);
-                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderText;
+                compareRightHeaderStrip.Position = new Vector2(mid, 2f * s);
+                compareRightHeaderStrip.Size = new Vector2(mid - 2f * s, headerH);
+                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderBg;
+            }
+            if (compareLeftTopRule != null)
+            {
+                compareLeftTopRule.Position = new Vector2(2f * s, 2f * s);
+                compareLeftTopRule.Size = new Vector2(mid - 2f * s, Mathf.Max(2f, 3f * s));
+            }
+            if (compareRightTopRule != null)
+            {
+                compareRightTopRule.Position = new Vector2(mid, 2f * s);
+                compareRightTopRule.Size = new Vector2(mid - 2f * s, Mathf.Max(2f, 3f * s));
             }
 
-            LayoutCompareLabel(compareLeftRole, leftX, y + headerRuleH + 2f, colW, roleH, roleScale);
             if (compareLeftRole != null)
+            {
+                compareLeftRole.Text = "LOOT";
                 compareLeftRole.TextColor = CompareLootHeaderText;
-
-            float rightHeaderY = sideBySide ? (y + headerRuleH + 2f) : (y + headerStripH + nameH + pad + 10f);
-            LayoutCompareLabel(compareRightRole, rightX + 2f, rightHeaderY, colW - 4f, roleH, roleScale);
+            }
+            LayoutV7(compareLeftRole, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
+            if (compareLeftTag != null)
+            {
+                compareLeftTag.Text = "CONTAINER";
+                compareLeftTag.TextColor = CompareContainerTag;
+            }
+            LayoutV7Right(compareLeftTag, leftPad, 28f * s, leftRight - leftPad, 52f * s, ModernV7Fonts.GaramondSemiBold, 26f, s);
             if (compareRightRole != null)
+            {
+                compareRightRole.Text = "EQUIPPED";
                 compareRightRole.TextColor = CompareEquipHeaderText;
+            }
+            LayoutV7(compareRightRole, rightPad, 28f * s, 280f * s, 52f * s, ModernV7Fonts.CinzelMedium, 44f, s);
 
-            float leftNameY = y + headerStripH + 2f;
-            float rightNameY = sideBySide ? leftNameY : (rightHeaderY + roleH + 2f);
-            LayoutCompareLabel(compareLeftName, leftX, leftNameY, colW, nameH, nameScale);
-            LayoutCompareLabel(compareRightName, rightX, rightNameY, colW, nameH, nameScale);
-            compareLeftName.WrapText = true;
-            compareLeftName.WrapWords = true;
-            compareLeftName.MaxWidth = Mathf.Max(8, (int)colW);
-            compareRightName.WrapText = true;
-            compareRightName.WrapWords = true;
-            compareRightName.MaxWidth = Mathf.Max(8, (int)colW);
+            float pillW = 224f * s;
+            float pillH = 50f * s;
+            if (compareRightPill != null)
+            {
+                compareRightPill.Position = new Vector2(rightRight - pillW, (headerH - pillH) * 0.5f + 2f * s);
+                compareRightPill.Size = new Vector2(pillW, pillH);
+                compareRightPill.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(pillW)),
+                    Mathf.Max(8, Mathf.RoundToInt(pillH)),
+                    Mathf.Max(2, Mathf.RoundToInt(pillH * 0.5f)),
+                    CompareGearPillFill, CompareEquipTopRule, Mathf.Max(1, Mathf.RoundToInt(s)));
+                compareRightPill.BackgroundColor = Color.clear;
+            }
+            if (compareRightPillLabel != null)
+            {
+                compareRightPillLabel.Text = "YOUR GEAR";
+                compareRightPillLabel.TextColor = CompareGearPillText;
+                ModernV7Fonts.Apply(compareRightPillLabel, ModernV7Fonts.GaramondSemiBold, 26f, s);
+                // Match LootCompareVerifyWindow: -0.15 TextHeight (shared -0.20 overshoots 50px pill).
+                ModernV7Chrome.CenterLabelInBox(compareRightPillLabel, pillW, pillH, opticalNudge: false);
+                float pTh = Mathf.Max(1f, compareRightPillLabel.TextHeight);
+                compareRightPillLabel.Position = new Vector2(
+                    compareRightPillLabel.Position.x,
+                    Mathf.Round((pillH - pTh) * 0.5f - pTh * 0.15f));
+            }
 
-            float leftNameUsed = compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH;
-            float rightNameUsed = compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH;
+            LayoutV7(compareLeftName, leftPad, 168f * s, leftRight - leftPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
+            LayoutV7(compareRightName, rightPad, 168f * s, rightRight - rightPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
+            if (compareLeftType != null) compareLeftType.TextColor = CompareMuted;
+            if (compareRightType != null) compareRightType.TextColor = CompareMuted;
+            LayoutV7(compareLeftType, leftPad, 228f * s, leftRight - leftPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
+            LayoutV7(compareRightType, rightPad, 228f * s, rightRight - rightPad, 40f * s, ModernV7Fonts.GaramondRegular, 34f, s);
 
-            float leftStatsY = leftNameY + leftNameUsed + 4f;
-            float rightStatsY = rightNameY + rightNameUsed + 4f;
+            if (compareTableDivider != null)
+            {
+                compareTableDivider.Position = new Vector2(2f * s, 290f * s);
+                compareTableDivider.Size = new Vector2(cardW - 4f * s, Mathf.Max(1f, s));
+            }
+            if (compareColumnDivider != null)
+            {
+                compareColumnDivider.Position = new Vector2(mid, 106f * s);
+                compareColumnDivider.Size = new Vector2(Mathf.Max(1f, s), cardH - 106f * s);
+            }
+
+            float rowH = 76f * s;
+            float tableTop = 291f * s;
             for (int i = 0; i < CompareStatRows; i++)
             {
-                LayoutCompareLabel(compareLeftStats[i], leftX, leftStatsY, colW, statH, statScale);
-                LayoutCompareLabel(compareRightStats[i], rightX, rightStatsY, colW, statH, statScale);
-                compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)colW);
-                compareRightStats[i].MaxWidth = Mathf.Max(8, (int)colW);
-                compareLeftStats[i].WrapText = true;
-                compareLeftStats[i].WrapWords = true;
-                compareRightStats[i].WrapText = true;
-                compareRightStats[i].WrapWords = true;
-                leftStatsY += statH + 2f;
-                rightStatsY += statH + 2f;
+                bool active = !string.IsNullOrEmpty(compareStats[i].Label);
+                float rowY = tableTop + i * rowH;
+                if (compareZebra[i] != null)
+                {
+                    compareZebra[i].Enabled = active && (i == 1 || i == 3);
+                    compareZebra[i].Position = new Vector2(2f * s, rowY);
+                    compareZebra[i].Size = new Vector2(cardW - 4f * s, rowH);
+                }
+                if (compareRowRules[i] != null)
+                {
+                    compareRowRules[i].Enabled = active && i > 0;
+                    compareRowRules[i].Position = new Vector2(leftPad, rowY);
+                    compareRowRules[i].Size = new Vector2(cardW - leftPad * 2f, Mathf.Max(1f, s));
+                }
+                if (compareLeftLabels[i] != null) compareLeftLabels[i].Enabled = active;
+                if (compareLeftValues[i] != null) compareLeftValues[i].Enabled = active;
+                if (compareRightLabels[i] != null) compareRightLabels[i].Enabled = active;
+                if (compareRightValues[i] != null) compareRightValues[i].Enabled = active;
+                if (compareMarkers[i] != null) compareMarkers[i].Enabled = false;
+                if (!active)
+                    continue;
+
+                CompareStat st = compareStats[i];
+                if (compareLeftLabels[i] != null)
+                {
+                    compareLeftLabels[i].Text = st.Label;
+                    compareLeftLabels[i].TextColor = CompareMuted;
+                }
+                if (compareRightLabels[i] != null)
+                {
+                    compareRightLabels[i].Text = st.Label;
+                    compareRightLabels[i].TextColor = CompareMuted;
+                }
+                LayoutV7(compareLeftLabels[i], leftPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
+                LayoutV7(compareRightLabels[i], rightPad, rowY, 220f * s, rowH, ModernV7Fonts.GaramondRegular, 40f, s);
+
+                bool hasMark = st.Delta != 0;
+                float valueRight = hasMark ? (leftRight - 36f * s) : leftRight;
+                if (compareLeftValues[i] != null)
+                {
+                    compareLeftValues[i].Text = st.Left ?? string.Empty;
+                    compareLeftValues[i].TextColor = hasMark
+                        ? (st.Delta > 0 ? CompareBetterBright : CompareWorseBright)
+                        : (IsNoneValue(st.Left) ? CompareMutedNone : CompareNeutralBright);
+                }
+                if (compareRightValues[i] != null)
+                {
+                    compareRightValues[i].Text = st.Right ?? string.Empty;
+                    compareRightValues[i].TextColor = st.MutedRight || IsNoneValue(st.Right)
+                        ? CompareMutedNone
+                        : CompareEquippedValue;
+                }
+                LayoutV7Right(compareLeftValues[i], leftPad, rowY, valueRight - leftPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
+                LayoutV7Right(compareRightValues[i], rightPad, rowY, rightRight - rightPad, rowH, ModernV7Fonts.GaramondMedium, 44f, s);
+                if (hasMark && compareMarkers[i] != null)
+                {
+                    float mw = 16f * s;
+                    float mh = 17f * s;
+                    compareMarkers[i].Enabled = true;
+                    compareMarkers[i].Position = new Vector2(leftRight - 28f * s, rowY + (rowH - mh) * 0.5f);
+                    compareMarkers[i].Size = new Vector2(mw, mh);
+                    compareMarkers[i].BackgroundTexture = ModernV7Chrome.DeltaTriangle(
+                        Mathf.Max(4, Mathf.RoundToInt(mw)),
+                        Mathf.Max(4, Mathf.RoundToInt(mh)),
+                        st.Delta > 0 ? CompareBetterBright : CompareWorseBright,
+                        st.Delta > 0);
+                    compareMarkers[i].BackgroundColor = Color.clear;
+                }
             }
 
+            if (compareFooterDivider != null)
+            {
+                compareFooterDivider.Position = new Vector2(2f * s, 671f * s);
+                compareFooterDivider.Size = new Vector2(cardW - 4f * s, Mathf.Max(1f, s));
+            }
+
+            LayoutLootFooter(cardW, s);
             _ = gamepadChrome;
         }
 
-        static void LayoutCompareLabel(TextLabel label, float x, float y, float w, float h, float scale)
+        static void LayoutLootFooter(float cardW, float s)
         {
-            if (label == null)
-                return;
-            label.Position = new Vector2(x, y);
-            label.Size = new Vector2(w, h);
-            label.TextScale = scale;
-            label.HorizontalAlignment = HorizontalAlignment.None;
-            label.VerticalAlignment = VerticalAlignment.None;
+            float keyH = 44f * s;
+            float midY = 775f * s;
+            float gap = 16f * s;
+            float groupGap = 80f * s;
+            float aW = LootKeycapWidth("A", s);
+            float xW = LootKeycapWidth("X", s);
+            float bW = LootKeycapWidth("B", s);
+            float equipW = ModernV7Chrome.ApproximateTextWidth("Equip", 34f * s);
+            float takeW = ModernV7Chrome.ApproximateTextWidth("Take", 34f * s);
+            float closeW = ModernV7Chrome.ApproximateTextWidth("Close", 34f * s);
+            float total = aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW;
+            // ApproximateTextWidth undershoots SDF advances → group sits ~6px right; bias left.
+            float x = (cardW - total) * 0.5f - 6f * s;
+            LayoutLootKeycap(compareFooterA, compareFooterALabel, x, midY - keyH * 0.5f, "A", s);
+            x += aW + gap;
+            if (compareFooterAText != null)
+            {
+                compareFooterAText.Text = "Equip";
+                compareFooterAText.TextColor = CompareLegendText;
+                ModernV7Fonts.Apply(compareFooterAText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY, opticalNudge: false);
+                float aTh = Mathf.Max(1f, compareFooterAText.TextHeight);
+                compareFooterAText.Position = new Vector2(
+                    compareFooterAText.Position.x,
+                    Mathf.Round(midY - aTh * 0.5f - aTh * 0.15f));
+            }
+            x += equipW + groupGap * 0.5f;
+            PlaceDot(compareFooterDot1, x, midY, s);
+            x += groupGap * 0.5f;
+            LayoutLootKeycap(compareFooterX, compareFooterXLabel, x, midY - keyH * 0.5f, "X", s);
+            x += xW + gap;
+            if (compareFooterXText != null)
+            {
+                compareFooterXText.Text = "Take";
+                compareFooterXText.TextColor = CompareLegendText;
+                ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY, opticalNudge: false);
+                float tTh = Mathf.Max(1f, compareFooterXText.TextHeight);
+                compareFooterXText.Position = new Vector2(
+                    compareFooterXText.Position.x,
+                    Mathf.Round(midY - tTh * 0.5f - tTh * 0.15f));
+            }
+            x += takeW + groupGap * 0.5f;
+            PlaceDot(compareFooterDot2, x, midY, s);
+            x += groupGap * 0.5f;
+            LayoutLootKeycap(compareFooterB, compareFooterBLabel, x, midY - keyH * 0.5f, "B", s);
+            x += bW + gap;
+            if (compareFooterBText != null)
+            {
+                compareFooterBText.Text = "Close";
+                compareFooterBText.TextColor = CompareLegendText;
+                ModernV7Fonts.Apply(compareFooterBText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY, opticalNudge: false);
+                float cTh = Mathf.Max(1f, compareFooterBText.TextHeight);
+                compareFooterBText.Position = new Vector2(
+                    compareFooterBText.Position.x,
+                    Mathf.Round(midY - cTh * 0.5f - cTh * 0.15f));
+            }
         }
 
         static void FillCompareStats(DaggerfallUnityItem selected, DaggerfallUnityItem equipped)
         {
             for (int i = 0; i < CompareStatRows; i++)
-            {
-                if (compareLeftStats[i] != null)
-                {
-                    compareLeftStats[i].Text = string.Empty;
-                    compareLeftStats[i].TextColor = CompareNeutral;
-                }
-                if (compareRightStats[i] != null)
-                {
-                    compareRightStats[i].Text = string.Empty;
-                    compareRightStats[i].TextColor = CompareMuted;
-                }
-            }
+                compareStats[i] = default(CompareStat);
 
-            bool isWeapon = selected.ItemGroup == ItemGroups.Weapons;
             int row = 0;
-
+            bool isWeapon = selected.ItemGroup == ItemGroups.Weapons;
             if (isWeapon)
             {
                 int sMin = selected.GetBaseDamageMin() + selected.GetWeaponMaterialModifier();
                 int sMax = selected.GetBaseDamageMax() + selected.GetWeaponMaterialModifier();
-                string leftDmg = string.Format("Damage {0}-{1}", sMin, sMax);
-                string rightDmg = "Damage —";
-                Color dmgColor = CompareNeutral;
+                string left = sMin + "–" + sMax;
+                string right = "—";
+                int delta = 0;
                 if (equipped != null && equipped.ItemGroup == ItemGroups.Weapons)
                 {
                     int eMin = equipped.GetBaseDamageMin() + equipped.GetWeaponMaterialModifier();
                     int eMax = equipped.GetBaseDamageMax() + equipped.GetWeaponMaterialModifier();
-                    rightDmg = string.Format("Damage {0}-{1}", eMin, eMax);
-                    int score = (sMin + sMax) - (eMin + eMax);
-                    dmgColor = ColorForDelta(score, true);
-                    leftDmg += FormatDeltaSuffix(score, true);
+                    right = eMin + "–" + eMax;
+                    delta = DeltaSign((sMin + sMax) - (eMin + eMax));
                 }
                 else if (equipped == null)
-                {
-                    dmgColor = CompareBetterBright;
-                }
-                SetCompareRow(row++, leftDmg, rightDmg, dmgColor);
+                    delta = 1;
+                SetCompareStat(row++, "Damage", left, right, delta, equipped == null);
             }
             else
             {
                 int sAr = selected.GetMaterialArmorValue();
-                string leftAr = string.Format("Armor Rating {0}", sAr);
-                string rightAr = "Armor Rating —";
-                Color arColor = CompareNeutral;
+                string right = "—";
+                int delta = 0;
                 if (equipped != null && (equipped.ItemGroup == ItemGroups.Armor || equipped.IsShield))
                 {
                     int eAr = equipped.GetMaterialArmorValue();
-                    rightAr = string.Format("Armor Rating {0}", eAr);
-                    arColor = ColorForDelta(sAr - eAr, true);
-                    leftAr += FormatDeltaSuffix(sAr - eAr, true);
+                    right = eAr.ToString();
+                    delta = DeltaSign(sAr - eAr);
                 }
                 else if (equipped == null)
-                {
-                    arColor = CompareBetterBright;
-                }
-                SetCompareRow(row++, leftAr, rightAr, arColor);
+                    delta = 1;
+                SetCompareStat(row++, "Armor Rating", sAr.ToString(), right, delta, equipped == null);
             }
 
             string sMat = GetMaterialName(selected);
             string eMat = equipped != null ? GetMaterialName(equipped) : string.Empty;
-            SetCompareRow(row++,
-                string.IsNullOrEmpty(sMat) ? "Material —" : "Material " + sMat,
-                equipped == null ? "Material —" : (string.IsNullOrEmpty(eMat) ? "Material —" : "Material " + eMat),
-                CompareNeutral);
+            int matDelta = 0;
+            if (equipped != null)
+                matDelta = DeltaSign(MaterialRank(selected) - MaterialRank(equipped));
+            SetCompareStat(row++, "Material",
+                string.IsNullOrEmpty(sMat) ? "None" : sMat,
+                equipped == null ? "—" : (string.IsNullOrEmpty(eMat) ? "None" : eMat),
+                matDelta, equipped == null || string.IsNullOrEmpty(eMat));
+
+            string leftCond = selected.maxCondition > 0 ? selected.ConditionPercentage + "%" : "None";
+            string rightCond = equipped != null && equipped.maxCondition > 0 ? equipped.ConditionPercentage + "%" : "—";
+            int condDelta = 0;
+            if (equipped != null && selected.maxCondition > 0 && equipped.maxCondition > 0)
+                condDelta = DeltaSign(selected.ConditionPercentage - equipped.ConditionPercentage);
+            else if (equipped == null && selected.maxCondition > 0)
+                condDelta = 1;
+            SetCompareStat(row++, "Condition", leftCond, rightCond, condDelta, equipped == null);
 
             float sWt = selected.weightInKg * Mathf.Max(1, selected.stackCount);
-            string leftWt = string.Format("Weight {0} kg", FormatWeight(sWt));
-            string rightWt = "Weight —";
-            Color wtColor = CompareNeutral;
+            string rightWt = "—";
+            int wtDelta = 0;
             if (equipped != null)
             {
                 float eWt = equipped.weightInKg * Mathf.Max(1, equipped.stackCount);
-                rightWt = string.Format("Weight {0} kg", FormatWeight(eWt));
-                // Lower weight is better.
-                wtColor = ColorForDelta(eWt - sWt, true);
+                rightWt = FormatWeight(eWt) + " kg";
+                wtDelta = DeltaSign(eWt - sWt);
             }
-            SetCompareRow(row++, leftWt, rightWt, wtColor);
+            SetCompareStat(row++, "Weight", FormatWeight(sWt) + " kg", rightWt, wtDelta, equipped == null);
 
-            int sVal = selected.value * Mathf.Max(1, selected.stackCount);
-            string leftVal = string.Format("Value {0} gp", sVal);
-            string rightVal = "Value —";
-            Color valColor = CompareNeutral;
-            if (equipped != null)
-            {
-                int eVal = equipped.value * Mathf.Max(1, equipped.stackCount);
-                rightVal = string.Format("Value {0} gp", eVal);
-                valColor = ColorForDelta(sVal - eVal, true);
-            }
-            else if (equipped == null)
-            {
-                valColor = CompareBetter;
-            }
-            SetCompareRow(row++, leftVal, rightVal, valColor);
-
-            string leftCond = FormatConditionStat(selected);
-            string rightCond = equipped != null ? FormatConditionStat(equipped) : "Condition —";
-            Color condColor = CompareNeutral;
-            if (equipped != null && selected.maxCondition > 0 && equipped.maxCondition > 0)
-                condColor = ColorForDelta(selected.ConditionPercentage - equipped.ConditionPercentage, true);
-            else if (equipped == null && selected.maxCondition > 0)
-                condColor = CompareBetter;
-            SetCompareRow(row++, leftCond, rightCond, condColor);
-
-            string leftEnc = FormatEnchantStat(selected);
-            string rightEnc = equipped != null ? FormatEnchantStat(equipped) : "Enchantments —";
-            SetCompareRow(row++, leftEnc, rightEnc, selected.IsEnchanted ? CompareBetter : CompareNeutral);
+            string leftEnc = EnchantLabel(selected);
+            string rightEnc = equipped != null ? EnchantLabel(equipped) : "—";
+            int encDelta = 0;
+            if (selected.IsEnchanted && (equipped == null || !equipped.IsEnchanted))
+                encDelta = 1;
+            else if (!selected.IsEnchanted && equipped != null && equipped.IsEnchanted)
+                encDelta = -1;
+            SetCompareStat(row, "Enchantment", leftEnc, rightEnc, encDelta, IsNoneValue(rightEnc));
         }
 
-        static void SetCompareRow(int row, string left, string right, Color leftColor)
+        static void SetCompareStat(int row, string label, string left, string right, int delta, bool mutedRight)
         {
             if (row < 0 || row >= CompareStatRows)
                 return;
-            if (compareLeftStats[row] != null)
+            compareStats[row] = new CompareStat
             {
-                compareLeftStats[row].Text = left ?? string.Empty;
-                compareLeftStats[row].TextColor = leftColor;
-            }
-            if (compareRightStats[row] != null)
+                Label = label,
+                Left = left,
+                Right = right,
+                Delta = delta,
+                MutedRight = mutedRight
+            };
+        }
+
+        static TextLabel MakeV7Label(Color color, DaggerfallFont font, float refPx)
+        {
+            var label = new TextLabel
             {
-                compareRightStats[row].Text = right ?? string.Empty;
-                compareRightStats[row].TextColor = CompareMuted;
+                TextColor = color,
+                ShadowColor = Color.clear,
+                WrapText = true,
+                WrapWords = true,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Text = string.Empty
+            };
+            ModernV7Fonts.Apply(label, font, refPx, 1f);
+            return label;
+        }
+
+        static void LayoutV7(TextLabel label, float x, float y, float w, float h, DaggerfallFont font, float refPx, float s)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, font, refPx, s);
+            label.WrapText = false;
+            label.WrapWords = false;
+            label.MaxWidth = 0;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
+            // Tall loot rows/headers: shared OpticalCenterNudgeFrac (-0.20) overshoots here.
+            // Match LootCompareVerifyWindow: -0.15 TextHeight (Unity ink-bounds).
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f) - textH * 0.15f;
+            label.Position = new Vector2(x, drawY);
+            label.Size = new Vector2(Mathf.Max(8f, Mathf.Min(w, label.TextWidth + 4f * s)), Mathf.Max(8f, textH));
+        }
+
+        static void LayoutV7Right(TextLabel label, float x, float y, float w, float h, DaggerfallFont font, float refPx, float s)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, font, refPx, s);
+            label.WrapText = false;
+            label.WrapWords = false;
+            label.MaxWidth = 0;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f) - textH * 0.15f;
+            float drawX = x + w - label.TextWidth;
+            label.Position = new Vector2(drawX, drawY);
+            label.Size = new Vector2(Mathf.Max(8f, label.TextWidth + 4f * s), Mathf.Max(8f, textH));
+        }
+
+        static Panel MakeLootKeycap(Panel parent, string text, out TextLabel label)
+        {
+            var cap = new Panel { BackgroundColor = Color.clear };
+            parent.Components.Add(cap);
+            label = MakeV7Label(CompareNeutralBright, ModernV7Fonts.GaramondSemiBold, 27f);
+            label.Text = text;
+            cap.Components.Add(label);
+            return cap;
+        }
+
+        static float LootKeycapWidth(string text, float s)
+        {
+            return Mathf.Max(44f * s, ModernV7Chrome.ApproximateTextWidth(text, 27f * s) + 24f * s);
+        }
+
+        static void LayoutLootKeycap(Panel cap, TextLabel label, float x, float y, string text, float s)
+        {
+            if (cap == null)
+                return;
+            float w = LootKeycapWidth(text, s);
+            float h = 44f * s;
+            cap.Position = new Vector2(x, y);
+            cap.Size = new Vector2(w, h);
+            cap.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                Mathf.Max(8, Mathf.RoundToInt(w)),
+                Mathf.Max(8, Mathf.RoundToInt(h)),
+                Mathf.Max(2, Mathf.RoundToInt(7f * s)),
+                HexColor("26221C"), HexColor("5A4F3E"), Mathf.Max(1, Mathf.RoundToInt(s)));
+            cap.BackgroundColor = Color.clear;
+            if (label != null)
+            {
+                label.Text = text;
+                ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 27f, s);
+                // Match harness AddV7: -0.15 TextHeight (shared -0.20 + fixed lifts overshot).
+                ModernV7Chrome.CenterLabelInBox(label, w, h, opticalNudge: false);
+                float th = Mathf.Max(1f, label.TextHeight);
+                label.Position = new Vector2(
+                    label.Position.x,
+                    Mathf.Round((h - th) * 0.5f - th * 0.15f));
             }
+        }
+
+        static void PlaceDot(Panel dot, float x, float midY, float s)
+        {
+            if (dot == null)
+                return;
+            float d = 7f * s;
+            dot.Position = new Vector2(x, midY - d * 0.5f);
+            dot.Size = new Vector2(d, d);
+            dot.BackgroundTexture = ModernV7Chrome.RoundedRect(
+                Mathf.Max(4, Mathf.RoundToInt(d)),
+                Mathf.Max(4, Mathf.RoundToInt(d)),
+                Mathf.Max(2, Mathf.RoundToInt(d * 0.5f)),
+                CompareDot, CompareDot, 0);
+            dot.BackgroundColor = Color.clear;
+        }
+
+        static string DisplayItemName(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return "Item";
+            string name = item.LongName ?? item.shortName ?? "Item";
+            return name;
+        }
+
+        static string ItemTypeLabel(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return string.Empty;
+            if (item.ItemGroup == ItemGroups.Weapons)
+            {
+                ItemHands hands = ItemEquipTable.GetItemHands(item);
+                int template = item.TemplateIndex;
+                if (template == (int)Weapons.Short_Bow || template == (int)Weapons.Long_Bow)
+                    return "Bow";
+                if (hands == ItemHands.Both)
+                    return "Two-Handed Blade";
+                return "One-Handed Blade";
+            }
+            if (item.IsShield)
+                return "Shield";
+            if (item.ItemGroup == ItemGroups.Armor)
+                return "Armor";
+            return item.ItemGroup.ToString();
+        }
+
+        static string EnchantLabel(DaggerfallUnityItem item)
+        {
+            if (item == null || !item.IsEnchanted)
+                return "None";
+            EnchantmentSettings[] settings = item.GetCombinedEnchantmentSettings();
+            if (settings == null || settings.Length == 0)
+                return "Enchanted";
+            string key = settings[0].PrimaryDisplayName;
+            if (string.IsNullOrEmpty(key))
+                key = settings[0].EffectKey;
+            if (string.IsNullOrEmpty(key))
+                return "Enchanted";
+            return key.Replace('_', ' ');
+        }
+
+        static int MaterialRank(DaggerfallUnityItem item)
+        {
+            if (item == null)
+                return 0;
+            return item.NativeMaterialValue;
+        }
+
+        static int DeltaSign(float score)
+        {
+            if (Mathf.Abs(score) < 0.001f)
+                return 0;
+            return score > 0f ? 1 : -1;
+        }
+
+        static bool IsNoneValue(string value)
+        {
+            return string.IsNullOrEmpty(value)
+                || string.Equals(value, "None", System.StringComparison.OrdinalIgnoreCase)
+                || value == "—";
         }
 
         static Color ColorForDelta(float score, bool higherIsBetter)
@@ -1806,18 +2220,14 @@ namespace DaggerfallWorkshop.Game
             tabHighlight = null;
             paneHighlight = null;
 
+            RemoveFromParent(compareBackdrop);
             RemoveFromParent(compareCard);
+            compareBackdrop = null;
             compareCard = null;
-            compareAccent = null;
             compareLeftRole = null;
             compareLeftName = null;
             compareRightRole = null;
             compareRightName = null;
-            for (int i = 0; i < CompareStatRows; i++)
-            {
-                compareLeftStats[i] = null;
-                compareRightStats[i] = null;
-            }
             compareCardBuilt = false;
         }
     }
