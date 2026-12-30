@@ -64,12 +64,8 @@ namespace DaggerfallWorkshop.Game
         int uiWidth = DefaultUiWidth;
         int uiHeight = DefaultUiHeight;
 
-        // DFU UI draws via GUI.DrawTexture / Graphics.DrawTexture — both require OnGUI(Repaint).
-        // Coroutine Draw() throws "You can only call GUI functions from inside OnGUI" on Linux CI.
-        IUserInterfaceWindow pendingDrawWindow;
-        bool pendingDrawRequested;
-        bool pendingDrawCompleted;
-        string pendingDrawError;
+        Camera uiCaptureCamera;
+        RenderTexture uiCaptureDummyRt;
 
         public IEnumerator RunAllCoroutine(string outputDirOverride = null)
         {
@@ -768,8 +764,7 @@ namespace DaggerfallWorkshop.Game
             Debug.Log("[UnityVisualVerification] CaptureWindowPng: after metrics (" + fileName + ")");
 
             string path = Path.Combine(OutputDirectory, fileName);
-            bool saved = false;
-            yield return SaveWindowToPngCoroutine(window, path, v => saved = v);
+            bool saved = SaveWindowToPng(window, path);
             if (saved)
                 report.screenshots.Add(fileName);
             else
@@ -779,82 +774,87 @@ namespace DaggerfallWorkshop.Game
             try { window.OnPop(); } catch { /* ignore */ }
         }
 
-        void OnGUI()
+        Camera EnsureUiCaptureCamera()
         {
-            if (!pendingDrawRequested || pendingDrawWindow == null || uiTarget == null)
-                return;
-            if (Event.current == null || Event.current.type != EventType.Repaint)
-                return;
+            if (uiCaptureCamera != null)
+                return uiCaptureCamera;
+            GameObject go = new GameObject("VerifyUICaptureCamera");
+            DontDestroyOnLoad(go);
+            uiCaptureCamera = go.AddComponent<Camera>();
+            uiCaptureCamera.enabled = false;
+            uiCaptureCamera.clearFlags = CameraClearFlags.SolidColor;
+            uiCaptureCamera.backgroundColor = Color.clear;
+            uiCaptureCamera.cullingMask = 0; // UI draw is manual in onPostRender
+            uiCaptureCamera.nearClipPlane = 0.1f;
+            uiCaptureCamera.farClipPlane = 10f;
+            uiCaptureDummyRt = new RenderTexture(8, 8, 0, RenderTextureFormat.ARGB32);
+            uiCaptureDummyRt.Create();
+            uiCaptureCamera.targetTexture = uiCaptureDummyRt;
+            return uiCaptureCamera;
+        }
 
+        bool SaveWindowToPng(IUserInterfaceWindow window, string path)
+        {
+            if (uiTarget == null || uiTarget.TargetTexture == null || window == null)
+                return false;
+
+            // batchmode never fires MonoBehaviour.OnGUI. Graphics.DrawTexture is legal in
+            // Camera.onPostRender when ForceImmediateGuiDraw routes Linux off GUI.DrawTexture.
+            Camera cam = EnsureUiCaptureCamera();
             RenderTexture rt = uiTarget.TargetTexture;
-            if (rt == null)
-            {
-                pendingDrawError = "TargetTexture null";
-                pendingDrawRequested = false;
-                pendingDrawCompleted = true;
-                return;
-            }
+            string drawError = null;
+            bool drew = false;
 
-            RenderTexture prev = RenderTexture.active;
+            Camera.CameraCallback cb = null;
+            cb = (c) =>
+            {
+                if (c != cam)
+                    return;
+                Camera.onPostRender -= cb;
+                RenderTexture prev = RenderTexture.active;
+                bool prevForce = DaggerfallUI.ForceImmediateGuiDraw;
+                try
+                {
+                    DaggerfallUI.ForceImmediateGuiDraw = true;
+                    RenderTexture.active = rt;
+                    uiTarget.Clear(uiTarget.ClearColor);
+                    Debug.Log("[UnityVisualVerification] SaveWindowToPng: before Draw (onPostRender) (" + path + ")");
+                    window.Draw();
+                    Debug.Log("[UnityVisualVerification] SaveWindowToPng: after Draw (onPostRender) (" + path + ")");
+                    drew = true;
+                }
+                catch (Exception ex)
+                {
+                    drawError = ex.Message;
+                    Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng Draw threw: " + ex.Message);
+                }
+                finally
+                {
+                    DaggerfallUI.ForceImmediateGuiDraw = prevForce;
+                    RenderTexture.active = prev;
+                }
+            };
+
+            Camera.onPostRender += cb;
             try
             {
-                RenderTexture.active = rt;
-                uiTarget.Clear(uiTarget.ClearColor);
-                Debug.Log("[UnityVisualVerification] OnGUI: before window.Draw");
-                pendingDrawWindow.Draw();
-                Debug.Log("[UnityVisualVerification] OnGUI: after window.Draw");
-                pendingDrawError = null;
+                cam.Render(); // synchronously invokes onPostRender
             }
             catch (Exception ex)
             {
-                pendingDrawError = ex.Message;
-                Debug.LogWarning("[UnityVisualVerification] OnGUI Draw threw: " + ex.Message);
+                Camera.onPostRender -= cb;
+                report.warnings.Add("SaveWindowToPng(" + path + "): cam.Render " + ex.Message);
+                Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng cam.Render threw: " + ex.Message);
+                return false;
             }
-            finally
+
+            if (!drew)
             {
-                RenderTexture.active = prev;
-                pendingDrawRequested = false;
-                pendingDrawCompleted = true;
-            }
-        }
-
-        IEnumerator SaveWindowToPngCoroutine(IUserInterfaceWindow window, string path, Action<bool> done)
-        {
-            if (uiTarget == null || uiTarget.TargetTexture == null || window == null)
-            {
-                done(false);
-                yield break;
+                report.warnings.Add("SaveWindowToPng(" + path + "): " + (drawError ?? "onPostRender did not draw"));
+                return false;
             }
 
-            pendingDrawWindow = window;
-            pendingDrawError = null;
-            pendingDrawCompleted = false;
-            pendingDrawRequested = true;
-            Debug.Log("[UnityVisualVerification] SaveWindowToPng: waiting for OnGUI Repaint (" + path + ")");
-
-            float deadline = Time.realtimeSinceStartup + 3f;
-            while (!pendingDrawCompleted && Time.realtimeSinceStartup < deadline)
-                yield return null;
-
-            pendingDrawRequested = false;
-            pendingDrawWindow = null;
-
-            if (!pendingDrawCompleted)
-            {
-                report.warnings.Add("SaveWindowToPng(" + path + "): OnGUI Repaint never fired (batchmode?)");
-                Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng: OnGUI timed out (" + path + ")");
-                done(false);
-                yield break;
-            }
-            if (!string.IsNullOrEmpty(pendingDrawError))
-            {
-                report.warnings.Add("SaveWindowToPng(" + path + "): " + pendingDrawError);
-                done(false);
-                yield break;
-            }
-
-            RenderTexture rt = uiTarget.TargetTexture;
-            RenderTexture prev = RenderTexture.active;
+            RenderTexture prevRt = RenderTexture.active;
             try
             {
                 RenderTexture.active = rt;
@@ -867,17 +867,17 @@ namespace DaggerfallWorkshop.Game
                 Destroy(tex);
                 File.WriteAllBytes(path, png);
                 Debug.Log("[UnityVisualVerification] SaveWindowToPng: after WriteAllBytes bytes=" + (png != null ? png.Length : 0) + " (" + path + ")");
-                done(png != null && png.Length > 0);
+                return png != null && png.Length > 0;
             }
             catch (Exception ex)
             {
                 report.warnings.Add("SaveWindowToPng(" + path + "): " + ex.Message);
                 Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng threw: " + ex.Message);
-                done(false);
+                return false;
             }
             finally
             {
-                RenderTexture.active = prev;
+                RenderTexture.active = prevRt;
             }
         }
 
@@ -1140,8 +1140,10 @@ namespace DaggerfallWorkshop.Game
             int h = 900;
             RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
             cam.targetTexture = rt;
-            yield return new WaitForEndOfFrame();
+            // Never WaitForEndOfFrame in -batchmode — the event never arrives and hangs the job.
+            Debug.Log("[UnityVisualVerification] CaptureCampCamera: Render " + campId + "/" + angle);
             cam.Render();
+            yield return null;
 
             RenderTexture prev = RenderTexture.active;
             RenderTexture.active = rt;
@@ -1155,6 +1157,7 @@ namespace DaggerfallWorkshop.Game
             File.WriteAllBytes(path, tex.EncodeToPNG());
             report.screenshots.Add(fileName);
             campReport.screenshots.Add(fileName);
+            Debug.Log("[UnityVisualVerification] CaptureCampCamera: wrote " + fileName);
 
             Destroy(tex);
             cam.targetTexture = null;
