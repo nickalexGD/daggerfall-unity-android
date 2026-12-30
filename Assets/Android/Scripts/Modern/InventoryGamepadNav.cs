@@ -1658,8 +1658,8 @@ namespace DaggerfallWorkshop.Game
             if (item.ItemGroup == ItemGroups.Weapons)
             {
                 ItemHands hands = ItemEquipTable.GetItemHands(item);
-                WeaponTypes type = (WeaponTypes)item.TemplateIndex;
-                if (type == WeaponTypes.LongBow || type == WeaponTypes.ShortBow)
+                int template = item.TemplateIndex;
+                if (template == (int)Weapons.Short_Bow || template == (int)Weapons.Long_Bow)
                     return "Bow";
                 if (hands == ItemHands.Both)
                     return "Two-Handed Blade";

@@ -4195,13 +4195,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 LayoutKeycap(keycap, keyLbl, x, midY - keyH * 0.5f, e.Key, s);
                 x += keyW + keyLabelGap;
 
-                var lbl = DaggerfallUI.AddTextLabel(controllerLegendBar);
-                lbl.Position = new Vector2(Mathf.Round(x), Mathf.Round(midY - 12f * s));
+                var lbl = DaggerfallUI.AddTextLabel(
+                    ModernV7Fonts.GaramondMedium,
+                    new Vector2(Mathf.Round(x), Mathf.Round(midY - 12f * s)),
+                    e.Label ?? string.Empty,
+                    controllerLegendBar);
                 lbl.Size = new Vector2(ModernV7Chrome.ApproximateTextWidth(e.Label, 21f * s) + 8f * s, 24f * s);
                 lbl.TextColor = ControllerLegendText;
                 lbl.ShadowColor = Color.clear;
                 lbl.VerticalAlignment = VerticalAlignment.Middle;
-                lbl.Text = e.Label;
                 ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondMedium, 21f, s);
                 x += lbl.Size.x + gapItem;
             }
@@ -4329,12 +4331,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             var cap = new Panel { BackgroundColor = Color.white };
             parent.Components.Add(cap);
-            label = DaggerfallUI.AddTextLabel(cap);
+            label = DaggerfallUI.AddTextLabel(
+                ModernV7Fonts.GaramondSemiBold,
+                Vector2.zero,
+                text ?? string.Empty,
+                cap);
             label.HorizontalAlignment = HorizontalAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Middle;
             label.TextColor = TextPrimary;
             label.ShadowColor = Color.clear;
-            label.Text = text ?? string.Empty;
             ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
             return cap;
         }
@@ -4386,12 +4391,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Mathf.Max(2, Mathf.RoundToInt(h * 0.5f)),
                 fill, border, Mathf.Max(1, Mathf.RoundToInt(v7Scale)));
             pill.BackgroundColor = Color.white;
-            var lbl = DaggerfallUI.AddTextLabel(pill);
-            lbl.Position = Vector2.zero;
+            var lbl = DaggerfallUI.AddTextLabel(
+                ModernV7Fonts.GaramondSemiBold,
+                Vector2.zero,
+                text ?? string.Empty,
+                pill);
             lbl.Size = pill.Size;
             lbl.HorizontalAlignment = HorizontalAlignment.Center;
             lbl.VerticalAlignment = VerticalAlignment.Middle;
-            lbl.Text = text ?? string.Empty;
             lbl.TextColor = textColor;
             lbl.ShadowColor = Color.clear;
             ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
