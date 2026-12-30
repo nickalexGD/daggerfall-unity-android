@@ -133,9 +133,18 @@ namespace DaggerfallWorkshop.Game
         float awareness;
         List<Vector3> activePath;
         int activePathIndex;
+        float combatPathRefreshTimer;
+        /// <summary>
+        /// When true in Alerted, our A* SimpleMove owns velocity/facing (LOS blocked).
+        /// When false, vanilla EnemyMotor owns live pursuit — never both on the same frame.
+        /// </summary>
+        bool combatPathOwnsMovement;
 
         /// <summary>Horizontal patrol/investigate velocity direction (zero while paused / idle / alerted). Consumed in FixedUpdate.</summary>
         Vector3 patrolMoveDir;
+
+        /// <summary>Direct live pursuit when clear LOS (or ≤ this range with LOS).</summary>
+        public const float DirectCombatLosCommitMeters = 10f;
 
         /// <summary>True when this unit's role is Commander (elite HP handled by encounter controller).</summary>
         public bool IsCommander
@@ -320,12 +329,16 @@ namespace DaggerfallWorkshop.Game
                 RestoreMotorAfterUnstuck();
             }
 
-            // Alerted melee/ranged may still steer around obstacles via A* when motor is soft.
-            if (state == TacticalState.Alerted && motor != null && motor.enabled && unstuckTimer <= 0f)
+            // Alerted + clear LOS: EnemyMotor exclusively owns movement/rotation — do not SimpleMove.
+            if (state == TacticalState.Alerted && !combatPathOwnsMovement && unstuckTimer <= 0f)
+            {
+                patrolMoveDir = Vector3.zero;
                 return;
+            }
 
-            // EnemyMotor owns movement once pursuing.
-            if (motor != null && senses != null && senses.DetectedTarget)
+            // EnemyMotor owns movement once pursuing (non-alerted residual / DetectedTarget).
+            if (state != TacticalState.Alerted
+                && motor != null && senses != null && senses.DetectedTarget)
             {
                 patrolMoveDir = Vector3.zero;
                 return;
@@ -701,14 +714,16 @@ namespace DaggerfallWorkshop.Game
             searchTimer = SearchMaxSeconds;
             patrolMoveDir = Vector3.zero;
             moveSpeed = SearchSpeedMeters;
-            activePath = null;
-            activePathIndex = 0;
+            ClearCombatPathOverride();
             if (senses != null)
                 senses.DetectedTarget = false;
+            if (motor != null)
+                motor.IsHostile = false;
             // Re-hook tactical senses after combat release.
             if (!handlersHooked)
                 HookSenses();
             ApplyTacticalRadii();
+            SuppressVanillaDetection();
         }
 
         void TickSearching()
@@ -766,8 +781,10 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Role-based local pocket combat: melee advance/flank via A*; archers/casters hold mid-range cover.
-        /// De-escalates to Search when sightline breaks outside the local pocket.
+        /// Decisive Combat: clear LOS (or ≤10 m with LOS) → EnemyMotor pursues the LIVE player
+        /// (no stale A*/flank tug-of-war). A* only while LOS is blocked, refreshed to the live
+        /// player position and dropped the moment LOS returns. Never dual-write velocity/rotation
+        /// with EnemyMotor on the same frame (Nick playtest: thief sliding/spinning past him).
         /// </summary>
         void TickAlertedCombatSteering()
         {
@@ -775,33 +792,17 @@ namespace DaggerfallWorkshop.Game
             Vector3 toPlayer = Flatten(playerPos - transform.position);
             float dist = toPlayer.magnitude;
 
-            // When vanilla EnemyMotor owns chase, skip custom FaceDirection (dual writers spun
-            // thieves in place — Nick playtest ~6:53). Still allow A* soft-unstick below.
-            bool motorOwnsRotation = motor != null && motor.enabled && senses != null
-                && senses.DetectedTarget && unstuckTimer <= 0f;
-
             DaggerfallEntityBehaviour player = GameManager.Instance != null
                 ? GameManager.Instance.PlayerEntityBehaviour
                 : null;
-            bool clearSight = player != null && HasClearTacticalSight(player);
+            // Combat LOS ignores FOV — once spotted they keep knowing you through facing changes.
+            bool clearLos = player != null && HasCombatLineOfSight(player, dist);
 
             // Contained fights — leave Alerted if player leaves the local encounter pocket.
-            if (dist > CombatPocketMeters && !clearSight)
+            if (dist > CombatPocketMeters && !clearLos)
             {
                 lostSightTimer += Time.deltaTime;
                 if (lostSightTimer > 1.2f)
-                {
-                    lostSightTimer = 0f;
-                    EnterSearching(playerPos);
-                }
-                return;
-            }
-            lostSightTimer = 0f;
-
-            if (!clearSight && dist > CloseInstantAlertMeters)
-            {
-                lostSightTimer += Time.deltaTime;
-                if (lostSightTimer > 2.0f)
                 {
                     lostSightTimer = 0f;
                     EnterSearching(playerPos);
@@ -812,73 +813,162 @@ namespace DaggerfallWorkshop.Game
             // Lookouts / elevated: hold deck unless player is close.
             if (IsElevatedLookout() && dist > ElevatedLookoutReleaseDistance)
             {
+                ClearCombatPathOverride();
+                EnsureMotorOwnsDirectCombat(playerPos);
                 patrolMoveDir = Vector3.zero;
                 return;
             }
 
-            bool rangedRole = role == OpenCampLayoutCatalog.EnemyRole.Lookout
-                || role == OpenCampLayoutCatalog.EnemyRole.FireGuard;
-
-            if (rangedRole)
+            // Direct live pursuit whenever combat LOS is clear (commit hard within 10 m).
+            // Once spotted: chase the LIVE player — never a stale A*/flank waypoint.
+            if (clearLos)
             {
-                // Hold mid-range cover/vantage; reposition via A* if too close or blocked.
-                if (dist < ArcherHoldDistance - 2f)
-                {
-                    Vector3 away = Flatten(transform.position - playerPos);
-                    Vector3 retreatGoal = transform.position
-                        + (away.sqrMagnitude > 0.01f ? away.normalized : -transform.forward) * 4f;
-                    Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, retreatGoal, 2.4f);
-                    Vector3 dir = Flatten(steer - transform.position);
-                    patrolMoveDir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.zero;
-                    moveSpeed = PatrolSpeedMeters;
-                }
-                else if (dist > ArcherHoldDistance + 3f && clearSight)
-                {
-                    Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, playerPos, 2.4f);
-                    Vector3 dir = Flatten(steer - transform.position);
-                    patrolMoveDir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.zero;
-                    moveSpeed = PatrolSpeedMeters * 0.85f;
-                }
-                else
-                {
-                    patrolMoveDir = Vector3.zero;
-                    if (!motorOwnsRotation)
-                        FaceDirection(toPlayer);
-                }
+                lostSightTimer = 0f;
+                ClearCombatPathOverride();
+                EnsureMotorOwnsDirectCombat(playerPos);
+                // Zero our steering — EnemyMotor exclusively owns velocity + facing this frame.
+                patrolMoveDir = Vector3.zero;
                 return;
             }
 
-            // Melee / commander: advance & flank around obstacles via A*.
-            if (dist > 2.2f)
+            // LOS blocked by wall/obstacle — A* owns movement toward the LIVE player position.
+            lostSightTimer += Time.deltaTime;
+            if (lostSightTimer > 2.8f && dist > CloseInstantAlertMeters)
             {
-                Vector3 flank = playerPos + Vector3.Cross(Vector3.up, toPlayer).normalized * 2.5f;
-                Vector3 goal = (Time.frameCount / 45) % 2 == 0 ? playerPos : flank;
-                Vector3 steer = CampLocalAStarNav.SteerToward(transform.position, goal, 2.6f);
-                Vector3 dir = Flatten(steer - transform.position);
-                if (dir.sqrMagnitude > 0.0001f)
+                lostSightTimer = 0f;
+                EnterSearching(playerPos);
+                return;
+            }
+
+            PursuePlayerAroundObstacle(playerPos, toPlayer, dist);
+        }
+
+        /// <summary>
+        /// Physics LOS for Combat (no FOV cone). Once Alerted, facing away must not "lose" the player.
+        /// </summary>
+        bool HasCombatLineOfSight(DaggerfallEntityBehaviour target, float horizDist)
+        {
+            if (target == null)
+                return false;
+            if (horizDist > SightMaxMeters + 2f)
+                return false;
+
+            Vector3 eye = transform.position + Vector3.up * EnemyEyeHeight;
+            Vector3 torso = target.transform.position + Vector3.up * PlayerTorsoHeight;
+            float mag = (torso - eye).magnitude;
+            if (mag < 0.05f)
+                return true;
+            return HasUnobstructedLos(eye, torso, target, mag);
+        }
+
+        void ClearCombatPathOverride()
+        {
+            activePath = null;
+            activePathIndex = 0;
+            combatPathRefreshTimer = 0f;
+            combatPathOwnsMovement = false;
+            patrolMoveDir = Vector3.zero;
+            // Restore EnemyMotor if we had seized it for obstacle pathing.
+            if (motor != null && !motor.enabled && unstuckTimer <= 0f)
+            {
+                motor.enabled = true;
+                motorDisabledForUnstuck = false;
+            }
+        }
+
+        void EnsureMotorOwnsDirectCombat(Vector3 livePlayerPos)
+        {
+            combatPathOwnsMovement = false;
+            if (senses != null)
+            {
+                senses.DetectedTarget = true;
+                // Keep last-known / predicted glued to the LIVE player so motor never drifts
+                // toward a stale waypoint where the player used to be.
+                senses.LastKnownTargetPos = livePlayerPos;
+                senses.PredictedTargetPos = livePlayerPos;
+            }
+            if (motor != null)
+            {
+                motor.IsHostile = true;
+                if (!motor.enabled && unstuckTimer <= 0f)
                 {
-                    patrolMoveDir = dir.normalized;
-                    moveSpeed = PatrolSpeedMeters * 1.15f;
-                    if (!motorOwnsRotation)
-                        FaceDirection(dir);
-                    // Soft-disable motor briefly so SimpleMove / proxy step can clear a doorway/cart.
-                    if (CampLocalAStarNav.IsBlocked(transform.position + patrolMoveDir * 1.2f)
-                        && motor != null && motor.enabled)
-                    {
-                        motor.enabled = false;
-                        motorDisabledForUnstuck = true;
-                        unstuckTimer = 0.55f;
-                        unstuckDir = patrolMoveDir;
-                    }
+                    motor.enabled = true;
+                    motorDisabledForUnstuck = false;
                 }
-                else
-                    patrolMoveDir = Vector3.zero;
+            }
+        }
+
+        /// <summary>
+        /// LOS-blocked Combat: seize EnemyMotor, A* toward LIVE player, refresh often.
+        /// Drop the moment <see cref="TickAlertedCombatSteering"/> sees clear LOS again.
+        /// </summary>
+        void PursuePlayerAroundObstacle(Vector3 livePlayerPos, Vector3 toPlayer, float dist)
+        {
+            combatPathOwnsMovement = true;
+            if (motor != null && motor.enabled)
+            {
+                motor.enabled = false;
+                motorDisabledForUnstuck = true;
+            }
+            if (senses != null)
+            {
+                senses.DetectedTarget = true;
+                senses.LastKnownTargetPos = livePlayerPos;
+                senses.PredictedTargetPos = livePlayerPos;
+            }
+
+            combatPathRefreshTimer -= Time.deltaTime;
+            if (activePath == null || activePathIndex >= (activePath != null ? activePath.Count : 0)
+                || combatPathRefreshTimer <= 0f)
+            {
+                activePath = CampLocalAStarNav.FindPath(transform.position, livePlayerPos);
+                activePathIndex = 0;
+                combatPathRefreshTimer = 0.35f; // refresh live destination frequently
+            }
+
+            Vector3 steerTarget = livePlayerPos;
+            if (activePath != null && activePath.Count > 0)
+            {
+                while (activePathIndex < activePath.Count)
+                {
+                    Vector3 node = activePath[activePathIndex];
+                    if (Flatten(node - transform.position).magnitude <= WaypointArriveMeters)
+                    {
+                        activePathIndex++;
+                        continue;
+                    }
+                    steerTarget = node;
+                    break;
+                }
+            }
+            else
+            {
+                steerTarget = CampLocalAStarNav.SteerToward(transform.position, livePlayerPos, 2.6f);
+            }
+
+            Vector3 dir = Flatten(steerTarget - transform.position);
+            if (dir.sqrMagnitude < 0.0001f)
+                dir = toPlayer;
+            if (dir.sqrMagnitude > 0.0001f)
+            {
+                patrolMoveDir = dir.normalized;
+                moveSpeed = PatrolSpeedMeters * 1.15f;
+                // We own facing while pathing — EnemyMotor is disabled so no dual writers.
+                FaceDirection(patrolMoveDir);
             }
             else
             {
                 patrolMoveDir = Vector3.zero;
-                if (!motorOwnsRotation)
+                if (toPlayer.sqrMagnitude > 0.0001f)
                     FaceDirection(toPlayer);
+            }
+
+            // Soft unstuck if next step is blocked (door jamb / cart).
+            if (patrolMoveDir.sqrMagnitude > 0.0001f
+                && CampLocalAStarNav.IsBlocked(transform.position + patrolMoveDir * 1.2f))
+            {
+                unstuckTimer = 0.55f;
+                unstuckDir = patrolMoveDir;
             }
         }
 
@@ -904,7 +994,10 @@ namespace DaggerfallWorkshop.Game
 
             state = TacticalState.Alerted;
             awareness = 1f;
+            // Decisive combat commit: drop any patrol/investigate A* immediately and pursue live.
+            ClearCombatPathOverride();
             ReleaseTacticalHold();
+            EnsureMotorOwnsDirectCombat(playerPos);
 
             if (broadcast && !alertBroadcastSent && !localAlertReceived)
             {
@@ -1321,6 +1414,9 @@ namespace DaggerfallWorkshop.Game
         void ReleaseTacticalHold()
         {
             patrolMoveDir = Vector3.zero;
+            activePath = null;
+            activePathIndex = 0;
+            combatPathOwnsMovement = false;
             if (senses != null)
             {
                 // Never restore stock ~102 m sight / 25 m hearing on camp foes.
@@ -1336,9 +1432,16 @@ namespace DaggerfallWorkshop.Game
                     senses.CanDetectOtherwiseHandler = originalCanDetectOtherwise;
                 handlersHooked = false;
                 senses.DetectedTarget = true;
+                Vector3 live = GetPlayerPosition();
+                senses.LastKnownTargetPos = live;
+                senses.PredictedTargetPos = live;
             }
             if (motor != null)
+            {
                 motor.IsHostile = true;
+                if (!motor.enabled)
+                    motor.enabled = true;
+            }
         }
 
         void RestoreMotorAfterUnstuck()
