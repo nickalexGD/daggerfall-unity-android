@@ -3060,7 +3060,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 lastMousePos.x > regionTextureOverlayPanelRect.width ||
                 lastMousePos.y < regionPanelOffset ||
                 lastMousePos.y > regionTextureOverlayPanel.Size.y + regionPanelOffset)
+            {
+                // Keep durable GotoMapPixel / tracked camp focus even when the reticle
+                // drifts off the panel — otherwise A snaps to a nearby dungeon
+                // (e.g. Privateer's Hold) instead of the open-camp wilderness pixel.
+                RestoreDurableCampFocusIfNeeded();
                 return;
+            }
 
             float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
@@ -3125,6 +3131,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     }
                 }
             }
+
+            // No dungeon/town under the reticle — fall back to durable open-camp focus so
+            // confirming travel never silently switches to Privateer's Hold / nearest dungeon.
+            if (!locationSelected)
+                RestoreDurableCampFocusIfNeeded();
+        }
+
+        /// <summary>
+        /// Re-select the GotoMapPixel / tracked open-camp destination when the cursor is not
+        /// over another discovered location. Prevents UpdateMouseOverLocation from wiping the
+        /// camp selection every frame and routing A to a nearby dungeon start marker.
+        /// </summary>
+        void RestoreDurableCampFocusIfNeeded()
+        {
+            if (campPixelSelected || locationSelected)
+                return;
+
+            DFPosition campPixel;
+            string label;
+            if (!TryGetSelectableCampPixel(out campPixel, out label))
+                return;
+
+            SelectCampPixelDestination(campPixel, label);
         }
 
         /// <summary>

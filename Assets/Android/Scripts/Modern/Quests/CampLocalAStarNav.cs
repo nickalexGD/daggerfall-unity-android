@@ -15,7 +15,8 @@ namespace DaggerfallWorkshop.Game
     public static class CampLocalAStarNav
     {
         public const float DefaultCellSize = 1.0f;
-        public const float DefaultAgentRadius = 0.55f;
+        /// <summary>Padded agent radius so thieves clear doorway jambs / wall geometry.</summary>
+        public const float DefaultAgentRadius = 0.70f;
 
         static bool[,] blocked;
         static float originX;

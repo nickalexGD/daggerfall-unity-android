@@ -218,7 +218,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Merchant,
         }
 
-        protected enum ActionModes
+        public enum ActionModes
         {
             Info,
             Equip,
@@ -383,6 +383,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public Button ModernMagicItemsButton { get { return magicItemsButton; } }
         public Button ModernClothingAndMiscButton { get { return clothingAndMiscButton; } }
         public Button ModernIngredientsButton { get { return ingredientsButton; } }
+        public Button ModernWagonButton { get { return wagonButton; } }
+        public Button ModernInfoButton { get { return infoButton; } }
+        public Button ModernEquipButton { get { return equipButton; } }
+        public Button ModernRemoveButton { get { return removeButton; } }
+        public Button ModernUseButton { get { return useButton; } }
+        public Button ModernGoldButton { get { return goldButton; } }
+        public int ModernPlayerGoldAmount
+        {
+            get
+            {
+                return GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
+                    ? GameManager.Instance.PlayerEntity.GetGoldAmount()
+                    : 0;
+            }
+        }
+
+        public void ModernSelectActionMode(ActionModes mode)
+        {
+            SelectActionMode(mode);
+        }
+
+        public void ModernToggleWagon()
+        {
+            if (wagonButton != null)
+                WagonButton_OnMouseClick(wagonButton, Vector2.zero);
+        }
 
         public void ModernCycleTab(int delta)
         {

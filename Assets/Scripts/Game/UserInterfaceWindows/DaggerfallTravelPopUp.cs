@@ -366,7 +366,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (GameManager.Instance.TransportManager.IsOnShip())
                 SaveLoadManager.CacheScene(GameManager.Instance.StreamingWorld.SceneName);
             GameManager.Instance.StreamingWorld.RestoreWorldCompensationHeight(0);
-            GameManager.Instance.StreamingWorld.TeleportToCoordinates((int)endPos.X, (int)endPos.Y, StreamingWorld.RepositionMethods.DirectionFromStartMarker);
+            // Open-camp wilderness pixels have no location start marker. DirectionFromStartMarker
+            // would otherwise snap to the nearest dungeon exterior (e.g. Privateer's Hold).
+            // Use Origin for empty wilderness so OnPostFastTravel can place the 35 m approach.
+            ContentReader.MapSummary arrivalSummary;
+            bool hasNamedLocation = DaggerfallUnity.Instance != null
+                && DaggerfallUnity.Instance.ContentReader != null
+                && DaggerfallUnity.Instance.ContentReader.HasLocation(endPos.X, endPos.Y, out arrivalSummary);
+            StreamingWorld.RepositionMethods arriveMethod = hasNamedLocation
+                ? StreamingWorld.RepositionMethods.DirectionFromStartMarker
+                : StreamingWorld.RepositionMethods.Origin;
+            GameManager.Instance.StreamingWorld.TeleportToCoordinates((int)endPos.X, (int)endPos.Y, arriveMethod);
 
             if (speedCautious)
             {

@@ -317,7 +317,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             progressSampleTimer += Time.fixedDeltaTime;
-            if (progressSampleTimer < 0.45f)
+            if (progressSampleTimer < 0.6f)
                 return;
             progressSampleTimer = 0f;
 
@@ -330,12 +330,16 @@ namespace DaggerfallWorkshop.Game
             float displacement = delta.magnitude;
             lastProgressPos = pos;
 
-            if (!activelyMoving || displacement >= 0.25f)
+            // Stuck if horizontal movement < 0.15 m over ~0.6 s while trying to move.
+            if (!activelyMoving || displacement >= 0.15f)
                 return;
 
             Vector3 wantDir = ResolveWantDir();
             unstuckDir = PickUnstuckDirection(wantDir);
             unstuckTimer = 1.1f;
+            // Force a repath so doorway/wall traps don't keep steering into the same cell.
+            activePath = null;
+            activePathIndex = 0;
 
             if (state == TacticalState.Unalerted
                 && role == OpenCampLayoutCatalog.EnemyRole.Patrol
@@ -693,6 +697,11 @@ namespace DaggerfallWorkshop.Game
             Vector3 toPlayer = Flatten(playerPos - transform.position);
             float dist = toPlayer.magnitude;
 
+            // When vanilla EnemyMotor owns chase, skip custom FaceDirection (dual writers spun
+            // thieves in place — Nick playtest ~6:53). Still allow A* soft-unstick below.
+            bool motorOwnsRotation = motor != null && motor.enabled && senses != null
+                && senses.DetectedTarget && unstuckTimer <= 0f;
+
             DaggerfallEntityBehaviour player = GameManager.Instance != null
                 ? GameManager.Instance.PlayerEntityBehaviour
                 : null;
@@ -755,7 +764,8 @@ namespace DaggerfallWorkshop.Game
                 else
                 {
                     patrolMoveDir = Vector3.zero;
-                    FaceDirection(toPlayer);
+                    if (!motorOwnsRotation)
+                        FaceDirection(toPlayer);
                 }
                 return;
             }
@@ -771,7 +781,9 @@ namespace DaggerfallWorkshop.Game
                 {
                     patrolMoveDir = dir.normalized;
                     moveSpeed = PatrolSpeedMeters * 1.15f;
-                    // Soft-disable motor briefly so SimpleMove / proxy step can clear a cart.
+                    if (!motorOwnsRotation)
+                        FaceDirection(dir);
+                    // Soft-disable motor briefly so SimpleMove / proxy step can clear a doorway/cart.
                     if (CampLocalAStarNav.IsBlocked(transform.position + patrolMoveDir * 1.2f)
                         && motor != null && motor.enabled)
                     {
@@ -787,7 +799,8 @@ namespace DaggerfallWorkshop.Game
             else
             {
                 patrolMoveDir = Vector3.zero;
-                FaceDirection(toPlayer);
+                if (!motorOwnsRotation)
+                    FaceDirection(toPlayer);
             }
         }
 
@@ -1256,8 +1269,20 @@ namespace DaggerfallWorkshop.Game
             dir = Flatten(dir);
             if (dir.sqrMagnitude < 0.0001f)
                 return;
+
+            // Deadzone + clamped turn rate: oscillating A* cells / EnemyMotor fights caused
+            // thieves to spin rapidly in place (Nick playtest ~6:53).
+            Vector3 forward = Flatten(transform.forward);
+            if (forward.sqrMagnitude > 0.0001f)
+            {
+                float angle = Vector3.Angle(forward, dir);
+                if (angle < 8f)
+                    return;
+            }
+
             Quaternion look = Quaternion.LookRotation(dir, Vector3.up);
-            transform.rotation = Quaternion.Slerp(transform.rotation, look, Time.deltaTime * 4.5f);
+            float maxDegrees = 220f * Time.deltaTime;
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, look, maxDegrees);
         }
 
         static Vector3 Flatten(Vector3 v)

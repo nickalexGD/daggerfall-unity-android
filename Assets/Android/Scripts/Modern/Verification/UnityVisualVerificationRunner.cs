@@ -682,10 +682,11 @@ namespace DaggerfallWorkshop.Game
                 new ModernContractState
                 {
                     ContractId = "verify_board_starpoint",
-                    Title = "Starpoint Bastion Sweep",
-                    Body = "A company of veteran sellswords has fortified the old Starpoint Bastion and taken to robbing caravans on the Verify road. Two hired blades sent before you never returned. Clear the warband from the bastion and bring word back to the bailiff.",
-                    ObjectiveHint = "Defeat the warband at Starpoint Bastion",
-                    ObjectivePattern = "Defeat foes at {site}.",
+                    Title = "The Missing Caravan",
+                    Body = "A company of veteran sellswords has fortified a raider camp north of town and taken to robbing caravans on the Verify road. Two hired blades sent before you never returned. Clear the raiders and bring word back to the bailiff.",
+                    // Long multi-line OBJECTIVE — exercises dynamic #221E18 callout height (Nick playtest).
+                    ObjectiveHint = "Eliminate the 3 caravan raiders at Raider Camp north of Daggerfall, then return to Daggerfall",
+                    ObjectivePattern = "Eliminate the {count} caravan raiders at {site} north of {origin}, then return to {origin}",
                     Type = "hunt",
                     GoldReward = 220,
                     RepDelta = 1,
@@ -696,11 +697,11 @@ namespace DaggerfallWorkshop.Game
                     OriginMapId = 9001,
                     VenueKind = ContractVenueKind.WildernessCamp,
                     TargetFoeTheme = "bandits",
-                    TargetFoeCount = 8,
+                    TargetFoeCount = 3,
                     ThreatTier = ContractThreatTier.Perilous,
                     SponsorGroup = (int)ModernFactionGroup.Commonfolk,
-                    CampLabel = "Starpoint Bastion",
-                    TargetLocationName = "Starpoint Bastion",
+                    CampLabel = "Raider Camp north of Daggerfall",
+                    TargetLocationName = "Raider Camp north of Daggerfall",
                     TargetMapPixelX = 100,
                     TargetMapPixelY = 200,
                 },
@@ -2329,19 +2330,20 @@ namespace DaggerfallWorkshop.Game
 
                 AddV7(card, "Steel Longsword +3", ModernV7Chrome.Hex("EDE6D8"), leftPad, 168f * s, leftRight - leftPad, 64f * s,
                     ModernV7Fonts.GaramondSemiBold, 54f, s, HorizontalAlignment.Left);
-                AddV7(card, "Iron Shortsword", ModernV7Chrome.Hex("DCD5C8"), rightPad, 168f * s, rightRight - rightPad, 64f * s,
+                // Empty EQUIPPED polish (Nick playtest): "No Weapon Equipped" + muted — baselines.
+                AddV7(card, "No Weapon Equipped", ModernV7Chrome.Hex("A69B8A"), rightPad, 168f * s, rightRight - rightPad, 64f * s,
                     ModernV7Fonts.GaramondSemiBold, 54f, s, HorizontalAlignment.Left);
                 AddV7(card, "One-Handed Blade", ModernV7Chrome.Hex("A69B8A"), leftPad, 228f * s, leftRight - leftPad, 40f * s,
                     ModernV7Fonts.GaramondRegular, 34f, s, HorizontalAlignment.Left);
-                AddV7(card, "One-Handed Blade", ModernV7Chrome.Hex("A69B8A"), rightPad, 228f * s, rightRight - rightPad, 40f * s,
+                AddV7(card, "—", ModernV7Chrome.Hex("A69B8A"), rightPad, 228f * s, rightRight - rightPad, 40f * s,
                     ModernV7Fonts.GaramondRegular, 34f, s, HorizontalAlignment.Left);
 
                 AddFill(card, 2f * s, 290f * s, cardW - 4f * s, Mathf.Max(1f, s), ModernV7Chrome.Hex("342E25"));
 
                 string[] labels = { "Damage", "Material", "Condition", "Weight", "Enchantment" };
                 string[] leftVals = { "4–16", "Steel", "85%", "3.0 kg", "None" };
-                string[] rightVals = { "1–6", "Iron", "62%", "2.5 kg", "None" };
-                int[] deltas = { 1, 1, 1, -1, 0 };
+                string[] rightVals = { "—", "—", "—", "—", "—" };
+                int[] deltas = { 1, 1, 1, 0, 0 };
                 float rowH = 76f * s;
                 float tableTop = 291f * s;
                 for (int i = 0; i < labels.Length; i++)
@@ -2365,6 +2367,7 @@ namespace DaggerfallWorkshop.Game
                     AddV7(card, leftVals[i], leftColor, leftPad, y, valueW, rowH,
                         ModernV7Fonts.GaramondMedium, 44f, s, HorizontalAlignment.Right);
                     Color rightColor = string.Equals(rightVals[i], "None", StringComparison.Ordinal)
+                        || string.Equals(rightVals[i], "—", StringComparison.Ordinal)
                         ? ModernV7Chrome.Hex("8A8072")
                         : ModernV7Chrome.Hex("CFC7B9");
                     AddV7(card, rightVals[i], rightColor, rightPad, y, rightRight - rightPad, rowH,
