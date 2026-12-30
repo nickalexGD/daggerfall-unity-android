@@ -348,7 +348,7 @@ jobs:
           from datetime import datetime
           path = os.environ.get("DFU_VERIFY_OUTPUT_DIR", "verification-artifacts") + "/verification_report.json"
           try:
-              with open(path) as f:
+              with open(path, encoding="utf-8-sig") as f:
                   r = json.load(f)
               s = r.get("startedUtc") or ""
               e = r.get("finishedUtc") or ""
@@ -383,7 +383,7 @@ jobs:
             python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, os
           path = os.environ["DFU_VERIFY_OUTPUT_DIR"] + "/verification_report.json"
-          with open(path) as f:
+          with open(path, encoding="utf-8-sig") as f:
               r = json.load(f)
           camps = r.get("camps") or []
           floating = sum(len(c.get("floatingObjects") or []) for c in camps)

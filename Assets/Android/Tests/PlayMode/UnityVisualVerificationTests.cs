@@ -74,7 +74,9 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             bool uiOnly = string.Equals(verifyMode, "ui-only", StringComparison.OrdinalIgnoreCase);
             bool singleCamp = string.Equals(verifyMode, "single-camp", StringComparison.OrdinalIgnoreCase);
             string verifyCampId = Environment.GetEnvironmentVariable("VERIFY_CAMP_ID") ?? string.Empty;
-            if (string.IsNullOrEmpty(verifyCampId) || verifyCampId == "_")
+            if (string.IsNullOrEmpty(verifyCampId))
+                verifyCampId = FindCommandLineValue("-dfuVerifyCampId") ?? string.Empty;
+            if (string.IsNullOrEmpty(verifyCampId) || verifyCampId == "_" || verifyCampId == "none")
                 verifyCampId = "land_12_starpoint_bastion";
 
             string outputDir = Environment.GetEnvironmentVariable("DFU_VERIFY_OUTPUT_DIR");
@@ -233,7 +235,10 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
 
         static string ResolveModeForAssertions()
         {
+            // Prefer env; fall back to -dfuVerifyMode (game-ci Docker may omit env forwarding).
             string raw = Environment.GetEnvironmentVariable("VERIFY_MODE");
+            if (string.IsNullOrEmpty(raw))
+                raw = FindCommandLineValue("-dfuVerifyMode");
             if (string.IsNullOrEmpty(raw))
                 return "full";
             string normalized = raw.Trim().ToLowerInvariant().Replace('_', '-');
@@ -242,6 +247,17 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             if (normalized == "single" || normalized == "singlecamp" || normalized == "single-camp")
                 return "single-camp";
             return "full";
+        }
+
+        static string FindCommandLineValue(string key)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], key, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return null;
         }
 
         static string[] ExtractAllCampLayoutIds(string json)

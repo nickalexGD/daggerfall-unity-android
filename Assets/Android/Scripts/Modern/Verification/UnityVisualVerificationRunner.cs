@@ -1911,7 +1911,8 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(ReportPath))
                 return;
             // JsonUtility does not serialize List<> — emit JSON manually.
-            File.WriteAllText(ReportPath, BuildReportJson(report), Encoding.UTF8);
+            // UTF8Encoding(false) avoids a leading BOM that breaks json.load() in the CI summary.
+            File.WriteAllText(ReportPath, BuildReportJson(report), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             Debug.Log("[UnityVisualVerification] Wrote " + ReportPath);
         }
 
