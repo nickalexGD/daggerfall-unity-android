@@ -785,7 +785,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (sealBadgeLabel != null)
             {
+                // v6 wax-seal pill: "III · Perilous" — no raw brackets / ASCII stars.
                 string badge = DynamicQuestDirector.FormatThreatTierBadge(c) ?? string.Empty;
+                badge = badge.Trim().TrimStart('[').TrimEnd(']').Trim();
                 sealBadgeLabel.Text = SanitizeForPixelFont(badge);
                 Color fg = DynamicQuestDirector.GetThreatSealTextColor(c);
                 Color bg = DynamicQuestDirector.GetThreatSealBgColor(c);
