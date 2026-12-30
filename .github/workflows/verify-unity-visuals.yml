@@ -62,7 +62,9 @@ jobs:
           mkdir -p ci-arena2
           python3 -m pip install --user 'gdown>=5.1.0'
           export PATH="${HOME}/.local/bin:${PATH}"
-          gdown --id "${DFU_GAMEFILES_DRIVE_ID}" -O ci-arena2/DaggerfallGameFiles.zip
+          # gdown 7.x removed --id; pass the Drive file id / uc URL positionally.
+          gdown "https://drive.google.com/uc?id=${DFU_GAMEFILES_DRIVE_ID}" \
+            -O ci-arena2/DaggerfallGameFiles.zip --clobber
           python3 - <<'PY'
           import zipfile, os, shutil
           root = "ci-arena2"
