@@ -534,9 +534,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (ParentPanel != null && ParentPanel.Size.y > 1f)
             {
-                // ParentPanel is screen pixels (LocalScale ≈ 1). Comfort scale — NOT /200
-                // (that exploded ~7.5× on Fold 2009×1517 and clipped the journal).
-                scale = Mathf.Clamp(ParentPanel.Size.y / 900f, 1.0f, 2.2f);
+                // ParentPanel is screen pixels (LocalScale ≈ 1). Arm's-length Fold comfort
+                // (~2.9× at 1517px) — NOT /200 (that exploded ~7.5× and clipped the journal).
+                scale = Mathf.Clamp(ParentPanel.Size.y / 520f, 1.4f, 3.2f);
             }
             uiScale = Mathf.Max(1f, scale);
             ListRowHeight = Ui(22f);
@@ -562,12 +562,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 parentH = r.height;
             }
 
-            float top = 48f;
-            float bottom = 104f;
+            // Keep outer margins modest so the larger comfort chrome fills the Fold viewport.
+            float top = Mathf.Max(36f, Ui(18f));
+            float bottom = Mathf.Max(72f, Ui(36f));
             if (parentH - top - bottom < Ui(160f))
             {
-                top = Mathf.Max(8f, parentH * 0.06f);
-                bottom = Mathf.Max(16f, parentH * 0.14f);
+                top = Mathf.Max(8f, parentH * 0.05f);
+                bottom = Mathf.Max(16f, parentH * 0.10f);
             }
             float side = Mathf.Max(8f, Ui(8f));
             float width = Mathf.Max(Ui(240f), parentW - side * 2f);

@@ -1850,9 +1850,10 @@ namespace DaggerfallWorkshop.Game
                 }
                 ParentPanel.Size = new Vector2(pw, ph);
 
+                // ~2× prior Fold comfort fonts so LOOT/EQUIPPED read at arm's length.
                 float comfort = Mathf.Clamp(ph / 900f, 1.0f, 2.2f);
-                float headerScale = Mathf.Clamp(1.05f * comfort, 1.05f, 2.4f);
-                float bodyScale = Mathf.Clamp(0.95f * comfort, 0.95f, 2.2f);
+                float headerScale = Mathf.Clamp(2.1f * comfort, 2.1f, 4.8f);
+                float bodyScale = Mathf.Clamp(1.9f * comfort, 1.9f, 4.4f);
 
                 var banner = new TextLabel
                 {
@@ -1868,10 +1869,10 @@ namespace DaggerfallWorkshop.Game
                 ParentPanel.Components.Add(banner);
 
                 // Large readable side-by-side card — must populate EQUIPPED vs LOOT columns.
-                float cardW = Mathf.Clamp(pw * 0.72f, 520f, 1400f);
-                float cardH = Mathf.Clamp(ph * 0.62f, 360f, 920f);
+                float cardW = Mathf.Clamp(pw * 0.82f, 640f, 1680f);
+                float cardH = Mathf.Clamp(ph * 0.72f, 420f, 1120f);
                 float cardX = (pw - cardW) * 0.5f;
-                float cardY = ph * 0.12f;
+                float cardY = ph * 0.10f;
 
                 var card = new Panel
                 {
@@ -1884,12 +1885,12 @@ namespace DaggerfallWorkshop.Game
                 card.Outline.Thickness = 1;
                 ParentPanel.Components.Add(card);
 
-                float pad = 16f;
-                float midGap = 18f;
+                float pad = Mathf.Max(18f, 14f * comfort);
+                float midGap = Mathf.Max(20f, 16f * comfort);
                 float colW = (cardW - pad * 2f - midGap) * 0.5f;
                 float leftX = pad;
                 float rightX = pad + colW + midGap;
-                float headerStripH = Mathf.Max(48f, 28f * comfort);
+                float headerStripH = Mathf.Max(64f, 36f * headerScale * 0.55f);
 
                 var leftStrip = new Panel
                 {
@@ -1906,10 +1907,11 @@ namespace DaggerfallWorkshop.Game
                 card.Components.Add(leftStrip);
                 card.Components.Add(rightStrip);
 
-                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 10f, pad + 8f), colW - 20f, true, headerScale);
-                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 10f, pad + headerStripH + 8f), colW - 20f, false, bodyScale);
-                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 10f, pad + 8f), colW - 20f, true, headerScale);
-                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 10f, pad + headerStripH + 8f), colW - 20f, false, bodyScale);
+                float headerTextY = pad + Mathf.Max(10f, headerStripH * 0.22f);
+                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 12f, headerTextY), colW - 24f, true, headerScale);
+                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale);
+                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 12f, headerTextY), colW - 24f, true, headerScale);
+                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 12f, pad + headerStripH + 12f), colW - 24f, false, bodyScale);
 
                 string[] leftStats =
                 {
@@ -1928,21 +1930,22 @@ namespace DaggerfallWorkshop.Game
                     "Enchant  None",
                 };
                 Color[] leftColors = { better, better, better, worse, body };
-                float statsTop = pad + headerStripH + 8f + Mathf.Max(28f, 18f * bodyScale) + 12f;
-                float rowH = Mathf.Max(28f, 18f * bodyScale);
+                float statsTop = pad + headerStripH + 12f + Mathf.Max(36f, 20f * bodyScale) + 16f;
+                float rowH = Mathf.Max(36f, 20f * bodyScale);
+                float rowGap = Mathf.Max(10f, 8f * comfort);
                 for (int i = 0; i < leftStats.Length; i++)
                 {
-                    float y = statsTop + i * (rowH + 8f);
-                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 10f, y), colW - 20f, false, bodyScale);
-                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 10f, y), colW - 20f, false, bodyScale);
+                    float y = statsTop + i * (rowH + rowGap);
+                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 12f, y), colW - 24f, false, bodyScale);
+                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 12f, y), colW - 24f, false, bodyScale);
                 }
 
                 var footnote = new TextLabel
                 {
                     Text = "Container-only comparison card — hidden when inspecting own gear in Inventory.",
                     TextColor = new Color(0.62f, 0.66f, 0.70f, 1f),
-                    TextScale = Mathf.Clamp(0.85f * comfort, 0.85f, 1.8f),
-                    Position = new Vector2(24f, ph - 56f),
+                    TextScale = Mathf.Clamp(1.7f * comfort, 1.7f, 3.6f),
+                    Position = new Vector2(24f, ph - 72f),
                     MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
                     ShadowColor = Color.clear,
                 };

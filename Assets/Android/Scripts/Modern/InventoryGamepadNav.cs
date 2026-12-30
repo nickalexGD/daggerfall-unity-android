@@ -1091,9 +1091,10 @@ namespace DaggerfallWorkshop.Game
                 : parentR;
 
             float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
-            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.14f;
-            float cardW = Mathf.Clamp(nativeR.width * 0.34f, 220f, 700f);
-            float cardH = Mathf.Clamp(nativeR.height * 0.64f, 220f, 660f);
+            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.12f;
+            // Larger card so ~2× arm's-length fonts fit without clipping.
+            float cardW = Mathf.Clamp(nativeR.width * 0.42f, 280f, 900f);
+            float cardH = Mathf.Clamp(nativeR.height * 0.70f, 280f, 820f);
             compareCard.Position = new Vector2(cardX, cardY);
             compareCard.Size = new Vector2(cardW, cardH);
             compareCard.BackgroundColor = CompareCardBg;
@@ -1124,15 +1125,16 @@ namespace DaggerfallWorkshop.Game
             float leftX = pad;
             float rightX = sideBySide ? (pad + colW + midGap) : pad;
 
-            float roleScale = Mathf.Clamp(0.95f * sx, 1.0f, 2.8f);
-            float nameScale = Mathf.Clamp(1.15f * sx, 1.15f, 3.2f);
-            float statScale = Mathf.Clamp(1.05f * sx, 1.05f, 2.9f);
+            // ~2× prior caps so LOOT / EQUIPPED headers, names, and stats read at arm's length.
+            float roleScale = Mathf.Clamp(1.9f * sx, 2.0f, 5.6f);
+            float nameScale = Mathf.Clamp(2.3f * sx, 2.3f, 6.4f);
+            float statScale = Mathf.Clamp(2.1f * sx, 2.1f, 5.8f);
 
-            float roleH = Mathf.Max(14f, 10f * roleScale);
-            float nameH = Mathf.Max(16f, 12f * nameScale);
-            float statH = Mathf.Max(13f, 10f * statScale);
-            float headerRuleH = 2f;
-            float headerStripH = headerRuleH + roleH + 4f;
+            float roleH = Mathf.Max(22f, 12f * roleScale);
+            float nameH = Mathf.Max(26f, 14f * nameScale);
+            float statH = Mathf.Max(20f, 12f * statScale);
+            float headerRuleH = Mathf.Max(2f, 3f);
+            float headerStripH = headerRuleH + roleH + 6f;
 
             float y = pad + accentH;
             if (compareLeftHeaderStrip != null)
@@ -1172,8 +1174,9 @@ namespace DaggerfallWorkshop.Game
             float leftNameUsed = compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH;
             float rightNameUsed = compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH;
 
-            float leftStatsY = leftNameY + leftNameUsed + 4f;
-            float rightStatsY = rightNameY + rightNameUsed + 4f;
+            float leftStatsY = leftNameY + leftNameUsed + 8f;
+            float rightStatsY = rightNameY + rightNameUsed + 8f;
+            float statGap = Mathf.Max(4f, 0.35f * statH);
             for (int i = 0; i < CompareStatRows; i++)
             {
                 LayoutCompareLabel(compareLeftStats[i], leftX, leftStatsY, colW, statH, statScale);
@@ -1184,8 +1187,8 @@ namespace DaggerfallWorkshop.Game
                 compareLeftStats[i].WrapWords = true;
                 compareRightStats[i].WrapText = true;
                 compareRightStats[i].WrapWords = true;
-                leftStatsY += statH + 2f;
-                rightStatsY += statH + 2f;
+                leftStatsY += statH + statGap;
+                rightStatsY += statH + statGap;
             }
 
             _ = gamepadChrome;

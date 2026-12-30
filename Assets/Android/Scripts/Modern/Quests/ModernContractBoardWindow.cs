@@ -331,11 +331,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // ParentPanel-hosted chrome is already in screen pixels (LocalScale ≈ 1).
             // NEVER use ParentPanel.Size.y / 200 — that blows TextScale ~7.5× on Fold
-            // (2009×1517) and clips the board. Map height to a comfort reading scale.
+            // (2009×1517) and clips the board. Arm's-length Fold comfort: ~3.3× at 1517px.
             float ph = ParentPanel != null ? ParentPanel.Size.y : 900f;
             if (ph < 8f)
                 ph = 900f;
-            return Mathf.Clamp(ph / 900f, 1.0f, 2.2f);
+            return Mathf.Clamp(ph / 460f, 1.5f, 3.6f);
         }
 
         void ApplyBoardLayout(bool force)
@@ -375,24 +375,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             canvasEdge.Position = Vector2.zero;
             canvasEdge.Size = new Vector2(cw, 1f);
 
-            float headerH = Mathf.Max(36f, 22f * pixelScale * 0.55f);
+            // Geometry tracks TextScale so arm's-length Fold comfort (~3.3×) never clips glyphs.
+            float headerH = Mathf.Max(52f, 30f * pixelScale * 0.72f);
             headerBar.Position = new Vector2(0f, 6f);
             headerBar.Size = new Vector2(cw, headerH);
 
             titleLabel.TextScale = 0.92f * pixelScale;
-            titleLabel.Position = new Vector2(16f, 2f);
+            titleLabel.Position = new Vector2(16f, 4f);
             titleLabel.MaxWidth = (int)(cw * 0.55f);
 
             townLabel.TextScale = 0.62f * pixelScale;
             townLabel.Position = new Vector2(16f, headerH * 0.52f);
 
-            float closeW = Mathf.Max(72f, 48f * pixelScale * 0.55f);
-            float closeH = Mathf.Max(26f, headerH - 8f);
-            closeBtn.Position = new Vector2(cw - closeW - 12f, 4f);
+            float closeW = Mathf.Max(88f, 52f * pixelScale * 0.62f);
+            float closeH = Mathf.Max(32f, headerH - 10f);
+            closeBtn.Position = new Vector2(cw - closeW - 12f, 6f);
             closeBtn.Size = new Vector2(closeW, closeH);
             closeBtn.Label.TextScale = 0.62f * pixelScale;
 
-            float bodyTop = headerH + 10f;
+            float bodyTop = headerH + 12f;
             float bodyH = Mathf.Max(40f, ch - bodyTop - 8f);
             float railW = Mathf.Floor(cw / 3f);
             float dividerW = 1f;
@@ -403,7 +404,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             listDivider.Position = new Vector2(railW, bodyTop);
             listDivider.Size = new Vector2(dividerW, bodyH);
 
-            float scrollW = Mathf.Max(4f, 3f * Mathf.Min(pixelScale, 2.2f));
+            float scrollW = Mathf.Max(5f, 3.5f * Mathf.Min(pixelScale, 3.2f));
             listScrollTrack.Position = new Vector2(railW - scrollW - 4f, 6f);
             listScrollTrack.Size = new Vector2(scrollW, Mathf.Max(8f, bodyH - 12f));
 
@@ -412,11 +413,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Position = new Vector2(detailX, bodyTop);
             detailPanel.Size = new Vector2(detailW, bodyH);
 
-            float actionH = Mathf.Max(34f, 20f * pixelScale * 0.62f);
-            float actionGap = 8f;
-            float statusH = Mathf.Max(16f, 10f * pixelScale * 0.5f);
+            float actionH = Mathf.Max(44f, 26f * pixelScale * 0.75f);
+            float actionGap = Mathf.Max(8f, 6f * Mathf.Min(pixelScale, 2.4f));
+            float statusH = Mathf.Max(20f, 12f * pixelScale * 0.55f);
             float actionY = bodyH - actionH - 8f;
-            float viewportH = Mathf.Max(24f, actionY - statusH - 10f);
+            float viewportH = Mathf.Max(24f, actionY - statusH - 12f);
 
             detailViewport.Position = new Vector2(0f, 0f);
             detailViewport.Size = new Vector2(detailW, viewportH);
@@ -428,7 +429,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (acceptAccent != null)
             {
                 acceptAccent.Position = Vector2.zero;
-                acceptAccent.Size = new Vector2(Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 1.6f)), actionH);
+                acceptAccent.Size = new Vector2(Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 2.8f)), actionH);
             }
 
             trackBtn.Position = new Vector2(14f + btnW + actionGap, actionY);
@@ -445,7 +446,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             cachedListW = railW;
             cachedBodyH = bodyH;
-            cachedRowH = Mathf.Max(32f, 16f * pixelScale * 0.72f);
+            cachedRowH = Mathf.Max(44f, 22f * pixelScale * 0.85f);
             visibleRows = Mathf.Max(1, (int)((bodyH - 8f) / cachedRowH));
 
             RebuildContractList(railW, bodyH);
@@ -528,10 +529,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             float y = 4f;
             int end = Mathf.Min(contracts.Count, scrollOffset + visibleRows);
-            float tagW = Mathf.Max(36f, 22f * pixelScale * 0.55f);
+            float tagW = Mathf.Max(48f, 26f * pixelScale * 0.62f);
             float scrollReserve = listScrollTrack != null ? listScrollTrack.Size.x + 10f : 10f;
             float rowW = Mathf.Max(8f, cachedListW - 8f - scrollReserve);
-            float accentW = Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 1.6f));
+            float accentW = Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 2.8f));
 
             for (int i = scrollOffset; i < end; i++)
             {
@@ -806,14 +807,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float bodyScale = 0.68f * pixelScale;
             float hazardScale = 0.60f * pixelScale;
             float sectionScale = 0.58f * pixelScale;
-            float accentW = Mathf.Max(3f, 4f * Mathf.Min(pixelScale, 1.4f));
+            float accentW = Mathf.Max(3f, 4f * Mathf.Min(pixelScale, 2.8f));
 
-            float gapTitle = 8f * Mathf.Min(pixelScale, 1.6f);
-            float gapMeta = 10f * Mathf.Min(pixelScale, 1.6f);
-            float gapBadge = 8f * Mathf.Min(pixelScale, 1.6f);
-            float gapHazard = 8f * Mathf.Min(pixelScale, 1.6f);
-            float gapBody = 12f * Mathf.Min(pixelScale, 1.6f);
-            float gapSection = 10f * Mathf.Min(pixelScale, 1.6f);
+            // Detail gaps track comfort scale so wax-seal / body / sections stay spaced at Fold size.
+            float gapCap = 3.4f;
+            float gapTitle = 8f * Mathf.Min(pixelScale, gapCap);
+            float gapMeta = 10f * Mathf.Min(pixelScale, gapCap);
+            float gapBadge = 8f * Mathf.Min(pixelScale, gapCap);
+            float gapHazard = 8f * Mathf.Min(pixelScale, gapCap);
+            float gapBody = 12f * Mathf.Min(pixelScale, gapCap);
+            float gapSection = 10f * Mathf.Min(pixelScale, gapCap);
 
             float Measure()
             {
