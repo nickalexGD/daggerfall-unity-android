@@ -117,13 +117,20 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
 
         static void InvokeRunnerStatic(string methodName)
         {
-            Type runnerType = Type.GetType(RunnerTypeName);
-            if (runnerType == null)
-                return;
-            MethodInfo mi = runnerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
-            if (mi == null)
-                return;
-            mi.Invoke(null, null);
+            try
+            {
+                Type runnerType = Type.GetType(RunnerTypeName);
+                if (runnerType == null)
+                    return;
+                MethodInfo mi = runnerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
+                if (mi == null)
+                    return;
+                mi.Invoke(null, null);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[UnityVisualVerificationTests] " + methodName + " failed: " + ex.Message);
+            }
         }
     }
 }

@@ -215,20 +215,29 @@ namespace DaggerfallWorkshop.Game
             DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestToast");
             DisableAllOfType("DaggerfallWorkshop.Game.ModernTravelRecentTracker");
             DisableAllOfType("DaggerfallWorkshop.Game.InputManager");
-            DisableAllOfType("DaggerfallWorkshop.Game.ModernMenusBootstrap");
         }
 
         static void DisableAllOfType(string typeName)
         {
             Type t = Type.GetType(typeName + ", Assembly-CSharp");
-            if (t == null)
+            // Skip missing types and non-Unity types (static bootstrap helpers, etc.).
+            if (t == null || !typeof(Behaviour).IsAssignableFrom(t))
                 return;
-            UnityEngine.Object[] found = FindObjectsOfType(t);
-            for (int i = 0; i < found.Length; i++)
+            try
             {
-                var mb = found[i] as Behaviour;
-                if (mb != null)
-                    mb.enabled = false;
+                UnityEngine.Object[] found = FindObjectsOfType(t);
+                if (found == null)
+                    return;
+                for (int i = 0; i < found.Length; i++)
+                {
+                    var mb = found[i] as Behaviour;
+                    if (mb != null)
+                        mb.enabled = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[UnityVisualVerification] DisableAllOfType(" + typeName + "): " + ex.Message);
             }
         }
 
