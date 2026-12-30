@@ -438,13 +438,18 @@ namespace DaggerfallWorkshop.Game
             Action<IUserInterfaceWindow, string> metricsCollector)
         {
             IUserInterfaceWindow window = null;
+            string createError = null;
             try
             {
                 window = createWindow();
             }
             catch (Exception ex)
             {
-                report.warnings.Add(fileName + ": window create failed — " + ex.Message);
+                createError = ex.Message;
+            }
+            if (window == null)
+            {
+                report.warnings.Add(fileName + ": window create failed — " + (createError ?? "null"));
                 yield break;
             }
 
