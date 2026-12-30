@@ -45,8 +45,20 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             yield break;
         }
 
+        // Matches OpenCampLayoutCatalog.LayoutCount / Phase 2 zone catalog size.
+        const int ExpectedCampLayoutCount = 64;
+
+        // Screenshot-capture set (overview/ground/entrance PNGs).
+        static readonly string[] ScreenshotCampIds =
+        {
+            "land_01_falcon_crescent",
+            "land_12_starpoint_bastion",
+            "compact_04_diamond_toll_redoubt",
+            "fort_01_ironwatch_redoubt",
+        };
+
         [UnityTest]
-        [Timeout(600000)]
+        [Timeout(1500000)] // 25 minutes — full 64-camp bulk audit + UI/screenshots
         public IEnumerator VisualVerification_ProducesScreenshotsAndReport()
         {
             LogAssert.ignoreFailingMessages = true;
@@ -105,11 +117,25 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                     "Missing UI screenshot: " + expectedUi[i]);
             }
 
+            // Screenshot camps must produce overview/ground/entrance PNGs.
+            string[] angles = { "overview", "ground", "entrance" };
+            for (int c = 0; c < ScreenshotCampIds.Length; c++)
+            {
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    string fileName = "camp_" + ScreenshotCampIds[c] + "_" + angles[a] + ".png";
+                    Assert.IsTrue(
+                        File.Exists(Path.Combine(outputDir, fileName)),
+                        "Missing camp screenshot: " + fileName);
+                }
+            }
+
             string reportText = File.ReadAllText(reportPath);
             Assert.IsTrue(reportText.Contains("\"arrival\""), "Report missing arrival checks");
             Assert.IsTrue(reportText.Contains("floatingObjects"), "Report missing floatingObjects");
             Assert.IsTrue(reportText.Contains("doorIssues"), "Report missing doorIssues");
             Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
+            Assert.IsTrue(reportText.Contains("aiStatesOk"), "Report missing aiStatesOk");
 
             // Hard gates — must match verification_report.json acceptance criteria.
             Assert.IsFalse(
@@ -120,26 +146,69 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             int uiLayoutIssues = CountJsonArrayItems(reportText, "uiLayoutIssues");
             Assert.AreEqual(0, uiLayoutIssues, "uiLayoutIssues must be 0");
 
-            string[] camps =
+            // Gate EVERY camp in the report (all Phase 2 layouts), not just the screenshot set.
+            string[] campIds = ExtractAllCampLayoutIds(reportText);
+            Assert.GreaterOrEqual(
+                campIds.Length,
+                ExpectedCampLayoutCount,
+                "Expected ≥" + ExpectedCampLayoutCount + " camp audits, got " + campIds.Length);
+
+            for (int c = 0; c < campIds.Length; c++)
             {
-                "land_12_starpoint_bastion",
-                "compact_04_diamond_toll_redoubt",
-                "fort_01_ironwatch_redoubt",
-            };
-            for (int c = 0; c < camps.Length; c++)
-            {
-                string campBlock = ExtractCampBlock(reportText, camps[c]);
-                Assert.IsFalse(string.IsNullOrEmpty(campBlock), "Missing camp audit: " + camps[c]);
+                string campId = campIds[c];
+                string campBlock = ExtractCampBlock(reportText, campId);
+                Assert.IsFalse(string.IsNullOrEmpty(campBlock), "Missing camp audit: " + campId);
                 Assert.AreEqual(0, CountJsonArrayItems(campBlock, "floatingObjects"),
-                    camps[c] + ": floatingObjects must be 0");
+                    campId + ": floatingObjects must be 0");
                 Assert.AreEqual(0, CountJsonArrayItems(campBlock, "doorIssues"),
-                    camps[c] + ": doorIssues must be 0");
+                    campId + ": doorIssues must be 0");
                 Assert.AreEqual(0, CountJsonArrayItems(campBlock, "patrolStalls"),
-                    camps[c] + ": patrolStalls must be 0");
+                    campId + ": patrolStalls must be 0");
                 Assert.IsFalse(
                     campBlock.Contains("\"flagged\": true") || campBlock.Contains("\"flagged\":true"),
-                    camps[c] + ": arrival.flagged must be false");
+                    campId + ": arrival.flagged must be false");
+                Assert.IsFalse(
+                    campBlock.Contains("\"aiStatesOk\": false") || campBlock.Contains("\"aiStatesOk\":false"),
+                    campId + ": aiStatesOk must be true");
             }
+
+            // Screenshot set must be present among audited camps.
+            for (int c = 0; c < ScreenshotCampIds.Length; c++)
+            {
+                Assert.IsFalse(
+                    string.IsNullOrEmpty(ExtractCampBlock(reportText, ScreenshotCampIds[c])),
+                    "Missing screenshot-set camp audit: " + ScreenshotCampIds[c]);
+            }
+        }
+
+        static string[] ExtractAllCampLayoutIds(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return Array.Empty<string>();
+
+            var ids = new System.Collections.Generic.List<string>(ExpectedCampLayoutCount);
+            const string key = "\"layoutId\"";
+            int searchFrom = 0;
+            while (searchFrom < json.Length)
+            {
+                int keyIdx = json.IndexOf(key, searchFrom, StringComparison.Ordinal);
+                if (keyIdx < 0)
+                    break;
+                int colon = json.IndexOf(':', keyIdx + key.Length);
+                if (colon < 0)
+                    break;
+                int q1 = json.IndexOf('"', colon + 1);
+                if (q1 < 0)
+                    break;
+                int q2 = json.IndexOf('"', q1 + 1);
+                if (q2 < 0)
+                    break;
+                string id = json.Substring(q1 + 1, q2 - q1 - 1);
+                if (!string.IsNullOrEmpty(id))
+                    ids.Add(id);
+                searchFrom = q2 + 1;
+            }
+            return ids.ToArray();
         }
 
         static int CountJsonArrayItems(string json, string key)

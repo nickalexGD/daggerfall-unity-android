@@ -4,6 +4,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace DaggerfallWorkshop.Game
@@ -519,6 +521,39 @@ namespace DaggerfallWorkshop.Game
             list.Add(index);
         }
 
+        /// <summary>
+        /// Jarvis v6 JSON uses Json-array vec2s ([x,y]) for fireLocalXZ / waypoints.
+        /// Unity JsonUtility only deserializes object vec2s ({x,y}) — rewrite in-memory
+        /// without mutating the authored Resources asset on disk.
+        /// </summary>
+        static string NormalizeJsonUtilityVec2Arrays(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return json;
+
+            // "fireLocalXZ":[x,y] -> {"x":x,"y":y}
+            json = Regex.Replace(
+                json,
+                "\"fireLocalXZ\"\\s*:\\s*\\[\\s*([-+0-9.eE]+)\\s*,\\s*([-+0-9.eE]+)\\s*\\]",
+                "\"fireLocalXZ\":{\"x\":$1,\"y\":$2}");
+
+            // "waypoints":[[x,z],...] -> [{"x":x,"y":z},...]
+            json = Regex.Replace(
+                json,
+                "\"waypoints\"\\s*:\\s*\\[(?<body>(?:\\s*\\[[^\\]]+\\]\\s*,?)*)\\]",
+                m =>
+                {
+                    string body = m.Groups["body"].Value;
+                    string converted = Regex.Replace(
+                        body,
+                        "\\[\\s*([-+0-9.eE]+)\\s*,\\s*([-+0-9.eE]+)\\s*\\]",
+                        "{\"x\":$1,\"y\":$2}");
+                    return "\"waypoints\":[" + converted + "]";
+                });
+
+            return json;
+        }
+
         static OpenCampLayout[] LoadLayoutsFromResources(out OpenWorldZoneDto[] dtos)
         {
             dtos = Array.Empty<OpenWorldZoneDto>();
@@ -531,7 +566,8 @@ namespace DaggerfallWorkshop.Game
                     return Array.Empty<OpenCampLayout>();
                 }
 
-                OpenWorldZoneDatabase db = JsonUtility.FromJson<OpenWorldZoneDatabase>(asset.text);
+                string normalized = NormalizeJsonUtilityVec2Arrays(asset.text);
+                OpenWorldZoneDatabase db = JsonUtility.FromJson<OpenWorldZoneDatabase>(normalized);
                 if (db == null || db.zones == null || db.zones.Length == 0)
                 {
                     Debug.LogError("[OpenCampLayoutCatalog] OpenWorldZonesPhase2 JSON parsed empty.");
@@ -821,6 +857,16 @@ namespace DaggerfallWorkshop.Game
         /// Touch the static catalog so the ~1 MB Phase 2 JSON parse happens at boot,
         /// not on the first contract accept / camp resolve frame (snowy-town hitch).
         /// </summary>
+        public static string[] GetAllLayoutIds()
+        {
+            if (Layouts == null || Layouts.Length == 0)
+                return Array.Empty<string>();
+            var ids = new string[Layouts.Length];
+            for (int i = 0; i < Layouts.Length; i++)
+                ids[i] = Layouts[i] != null ? (Layouts[i].Id ?? string.Empty) : string.Empty;
+            return ids;
+        }
+
         public static void Warm()
         {
             // Accessing Layouts forces the static constructor.

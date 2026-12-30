@@ -89,16 +89,18 @@ namespace DaggerfallWorkshop.Game
         static readonly TextLabel[] compareRightStats = new TextLabel[CompareStatRows];
         static bool compareCardBuilt;
 
-        // v5 minimalistic loot compare — gold loot / cyan equipped headers, slate card, thin edge.
-        static readonly Color CompareLootHeaderText = new Color(0.910f, 0.769f, 0.400f); // #E8C466
-        static readonly Color CompareLootHeaderBg = new Color(0.18f, 0.15f, 0.08f, 0.55f);
-        static readonly Color CompareEquipHeaderText = new Color(0.408f, 0.824f, 0.910f); // #68D2E8
-        static readonly Color CompareEquipHeaderBg = new Color(0.06f, 0.16f, 0.20f, 0.55f);
-        static readonly Color CompareCardBg = new Color(0.082f, 0.106f, 0.137f, 0.96f); // #151B23
-        static readonly Color CompareCardOutline = new Color(0.157f, 0.196f, 0.255f, 1f); // #283241 whisper edge
-        static readonly Color CompareBetterBright = new Color(0.40f, 0.89f, 0.48f);
-        static readonly Color CompareWorseBright = new Color(1.00f, 0.42f, 0.42f);
-        static readonly Color CompareNeutralBright = new Color(0.90f, 0.88f, 0.82f);
+        // v6 Jarvis loot compare (ui_design_spec_v6.md).
+        static readonly Color CompareLootHeaderText = new Color(0.961f, 0.839f, 0.482f); // #F5D67B
+        static readonly Color CompareLootHeaderBg = new Color(0.212f, 0.165f, 0.071f, 0.98f); // #362A12
+        static readonly Color CompareEquipHeaderText = new Color(0.471f, 0.863f, 0.961f); // #78DCF5
+        static readonly Color CompareEquipHeaderBg = new Color(0.071f, 0.176f, 0.220f, 0.98f); // #122D38
+        static readonly Color CompareCardBg = new Color(0.047f, 0.067f, 0.098f, 0.96f); // SurfaceShell
+        static readonly Color CompareCardOutline = new Color(0.149f, 0.196f, 0.259f, 0.85f); // HairlineDivider
+        static readonly Color CompareBetterBright = new Color(0.322f, 0.878f, 0.478f); // #52E07A
+        static readonly Color CompareWorseBright = new Color(0.941f, 0.416f, 0.416f); // #F06A6A
+        static readonly Color CompareNeutralBright = new Color(0.918f, 0.925f, 0.937f);
+        const float CompareRefW = 2009f;
+        const float CompareRefH = 1517f;
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
@@ -948,8 +950,6 @@ namespace DaggerfallWorkshop.Game
             EquipSlots slot = ResolveCompareSlot(item, table);
             DaggerfallUnityItem equipped = slot != EquipSlots.None ? table.GetItem(slot) : null;
 
-            ApplyCompareCardLayout(window, gamepadChrome);
-
             compareLeftRole.Text = "LOOT";
             compareLeftRole.TextColor = CompareLootHeaderText;
             compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
@@ -966,7 +966,9 @@ namespace DaggerfallWorkshop.Game
                 compareRightName.TextColor = CompareMuted;
             }
 
+            // Fill stats before layout so card height matches active row count (v6).
             FillCompareStats(item, equipped);
+            ApplyCompareCardLayout(window, gamepadChrome);
 
             compareCard.Enabled = true;
             if (window.ModernItemInfoPanel != null)
@@ -1103,28 +1105,33 @@ namespace DaggerfallWorkshop.Game
             float leftX = pad;
             float rightX = sideBySide ? (pad + colW + midGap) : pad;
 
-            float roleScale = Mathf.Clamp(0.85f * sx, 1.6f, 3.0f);
-            float nameScale = Mathf.Clamp(0.95f * sx, 1.8f, 3.4f);
-            float statScale = Mathf.Clamp(0.88f * sx, 1.6f, 3.2f);
+            // v6 font calibration (~18% calmer) + exact 54 px header strips.
+            float refS = Mathf.Clamp(nativeR.height / CompareRefH, 0.75f, 1.35f);
+            float roleScale = Mathf.Clamp(0.70f * sx, 1.4f, 2.6f);
+            float nameScale = Mathf.Clamp(0.78f * sx, 1.5f, 2.8f);
+            float statScale = Mathf.Clamp(0.72f * sx, 1.4f, 2.6f);
 
-            // Tall colored header strips — LOOT / EQUIPPED text sits centered INSIDE the strip.
-            float headerStripH = Mathf.Max(36f, 18f * roleScale);
-            float nameH = Mathf.Max(24f, 12f * nameScale);
-            float statH = Mathf.Max(20f, 11f * statScale);
-            float statGap = Mathf.Max(6f, 0.4f * statH);
-            float accentH = 2f;
+            float headerStripH = Mathf.Max(48f, 54f * refS);
+            float nameH = Mathf.Max(36f, 44f * refS);
+            float statRowPitch = Mathf.Max(36f, 46f * refS);
+            float accentH = 0f;
 
-            // Size the card to content — no huge empty void under the last stat row.
-            float contentH = accentH + pad
-                + headerStripH + 10f
-                + nameH + 10f
-                + CompareStatRows * (statH + statGap)
-                + pad;
+            // v6 formula: 24 + 54 + 16 + 44 + 14 + (rows*46) + 24
+            int activeRows = CountActiveCompareStatRows();
+            float contentH = 24f * refS + headerStripH + 16f * refS + nameH + 14f * refS
+                + activeRows * statRowPitch + 24f * refS;
             if (!sideBySide)
-                contentH = accentH + pad
-                    + (headerStripH + 10f + nameH + 10f + CompareStatRows * (statH + statGap)) * 2f
-                    + pad * 2f;
-            float cardH = Mathf.Clamp(contentH, 200f, nativeR.height * 0.85f);
+                contentH = 24f * refS
+                    + (headerStripH + 16f * refS + nameH + 14f * refS + activeRows * statRowPitch) * 2f
+                    + 24f * refS;
+            float cardH = Mathf.Clamp(contentH, 180f, nativeR.height * 0.72f);
+            cardW = Mathf.Clamp(nativeR.width * 0.538f, 420f, 1080f * refS);
+            sideBySide = cardW >= 420f;
+            colW = sideBySide
+                ? Mathf.Max(40f, (cardW - pad * 2f - midGap) * 0.5f)
+                : Mathf.Max(40f, cardW - pad * 2f);
+            leftX = pad;
+            rightX = sideBySide ? (pad + colW + midGap) : pad;
 
             float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
             float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.12f;
@@ -1182,10 +1189,18 @@ namespace DaggerfallWorkshop.Game
             float leftNameUsed = compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH;
             float rightNameUsed = compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH;
 
-            float leftStatsY = leftNameY + leftNameUsed + 10f;
-            float rightStatsY = rightNameY + rightNameUsed + 10f;
+            float leftStatsY = leftNameY + leftNameUsed + 14f * refS;
+            float rightStatsY = rightNameY + rightNameUsed + 14f * refS;
+            float statH = Mathf.Max(28f, 40f * refS);
             for (int i = 0; i < CompareStatRows; i++)
             {
+                bool active = compareLeftStats[i] != null && !string.IsNullOrEmpty(compareLeftStats[i].Text);
+                if (compareLeftStats[i] != null)
+                    compareLeftStats[i].Enabled = active;
+                if (compareRightStats[i] != null)
+                    compareRightStats[i].Enabled = active;
+                if (!active)
+                    continue;
                 LayoutCompareLabel(compareLeftStats[i], leftX + 8f, leftStatsY, colW - 16f, statH, statScale);
                 LayoutCompareLabel(compareRightStats[i], rightX + 8f, rightStatsY, colW - 16f, statH, statScale);
                 compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)(colW - 16f));
@@ -1194,11 +1209,22 @@ namespace DaggerfallWorkshop.Game
                 compareLeftStats[i].WrapWords = true;
                 compareRightStats[i].WrapText = true;
                 compareRightStats[i].WrapWords = true;
-                leftStatsY += statH + statGap;
-                rightStatsY += statH + statGap;
+                leftStatsY += statRowPitch;
+                rightStatsY += statRowPitch;
             }
 
             _ = gamepadChrome;
+        }
+
+        static int CountActiveCompareStatRows()
+        {
+            int n = 0;
+            for (int i = 0; i < CompareStatRows; i++)
+            {
+                if (compareLeftStats[i] != null && !string.IsNullOrEmpty(compareLeftStats[i].Text))
+                    n++;
+            }
+            return Mathf.Max(1, n);
         }
 
         static void LayoutCompareLabel(TextLabel label, float x, float y, float w, float h, float scale)

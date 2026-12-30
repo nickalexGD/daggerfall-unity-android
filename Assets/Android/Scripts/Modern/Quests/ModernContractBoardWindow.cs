@@ -17,24 +17,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     /// </summary>
     public class ModernContractBoardWindow : DaggerfallPopupWindow
     {
-        static readonly Color CanvasBg = Hex(0x0D1117);
-        static readonly Color CanvasEdge = Hex(0x283241);
-        static readonly Color RailBg = Hex(0x121821);
-        static readonly Color RowBg = Hex(0x151B25);
-        static readonly Color RowSelected = Hex(0x1C2430);
-        static readonly Color GoldAccent = Hex(0xE8C466);
-        static readonly Color AcceptFill = Hex(0x2E2716);
-        static readonly Color TrashFill = Hex(0x1A222D);
-        static readonly Color TitleIvory = new Color(0.96f, 0.93f, 0.84f, 1f);
-        static readonly Color BodyIvory = new Color(0.86f, 0.84f, 0.76f, 1f);
-        static readonly Color MetaMuted = new Color(0.62f, 0.66f, 0.70f, 1f);
+        // v6 Jarvis palette (ui_design_spec_v6.md) — flat tonal surfaces, 1px hairlines.
+        static readonly Color CanvasBg = Hex(0x0C1119);          // SurfaceShell
+        static readonly Color CanvasEdge = Hex(0x263242);         // HairlineDivider
+        static readonly Color RailBg = Hex(0x101722);             // SurfaceColumn
+        static readonly Color RowBg = Hex(0x131B28);
+        static readonly Color RowSelected = Hex(0x192334);        // SurfaceRowSelected
+        static readonly Color GoldAccent = Hex(0xDFBA62);         // GoldAccent
+        static readonly Color AcceptFill = Hex(0x1A3448);         // ActionPrimaryBg
+        static readonly Color TrackFill = Hex(0x3B2E12);          // ActionTrackBg
+        static readonly Color TrashFill = Hex(0x2A1A1E);          // CloseBg
+        static readonly Color TitleIvory = new Color(0.922f, 0.820f, 0.592f, 1f); // GoldTitle
+        static readonly Color BodyIvory = new Color(0.918f, 0.925f, 0.937f, 1f);  // TextPrimary
+        static readonly Color MetaMuted = new Color(0.604f, 0.663f, 0.737f, 1f);  // TextMuted
         static readonly Color ScrollTrack = new Color(0.10f, 0.13f, 0.17f, 1f);
         static readonly Color ScrollThumb = new Color(0.38f, 0.44f, 0.52f, 1f);
-        static readonly Color SealSoft = new Color(0.18f, 0.15f, 0.10f, 0.92f);
+        static readonly Color SealSoft = new Color(0.102f, 0.137f, 0.196f, 0.98f); // #1A2332
 
-        static readonly Color ControllerLegendBg = new Color(0.07f, 0.07f, 0.09f, 1f);
-        static readonly Color ControllerLegendGold = new Color(0.98f, 0.82f, 0.35f, 1f);
-        static readonly Color ControllerLegendText = new Color(0.95f, 0.92f, 0.78f, 1f);
+        static readonly Color ControllerLegendBg = new Color(0.035f, 0.051f, 0.078f, 1f); // SurfaceLegendBar
+        static readonly Color ControllerLegendGold = new Color(0.294f, 0.243f, 0.133f, 1f); // #4B3E22 hairline
+        static readonly Color ControllerLegendText = new Color(0.847f, 0.831f, 0.761f, 1f); // #D8D4C2
+        const float RefW = 2009f;
+        const float RefH = 1517f;
+        const float LegendBarHPx = 51f;
 
         readonly string originTown;
         readonly string originRegion;
@@ -333,11 +338,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // ParentPanel-hosted chrome is already in screen pixels (LocalScale ≈ 1).
             // NEVER use ParentPanel.Size.y / 200 — that blows TextScale ~7.5× on Fold.
-            // Comfort reading with breathing room (dialed ~20% under the max Fold blow-up).
+            // v6: ~18% calmer than pr145-final (ph/560 → ph/680).
             float ph = ParentPanel != null ? ParentPanel.Size.y : 900f;
             if (ph < 8f)
                 ph = 900f;
-            return Mathf.Clamp(ph / 560f, 1.4f, 3.0f);
+            return Mathf.Clamp(ph / 680f, 1.2f, 2.6f);
         }
 
         void ApplyBoardLayout(bool force)
@@ -365,109 +370,125 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             lastParentH = parentH;
             pixelScale = ResolvePixelScale();
 
-            float topMargin = parentH >= 360f ? 48f : Mathf.Max(8f, parentH * 0.06f);
-            float bottomMargin = parentH >= 360f ? 104f : Mathf.Max(22f, parentH * 0.14f);
-            float side = parentW >= 480f ? 16f : 8f;
+            // v6 geometry scaled from 2009×1517 reference (ui_design_spec_v6.md).
+            float sx = parentW / RefW;
+            float sy = parentH / RefH;
+            float s = Mathf.Min(sx, sy);
+
+            float side = Mathf.Max(8f, 36f * sx);
+            float topMargin = Mathf.Max(8f, 36f * sy);
+            float bottomMargin = Mathf.Max(LegendBarHPx * sy + 8f, 51f * sy + 12f);
 
             canvas.Position = new Vector2(side, topMargin);
             canvas.Size = new Vector2(Mathf.Max(80f, parentW - side * 2f), Mathf.Max(80f, parentH - topMargin - bottomMargin));
+            canvas.BackgroundColor = CanvasBg;
 
             float cw = canvas.Size.x;
             float ch = canvas.Size.y;
-            canvasEdge.Position = Vector2.zero;
-            canvasEdge.Size = new Vector2(cw, 1f);
 
-            // Geometry tracks TextScale. Stack title above town with a clean divider before the list.
-            float titleBlockH = Mathf.Max(32f, 16f * pixelScale);
-            float townBlockH = Mathf.Max(20f, 11f * pixelScale);
-            float headerGap = Mathf.Max(10f, 6f * pixelScale);
-            float headerH = Mathf.Max(84f, 8f + titleBlockH + 6f + townBlockH + headerGap);
-            headerBar.Position = new Vector2(0f, 6f);
+            // Header band: 112 px ref — title + town + Close, then 1px divider + 18 px gap.
+            float headerH = Mathf.Max(72f, 112f * sy);
+            headerBar.Position = new Vector2(0f, 0f);
             headerBar.Size = new Vector2(cw, headerH);
+            headerBar.BackgroundColor = Color.clear;
 
-            titleLabel.TextScale = 0.88f * pixelScale;
-            titleLabel.Position = new Vector2(16f, 8f);
-            titleLabel.MaxWidth = (int)(cw * 0.52f);
+            titleLabel.TextScale = Mathf.Clamp(0.72f * pixelScale, 1.1f, 2.4f);
+            titleLabel.Position = new Vector2(28f * sx, 14f * sy);
+            titleLabel.MaxWidth = (int)(cw * 0.62f);
+            titleLabel.TextColor = TitleIvory;
 
-            townLabel.TextScale = 0.56f * pixelScale;
-            townLabel.Position = new Vector2(16f, 8f + titleBlockH + 6f);
-            townLabel.MaxWidth = (int)(cw * 0.52f);
+            townLabel.TextScale = Mathf.Clamp(0.42f * pixelScale, 0.9f, 1.8f);
+            townLabel.Position = new Vector2(28f * sx, 64f * sy);
+            townLabel.MaxWidth = (int)(cw * 0.62f);
+            townLabel.TextColor = MetaMuted;
 
-            // Close: wide enough for centered label with generous horizontal padding.
-            float closeTextScale = 0.56f * pixelScale;
-            float closePadX = Mathf.Max(18f, 12f * pixelScale);
-            float closeW = Mathf.Max(110f, closePadX * 2f + 48f * closeTextScale);
-            float closeH = Mathf.Max(36f, Mathf.Min(headerH - 16f, 18f * pixelScale));
-            closeBtn.Position = new Vector2(cw - closeW - 12f, 10f);
+            // Close: exact 148×50 ref with centered label (>= 32 px horizontal padding).
+            float closeW = Mathf.Max(120f, 148f * sx);
+            float closeH = Mathf.Max(40f, 50f * sy);
+            float closeTextScale = Mathf.Clamp(0.42f * pixelScale, 0.9f, 1.8f);
+            closeBtn.Position = new Vector2(cw - closeW - 28f * sx, 18f * sy);
             closeBtn.Size = new Vector2(closeW, closeH);
+            closeBtn.BackgroundColor = TrashFill;
+            closeBtn.Outline.Enabled = true;
+            closeBtn.Outline.Color = Hex(0x5E353D);
+            closeBtn.Outline.Thickness = 1;
             closeBtn.Label.TextScale = closeTextScale;
+            closeBtn.Label.TextColor = BodyIvory;
             closeBtn.Label.HorizontalAlignment = HorizontalAlignment.Center;
             closeBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
             closeBtn.Label.Position = Vector2.zero;
 
-            // Subtle divider under header before the list starts.
             if (canvasEdge != null)
             {
-                canvasEdge.Position = new Vector2(0f, headerH);
-                canvasEdge.Size = new Vector2(cw, 1f);
+                canvasEdge.Position = new Vector2(28f * sx, headerH - 1f);
+                canvasEdge.Size = new Vector2(Mathf.Max(8f, cw - 56f * sx), 1f);
+                canvasEdge.BackgroundColor = CanvasEdge;
             }
 
-            float bodyTop = headerH + Mathf.Max(14f, 8f * pixelScale);
+            float bodyTop = headerH + Mathf.Max(14f, 18f * sy); // 26 px clear gap before list
             float bodyH = Mathf.Max(40f, ch - bodyTop - 8f);
-            // Wider list rail so arm's-length titles wrap instead of mid-word clipping.
-            float railW = Mathf.Floor(cw * 0.42f);
+            float gutter = Mathf.Max(12f, 24f * sx);
+            float railW = Mathf.Floor(cw * 0.392f); // ~760/1937
             float dividerW = 1f;
 
             listPanel.Position = new Vector2(0f, bodyTop);
             listPanel.Size = new Vector2(railW, bodyH);
+            listPanel.BackgroundColor = RailBg;
 
             listDivider.Position = new Vector2(railW, bodyTop);
             listDivider.Size = new Vector2(dividerW, bodyH);
+            listDivider.BackgroundColor = CanvasEdge;
 
-            float scrollW = Mathf.Max(5f, 3.5f * Mathf.Min(pixelScale, 3.2f));
+            float scrollW = Mathf.Max(5f, 6f * s);
             listScrollTrack.Position = new Vector2(railW - scrollW - 4f, 6f);
             listScrollTrack.Size = new Vector2(scrollW, Mathf.Max(8f, bodyH - 12f));
 
-            float detailX = railW + dividerW;
+            float detailX = railW + gutter;
             float detailW = Mathf.Max(40f, cw - detailX);
             detailPanel.Position = new Vector2(detailX, bodyTop);
             detailPanel.Size = new Vector2(detailW, bodyH);
+            detailPanel.BackgroundColor = RailBg;
 
-            float actionH = Mathf.Max(44f, 26f * pixelScale * 0.75f);
-            float actionGap = Mathf.Max(8f, 6f * Mathf.Min(pixelScale, 2.4f));
-            float statusH = Mathf.Max(20f, 12f * pixelScale * 0.55f);
-            float actionY = bodyH - actionH - 8f;
+            float actionH = Mathf.Max(44f, 54f * sy);
+            float actionGap = Mathf.Max(10f, 18f * sx);
+            float statusH = Mathf.Max(18f, 20f * sy);
+            float actionY = bodyH - actionH - 22f * sy;
             float viewportH = Mathf.Max(24f, actionY - statusH - 12f);
 
             detailViewport.Position = new Vector2(0f, 0f);
             detailViewport.Size = new Vector2(detailW, viewportH);
 
-            float btnW = (detailW - 28f - actionGap) * 0.5f;
-            acceptBtn.Position = new Vector2(14f, actionY);
+            // Right-aligned primary action (240×54 ref) + Track beside it.
+            float btnW = Mathf.Max(160f, Mathf.Min(240f * sx, (detailW - 64f * sx - actionGap) * 0.5f));
+            float actionsRight = detailW - 32f * sx;
+            acceptBtn.Position = new Vector2(actionsRight - btnW, actionY);
             acceptBtn.Size = new Vector2(btnW, actionH);
-            acceptBtn.Label.TextScale = 0.68f * pixelScale;
+            acceptBtn.BackgroundColor = AcceptFill;
+            acceptBtn.Label.TextScale = Mathf.Clamp(0.42f * pixelScale, 0.9f, 1.8f);
             if (acceptAccent != null)
             {
                 acceptAccent.Position = Vector2.zero;
-                acceptAccent.Size = new Vector2(Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 2.8f)), actionH);
+                acceptAccent.Size = new Vector2(Mathf.Max(3f, 4f * s), actionH);
+                acceptAccent.BackgroundColor = GoldAccent;
             }
 
-            trackBtn.Position = new Vector2(14f + btnW + actionGap, actionY);
+            trackBtn.Position = new Vector2(actionsRight - btnW * 2f - actionGap, actionY);
             trackBtn.Size = new Vector2(btnW, actionH);
-            trackBtn.Label.TextScale = 0.68f * pixelScale;
+            trackBtn.BackgroundColor = TrackFill;
+            trackBtn.Label.TextScale = Mathf.Clamp(0.42f * pixelScale, 0.9f, 1.8f);
 
-            boardStatusLabel.Position = new Vector2(14f, actionY - statusH - 2f);
-            boardStatusLabel.Size = new Vector2(detailW - 28f, statusH);
-            boardStatusLabel.MaxWidth = Mathf.Max(40, (int)(detailW - 28f));
-            boardStatusLabel.TextScale = 0.58f * pixelScale;
+            boardStatusLabel.Position = new Vector2(32f * sx, actionY - statusH - 2f);
+            boardStatusLabel.Size = new Vector2(detailW - 64f * sx, statusH);
+            boardStatusLabel.MaxWidth = Mathf.Max(40, (int)(detailW - 64f * sx));
+            boardStatusLabel.TextScale = Mathf.Clamp(0.38f * pixelScale, 0.8f, 1.6f);
 
-            const float detailPadX = 16f;
+            float detailPadX = 32f * sx;
             detailWrapWidth = Mathf.Max(40, (int)(detailW - detailPadX * 2f));
 
             cachedListW = railW;
             cachedBodyH = bodyH;
-            // Generous row pitch so multi-line titles breathe and never touch neighbors.
-            cachedRowH = Mathf.Max(68f, 36f * pixelScale * 0.85f);
+            // v6: rowHeight 114 + rowGap 12 at reference.
+            cachedRowH = Mathf.Max(96f, 126f * sy);
             visibleRows = Mathf.Max(1, (int)((bodyH - 8f) / cachedRowH));
 
             RebuildContractList(railW, bodyH);
@@ -548,16 +569,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearListRows();
 
-            float rowGap = Mathf.Max(8f, 5f * pixelScale);
-            float y = 6f;
+            float sy = lastParentH > 8f ? lastParentH / RefH : 1f;
+            float sx = lastParentW > 8f ? lastParentW / RefW : 1f;
+            // v6: rowHeight 114 + rowGap 12; badge column 82 + 14 inset.
+            float rowGap = Mathf.Max(10f, 12f * sy);
+            float y = 16f * sy;
             int end = Mathf.Min(contracts.Count, scrollOffset + visibleRows);
-            // Reserve enough for full "[III]" / "[NC]" with right padding — never clip to "[I".
-            float tagW = Mathf.Max(64f, 34f * pixelScale * 0.72f);
-            float tagPadR = Mathf.Max(10f, 6f * pixelScale);
+            float tagW = Mathf.Max(72f, 82f * sx);
+            float tagPadR = Mathf.Max(12f, 14f * sx);
             float scrollReserve = listScrollTrack != null ? listScrollTrack.Size.x + 10f : 10f;
-            float rowW = Mathf.Max(8f, cachedListW - 8f - scrollReserve);
-            float accentW = Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 2.8f));
-            float rowInnerH = Mathf.Max(40f, cachedRowH - rowGap);
+            float rowW = Mathf.Max(8f, cachedListW - 16f * sx - scrollReserve);
+            float accentW = 4f;
+            float rowInnerH = Mathf.Max(80f, cachedRowH - rowGap);
 
             for (int i = scrollOffset; i < end; i++)
             {
@@ -1610,24 +1633,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
                 return;
 
-            bool gamepad = GamepadMapInput.IsActive
-                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
-            if (!gamepad)
-            {
-                controllerLegendBar.Enabled = false;
-                return;
-            }
-
-            float letterboxBelow = 0f;
             Rect parentR = ParentPanel.Rectangle;
-            Rect nativeR = parentR;
-            if (NativePanel != null)
-            {
-                _ = NativePanel.Rectangle;
-                nativeR = NativePanel.Rectangle;
-                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
-            }
-
             float parentW = ParentPanel.Size.x;
             if (parentW < 8f)
                 parentW = parentR.width;
@@ -1635,19 +1641,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (parentH < 8f)
                 parentH = parentR.height;
 
-            float barY;
-            float barH;
-            const float minBottomLetterbox = 18f;
-            if (letterboxBelow >= minBottomLetterbox)
+            // v6: always paint full-width opaque 51 px legend bar (gamepad + touch prompts).
+            float barH = Mathf.Max(44f, LegendBarHPx * (parentH / RefH));
+            float barY = parentH - barH;
+            if (NativePanel != null && NativePanel.Enabled)
             {
-                barY = nativeR.yMax - parentR.yMin;
-                barH = letterboxBelow;
-            }
-            else
-            {
-                // Full-height ParentPanel board: keep a reserved bottom strip even without letterbox.
-                barH = parentH >= 360f ? 104f : Mathf.Clamp(parentH * 0.12f, 22f, 48f);
-                barY = parentH - barH;
+                Rect nativeR = NativePanel.Rectangle;
+                float letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+                if (letterboxBelow >= 18f)
+                {
+                    barY = nativeR.yMax - parentR.yMin;
+                    barH = Mathf.Max(barH, letterboxBelow);
+                }
             }
 
             Vector2 nativeScale = Vector2.one;
@@ -1734,8 +1739,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     "Tap row / Untrack / Turn In   Close");
             }
             return ModernMenuStyle.GamepadPrompt(
-                "D-Pad Select | A Accept | X Trash | Y Turn In | B Close",
-                "Tap row / Accept / Trash   Close");
+                "D-Pad / Tap: Select   |   A: Accept / Track   |   R-Stick: Scroll   |   B: Close",
+                "D-Pad / Tap: Select   |   A: Accept / Track   |   R-Stick: Scroll   |   B: Close");
         }
     }
 }

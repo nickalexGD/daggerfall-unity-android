@@ -541,15 +541,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (ParentPanel != null && ParentPanel.Size.y > 1f)
             {
-                // ParentPanel is screen pixels (LocalScale ≈ 1). Comfort reading with breathing
-                // room (~18% under prior max) — NOT /200 (that exploded ~7.5×).
-                scale = Mathf.Clamp(ParentPanel.Size.y / 620f, 1.3f, 2.8f);
+                // ParentPanel is screen pixels (LocalScale ≈ 1). v6: ~18% calmer than pr145-final.
+                scale = Mathf.Clamp(ParentPanel.Size.y / 740f, 1.15f, 2.4f);
             }
             uiScale = Mathf.Max(1f, scale);
-            // Generous row pitch so left-list cards never collide.
-            ListRowHeight = Ui(26f);
-            ListRowPitch = Ui(36f);
-            DetailButtonReserve = Ui(48f);
+            // v6: rowHeight 104 + rowGap 12 at 1517 ref → pitch ~116 native units under Ui().
+            ListRowHeight = Ui(28f);
+            ListRowPitch = Ui(40f);
+            DetailButtonReserve = Ui(56f);
             DetailPadX = Ui(12f);
             DetailScrollBarW = Mathf.Max(3f, Ui(3.5f));
         }
@@ -608,9 +607,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (closeBtn != null)
             {
-                closeBtn.Position = new Vector2(width - Ui(70f), Ui(10f));
-                closeBtn.Size = new Vector2(Ui(56f), Ui(20f));
-                closeBtn.Label.TextScale = Ts(0.62f);
+                // v6: Close 148×50 with centered label.
+                float closeW = Ui(74f);
+                float closeH = Ui(25f);
+                closeBtn.Position = new Vector2(width - closeW - Ui(14f), Ui(8f));
+                closeBtn.Size = new Vector2(closeW, closeH);
+                closeBtn.Label.TextScale = Ts(0.58f);
+                closeBtn.Label.HorizontalAlignment = HorizontalAlignment.Center;
+                closeBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
                 ModernUiFonts.ApplyBody(closeBtn);
             }
 
@@ -696,8 +700,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernUiFonts.ApplyBody(finishedToggleBtn);
             }
 
-            float btnH = Ui(22f);
-            float btnW = (rightW - DetailPadX * 2f - Ui(6f)) * 0.5f;
+            // v6: action buttons 54 px tall; reserve >= 22 px clear gap above for R-Stick Scroll.
+            float btnH = Ui(27f);
+            float btnW = (rightW - DetailPadX * 2f - Ui(9f)) * 0.5f;
             float btnY = contentH - btnH - Ui(8f);
             if (primaryActionBtn != null)
             {
@@ -966,8 +971,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             detailViewportTop = headerCursorY;
-            // Keep R-Stick Scroll well clear of Travel Map / Track buttons.
-            float hintReserve = Ui(24f);
+            // v6: >= 22 px clear vertical gap between R-Stick Scroll and action buttons.
+            float hintReserve = Ui(28f);
 
             // Measure pinned status first so the clipped viewport never slices it in half.
             float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
@@ -3969,7 +3974,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (parentH < 8f)
                 parentH = parentR.height;
 
-            float barH = Mathf.Max(48f, Ui(22f));
+            // v6: full-width opaque 51 px legend bar.
+            float barH = Mathf.Max(44f, 51f * (parentH / 1517f));
             float barY = parentH - barH;
             if (NativePanel != null && NativePanel.Enabled)
             {
@@ -4072,9 +4078,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         "Tap row / tabs   Close");
                 case Tab.Contracts:
                     return ModernMenuStyle.GamepadPrompt(
-                        "D-Pad Select | LB/RB Tabs" + trackBit + " | Y Local Board"
-                            + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",
-                        "Tap row   Local Board   Close");
+                        "Tap Row / D-Pad: Select   |   LB/RB: Tabs   |   A: Travel Map   |   X: Track   |   Y: Local Board   |   B: Close",
+                        "Tap Row / D-Pad: Select   |   LB/RB: Tabs   |   A: Travel Map   |   X: Track   |   Y: Local Board   |   B: Close");
                 case Tab.Status:
                     return ModernMenuStyle.GamepadPrompt(
                         "D-Pad Select | LB/RB Tabs" + (detailCanScroll ? " | R-Stick Scroll" : string.Empty) + " | B Close",

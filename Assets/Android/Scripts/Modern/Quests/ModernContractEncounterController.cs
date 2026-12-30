@@ -1356,7 +1356,7 @@ namespace DaggerfallWorkshop.Game
                 if (box == null)
                     box = go.AddComponent<BoxCollider>();
                 OpenZoneDoor activable = go.AddComponent<OpenZoneDoor>();
-                activable.Configure(door.Locked, door.LockpickingDC);
+                activable.Configure(door.Locked, door.LockpickingDC, door.HingeSide);
             }
         }
 
@@ -2749,7 +2749,7 @@ namespace DaggerfallWorkshop.Game
                         rend.sharedMaterial = doorMat;
                     // Real collider (CreatePrimitive adds BoxCollider) + interactable handler.
                     OpenZoneDoor interactable = go.AddComponent<OpenZoneDoor>();
-                    interactable.Configure(door.Locked, door.LockpickingDC);
+                    interactable.Configure(door.Locked, door.LockpickingDC, door.HingeSide);
                 }
             }
 

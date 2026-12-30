@@ -115,6 +115,15 @@ namespace DaggerfallWorkshop.Game
         public TacticalState CurrentState { get { return state; } }
 
         /// <summary>
+        /// CI / visual-verification hook: force this unit into Suspicious (Investigate)
+        /// without broadcasting a camp shout. Does not affect sibling AI.
+        /// </summary>
+        public void ForceInvestigateForVerify(Vector3 investigateWorldPos)
+        {
+            EnterSuspicious(investigateWorldPos);
+        }
+
+        /// <summary>
         /// Configure role, optional patrol path, hold facing, camp center, and optional lookout deck elevation.
         /// Call once immediately after spawn (before SetActive if possible).
         /// </summary>

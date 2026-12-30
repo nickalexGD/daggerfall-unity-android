@@ -21,6 +21,8 @@ namespace DaggerfallWorkshop.Game
         public int LockpickingDC;
         public float OpenAngleDegrees = 92f;
         public float OpenDurationSeconds = 0.45f;
+        /// <summary>"left" (default) or "right" — matches layout.Doors[].hingeSide.</summary>
+        public string HingeSide = "left";
 
         bool isOpen;
         bool animating;
@@ -30,8 +32,14 @@ namespace DaggerfallWorkshop.Game
 
         public void Configure(bool locked, int lockpickingDC)
         {
+            Configure(locked, lockpickingDC, "left");
+        }
+
+        public void Configure(bool locked, int lockpickingDC, string hingeSide)
+        {
             Locked = locked;
             LockpickingDC = lockpickingDC;
+            HingeSide = string.IsNullOrEmpty(hingeSide) ? "left" : hingeSide.Trim().ToLowerInvariant();
             closedYaw = transform.localEulerAngles.y;
             blockingCollider = GetComponent<Collider>();
             EnsureHingePivot();
@@ -51,9 +59,10 @@ namespace DaggerfallWorkshop.Game
             pivotGo.transform.SetParent(transform.parent, false);
             pivotGo.transform.position = transform.position;
             pivotGo.transform.rotation = transform.rotation;
-            // Hinge on the left edge (-width * 0.5 in local X).
-            Vector3 leftEdge = transform.TransformPoint(new Vector3(-width * 0.5f, 0f, 0f));
-            pivotGo.transform.position = leftEdge;
+            // Hinge on left (-X) or right (+X) edge per authored hingeSide.
+            float hingeLocalX = HingeSide == "right" ? (width * 0.5f) : (-width * 0.5f);
+            Vector3 hingeWorld = transform.TransformPoint(new Vector3(hingeLocalX, 0f, 0f));
+            pivotGo.transform.position = hingeWorld;
 
             transform.SetParent(pivotGo.transform, true);
             hingePivot = pivotGo.transform;

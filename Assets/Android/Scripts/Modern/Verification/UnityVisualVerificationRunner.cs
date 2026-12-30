@@ -36,15 +36,25 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Player must land ≥ 30 m clear of the outer perimeter (approach uses Radius+35).</summary>
         public const float ArrivalMinClearanceMeters = 30f;
         public const float PatrolMinDisplacementMeters = 0.15f;
+        /// <summary>Full observe window for the 4 screenshot camps.</summary>
         public const float PatrolObserveSeconds = 2f;
+        /// <summary>Short observe for bulk (all 64) audit — keeps CI under timeout.</summary>
+        public const float BulkPatrolObserveSeconds = 0.7f;
         public const float TerrainGradeDegrees = 12f;
+        /// <summary>Horizontal spacing between successive camp spawns (despawn between; still avoid overlap).</summary>
+        public const float CampSpacingMeters = 280f;
 
-        static readonly string[] RepresentativeCampIds =
+        /// <summary>Camps that capture overview/ground/entrance PNGs (full patrol observe).</summary>
+        static readonly string[] ScreenshotCampIds =
         {
+            "land_01_falcon_crescent",
             "land_12_starpoint_bastion",
             "compact_04_diamond_toll_redoubt",
             "fort_01_ironwatch_redoubt",
         };
+
+        /// <summary>Kept for SeedSampleContracts camp-label cycling.</summary>
+        static readonly string[] RepresentativeCampIds = ScreenshotCampIds;
 
         public enum RunnerStatus
         {
@@ -1041,6 +1051,38 @@ namespace DaggerfallWorkshop.Game
             yield return CaptureWindowPng(fileName, () => host, CollectUiPanelMetrics);
         }
 
+        static bool IsScreenshotCamp(string campId)
+        {
+            if (string.IsNullOrEmpty(campId))
+                return false;
+            for (int i = 0; i < ScreenshotCampIds.Length; i++)
+            {
+                if (string.Equals(ScreenshotCampIds[i], campId, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Every Phase 2 layout id from the catalog (LayoutCount / GetByIndex fallback).
+        /// </summary>
+        static string[] ResolveAllCampLayoutIds()
+        {
+            string[] ids = OpenCampLayoutCatalog.GetAllLayoutIds();
+            if (ids != null && ids.Length > 0)
+                return ids;
+
+            int count = OpenCampLayoutCatalog.LayoutCount;
+            var fallback = new List<string>(count);
+            for (int i = 0; i < count; i++)
+            {
+                OpenCampLayoutCatalog.OpenCampLayout layout = OpenCampLayoutCatalog.GetByIndex(i);
+                if (layout != null && !string.IsNullOrEmpty(layout.Id))
+                    fallback.Add(layout.Id);
+            }
+            return fallback.ToArray();
+        }
+
         IEnumerator CaptureCampScreenshotsAndAudit()
         {
             Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: begin");
@@ -1062,15 +1104,35 @@ namespace DaggerfallWorkshop.Game
             // Keep Instance alive for VerifySpawnCampLayout, but stop its Update maintain loop.
             controller.enabled = false;
 
-            Vector3 origin = new Vector3(120f, 0f, 120f);
+            // Origin stays on the 512 m terrain; camps despawn between iterations so we only
+            // need modest spacing for residual physics / delayed Destroy.
+            Vector3 origin = new Vector3(160f, 0f, 160f);
             float terrainY = SampleTerrainY(origin.x, origin.z, terrain);
             origin.y = terrainY;
 
-            for (int c = 0; c < RepresentativeCampIds.Length; c++)
+            string[] allCampIds = ResolveAllCampLayoutIds();
+            report.uiSection.Add("Auditing " + allCampIds.Length + " open-camp layouts (screenshots for "
+                + ScreenshotCampIds.Length + ")");
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: layoutCount="
+                + allCampIds.Length);
+
+            for (int c = 0; c < allCampIds.Length; c++)
             {
-                string campId = RepresentativeCampIds[c];
-                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId + " (" + (c + 1) + "/" + RepresentativeCampIds.Length + ")");
-                Vector3 campCenter = origin + new Vector3(c * 220f, 0f, 0f);
+                string campId = allCampIds[c];
+                if (string.IsNullOrEmpty(campId))
+                    continue;
+
+                bool captureShots = IsScreenshotCamp(campId);
+                float patrolObserve = captureShots ? PatrolObserveSeconds : BulkPatrolObserveSeconds;
+
+                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId
+                    + " (" + (c + 1) + "/" + allCampIds.Length + ")"
+                    + (captureShots ? " [screenshots]" : " [bulk]"));
+
+                // Space along X then wrap in Z so successive spawns stay on the heightmap.
+                int col = c % 8;
+                int row = c / 8;
+                Vector3 campCenter = origin + new Vector3(col * CampSpacingMeters * 0.05f, 0f, row * CampSpacingMeters * 0.05f);
                 campCenter.y = SampleTerrainY(campCenter.x, campCenter.z, terrain);
 
                 var campReport = new CampAudit
@@ -1088,7 +1150,7 @@ namespace DaggerfallWorkshop.Game
                     root = controller.VerifySpawnCampLayout(
                         campId,
                         campCenter,
-                        yawDegrees: 15f + c * 20f,
+                        yawDegrees: 15f + (c % 18) * 20f,
                         spawnEnemyProxies: true,
                         out layout,
                         proxyGeometryOnly: true);
@@ -1097,11 +1159,14 @@ namespace DaggerfallWorkshop.Game
                     campReport.displayName = layout != null ? layout.DisplayName : campId;
                     campReport.radius = layout != null ? layout.Radius : 0f;
                     campReport.spawned = root != null;
-                    report.warnings.Add(campId + ": spawned with proxyGeometryOnly (no BSA mesh load)");
+                    if (captureShots)
+                        report.warnings.Add(campId + ": spawned with proxyGeometryOnly (no BSA mesh load)");
                 }
                 catch (Exception ex)
                 {
                     campReport.errors.Add("Spawn threw: " + ex.Message);
+                    campReport.aiStatesOk = false;
+                    campReport.aiNotes = "Skipped AI audit — spawn threw.";
                     report.camps.Add(campReport);
                     report.warnings.Add("Camp spawn threw: " + campId + " — " + ex.Message);
                     continue;
@@ -1110,6 +1175,8 @@ namespace DaggerfallWorkshop.Game
                 if (root == null || layout == null)
                 {
                     campReport.errors.Add("Spawn failed");
+                    campReport.aiStatesOk = false;
+                    campReport.aiNotes = "Skipped AI audit — spawn failed.";
                     report.camps.Add(campReport);
                     report.warnings.Add("Camp spawn failed: " + campId);
                     continue;
@@ -1118,12 +1185,15 @@ namespace DaggerfallWorkshop.Game
                 yield return null;
                 yield return null;
 
-                // Multi-angle camera PNGs.
-                yield return CaptureCampCamera(root, campCenter, layout.Radius, "overview", campId, campReport);
-                yield return CaptureCampCamera(root, campCenter, layout.Radius, "ground", campId, campReport);
-                yield return CaptureCampCamera(root, campCenter, layout.Radius, "entrance", campId, campReport);
+                // Multi-angle camera PNGs only for the screenshot set.
+                if (captureShots)
+                {
+                    yield return CaptureCampCamera(root, campCenter, layout.Radius, "overview", campId, campReport);
+                    yield return CaptureCampCamera(root, campCenter, layout.Radius, "ground", campId, campReport);
+                    yield return CaptureCampCamera(root, campCenter, layout.Radius, "entrance", campId, campReport);
+                }
 
-                // Geometry audits (arrival check #4 always runs even if patrol soft-fails).
+                // Geometry audits (arrival check always runs even if patrol soft-fails).
                 try
                 {
                     AuditFloatingGeometry(root, campReport);
@@ -1134,17 +1204,23 @@ namespace DaggerfallWorkshop.Game
                     campReport.errors.Add("Geometry audit: " + ex.Message);
                 }
 
-                yield return AuditEnemyPatrolAndOverlap(root, campReport);
+                yield return AuditEnemyPatrolAndOverlap(root, campReport, patrolObserve);
                 AuditPlayerArrival(campCenter, layout, campId, campReport);
+                yield return AuditAiIsolation(root, campReport);
 
                 report.camps.Add(campReport);
-                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId + " audited");
+                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId
+                    + " audited floating=" + campReport.floatingObjects.Count
+                    + " doors=" + campReport.doorIssues.Count
+                    + " patrol=" + campReport.patrolStalls.Count
+                    + " aiOk=" + campReport.aiStatesOk);
 
                 // Despawn before next layout (VerifySpawnCampLayout also despawns).
                 Destroy(root);
                 yield return null;
             }
-            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: all camps done");
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: all camps done count="
+                + report.camps.Count);
         }
 
         Terrain BuildSlopedTerrain(float gradeDegrees)
@@ -1369,8 +1445,11 @@ namespace DaggerfallWorkshop.Game
             campReport.doorMeshes = doorMeshes;
         }
 
-        IEnumerator AuditEnemyPatrolAndOverlap(GameObject root, CampAudit campReport)
+        IEnumerator AuditEnemyPatrolAndOverlap(GameObject root, CampAudit campReport, float observeSeconds)
         {
+            if (observeSeconds <= 0f)
+                observeSeconds = BulkPatrolObserveSeconds;
+
             var enemies = new List<Transform>();
             Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < transforms.Length; i++)
@@ -1448,7 +1527,7 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            float endAt = Time.realtimeSinceStartup + PatrolObserveSeconds;
+            float endAt = Time.realtimeSinceStartup + observeSeconds;
             while (Time.realtimeSinceStartup < endAt)
                 yield return null;
 
@@ -1467,13 +1546,118 @@ namespace DaggerfallWorkshop.Game
                     {
                         enemy = enemies[i].name,
                         displacementMeters = moved,
-                        observeSeconds = PatrolObserveSeconds,
+                        observeSeconds = observeSeconds,
                         note = tactics != null
                             ? "Displacement below 0.15 m over observe window (proxy/motor)."
                             : "Low displacement (no tactics component).",
                     });
                 }
             }
+        }
+
+        /// <summary>
+        /// Verify pocket AI: at least one Unalerted start; forcing one into Suspicious must not
+        /// whole-camp aggro the rest (siblings stay Unalerted).
+        /// </summary>
+        IEnumerator AuditAiIsolation(GameObject root, CampAudit campReport)
+        {
+            campReport.aiStatesOk = false;
+            campReport.aiNotes = string.Empty;
+
+            if (root == null)
+            {
+                campReport.aiNotes = "No camp root.";
+                yield break;
+            }
+
+            OpenCampEnemyTactics[] tactics = root.GetComponentsInChildren<OpenCampEnemyTactics>(true);
+            if (tactics == null || tactics.Length == 0)
+            {
+                // Noncombat / empty enemy slots — no AI to aggro.
+                campReport.aiStatesOk = true;
+                campReport.aiNotes = "No OpenCampEnemyTactics (noncombat or empty enemy slots).";
+                yield break;
+            }
+
+            int unalertedAtStart = 0;
+            for (int i = 0; i < tactics.Length; i++)
+            {
+                if (tactics[i] != null
+                    && tactics[i].CurrentState == OpenCampEnemyTactics.TacticalState.Unalerted)
+                    unalertedAtStart++;
+            }
+
+            if (unalertedAtStart < 1)
+            {
+                campReport.aiNotes = "Expected ≥1 Unalerted at start; found 0 of " + tactics.Length + ".";
+                yield break;
+            }
+
+            OpenCampEnemyTactics probe = null;
+            for (int i = 0; i < tactics.Length; i++)
+            {
+                if (tactics[i] != null
+                    && tactics[i].CurrentState == OpenCampEnemyTactics.TacticalState.Unalerted)
+                {
+                    probe = tactics[i];
+                    break;
+                }
+            }
+
+            if (probe == null)
+            {
+                campReport.aiNotes = "No Unalerted probe available.";
+                yield break;
+            }
+
+            Vector3 investigateAt = probe.transform.position + probe.transform.forward * 3f;
+            try
+            {
+                probe.ForceInvestigateForVerify(investigateAt);
+            }
+            catch (Exception ex)
+            {
+                campReport.aiNotes = "ForceInvestigateForVerify threw: " + ex.Message;
+                yield break;
+            }
+
+            // Brief settle so LateUpdate can process pending alerts if any were wrongly queued.
+            for (int f = 0; f < 3; f++)
+                yield return null;
+
+            if (probe.CurrentState != OpenCampEnemyTactics.TacticalState.Suspicious
+                && probe.CurrentState != OpenCampEnemyTactics.TacticalState.Alerted
+                && probe.CurrentState != OpenCampEnemyTactics.TacticalState.Searching)
+            {
+                campReport.aiNotes = "Probe did not enter Suspicious/Investigate (state="
+                    + probe.CurrentState + ").";
+                yield break;
+            }
+
+            int othersAlerted = 0;
+            int othersChecked = 0;
+            for (int i = 0; i < tactics.Length; i++)
+            {
+                OpenCampEnemyTactics other = tactics[i];
+                if (other == null || other == probe)
+                    continue;
+                othersChecked++;
+                if (other.CurrentState != OpenCampEnemyTactics.TacticalState.Unalerted)
+                    othersAlerted++;
+            }
+
+            if (othersAlerted > 0)
+            {
+                campReport.aiNotes = "Whole-camp aggro: " + othersAlerted + "/" + othersChecked
+                    + " siblings left Unalerted after probe Investigate (expected all Unalerted).";
+                yield break;
+            }
+
+            campReport.aiStatesOk = true;
+            campReport.aiNotes = othersChecked > 0
+                ? ("OK: probe→Suspicious; " + othersChecked + " siblings stayed Unalerted (startUnalerted="
+                    + unalertedAtStart + ").")
+                : ("OK: single foe probe→Suspicious (startUnalerted=" + unalertedAtStart + ").");
         }
 
         void AuditPlayerArrival(
@@ -1609,6 +1793,8 @@ namespace DaggerfallWorkshop.Game
             sb.Append("      \"doorMeshes\":").Append(c.doorMeshes).Append(",\n");
             sb.Append("      \"doorsOk\":").Append(c.doorsOk).Append(",\n");
             sb.Append("      \"enemiesSpawned\":").Append(c.enemiesSpawned).Append(",\n");
+            sb.Append("      \"aiStatesOk\":").Append(c.aiStatesOk ? "true" : "false").Append(",\n");
+            sb.Append("      \"aiNotes\":").Append(JsonStr(c.aiNotes ?? string.Empty)).Append(",\n");
             AppendInlineStringArray(sb, "screenshots", c.screenshots, "      ");
             AppendInlineStringArray(sb, "errors", c.errors, "      ");
 
@@ -1791,6 +1977,8 @@ namespace DaggerfallWorkshop.Game
             public int doorMeshes;
             public int doorsOk;
             public int enemiesSpawned;
+            public bool aiStatesOk;
+            public string aiNotes = string.Empty;
             public List<string> screenshots = new List<string>();
             public List<string> errors = new List<string>();
             public List<FloatingHit> floatingObjects = new List<FloatingHit>();
@@ -1871,15 +2059,15 @@ namespace DaggerfallWorkshop.Game
                     NativePanel.Enabled = false;
 
                 // Mirror InventoryGamepadNav compare-card palette (fromRemote == true only).
-                Color cardBg = new Color(0.10f, 0.13f, 0.17f, 1f);
-                Color cardOutline = new Color(0.22f, 0.28f, 0.36f, 1f);
-                Color lootHeaderBg = new Color(0.22f, 0.17f, 0.08f, 0.92f);
-                Color equipHeaderBg = new Color(0.06f, 0.18f, 0.22f, 0.92f);
-                Color lootHeaderText = new Color(0.910f, 0.769f, 0.400f);
-                Color equipHeaderText = new Color(0.408f, 0.824f, 0.910f);
-                Color body = new Color(0.90f, 0.88f, 0.82f);
-                Color better = new Color(0.40f, 0.89f, 0.48f);
-                Color worse = new Color(1.00f, 0.42f, 0.42f);
+                Color cardBg = new Color(0.047f, 0.067f, 0.098f, 0.96f);
+                Color cardOutline = new Color(0.149f, 0.196f, 0.259f, 0.85f);
+                Color lootHeaderBg = new Color(0.212f, 0.165f, 0.071f, 0.98f);
+                Color equipHeaderBg = new Color(0.071f, 0.176f, 0.220f, 0.98f);
+                Color lootHeaderText = new Color(0.961f, 0.839f, 0.482f);
+                Color equipHeaderText = new Color(0.471f, 0.863f, 0.961f);
+                Color body = new Color(0.918f, 0.925f, 0.937f);
+                Color better = new Color(0.322f, 0.878f, 0.478f);
+                Color worse = new Color(0.941f, 0.416f, 0.416f);
 
                 float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
                 float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
@@ -1891,26 +2079,24 @@ namespace DaggerfallWorkshop.Game
                 }
                 ParentPanel.Size = new Vector2(pw, ph);
 
-                // Arm's-length Fold fonts. ModernUiFonts GlyphHeight already lifts SDF ~2× vs
-                // classic FONT0003, so keep TextScale near chronicle comfort — not comfort×2
-                // again (that clipped LONGSWORD / banner at 5.6×).
-                float comfort = Mathf.Clamp(ph / 620f, 1.3f, 2.8f);
-                float headerScale = Mathf.Clamp(1.05f * comfort, 2.0f, 3.4f);
-                float bodyScale = Mathf.Clamp(0.92f * comfort, 1.8f, 3.0f);
+                // v6 Jarvis loot compare — 54 px header strips, content-matched card height.
+                float comfort = Mathf.Clamp(ph / 740f, 1.15f, 2.4f);
+                float headerScale = Mathf.Clamp(0.92f * comfort, 1.8f, 3.0f);
+                float bodyScale = Mathf.Clamp(0.80f * comfort, 1.5f, 2.6f);
 
-                float pad = Mathf.Max(16f, 12f * comfort);
-                float midGap = Mathf.Max(16f, 12f * comfort);
-                float headerStripH = Mathf.Max(48f, 22f * headerScale);
-                float nameBlockH = Mathf.Max(36f, 18f * bodyScale);
-                float rowH = Mathf.Max(32f, 16f * bodyScale);
-                float rowGap = Mathf.Max(10f, 8f * Mathf.Min(comfort, 2.4f));
+                float refS = Mathf.Clamp(ph / DefaultUiHeight, 0.75f, 1.35f);
+                float pad = 24f * refS;
+                float midGap = 24f * refS;
+                float headerStripH = 54f * refS;
+                float nameBlockH = 44f * refS;
+                float rowPitch = 46f * refS;
                 int statRows = 5;
 
-                // Card height fits content tightly — no empty void under the last row.
-                float contentH = pad + headerStripH + 12f + nameBlockH + 14f
-                    + statRows * (rowH + rowGap) + pad;
-                float cardW = Mathf.Clamp(pw * 0.86f, 680f, 1680f);
-                float cardH = Mathf.Clamp(contentH, 280f, ph * 0.72f);
+                // h = 24 + 54 + 16 + 44 + 14 + (rows*46) + 24
+                float contentH = pad + headerStripH + 16f * refS + nameBlockH + 14f * refS
+                    + statRows * rowPitch + pad;
+                float cardW = Mathf.Clamp(pw * 0.538f, 680f, 1080f * refS);
+                float cardH = Mathf.Clamp(contentH, 240f, ph * 0.72f);
                 float cardX = (pw - cardW) * 0.5f;
                 float cardY = Mathf.Max(72f, (ph - cardH) * 0.22f);
 
@@ -1994,10 +2180,10 @@ namespace DaggerfallWorkshop.Game
                     "Enchant  None",
                 };
                 Color[] leftColors = { better, better, better, worse, body };
-                float statsTop = nameY + nameBlockH + 14f;
+                float statsTop = nameY + nameBlockH + 14f * refS;
                 for (int i = 0; i < leftStats.Length; i++)
                 {
-                    float y = statsTop + i * (rowH + rowGap);
+                    float y = statsTop + i * rowPitch;
                     AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 14f, y), colW - 28f, false, bodyScale, wrap: true);
                     AddLabel(card, rightStats[i], body, new Vector2(rightX + 14f, y), colW - 28f, false, bodyScale, wrap: true);
                 }
