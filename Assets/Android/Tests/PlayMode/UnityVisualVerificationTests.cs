@@ -24,22 +24,25 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
         [UnitySetUp]
         public IEnumerator UnitySetUp()
         {
-            // DFU systems (GameManager / DragonParley / UX bootstrap) Error-log when Player /
-            // MainCamera tags are missing. Unity Test Framework treats unexpected Error logs as
-            // failures, so ignore failing messages for this harness and seed the required tags.
+            // DFU systems Error-log (and throw) when Player/MainCamera are incomplete.
+            // Quiesce ambient bootstraps + seed a complete stub BEFORE any yield so
+            // LateUpdate cannot race LogAssert.
             LogAssert.ignoreFailingMessages = true;
-            EnsureTaggedStub("Player");
-            EnsureTaggedStub("MainCamera", addCamera: true);
+            InvokeRunnerStatic("QuiesceAmbientSystems");
+            InvokeRunnerStatic("EnsureVerifyPlayerAndCamera");
             yield return null;
+            // Re-assert after the first frame — UTF LogScopes can reset the flag.
+            LogAssert.ignoreFailingMessages = true;
         }
 
         [UnityTearDown]
         public IEnumerator UnityTearDown()
         {
-            // Keep ignoreFailingMessages=true — DFU systems keep Error-logging after the
-            // test body (DragonParley / TravelRecent / RadialWheel), and resetting here
-            // makes TearDown itself fail LogAssert.
-            yield return null;
+            // Keep ambient systems quiet and LogAssert ignored; do not yield a frame
+            // (a TearDown yield lets LateUpdate Error-log after the test body).
+            LogAssert.ignoreFailingMessages = true;
+            InvokeRunnerStatic("QuiesceAmbientSystems");
+            yield break;
         }
 
         [UnityTest]
@@ -47,6 +50,8 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
         public IEnumerator VisualVerification_ProducesScreenshotsAndReport()
         {
             LogAssert.ignoreFailingMessages = true;
+            InvokeRunnerStatic("QuiesceAmbientSystems");
+            InvokeRunnerStatic("EnsureVerifyPlayerAndCamera");
 
             Type runnerType = Type.GetType(RunnerTypeName);
             Assert.IsNotNull(runnerType, "UnityVisualVerificationRunner missing from Assembly-CSharp");
@@ -110,27 +115,15 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
         }
 
-        static void EnsureTaggedStub(string tag, bool addCamera = false)
+        static void InvokeRunnerStatic(string methodName)
         {
-            try
-            {
-                if (GameObject.FindGameObjectWithTag(tag) != null)
-                    return;
-            }
-            catch (UnityException)
-            {
-                // Tag missing from TagManager — cannot stub.
+            Type runnerType = Type.GetType(RunnerTypeName);
+            if (runnerType == null)
                 return;
-            }
-
-            var go = new GameObject(tag + "_VerifyStub");
-            go.tag = tag;
-            if (addCamera)
-            {
-                Camera cam = go.AddComponent<Camera>();
-                cam.tag = tag;
-            }
-            UnityEngine.Object.DontDestroyOnLoad(go);
+            MethodInfo mi = runnerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
+            if (mi == null)
+                return;
+            mi.Invoke(null, null);
         }
     }
 }

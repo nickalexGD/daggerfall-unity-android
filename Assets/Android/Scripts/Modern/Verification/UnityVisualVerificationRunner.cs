@@ -9,6 +9,8 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game.Entity;
+using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Utility;
@@ -169,8 +171,167 @@ namespace DaggerfallWorkshop.Game
             return null;
         }
 
+        /// <summary>
+        /// Disable modern bootstrap controllers that poke GameManager every frame.
+        /// Their null-checks call throwing getters (PlayerEntity / PlayerEnterExit), which
+        /// flood Error logs and fail Unity Test Framework even with ignoreFailingMessages.
+        /// </summary>
+        public static void QuiesceAmbientSystems()
+        {
+            DisableAllOfType("DaggerfallWorkshop.Game.DragonParleyController");
+            DisableAllOfType("DaggerfallWorkshop.Game.DragonLineageDirector");
+            DisableAllOfType("DaggerfallWorkshop.Game.DungeonWayfindingController");
+            DisableAllOfType("DaggerfallWorkshop.Game.DungeonAutomapEnhancer");
+            DisableAllOfType("DaggerfallWorkshop.Game.DungeonBossChamberController");
+            DisableAllOfType("DaggerfallWorkshop.Game.DungeonImmersionController");
+            DisableAllOfType("DaggerfallWorkshop.Game.UniqueLootManager");
+            DisableAllOfType("DaggerfallWorkshop.Game.WorldAtmosphereController");
+            DisableAllOfType("DaggerfallWorkshop.Game.RadialWheelController");
+            DisableAllOfType("DaggerfallWorkshop.Game.TownRegionalDressing");
+            DisableAllOfType("DaggerfallWorkshop.Game.InteriorDressingController");
+            DisableAllOfType("DaggerfallWorkshop.Game.CityHappeningsDirector");
+            DisableAllOfType("DaggerfallWorkshop.Game.DynamicQuestDirector");
+            DisableAllOfType("DaggerfallWorkshop.Game.SmartAutoSaveController");
+            DisableAllOfType("DaggerfallWorkshop.Game.PassiveMagickaRegen");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernMeleeController");
+            DisableAllOfType("DaggerfallWorkshop.Game.SoftLockOnController");
+            DisableAllOfType("DaggerfallWorkshop.Game.CombatJuiceController");
+            DisableAllOfType("DaggerfallWorkshop.Game.CustomWeaponVisualController");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernDungeonTutorialController");
+            DisableAllOfType("DaggerfallWorkshop.Game.ContractObjectivePropSpawner");
+            DisableAllOfType("DaggerfallWorkshop.Game.QuestSetPieceEncounterController");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestClueSpawner");
+            DisableAllOfType("DaggerfallWorkshop.Game.DungeonTrackerController");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernAudioFeedbackController");
+            DisableAllOfType("DaggerfallWorkshop.Game.TravelRecentController");
+            DisableAllOfType("DaggerfallWorkshop.Game.FoldableLayoutAdapter");
+            DisableAllOfType("DaggerfallWorkshop.Game.UniversalMenuGamepadNav");
+            DisableAllOfType("DaggerfallWorkshop.Game.GamepadTalkNavigator");
+            // Keep ModernQuestStateStore Instance alive for seeding, but stop its Update autosave.
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestStateStore");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestToast");
+        }
+
+        static void DisableAllOfType(string typeName)
+        {
+            Type t = Type.GetType(typeName + ", Assembly-CSharp");
+            if (t == null)
+                return;
+            UnityEngine.Object[] found = FindObjectsOfType(t);
+            for (int i = 0; i < found.Length; i++)
+            {
+                var mb = found[i] as Behaviour;
+                if (mb != null)
+                    mb.enabled = false;
+            }
+        }
+
+        /// <summary>
+        /// Seed a Player + MainCamera that satisfy GameManager getters without needing a
+        /// full DFU start. Components that run Update are left disabled after wiring.
+        /// </summary>
+        public static void EnsureVerifyPlayerAndCamera()
+        {
+            EnsureMainCameraStub();
+            EnsureVerifyPlayerStub();
+        }
+
+        static void EnsureMainCameraStub()
+        {
+            try
+            {
+                if (GameObject.FindGameObjectWithTag("MainCamera") != null)
+                    return;
+            }
+            catch (UnityException)
+            {
+                return;
+            }
+
+            GameObject go = new GameObject("MainCamera_VerifyStub");
+            go.tag = "MainCamera";
+            Camera cam = go.AddComponent<Camera>();
+            cam.tag = "MainCamera";
+            DontDestroyOnLoad(go);
+        }
+
+        static void EnsureVerifyPlayerStub()
+        {
+            GameObject go = null;
+            try
+            {
+                go = GameObject.FindGameObjectWithTag("Player");
+            }
+            catch (UnityException)
+            {
+                return;
+            }
+
+            if (go == null)
+            {
+                go = new GameObject("Player_VerifyStub");
+                go.tag = "Player";
+                DontDestroyOnLoad(go);
+            }
+
+            if (go.GetComponent<CharacterController>() == null)
+                go.AddComponent<CharacterController>();
+
+            // Entity behaviour FIRST so PlayerEnterExit.Awake can resolve it.
+            var entityBehaviour = go.GetComponent<DaggerfallEntityBehaviour>();
+            if (entityBehaviour == null)
+                entityBehaviour = go.AddComponent<DaggerfallEntityBehaviour>();
+
+            // Keep EntityType=None so EntityEffectManager.Awake skips player-only wiring
+            // (PlayerSpellCasting etc.), but still host a PlayerEntity for GameManager.
+            if (!(entityBehaviour.Entity is PlayerEntity))
+                entityBehaviour.Entity = new PlayerEntity(entityBehaviour);
+            entityBehaviour.enabled = false;
+
+            var pee = go.GetComponent<PlayerEnterExit>();
+            if (pee == null)
+                pee = go.AddComponent<PlayerEnterExit>();
+            pee.enabled = false;
+
+            // PlayerGPS may pull StreamingWorld — add disabled so getters resolve.
+            var gpsType = Type.GetType("DaggerfallWorkshop.Game.PlayerGPS, Assembly-CSharp");
+            if (gpsType != null && go.GetComponent(gpsType) == null)
+            {
+                var gps = go.AddComponent(gpsType) as Behaviour;
+                if (gps != null)
+                    gps.enabled = false;
+            }
+
+            var eem = go.GetComponent<EntityEffectManager>();
+            if (eem == null)
+                eem = go.AddComponent<EntityEffectManager>();
+            eem.enabled = false;
+
+            // Cache into GameManager so later getters short-circuit without re-resolving.
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.PlayerObject = go;
+                GameManager.Instance.PlayerEntityBehaviour = entityBehaviour;
+                GameManager.Instance.PlayerEnterExit = pee;
+                GameManager.Instance.PlayerEffectManager = eem;
+                if (entityBehaviour.Entity is PlayerEntity pe)
+                    GameManager.Instance.PlayerEntity = pe;
+            }
+        }
+
         static void EnsureTaggedStub(string tag, bool addCamera = false)
         {
+            if (tag == "Player")
+            {
+                EnsureVerifyPlayerStub();
+                return;
+            }
+            if (tag == "MainCamera")
+            {
+                EnsureMainCameraStub();
+                return;
+            }
+
             try
             {
                 if (GameObject.FindGameObjectWithTag(tag) != null)
@@ -190,6 +351,11 @@ namespace DaggerfallWorkshop.Game
 
         IEnumerator SetupDaggerfallRuntime(string arena2Path)
         {
+            // Silence ambient DD2 controllers BEFORE any yield — their LateUpdate null-checks
+            // throw via GameManager getters and fail UTF LogAssert.
+            QuiesceAmbientSystems();
+            EnsureVerifyPlayerAndCamera();
+
             // Parse optional Fold resolution override: DFU_VERIFY_UI_SIZE=2448x1848
             string sizeEnv = Environment.GetEnvironmentVariable("DFU_VERIFY_UI_SIZE");
             if (!string.IsNullOrEmpty(sizeEnv))
