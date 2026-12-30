@@ -1048,41 +1048,47 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Flag sibling TextLabels whose screen rects meaningfully overlap (catches
-            // VerticalAlignment.Middle stacking title/meta/detail mid-pane).
-            foreach (var kv in labelsByParent)
+            // VerticalAlignment.Middle stacking title/meta/detail mid-pane). Chronicle
+            // only — other windows reuse pill/button labels that sit inside their chrome.
+            bool checkChronicleOverlap = !string.IsNullOrEmpty(tag)
+                && tag.IndexOf("chronicle", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (checkChronicleOverlap)
             {
-                List<TextLabel> siblings = kv.Value;
-                for (int i = 0; i < siblings.Count; i++)
+                foreach (var kv in labelsByParent)
                 {
-                    Rect a = siblings[i].Rectangle;
-                    float aArea = Mathf.Max(1f, a.width * a.height);
-                    for (int j = i + 1; j < siblings.Count; j++)
+                    List<TextLabel> siblings = kv.Value;
+                    for (int i = 0; i < siblings.Count; i++)
                     {
-                        Rect b = siblings[j].Rectangle;
-                        float xOverlap = Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin));
-                        float yOverlap = Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
-                        float overlapArea = xOverlap * yOverlap;
-                        if (overlapArea < 8f)
-                            continue;
-                        float bArea = Mathf.Max(1f, b.width * b.height);
-                        // Require ≥35% of the smaller label to be covered — ignores hairline grazes.
-                        float smaller = Mathf.Min(aArea, bArea);
-                        if (overlapArea < smaller * 0.35f)
-                            continue;
-                        string aText = TruncateUiText(siblings[i].Text, 28);
-                        string bText = TruncateUiText(siblings[j].Text, 28);
-                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        Rect a = siblings[i].Rectangle;
+                        float aArea = Mathf.Max(1f, a.width * a.height);
+                        for (int j = i + 1; j < siblings.Count; j++)
                         {
-                            screenshot = tag,
-                            component = "TextLabelOverlap",
-                            name = aText + " ⊗ " + bText,
-                            rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})∩({4:0.##},{5:0.##},{6:0.##},{7:0.##})",
-                                a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height),
-                            nan = false,
-                            zeroSize = false,
-                            outOfBounds = false,
-                            overlap = true,
-                        });
+                            Rect b = siblings[j].Rectangle;
+                            float xOverlap = Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin));
+                            float yOverlap = Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
+                            float overlapArea = xOverlap * yOverlap;
+                            if (overlapArea < 8f)
+                                continue;
+                            float bArea = Mathf.Max(1f, b.width * b.height);
+                            // Require ≥35% of the smaller label to be covered — ignores hairline grazes.
+                            float smaller = Mathf.Min(aArea, bArea);
+                            if (overlapArea < smaller * 0.35f)
+                                continue;
+                            string aText = TruncateUiText(siblings[i].Text, 28);
+                            string bText = TruncateUiText(siblings[j].Text, 28);
+                            report.uiLayoutIssues.Add(new UiLayoutIssue
+                            {
+                                screenshot = tag,
+                                component = "TextLabelOverlap",
+                                name = aText + " ⊗ " + bText,
+                                rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})∩({4:0.##},{5:0.##},{6:0.##},{7:0.##})",
+                                    a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height),
+                                nan = false,
+                                zeroSize = false,
+                                outOfBounds = false,
+                                overlap = true,
+                            });
+                        }
                     }
                 }
             }
