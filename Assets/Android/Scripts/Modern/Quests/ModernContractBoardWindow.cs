@@ -175,8 +175,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeKey = new Panel();
             closeBtn.Components.Add(closeKey);
             closeKeyLabel = MakeLabel(closeKey, ModernV7Fonts.GaramondSemiBold, 19f, ModernV7Chrome.TextPrimary, "B");
-            closeKeyLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            closeKeyLabel.VerticalAlignment = VerticalAlignment.Middle;
+            closeKeyLabel.HorizontalAlignment = HorizontalAlignment.None;
+            closeKeyLabel.VerticalAlignment = VerticalAlignment.None;
 
             headerHairline = new Panel { BackgroundColor = ModernV7Chrome.HeaderHairline };
             ParentPanel.Components.Add(headerHairline);
@@ -210,8 +210,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             statusPill = new Panel();
             detailViewport.Components.Add(statusPill);
             statusPillLabel = MakeLabel(statusPill, ModernV7Fonts.GaramondSemiBold, 19f, ModernV7Chrome.PillText, "ACCEPTED");
-            statusPillLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            statusPillLabel.VerticalAlignment = VerticalAlignment.Middle;
+            statusPillLabel.HorizontalAlignment = HorizontalAlignment.None;
+            statusPillLabel.VerticalAlignment = VerticalAlignment.None;
 
             goldMetaLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondRegular, 27f, ModernV7Chrome.GoldReward, string.Empty);
             metaDot0 = MakeDot(detailViewport, 5);
@@ -225,8 +225,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailSeal = new Panel();
             detailViewport.Components.Add(detailSeal);
             detailSealGlyph = MakeLabel(detailSeal, ModernV7Fonts.GaramondSemiBold, 22f, ModernV7Chrome.SealSilver, string.Empty);
-            detailSealGlyph.HorizontalAlignment = HorizontalAlignment.Center;
-            detailSealGlyph.VerticalAlignment = VerticalAlignment.Middle;
+            detailSealGlyph.HorizontalAlignment = HorizontalAlignment.None;
+            detailSealGlyph.VerticalAlignment = VerticalAlignment.None;
 
             threatWordLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondSemiBold, 28f, ModernV7Chrome.ThreatLabel, string.Empty);
             threatTierLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondRegular, 23f, ModernV7Chrome.TextMuted, string.Empty);
@@ -263,19 +263,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             boardStatusLabel.WrapText = true;
             boardStatusLabel.WrapWords = true;
 
+            // Clip TextLabels only. Panel.Draw() uses RectRestrictedRenderArea (unset by ClipTo)
+            // and would zero-out BackgroundTexture for seals/pills/objective strips while labels
+            // still paint via TextLabel's CustomParent scissor path.
             ClipTo(detailTitleLabel, detailViewport);
-            ClipTo(statusPill, detailViewport);
             ClipTo(goldMetaLabel, detailViewport);
             ClipTo(townMetaLabel, detailViewport);
             ClipTo(venueMetaLabel, detailViewport);
-            ClipTo(detailSeal, detailViewport);
             ClipTo(threatWordLabel, detailViewport);
             ClipTo(threatTierLabel, detailViewport);
             ClipTo(hazardNoteLabel, detailViewport);
-            ClipTo(objectiveStrip, detailViewport);
             ClipTo(factionHeaderLabel, detailViewport);
             ClipTo(factionBodyLabel, detailViewport);
             ClipTo(factionDeltaLabel, detailViewport);
+            if (statusPillLabel != null) ClipTo(statusPillLabel, detailViewport);
+            if (detailSealGlyph != null) ClipTo(detailSealGlyph, detailViewport);
+            if (objectiveHeaderLabel != null) ClipTo(objectiveHeaderLabel, detailViewport);
+            if (detailObjectiveLabel != null) ClipTo(detailObjectiveLabel, detailViewport);
 
             ApplyBoardLayout(true);
             // ApplyBoardLayout already EnsureLegend + LayoutLegend. Do not rebuild
@@ -313,8 +317,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             key = new Panel();
             button.Components.Add(key);
             keyLabel = MakeLabel(key, ModernV7Fonts.GaramondSemiBold, 19f, text, primary ? "X" : "A");
-            keyLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            keyLabel.VerticalAlignment = VerticalAlignment.Middle;
+            keyLabel.HorizontalAlignment = HorizontalAlignment.None;
+            keyLabel.VerticalAlignment = VerticalAlignment.None;
             return button;
         }
 
@@ -467,8 +471,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             closeKey.BackgroundColor = Color.clear;
             ApplyFont(closeKeyLabel, ModernV7Fonts.GaramondSemiBold, 19f, ModernV7Chrome.TextPrimary);
             closeKeyLabel.Text = "B";
-            closeKeyLabel.Size = closeKey.Size;
-            closeKeyLabel.Position = new Vector2(0f, S(1f));
+            ModernV7Chrome.CenterLabelInBox(closeKeyLabel, keyW, keyH);
         }
 
         void LayoutActionButtons()
@@ -511,8 +514,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Mathf.Max(1, Mathf.RoundToInt(S(5f))), Color.clear, keyBorder);
             key.BackgroundColor = Color.clear;
             ApplyFont(keyLabel, ModernV7Fonts.GaramondSemiBold, 19f, text);
-            keyLabel.Size = key.Size;
-            keyLabel.Position = new Vector2(0f, S(1f));
+            ModernV7Chrome.CenterLabelInBox(keyLabel, keyW, keyH);
         }
 
         void ApplyFont(TextLabel label, DaggerfallFont font, float refPx, Color color)
@@ -527,18 +529,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (label == null)
                 return;
-            label.RefreshLayout();
             label.HorizontalAlignment = HorizontalAlignment.None;
-            label.Position = new Vector2(x, centerY - label.TextHeight * 0.5f);
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float th = Mathf.Max(1f, label.TextHeight);
+            label.Position = new Vector2(x, centerY - th * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
         }
 
         void PlaceRm(TextLabel label, float right, float centerY)
         {
             if (label == null)
                 return;
-            label.RefreshLayout();
             label.HorizontalAlignment = HorizontalAlignment.None;
-            label.Position = new Vector2(right - label.TextWidth, centerY - label.TextHeight * 0.5f);
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float th = Mathf.Max(1f, label.TextHeight);
+            label.Position = new Vector2(right - label.TextWidth, centerY - th * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
         }
 
         float PlaceTracked(Panel parent, TextLabel host, DaggerfallFont font, string text, float refPx,
@@ -717,10 +723,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 string glyph = ModernV7Chrome.SealGlyph(c);
                 float glyphPx = glyph.Length > 3 ? 20f : 22f;
                 row.SealGlyph = MakeLabel(row.Seal, ModernV7Fonts.GaramondSemiBold, glyphPx, tier, glyph);
-                row.SealGlyph.HorizontalAlignment = HorizontalAlignment.Center;
-                row.SealGlyph.VerticalAlignment = VerticalAlignment.Middle;
-                row.SealGlyph.Size = row.Seal.Size;
-                row.SealGlyph.Position = new Vector2(0f, S(1f));
+                ApplyFont(row.SealGlyph, ModernV7Fonts.GaramondSemiBold, glyphPx, tier);
+                ModernV7Chrome.CenterLabelInBox(row.SealGlyph, sealTex, sealTex);
 
                 bool on = absIdx == selected;
                 string title = DisplayTitle(c.Title);
@@ -1142,8 +1146,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 statusPill.Position = new Vector2(contentRight - pillW, S(190f - ContentTopRef) - pillH * 0.5f - scroll);
                 ModernV7Chrome.ApplyRounded(statusPill, Mathf.RoundToInt(pillH * 0.5f),
                     ModernV7Chrome.PillFill, ModernV7Chrome.PillBorder, 1);
-                statusPillLabel.Size = statusPill.Size;
-                statusPillLabel.Position = Vector2.zero;
+                ModernV7Chrome.CenterLabelInBox(statusPillLabel, pillW, pillH);
             }
 
             float metaY = S(250f - ContentTopRef) - scroll;
@@ -1188,10 +1191,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float sealCx = S(899f - DetailX0Ref);
                 detailSeal.Position = new Vector2(sealCx - detailSeal.Size.x * 0.5f, threatCy - detailSeal.Size.y * 0.5f);
                 if (detailSealGlyph != null)
-                {
-                    detailSealGlyph.Size = detailSeal.Size;
-                    detailSealGlyph.Position = new Vector2(0f, S(1f));
-                }
+                    ModernV7Chrome.CenterLabelInBox(detailSealGlyph, detailSeal.Size.x, detailSeal.Size.y);
             }
             ApplyFont(threatWordLabel, ModernV7Fonts.GaramondSemiBold, 28f, ModernV7Chrome.ThreatLabel);
             PlaceLm(threatWordLabel, S(943f - DetailX0Ref), S(335f - ContentTopRef) - scroll);

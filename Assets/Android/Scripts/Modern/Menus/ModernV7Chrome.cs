@@ -549,6 +549,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 totalW += itemW;
             }
 
+            // totalW already uses measured label widths (no extra pad) so the group centers true.
             float x = Mathf.Max(8f * s, (barW - totalW) * 0.5f);
             for (int i = 0; i < entries.Count; i++)
             {
@@ -567,26 +568,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 keyPanel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
 
                 var keyLbl = DaggerfallUI.AddTextLabel(ModernV7Fonts.GaramondSemiBold, Vector2.zero, e.Key, keyPanel);
-                keyLbl.Position = new Vector2(0f, 1f * s);
-                keyLbl.Size = new Vector2(keyW, keyH);
-                keyLbl.HorizontalAlignment = HorizontalAlignment.Center;
-                keyLbl.VerticalAlignment = VerticalAlignment.Middle;
                 keyLbl.TextColor = KeycapText;
                 keyLbl.ShadowColor = Color.clear;
                 ModernV7Fonts.Apply(keyLbl, ModernV7Fonts.GaramondSemiBold, 19f, s);
+                CenterLabelInBox(keyLbl, keyW, keyH);
 
                 x += keyW + keyLabelGap;
 
                 if (!string.IsNullOrEmpty(e.Label))
                 {
-                    float labelW = labelWidths[i] + 4f * s;
                     var lbl = DaggerfallUI.AddTextLabel(ModernV7Fonts.GaramondMedium, Vector2.zero, e.Label, bar);
-                    lbl.Position = new Vector2(Mathf.Round(x), Mathf.Round(midY - 12f * s));
-                    lbl.Size = new Vector2(labelW, 24f * s);
-                    lbl.VerticalAlignment = VerticalAlignment.Middle;
                     lbl.TextColor = LegendText;
                     lbl.ShadowColor = Color.clear;
                     ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondMedium, labelPx, s);
+                    // Instruction labels share the same visual centerline as the keycaps.
+                    PlaceLabelCenteredAt(lbl, x + labelWidths[i] * 0.5f, midY);
                     x += labelWidths[i];
                 }
 
@@ -612,6 +608,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (measured > 1f)
                 return measured;
             return text.Length * px * 0.48f;
+        }
+
+        /// <summary>
+        /// EB Garamond / Cinzel TextHeight includes descender padding below the baseline, so
+        /// geometric centering of uppercase/numerals sits visually high. Nudge the label down
+        /// by this fraction of TextHeight so top/bottom ink margins match within ~1–2px.
+        /// </summary>
+        public const float OpticalCenterNudgeFrac = 0.12f;
+
+        public static float OpticalCenterNudgeY(float textHeight)
+        {
+            return Mathf.Max(0f, textHeight) * OpticalCenterNudgeFrac;
+        }
+
+        /// <summary>
+        /// Pin Horizontal/VerticalAlignment to None and place the label so its ink is visually
+        /// centered in a box of size (boxW, boxH). Call after setting Text / font / TextScale.
+        /// </summary>
+        public static void CenterLabelInBox(TextLabel label, float boxW, float boxH, bool opticalNudge = true)
+        {
+            if (label == null)
+                return;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float tw = Mathf.Max(1f, label.TextWidth);
+            float th = Mathf.Max(1f, label.TextHeight);
+            float nudge = opticalNudge ? OpticalCenterNudgeY(th) : 0f;
+            label.Size = new Vector2(tw, th);
+            label.Position = new Vector2(
+                Mathf.Round((boxW - tw) * 0.5f),
+                Mathf.Round((boxH - th) * 0.5f + nudge));
+        }
+
+        /// <summary>
+        /// Pin alignment and place a label so its visual center sits at (centerX, centerY)
+        /// inside its parent (parent-local coordinates).
+        /// </summary>
+        public static void PlaceLabelCenteredAt(TextLabel label, float centerX, float centerY, bool opticalNudge = true)
+        {
+            if (label == null)
+                return;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+            label.RefreshLayout();
+            float tw = Mathf.Max(1f, label.TextWidth);
+            float th = Mathf.Max(1f, label.TextHeight);
+            float nudge = opticalNudge ? OpticalCenterNudgeY(th) : 0f;
+            label.Size = new Vector2(tw, th);
+            label.Position = new Vector2(
+                Mathf.Round(centerX - tw * 0.5f),
+                Mathf.Round(centerY - th * 0.5f + nudge));
         }
 
         static float SignedDistRounded(float px, float py, float w, float h, float r)

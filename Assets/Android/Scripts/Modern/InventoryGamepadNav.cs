@@ -1133,8 +1133,6 @@ namespace DaggerfallWorkshop.Game
             compareRightPill = new Panel { BackgroundColor = Color.clear };
             compareCard.Components.Add(compareRightPill);
             compareRightPillLabel = MakeV7Label(CompareGearPillText, ModernV7Fonts.GaramondSemiBold, 26f);
-            compareRightPillLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            compareRightPillLabel.VerticalAlignment = VerticalAlignment.Middle;
             compareRightPillLabel.Text = "YOUR GEAR";
             compareRightPill.Components.Add(compareRightPillLabel);
 
@@ -1300,11 +1298,10 @@ namespace DaggerfallWorkshop.Game
             }
             if (compareRightPillLabel != null)
             {
-                compareRightPillLabel.Position = Vector2.zero;
-                compareRightPillLabel.Size = new Vector2(pillW, pillH);
                 compareRightPillLabel.Text = "YOUR GEAR";
                 compareRightPillLabel.TextColor = CompareGearPillText;
                 ModernV7Fonts.Apply(compareRightPillLabel, ModernV7Fonts.GaramondSemiBold, 26f, s);
+                ModernV7Chrome.CenterLabelInBox(compareRightPillLabel, pillW, pillH);
             }
 
             LayoutV7(compareLeftName, leftPad, 168f * s, leftRight - leftPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
@@ -1425,36 +1422,36 @@ namespace DaggerfallWorkshop.Game
             float x = (cardW - total) * 0.5f;
             LayoutLootKeycap(compareFooterA, compareFooterALabel, x, midY - keyH * 0.5f, "A", s);
             x += aW + gap;
-            LayoutV7(compareFooterAText, x, midY - 20f * s, equipW + 8f * s, 40f * s, ModernV7Fonts.GaramondMedium, 34f, s);
             if (compareFooterAText != null)
             {
                 compareFooterAText.Text = "Equip";
                 compareFooterAText.TextColor = CompareLegendText;
-                compareFooterAText.VerticalAlignment = VerticalAlignment.Middle;
+                ModernV7Fonts.Apply(compareFooterAText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY);
             }
             x += equipW + groupGap * 0.5f;
             PlaceDot(compareFooterDot1, x, midY, s);
             x += groupGap * 0.5f;
             LayoutLootKeycap(compareFooterX, compareFooterXLabel, x, midY - keyH * 0.5f, "X", s);
             x += xW + gap;
-            LayoutV7(compareFooterXText, x, midY - 20f * s, takeW + 8f * s, 40f * s, ModernV7Fonts.GaramondMedium, 34f, s);
             if (compareFooterXText != null)
             {
                 compareFooterXText.Text = "Take";
                 compareFooterXText.TextColor = CompareLegendText;
-                compareFooterXText.VerticalAlignment = VerticalAlignment.Middle;
+                ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY);
             }
             x += takeW + groupGap * 0.5f;
             PlaceDot(compareFooterDot2, x, midY, s);
             x += groupGap * 0.5f;
             LayoutLootKeycap(compareFooterB, compareFooterBLabel, x, midY - keyH * 0.5f, "B", s);
             x += bW + gap;
-            LayoutV7(compareFooterBText, x, midY - 20f * s, closeW + 8f * s, 40f * s, ModernV7Fonts.GaramondMedium, 34f, s);
             if (compareFooterBText != null)
             {
                 compareFooterBText.Text = "Close";
                 compareFooterBText.TextColor = CompareLegendText;
-                compareFooterBText.VerticalAlignment = VerticalAlignment.Middle;
+                ModernV7Fonts.Apply(compareFooterBText, ModernV7Fonts.GaramondMedium, 34f, s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY);
             }
         }
 
@@ -1562,7 +1559,7 @@ namespace DaggerfallWorkshop.Game
                 WrapText = true,
                 WrapWords = true,
                 HorizontalAlignment = HorizontalAlignment.None,
-                VerticalAlignment = VerticalAlignment.Middle,
+                VerticalAlignment = VerticalAlignment.None,
                 Text = string.Empty
             };
             ModernV7Fonts.Apply(label, font, refPx, 1f);
@@ -1581,7 +1578,8 @@ namespace DaggerfallWorkshop.Game
             label.VerticalAlignment = VerticalAlignment.None;
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
-            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
+                + ModernV7Chrome.OpticalCenterNudgeY(textH);
             label.Position = new Vector2(x, drawY);
             label.Size = new Vector2(Mathf.Max(8f, Mathf.Min(w, label.TextWidth + 4f * s)), Mathf.Max(8f, textH));
         }
@@ -1598,7 +1596,8 @@ namespace DaggerfallWorkshop.Game
             label.VerticalAlignment = VerticalAlignment.None;
             label.RefreshLayout();
             float textH = Mathf.Max(label.TextHeight, refPx * s * 0.45f);
-            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+            float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
+                + ModernV7Chrome.OpticalCenterNudgeY(textH);
             float drawX = x + w - label.TextWidth;
             label.Position = new Vector2(drawX, drawY);
             label.Size = new Vector2(Mathf.Max(8f, label.TextWidth + 4f * s), Mathf.Max(8f, textH));
@@ -1609,8 +1608,6 @@ namespace DaggerfallWorkshop.Game
             var cap = new Panel { BackgroundColor = Color.clear };
             parent.Components.Add(cap);
             label = MakeV7Label(CompareNeutralBright, ModernV7Fonts.GaramondSemiBold, 27f);
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.VerticalAlignment = VerticalAlignment.Middle;
             label.Text = text;
             cap.Components.Add(label);
             return cap;
@@ -1637,10 +1634,9 @@ namespace DaggerfallWorkshop.Game
             cap.BackgroundColor = Color.clear;
             if (label != null)
             {
-                label.Position = Vector2.zero;
-                label.Size = cap.Size;
                 label.Text = text;
                 ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 27f, s);
+                ModernV7Chrome.CenterLabelInBox(label, w, h);
             }
         }
 

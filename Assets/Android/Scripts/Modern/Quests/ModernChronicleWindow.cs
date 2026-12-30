@@ -499,14 +499,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailBodyLabel.WrapWords = true;
             ApplyDetailLabelClip(detailBodyLabel);
 
+            // Do not ApplyPanelClip textured panels — CustomParent clip zeros Panel.BackgroundTexture
+            // the same way ClipTo wiped the Contract Board detail seal. Labels use ApplyDetailLabelClip.
             detailObjectiveStrip = new Panel
             {
-                BackgroundColor = ObjectiveStripBg,
+                BackgroundColor = Color.clear,
                 Enabled = false,
             };
             detailObjectiveStrip.Outline.Enabled = false;
             detailViewportPanel.Components.Add(detailObjectiveStrip);
-            ApplyPanelClip(detailObjectiveStrip);
 
             detailObjectiveAccent = new Panel
             {
@@ -514,7 +515,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Enabled = false,
             };
             detailViewportPanel.Components.Add(detailObjectiveAccent);
-            ApplyPanelClip(detailObjectiveAccent);
 
             detailObjectiveHeader = MakeBodyLabel(detailViewportPanel, Vector2.zero, "CURRENT OBJECTIVE", GoldSoft, 20f);
             ModernV7Fonts.Apply(detailObjectiveHeader, ModernV7Fonts.GaramondSemiBold, 20f, v7Scale);
@@ -613,8 +613,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanel.Components.Add(detailThreatSeal);
             detailThreatGlyph = MakeBodyLabel(detailThreatSeal, Vector2.zero, "III", ModernV7Chrome.SealSilver, 22f);
             ModernV7Fonts.Apply(detailThreatGlyph, ModernV7Fonts.GaramondSemiBold, 22f, v7Scale);
-            detailThreatGlyph.HorizontalAlignment = HorizontalAlignment.Center;
-            detailThreatGlyph.VerticalAlignment = VerticalAlignment.Middle;
+            detailThreatGlyph.HorizontalAlignment = HorizontalAlignment.None;
+            detailThreatGlyph.VerticalAlignment = VerticalAlignment.None;
             detailThreatName = MakeBodyLabel(detailPanel, Vector2.zero, string.Empty, ThreatLabelColor, 28f);
             ModernV7Fonts.Apply(detailThreatName, ModernV7Fonts.GaramondSemiBold, 28f, v7Scale);
             detailThreatName.Enabled = false;
@@ -759,10 +759,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     CloseFill, CloseBorder, Mathf.Max(1, Mathf.RoundToInt(hair)));
                 closeBtn.Label.Text = "Close";
                 closeBtn.Label.TextColor = TextPrimary;
-                closeBtn.Label.HorizontalAlignment = HorizontalAlignment.None;
-                closeBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
-                closeBtn.Label.Position = new Vector2(Ui(22f), 0f);
                 ModernV7Fonts.Apply(closeBtn, ModernV7Fonts.GaramondSemiBold, 25f, s);
+                closeBtn.Label.RefreshLayout();
+                float closeLblH = Mathf.Max(closeBtn.Label.TextHeight, Ui(24f));
+                closeBtn.Label.HorizontalAlignment = HorizontalAlignment.None;
+                closeBtn.Label.VerticalAlignment = VerticalAlignment.None;
+                closeBtn.Label.Position = new Vector2(
+                    Ui(22f),
+                    (closeH - closeLblH) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(closeLblH));
                 LayoutKeycap(closeKeycap, closeKeycapLabel, closeX + Ui(92f), closeY + (closeH - Ui(30f)) * 0.5f, "B", s);
             }
 
@@ -1032,9 +1036,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     // detailMetaLabel is the ACTIVE pill caption. The gold metadata line
                     // under the title is detailStageLabel (220 gp · town · site).
-                    detailMetaLabel.Size = detailStatusPill.Size;
-                    detailMetaLabel.HorizontalAlignment = HorizontalAlignment.Center;
-                    detailMetaLabel.VerticalAlignment = VerticalAlignment.Middle;
                     detailMetaLabel.TextColor = PillText;
                     // Parent pill so the label sits inside the rounded chip.
                     if (detailMetaLabel.Parent != detailStatusPill)
@@ -1043,9 +1044,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             oldParent.Components.Remove(detailMetaLabel);
                         detailStatusPill.Components.Add(detailMetaLabel);
                     }
-                    // Always local to the pill — a leftover detailPanel-space Position
-                    // would shove ACTIVE off the chip on the next RelayoutDetailContent.
-                    detailMetaLabel.Position = Vector2.zero;
+                    ModernV7Chrome.CenterLabelInBox(detailMetaLabel, pillW, pillH);
                 }
 
                 if (detailTrackedBadge != null)
@@ -1345,8 +1344,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         detailObjectiveHeader.Text = "CURRENT OBJECTIVE";
                         ApplyV7Semi(detailObjectiveHeader, 20f);
                         detailObjectiveHeader.TextColor = GoldSoft;
-                        detailObjectiveHeader.Position = new Vector2(inset, itemTop + Ui(10f));
-                        detailObjectiveHeader.Size = new Vector2(Mathf.Max(20f, contentW - inset), headerH);
+                        // Match Contract Board OBJECTIVE: optically center header in the top band.
+                        PlaceLm(detailObjectiveHeader, inset, itemTop + Ui(24f));
+                        detailObjectiveHeader.Size = new Vector2(
+                            Mathf.Max(20f, contentW - inset),
+                            Mathf.Max(headerH, detailObjectiveHeader.TextHeight));
                     }
                 }
 
@@ -3995,8 +3997,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             string text = StripActionHint(label);
             button.Label.Text = text;
             ModernV7Fonts.Apply(button, ModernV7Fonts.GaramondSemiBold, 27f, v7Scale);
-            button.Label.HorizontalAlignment = HorizontalAlignment.Center;
-            button.Label.VerticalAlignment = VerticalAlignment.Middle;
             Color fill;
             Color border;
             Color textColor;
@@ -4028,6 +4028,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             button.BackgroundColor = fill;
             button.Label.TextColor = textColor;
             ApplyRoundedCard(button, button.Size.x, button.Size.y, 6f, fill, border);
+            // Optical vertical center only here; LayoutDetailActionButtons places the
+            // label+keycap pair as a horizontally centered group (matches Contract Board).
+            if (button.Size.x > 1f && button.Size.y > 1f && button.Label != null)
+            {
+                button.Label.RefreshLayout();
+                float th = Mathf.Max(button.Label.TextHeight, Ui(24f));
+                button.Label.HorizontalAlignment = HorizontalAlignment.None;
+                button.Label.VerticalAlignment = VerticalAlignment.None;
+                button.Label.Size = new Vector2(Mathf.Max(button.Label.TextWidth, Ui(8f)), th);
+                button.Label.Position = new Vector2(
+                    button.Label.Position.x,
+                    (button.Size.y - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
+            }
         }
 
         static string TrackActionLabel(bool pinned)
@@ -4162,13 +4175,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RebuildV7LegendContents(float barW, float barH, float s)
         {
-            controllerLegendBar.Components.Clear();
-            var rule = new Panel();
-            controllerLegendBar.Components.Add(rule);
-            rule.Position = Vector2.zero;
-            rule.Size = new Vector2(barW, Mathf.Max(1f, Mathf.Round(1f * s)));
-            rule.BackgroundColor = ModernV7Chrome.HeaderHairline;
-
             string trackLabel = secondaryIsTrackAction && IsDetailCurrentlyTracked() ? "Untrack" : "Track";
             var entries = new List<ModernV7Chrome.LegendEntry>
             {
@@ -4178,42 +4184,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 new ModernV7Chrome.LegendEntry("X", trackLabel),
                 new ModernV7Chrome.LegendEntry("B", "Close"),
             };
-
-            float gapItem = 64f * s;
-            float keyH = 30f * s;
-            float keyLabelGap = 12f * s;
-            float midY = barH * 0.5f;
-            float totalW = 0f;
-            var itemW = new float[entries.Count];
-            for (int i = 0; i < entries.Count; i++)
+            // Rebuild into the existing bar using chrome's centered layout.
+            controllerLegendBar.Components.Clear();
+            controllerLegendBar.Size = new Vector2(barW, barH);
+            controllerLegendBar.BackgroundColor = ModernV7Chrome.LegendBar;
+            var built = ModernV7Chrome.BuildLegendBar(null, barW, barH, s, entries);
+            // Steal children from the throwaway bar so we keep our existing panel reference.
+            while (built.Components.Count > 0)
             {
-                float keyW = KeycapWidth(entries[i].Key, s);
-                float labelW = ModernV7Chrome.ApproximateTextWidth(entries[i].Label, 21f * s);
-                itemW[i] = keyW + keyLabelGap + labelW;
-                if (i > 0) totalW += gapItem;
-                totalW += itemW[i];
-            }
-
-            float x = Mathf.Max(8f * s, (barW - totalW) * 0.5f);
-            for (int i = 0; i < entries.Count; i++)
-            {
-                ModernV7Chrome.LegendEntry e = entries[i];
-                float keyW = KeycapWidth(e.Key, s);
-                Panel keycap = MakeKeycap(controllerLegendBar, e.Key, out TextLabel keyLbl);
-                LayoutKeycap(keycap, keyLbl, x, midY - keyH * 0.5f, e.Key, s);
-                x += keyW + keyLabelGap;
-
-                var lbl = DaggerfallUI.AddTextLabel(
-                    ModernV7Fonts.GaramondMedium,
-                    new Vector2(Mathf.Round(x), Mathf.Round(midY - 12f * s)),
-                    e.Label ?? string.Empty,
-                    controllerLegendBar);
-                lbl.Size = new Vector2(ModernV7Chrome.ApproximateTextWidth(e.Label, 21f * s) + 8f * s, 24f * s);
-                lbl.TextColor = ControllerLegendText;
-                lbl.ShadowColor = Color.clear;
-                ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondMedium, 21f, s);
-                PlaceLm(lbl, x, midY);
-                x += lbl.Size.x + gapItem;
+                BaseScreenComponent child = built.Components[0];
+                built.Components.RemoveAt(0);
+                controllerLegendBar.Components.Add(child);
             }
         }
 
@@ -4325,7 +4306,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             PinLabel(label);
             label.RefreshLayout();
             float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
-            label.Position = new Vector2(x, centerY - h * 0.5f);
+            label.Position = new Vector2(x, centerY - h * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(h));
         }
 
         void PlaceRm(TextLabel label, float right, float centerY)
@@ -4337,7 +4318,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float w = label.TextWidth > 0.5f ? label.TextWidth : Mathf.Max(1f, label.Size.x);
             float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
             label.Size = new Vector2(Mathf.Max(w, Ui(8f)), Mathf.Max(h, Ui(16f)));
-            label.Position = new Vector2(right - w, centerY - h * 0.5f);
+            label.Position = new Vector2(right - w, centerY - h * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(h));
         }
 
         void LayoutListHeading(float leftW, float s)
@@ -4399,8 +4380,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Vector2.zero,
                 text ?? string.Empty,
                 cap);
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.VerticalAlignment = VerticalAlignment.Middle;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
             label.TextColor = TextPrimary;
             label.ShadowColor = Color.clear;
             ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
@@ -4436,10 +4417,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (label != null)
             {
                 label.Text = text ?? string.Empty;
-                label.Size = cap.Size;
-                label.Position = new Vector2(0f, 1f * s);
                 label.TextColor = textColor;
                 ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 19f, s);
+                ModernV7Chrome.CenterLabelInBox(label, w, h);
             }
         }
 
@@ -4459,12 +4439,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Vector2.zero,
                 text ?? string.Empty,
                 pill);
-            lbl.Size = pill.Size;
-            lbl.HorizontalAlignment = HorizontalAlignment.Center;
-            lbl.VerticalAlignment = VerticalAlignment.Middle;
             lbl.TextColor = textColor;
             lbl.ShadowColor = Color.clear;
             ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondSemiBold, 19f, v7Scale);
+            ModernV7Chrome.CenterLabelInBox(lbl, w, h);
             return pill;
         }
 
@@ -4499,14 +4477,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 primaryKeycap.Enabled = primaryOn;
             if (secondaryKeycap != null)
                 secondaryKeycap.Enabled = secondaryOn;
+            if (primaryActionBtn != null && primaryActionBtn.Enabled)
+                StyleActionButton(primaryActionBtn, primaryActionBtn.Label != null ? primaryActionBtn.Label.Text : string.Empty);
+            if (secondaryActionBtn != null && secondaryActionBtn.Enabled)
+                StyleActionButton(secondaryActionBtn, secondaryActionBtn.Label != null ? secondaryActionBtn.Label.Text : string.Empty);
             if (primaryOn)
             {
                 string key = primaryIsLocalBoardAction ? "Y" : "A";
                 float kw = KeycapWidth(key, s);
                 bool map = primaryActionBtn != null && primaryActionBtn.Label != null
                     && primaryActionBtn.Label.Text.IndexOf("Map", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                float labelW = primaryActionBtn.Label != null ? primaryActionBtn.Label.TextWidth : 0f;
+                float pairW = labelW + 16f * s + kw;
+                float x0 = (mapW - pairW) * 0.5f;
+                if (primaryActionBtn.Label != null)
+                {
+                    float th = Mathf.Max(primaryActionBtn.Label.TextHeight, Ui(24f));
+                    primaryActionBtn.Label.Position = new Vector2(
+                        x0,
+                        (btnH - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
+                }
                 LayoutKeycap(primaryKeycap, primaryKeycapLabel,
-                    mapX + mapW - 18f * s - kw, btnY + (btnH - 30f * s) * 0.5f, key, s,
+                    mapX + x0 + labelW + 16f * s, btnY + (btnH - 30f * s) * 0.5f, key, s,
                     Color.clear,
                     map ? ModernV7Chrome.ButtonSecondaryKeyBorder : ModernV7Chrome.ButtonPrimaryKeyBorder,
                     map ? ActionMapText : ButtonPrimaryText);
@@ -4514,14 +4506,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (secondaryOn)
             {
                 float kw = KeycapWidth("X", s);
+                float labelW = secondaryActionBtn.Label != null ? secondaryActionBtn.Label.TextWidth : 0f;
+                float pairW = labelW + 16f * s + kw;
+                float x0 = (trackW - pairW) * 0.5f;
+                if (secondaryActionBtn.Label != null)
+                {
+                    float th = Mathf.Max(secondaryActionBtn.Label.TextHeight, Ui(24f));
+                    secondaryActionBtn.Label.Position = new Vector2(
+                        x0,
+                        (btnH - th) * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(th));
+                }
                 LayoutKeycap(secondaryKeycap, secondaryKeycapLabel,
-                    trackX + trackW - 18f * s - kw, btnY + (btnH - 30f * s) * 0.5f, "X", s,
+                    trackX + x0 + labelW + 16f * s, btnY + (btnH - 30f * s) * 0.5f, "X", s,
                     Color.clear, ModernV7Chrome.ButtonPrimaryKeyBorder, ButtonPrimaryText);
             }
-            if (primaryActionBtn != null && primaryActionBtn.Enabled)
-                StyleActionButton(primaryActionBtn, primaryActionBtn.Label != null ? primaryActionBtn.Label.Text : string.Empty);
-            if (secondaryActionBtn != null && secondaryActionBtn.Enabled)
-                StyleActionButton(secondaryActionBtn, secondaryActionBtn.Label != null ? secondaryActionBtn.Label.Text : string.Empty);
         }
 
         void RefreshListHeading()
@@ -4644,8 +4642,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailThreatGlyph.Enabled = true;
                 detailThreatGlyph.Text = glyph;
                 detailThreatGlyph.TextColor = tier;
-                detailThreatGlyph.Size = detailThreatSeal != null ? detailThreatSeal.Size : new Vector2(Ui(52f), Ui(52f));
                 ApplyV7Semi(detailThreatGlyph, glyph.Length > 3 ? 20f : 22f);
+                if (detailThreatSeal != null)
+                    ModernV7Chrome.CenterLabelInBox(detailThreatGlyph, detailThreatSeal.Size.x, detailThreatSeal.Size.y);
             }
             if (detailThreatName != null)
             {
@@ -4700,10 +4699,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailThreatSeal.Size = new Vector2(seal + Ui(8f), seal + Ui(8f));
             }
             if (detailThreatGlyph != null && detailThreatSeal != null)
-            {
-                detailThreatGlyph.Position = Vector2.zero;
-                detailThreatGlyph.Size = detailThreatSeal.Size;
-            }
+                ModernV7Chrome.CenterLabelInBox(detailThreatGlyph, detailThreatSeal.Size.x, detailThreatSeal.Size.y);
             float textX = DetailPadX + seal + Ui(12f);
             float rowCenterY = y + seal * 0.5f;
             float nameW = Ui(80f);
