@@ -611,11 +611,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         /// <summary>
-        /// EB Garamond / Cinzel TextHeight includes descender padding below the baseline, so
-        /// geometric centering of uppercase/numerals sits visually high. Nudge the label down
-        /// by this fraction of TextHeight so top/bottom ink margins match within ~1–2px.
+        /// SDF TextLabel draws glyphs at (GlyphHeight + baseline) below the label top, so the
+        /// bright uppercase/numeral ink already sits low inside TextHeight. Geometric centering
+        /// of the TextHeight box therefore leaves ink too low; nudge Position.y upward by this
+        /// fraction of TextHeight so top/bottom ink margins match within ~1–2px.
+        /// (Negative = move label up.)
         /// </summary>
-        public const float OpticalCenterNudgeFrac = 0.12f;
+        public const float OpticalCenterNudgeFrac = -0.20f;
 
         public static float OpticalCenterNudgeY(float textHeight)
         {
