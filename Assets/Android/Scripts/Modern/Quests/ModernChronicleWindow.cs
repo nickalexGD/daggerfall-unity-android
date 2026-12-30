@@ -4190,11 +4190,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             controllerLegendBar.BackgroundColor = ModernV7Chrome.LegendBar;
             var built = ModernV7Chrome.BuildLegendBar(null, barW, barH, s, entries);
             // Steal children from the throwaway bar so we keep our existing panel reference.
-            while (built.Components.Count > 0)
+            var moved = new List<BaseScreenComponent>();
+            foreach (BaseScreenComponent child in built.Components)
+                moved.Add(child);
+            for (int i = 0; i < moved.Count; i++)
             {
-                BaseScreenComponent child = built.Components[0];
-                built.Components.RemoveAt(0);
-                controllerLegendBar.Components.Add(child);
+                built.Components.Remove(moved[i]);
+                controllerLegendBar.Components.Add(moved[i]);
             }
         }
 
