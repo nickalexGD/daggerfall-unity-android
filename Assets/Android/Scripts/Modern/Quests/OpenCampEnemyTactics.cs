@@ -16,6 +16,9 @@ namespace DaggerfallWorkshop.Game
     /// Role-Based Local Pocket Combat (Alerted) → Search &amp; Reset.
     /// Routes along collider-baked local A* (<see cref="CampLocalAStarNav"/>)
     /// with steering / stuck-recovery fallback so foes never walk into carts/walls.
+    /// Stealth: gates vanilla <see cref="EnemySenses"/> StealthCheck / instant DetectedTarget
+    /// behind a forward cone (±55°), strict Physics LOS, capped sight/hearing, and an
+    /// awareness meter (Investigate @ 0.45, Combat @ 1.0; instant only ≤3.5 m clear LOS).
     /// Never attached to dungeon/overworld enemies — does not alter global
     /// <see cref="EnemySenses"/> defaults.
     /// Execution order is after <see cref="EnemySenses"/> / <see cref="EnemyMotor"/> so we
@@ -33,23 +36,46 @@ namespace DaggerfallWorkshop.Game
             Searching = 3,   // Search & Reset after broken sightline
         }
 
-        public const float TacticalSightMeters = 12.0f;
-        public const float LookoutSightMeters = 15.0f;
-        public const float UnalertedHalfFovDegrees = 58f;
-        public const float TacticalHearingMeters = 5.5f;
+        // --- Open-camp stealth detection (Nick playtest Dec 30: no instant gateway aggro) ---
+        /// <summary>Max direct sight range in open camps (day, standing).</summary>
+        public const float SightMaxMeters = 16.0f;
+        /// <summary>Sight range while crouching/sneaking or at night.</summary>
+        public const float SightSneakOrNightMeters = 10.0f;
+        /// <summary>Half-FOV from forward (±55° → 110° total). Behind-the-back spotting is impossible.</summary>
+        public const float UnalertedHalfFovDegrees = 55f;
+        /// <summary>Passive hearing radius (walking outside outer wall must not aggro).</summary>
+        public const float TacticalHearingMeters = 7.0f;
+        /// <summary>Hearing radius while crouching/sneaking.</summary>
         public const float QuietHearingMeters = 3.5f;
-        public const float AlertShoutRadiusMeters = 7.0f;
+        /// <summary>Local-pocket alert share only — never the entire camp.</summary>
+        public const float AlertShoutRadiusMeters = 12.0f;
         public const float SuspicionPauseSeconds = 1.5f;
         public const float InvestigateMaxSeconds = 5.0f;
         public const float InvestigateSpeedMeters = 1.6f;
-        public const float CloseInstantAlertMeters = 6.5f;
+        /// <summary>Immediate combat ONLY when clear LOS and this close (front).</summary>
+        public const float CloseInstantAlertMeters = 3.5f;
         public const float InvestigateConfirmMeters = 3.5f;
+        /// <summary>Awareness threshold to enter Investigate (peek/duck works).</summary>
+        public const float AwarenessInvestigateThreshold = 0.45f;
+        /// <summary>Seconds to fill awareness 0→1 with clear LOS under 10 m.</summary>
+        public const float AwarenessBuildCloseSeconds = 0.9f;
+        /// <summary>Seconds to fill awareness 0→1 with clear LOS at 10–16 m.</summary>
+        public const float AwarenessBuildFarSeconds = 1.5f;
+        /// <summary>Multiplier on build time while sneaking/crouching (slower notice).</summary>
+        public const float AwarenessSneakBuildMul = 1.75f;
+        /// <summary>Hearing-only awareness build (slower than sight).</summary>
+        public const float AwarenessHearBuildSeconds = 2.2f;
+        /// <summary>Awareness decay per second when LOS and hearing are lost.</summary>
+        public const float AwarenessDecayPerSecond = 0.85f;
+        // Legacy aliases kept for CI / call sites that still reference old names.
+        public const float TacticalSightMeters = SightMaxMeters;
+        public const float LookoutSightMeters = SightMaxMeters;
         public const float PatrolSpeedMeters = 1.85f;
         public const float PatrolPauseMinSeconds = 2.5f;
         public const float PatrolPauseMaxSeconds = 4.0f;
         public const float WaypointArriveMeters = 0.55f;
-        public const float EnemyEyeHeight = 1.45f;
-        public const float PlayerEyeHeight = 1.55f;
+        public const float EnemyEyeHeight = 1.5f;
+        public const float PlayerTorsoHeight = 1.2f;
         public const float ElevatedLookoutYOffset = 2.5f;
         public const float ElevatedLookoutHoldRadius = 2.2f;
         public const float ElevatedLookoutReleaseDistance = 6f;
@@ -73,8 +99,11 @@ namespace DaggerfallWorkshop.Game
 
         EnemySenses.CanSeeTargetCallback originalCanSee;
         EnemySenses.CanHearTargetCallback originalCanHear;
+        EnemySenses.BlockedByIllusionEffectCallback originalBlockedByIllusion;
+        EnemySenses.CanDetectOtherwiseCallback originalCanDetectOtherwise;
         float defaultSightRadius;
         float defaultHearingRadius;
+        float defaultFieldOfView;
         bool handlersHooked;
 
         TacticalState state = TacticalState.Unalerted;
@@ -100,6 +129,8 @@ namespace DaggerfallWorkshop.Game
         int unstuckLateralSign = 1;
         bool motorDisabledForUnstuck;
         float lostSightTimer;
+        /// <summary>0→1 awareness meter. Combat only at 1.0 (or instant close / damage).</summary>
+        float awareness;
         List<Vector3> activePath;
         int activePathIndex;
 
@@ -164,8 +195,14 @@ namespace DaggerfallWorkshop.Game
             if (entityBehaviour != null && entityBehaviour.Entity != null)
                 healthAtSpawn = entityBehaviour.Entity.CurrentHealth;
 
+            // Hold hostility until our awareness meter / damage / close confirm flips Alerted.
+            // Vanilla EnemySenses StealthCheck otherwise instant-aggros through gateway peeks.
+            if (motor != null)
+                motor.IsHostile = false;
+
             HookSenses();
             ApplyTacticalRadii();
+            SuppressVanillaDetection();
 
             if (role == OpenCampLayoutCatalog.EnemyRole.Patrol
                 && worldWaypoints != null
@@ -218,6 +255,8 @@ namespace DaggerfallWorkshop.Game
             }
 
             ApplyTacticalRadii();
+            // Every frame while not Alerted: kill vanilla StealthCheck / residual DetectedTarget.
+            SuppressVanillaDetection();
 
             switch (state)
             {
@@ -505,24 +544,13 @@ namespace DaggerfallWorkshop.Game
                 : null;
 
             bool clearSight = player != null && HasClearTacticalSight(player);
-            float dist = senses != null ? senses.DistanceToTarget : float.MaxValue;
-
-            if (clearSight && dist <= CloseInstantAlertMeters)
-            {
-                EnterAlerted(player.transform.position, broadcast: true);
-                return;
-            }
-
+            float dist = HorizontalDistanceToPlayer();
             bool heard = CanHearPlayer();
-            if ((clearSight && dist <= RoleSightMeters()) || heard)
-            {
-                EnterSuspicious(player != null ? player.transform.position : transform.position + transform.forward * 4f);
-                return;
-            }
 
-            // Suppress far residual detections while still in tactical hold.
-            if (senses.DetectedTarget && dist > CurrentHearingMeters() && !clearSight)
-                senses.DetectedTarget = false;
+            // Immediate combat ONLY when the player stands right in front with clear LOS,
+            // or when awareness finishes filling (no frame-1 gateway aggro).
+            if (UpdateAwarenessMeter(clearSight, heard, dist, player))
+                return;
 
             if (role == OpenCampLayoutCatalog.EnemyRole.Patrol
                 && worldWaypoints != null
@@ -549,17 +577,14 @@ namespace DaggerfallWorkshop.Game
                 ? GameManager.Instance.PlayerEntityBehaviour
                 : null;
             bool clearSight = player != null && HasClearTacticalSight(player);
-            float dist = senses != null ? senses.DistanceToTarget : float.MaxValue;
+            float dist = HorizontalDistanceToPlayer();
+            bool heard = CanHearPlayer();
 
-            if (clearSight && dist <= CloseInstantAlertMeters)
-            {
-                EnterAlerted(player.transform.position, broadcast: true);
+            // Keep DetectedTarget suppressed so EnemyMotor does not seize mid-investigate.
+            SuppressVanillaDetection();
+
+            if (UpdateAwarenessMeter(clearSight, heard, dist, player))
                 return;
-            }
-
-            // Keep DetectedTarget suppressed so EnemyMotor does not seize the controller mid-investigate.
-            if (senses != null)
-                senses.DetectedTarget = false;
 
             FaceDirection(Flatten(investigatePos - transform.position));
 
@@ -582,7 +607,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             investigateTimer -= Time.deltaTime;
-            if (investigateTimer <= 0f)
+            if (investigateTimer <= 0f && awareness < AwarenessInvestigateThreshold)
             {
                 // Lost the trail — brief search then resume patrol.
                 EnterSearching(investigatePos);
@@ -606,6 +631,67 @@ namespace DaggerfallWorkshop.Game
                 patrolMoveDir = Vector3.zero;
                 moveSpeed = InvestigateSpeedMeters;
             }
+        }
+
+        /// <summary>
+        /// Builds / decays the awareness meter. Returns true when combat was entered.
+        /// Investigate starts at <see cref="AwarenessInvestigateThreshold"/>; Combat at 1.0.
+        /// Instant combat only for clear LOS within <see cref="CloseInstantAlertMeters"/>.
+        /// </summary>
+        bool UpdateAwarenessMeter(
+            bool clearSight,
+            bool heard,
+            float dist,
+            DaggerfallEntityBehaviour player)
+        {
+            if (clearSight && dist <= CloseInstantAlertMeters)
+            {
+                awareness = 1f;
+                EnterAlerted(player != null ? player.transform.position : GetPlayerPosition(), broadcast: true);
+                return true;
+            }
+
+            float dt = Time.deltaTime;
+            if (clearSight)
+            {
+                float buildSeconds = dist <= 10f ? AwarenessBuildCloseSeconds : AwarenessBuildFarSeconds;
+                if (PlayerIsQuiet())
+                    buildSeconds *= AwarenessSneakBuildMul;
+                awareness = Mathf.Min(1f, awareness + dt / Mathf.Max(0.15f, buildSeconds));
+                if (player != null)
+                    investigatePos = player.transform.position;
+            }
+            else if (heard)
+            {
+                awareness = Mathf.Min(1f, awareness + dt / AwarenessHearBuildSeconds);
+                if (player != null)
+                    investigatePos = player.transform.position;
+            }
+            else
+            {
+                awareness = Mathf.Max(0f, awareness - AwarenessDecayPerSecond * dt);
+            }
+
+            if (awareness >= 1f - 0.001f)
+            {
+                awareness = 1f;
+                EnterAlerted(player != null ? player.transform.position : GetPlayerPosition(), broadcast: true);
+                return true;
+            }
+
+            if (awareness >= AwarenessInvestigateThreshold && state == TacticalState.Unalerted)
+            {
+                EnterSuspicious(player != null
+                    ? player.transform.position
+                    : transform.position + transform.forward * 4f);
+            }
+            else if (awareness >= AwarenessInvestigateThreshold
+                && state == TacticalState.Searching)
+            {
+                EnterSuspicious(player != null ? player.transform.position : searchPos);
+            }
+
+            return false;
         }
 
         void EnterSearching(Vector3 lastKnown)
@@ -637,26 +723,18 @@ namespace DaggerfallWorkshop.Game
                 ? GameManager.Instance.PlayerEntityBehaviour
                 : null;
             bool clearSight = player != null && HasClearTacticalSight(player);
-            float dist = senses != null ? senses.DistanceToTarget : float.MaxValue;
+            float dist = HorizontalDistanceToPlayer();
+            bool heard = CanHearPlayer();
 
-            if (clearSight && dist <= CloseInstantAlertMeters)
-            {
-                EnterAlerted(player.transform.position, broadcast: true);
+            SuppressVanillaDetection();
+            if (UpdateAwarenessMeter(clearSight, heard, dist, player))
                 return;
-            }
-            if ((clearSight && dist <= RoleSightMeters()) || CanHearPlayer())
-            {
-                EnterSuspicious(player != null ? player.transform.position : searchPos);
-                return;
-            }
-
-            if (senses != null)
-                senses.DetectedTarget = false;
 
             searchTimer -= Time.deltaTime;
-            if (searchTimer <= 0f)
+            if (searchTimer <= 0f && awareness < AwarenessInvestigateThreshold)
             {
                 state = TacticalState.Unalerted;
+                awareness = 0f;
                 patrolMoveDir = Vector3.zero;
                 ApplyTacticalRadii();
                 return;
@@ -812,8 +890,10 @@ namespace DaggerfallWorkshop.Game
             investigateTimer = InvestigateMaxSeconds;
             patrolMoveDir = Vector3.zero;
             moveSpeed = InvestigateSpeedMeters;
-            if (senses != null)
-                senses.DetectedTarget = false;
+            // Floor awareness at investigate threshold so we don't immediately drop out.
+            if (awareness < AwarenessInvestigateThreshold)
+                awareness = AwarenessInvestigateThreshold;
+            SuppressVanillaDetection();
             FaceDirection(Flatten(investigatePos - transform.position));
         }
 
@@ -823,6 +903,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             state = TacticalState.Alerted;
+            awareness = 1f;
             ReleaseTacticalHold();
 
             if (broadcast && !alertBroadcastSent && !localAlertReceived)
@@ -956,7 +1037,15 @@ namespace DaggerfallWorkshop.Game
 
         float RoleSightMeters()
         {
-            return role == OpenCampLayoutCatalog.EnemyRole.Lookout ? LookoutSightMeters : TacticalSightMeters;
+            return CurrentSightMeters();
+        }
+
+        /// <summary>16 m day standing; 10 m while sneaking/crouching or at night.</summary>
+        float CurrentSightMeters()
+        {
+            if (PlayerIsQuiet() || IsNightTime())
+                return SightSneakOrNightMeters;
+            return SightMaxMeters;
         }
 
         float CurrentHearingMeters()
@@ -968,27 +1057,50 @@ namespace DaggerfallWorkshop.Game
         {
             if (GameManager.Instance == null)
                 return false;
-            PlayerMotor motor = GameManager.Instance.PlayerMotor;
+            PlayerMotor playerMotor = GameManager.Instance.PlayerMotor;
             PlayerSpeedChanger speed = GameManager.Instance.SpeedChanger;
-            return (motor != null && motor.IsCrouching) || (speed != null && speed.isSneaking);
+            return (playerMotor != null && playerMotor.IsCrouching)
+                || (speed != null && speed.isSneaking);
+        }
+
+        static bool IsNightTime()
+        {
+            try
+            {
+                if (DaggerfallUnity.Instance != null
+                    && DaggerfallUnity.Instance.WorldTime != null
+                    && DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime != null)
+                    return DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.IsNight;
+            }
+            catch { /* world time mid-transition */ }
+            return false;
         }
 
         bool CanHearPlayer()
         {
-            if (senses == null)
-                return false;
             float hearing = CurrentHearingMeters();
-            if (senses.DistanceToTarget > hearing)
+            float dist = HorizontalDistanceToPlayer();
+            if (dist > hearing)
                 return false;
-            // Prefer stock hearing (walls dampen) when available.
-            if (originalCanHear != null)
-                return originalCanHear();
-            return senses.TargetInEarshot || senses.DistanceToTarget <= hearing;
+
+            // Walls dampen hearing — Linecast against static geometry between ears.
+            Vector3 ear = transform.position + Vector3.up * 1.0f;
+            Vector3 playerEar = GetPlayerPosition() + Vector3.up * 1.0f;
+            RaycastHit hit;
+            if (Physics.Linecast(ear, playerEar, out hit, DFULayerMasks.CorporealMask))
+            {
+                if (GameObjectHelper.IsStaticGeometry(hit.transform.gameObject))
+                    return false;
+                // Camp walls / towers / crates also block hearing across the perimeter.
+                if (IsCampOccluder(hit.transform))
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>
-        /// Custom unalerted sight: role sight range, half-FOV from forward, unobstructed eye-to-eye LOS
-        /// that ignores other enemy colliders.
+        /// Custom unalerted sight: capped range, ±55° forward cone, strict Physics LOS
+        /// from enemy eye (+1.5 m) to player torso (+1.2 m). Walls/doors/towers/crates block.
         /// </summary>
         bool HasClearTacticalSight(DaggerfallEntityBehaviour target)
         {
@@ -996,16 +1108,16 @@ namespace DaggerfallWorkshop.Game
                 return false;
 
             Vector3 eye = transform.position + Vector3.up * EnemyEyeHeight;
-            Vector3 targetEye = target.transform.position + Vector3.up * PlayerEyeHeight;
-            Vector3 delta = targetEye - eye;
+            Vector3 targetTorso = target.transform.position + Vector3.up * PlayerTorsoHeight;
+            Vector3 delta = targetTorso - eye;
             float mag = delta.magnitude;
             if (mag < 0.05f)
                 return true;
 
-            if (mag > RoleSightMeters())
+            if (mag > CurrentSightMeters())
                 return false;
 
-            // Horizontal FOV gate from enemy forward.
+            // Horizontal FOV gate from enemy forward (±55°).
             Vector3 flatDelta = Flatten(delta);
             Vector3 flatFwd = Flatten(transform.forward);
             if (flatDelta.sqrMagnitude > 0.0001f && flatFwd.sqrMagnitude > 0.0001f)
@@ -1015,13 +1127,30 @@ namespace DaggerfallWorkshop.Game
                     return false;
             }
 
-            return HasUnobstructedLos(eye, targetEye, target, mag);
+            return HasUnobstructedLos(eye, targetTorso, target, mag);
         }
 
-        bool HasUnobstructedLos(Vector3 eye, Vector3 targetEye, DaggerfallEntityBehaviour target, float mag)
+        bool HasUnobstructedLos(Vector3 eye, Vector3 targetTorso, DaggerfallEntityBehaviour target, float mag)
         {
-            Vector3 dir = (targetEye - eye).normalized;
-            // Slight overshoot so the player CharacterController capsule is reachable past eye height.
+            // Prefer Linecast first — blocked by any corporeal hit that isn't the player.
+            RaycastHit lineHit;
+            if (Physics.Linecast(eye, targetTorso, out lineHit, DFULayerMasks.CorporealMask))
+            {
+                Transform hitT = lineHit.transform;
+                if (hitT != null
+                    && hitT != transform
+                    && !hitT.IsChildOf(transform)
+                    && !IsPlayerOrTargetHit(hitT, target)
+                    && !IsOtherEnemyHit(hitT, target))
+                {
+                    return false;
+                }
+                if (hitT != null && IsPlayerOrTargetHit(hitT, target))
+                    return true;
+            }
+
+            // RaycastAll fallback with slight overshoot so CharacterController capsules register.
+            Vector3 dir = (targetTorso - eye).normalized;
             float castDist = mag + 0.75f;
             RaycastHit[] hits = Physics.RaycastAll(eye, dir, castDist, DFULayerMasks.CorporealMask);
             if (hits == null || hits.Length == 0)
@@ -1038,33 +1167,56 @@ namespace DaggerfallWorkshop.Game
                 if (hitT == transform || hitT.IsChildOf(transform))
                     continue;
 
-                DaggerfallEntityBehaviour hitEntity = hitT.GetComponent<DaggerfallEntityBehaviour>();
-                if (hitEntity == null)
-                    hitEntity = hitT.GetComponentInParent<DaggerfallEntityBehaviour>();
-
-                if (hitEntity == target)
+                if (IsPlayerOrTargetHit(hitT, target))
                     return true;
 
-                // Skip other enemies (EnemyMotor / DaggerfallEntityBehaviour that aren't the player).
-                if (hitEntity != null && hitEntity != target)
-                {
-                    if (hitEntity.EntityType == EntityTypes.Player)
-                        return true;
-                    continue;
-                }
-
-                if (hitT.GetComponent<EnemyMotor>() != null || hitT.GetComponentInParent<EnemyMotor>() != null)
-                    continue;
-                if (hitT.GetComponent<CharacterController>() != null
-                    && hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != null
-                    && hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != target)
+                if (IsOtherEnemyHit(hitT, target))
                     continue;
 
-                // Solid non-enemy occluder blocks LOS.
+                // Solid non-enemy occluder (wall / door / tower / crate) blocks LOS.
                 return false;
             }
 
             return false;
+        }
+
+        static bool IsPlayerOrTargetHit(Transform hitT, DaggerfallEntityBehaviour target)
+        {
+            DaggerfallEntityBehaviour hitEntity = hitT.GetComponent<DaggerfallEntityBehaviour>();
+            if (hitEntity == null)
+                hitEntity = hitT.GetComponentInParent<DaggerfallEntityBehaviour>();
+            if (hitEntity == target)
+                return true;
+            if (hitEntity != null && hitEntity.EntityType == EntityTypes.Player)
+                return true;
+            return false;
+        }
+
+        static bool IsOtherEnemyHit(Transform hitT, DaggerfallEntityBehaviour target)
+        {
+            DaggerfallEntityBehaviour hitEntity = hitT.GetComponent<DaggerfallEntityBehaviour>();
+            if (hitEntity == null)
+                hitEntity = hitT.GetComponentInParent<DaggerfallEntityBehaviour>();
+            if (hitEntity != null && hitEntity != target && hitEntity.EntityType != EntityTypes.Player)
+                return true;
+            if (hitT.GetComponent<EnemyMotor>() != null || hitT.GetComponentInParent<EnemyMotor>() != null)
+                return true;
+            if (hitT.GetComponent<OpenCampEnemyTactics>() != null
+                || hitT.GetComponentInParent<OpenCampEnemyTactics>() != null)
+                return true;
+            return false;
+        }
+
+        static bool IsCampOccluder(Transform hitT)
+        {
+            if (hitT == null)
+                return false;
+            // Camp props live under the active camp root; treat non-enemy colliders as occluders.
+            if (hitT.GetComponentInParent<OpenCampEnemyTactics>() != null)
+                return false;
+            if (hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != null)
+                return false;
+            return hitT.GetComponentInParent<Collider>() != null || hitT.GetComponent<Collider>() != null;
         }
 
         Vector3 GetPlayerPosition()
@@ -1095,10 +1247,16 @@ namespace DaggerfallWorkshop.Game
                 return;
             originalCanSee = senses.CanSeeTargetHandler;
             originalCanHear = senses.CanHearTargetHandler;
+            originalBlockedByIllusion = senses.BlockedByIllusionEffectHandler;
+            originalCanDetectOtherwise = senses.CanDetectOtherwiseHandler;
             defaultSightRadius = senses.SightRadius;
             defaultHearingRadius = senses.HearingRadius;
+            defaultFieldOfView = senses.FieldOfView;
             senses.CanSeeTargetHandler = TacticalCanSeeTarget;
             senses.CanHearTargetHandler = TacticalCanHearTarget;
+            // Block vanilla DetectedTarget from TargetInSight / StealthCheck while we own awareness.
+            senses.BlockedByIllusionEffectHandler = TacticalBlockedByIllusion;
+            senses.CanDetectOtherwiseHandler = TacticalCanDetectOtherwise;
             handlersHooked = true;
         }
 
@@ -1111,12 +1269,17 @@ namespace DaggerfallWorkshop.Game
                 senses.CanSeeTargetHandler = originalCanSee;
             if (originalCanHear != null)
                 senses.CanHearTargetHandler = originalCanHear;
+            if (originalBlockedByIllusion != null)
+                senses.BlockedByIllusionEffectHandler = originalBlockedByIllusion;
+            if (originalCanDetectOtherwise != null)
+                senses.CanDetectOtherwiseHandler = originalCanDetectOtherwise;
             // Dying camp enemies may restore stock callbacks; never put giant radii back
             // onto a still-living Alerted unit. OnDestroy radii do not matter.
             if (handlersHooked && state != TacticalState.Alerted)
             {
                 senses.SightRadius = defaultSightRadius;
                 senses.HearingRadius = defaultHearingRadius;
+                senses.FieldOfView = defaultFieldOfView;
             }
             handlersHooked = false;
         }
@@ -1125,19 +1288,34 @@ namespace DaggerfallWorkshop.Game
         {
             if (senses == null || state == TacticalState.Alerted)
                 return;
-            senses.SightRadius = RoleSightMeters();
+            senses.SightRadius = CurrentSightMeters();
             senses.HearingRadius = CurrentHearingMeters();
+            // Match our ±55° cone so any residual vanilla FOV path cannot widen it.
+            senses.FieldOfView = UnalertedHalfFovDegrees * 2f;
         }
 
         void ApplyAlertedCappedRadii()
         {
             if (senses == null)
                 return;
-            bool isLookout = role == OpenCampLayoutCatalog.EnemyRole.Lookout;
-            float cappedSight = isLookout ? LookoutSightMeters + 4f : TacticalSightMeters + 4f;
+            float cappedSight = SightMaxMeters + 4f;
             float cappedHearing = TacticalHearingMeters + 2f;
             senses.SightRadius = Mathf.Min(defaultSightRadius > 0f ? defaultSightRadius : cappedSight, cappedSight);
             senses.HearingRadius = Mathf.Min(defaultHearingRadius > 0f ? defaultHearingRadius : cappedHearing, cappedHearing);
+        }
+
+        /// <summary>
+        /// Force DetectedTarget false and keep EnemyMotor non-hostile until Alerted.
+        /// Complements BlockedByIllusionEffectHandler so StealthCheck cannot frame-1 aggro.
+        /// </summary>
+        void SuppressVanillaDetection()
+        {
+            if (state == TacticalState.Alerted)
+                return;
+            if (senses != null)
+                senses.DetectedTarget = false;
+            if (motor != null)
+                motor.IsHostile = false;
         }
 
         void ReleaseTacticalHold()
@@ -1152,6 +1330,10 @@ namespace DaggerfallWorkshop.Game
                     senses.CanSeeTargetHandler = originalCanSee;
                 if (originalCanHear != null)
                     senses.CanHearTargetHandler = originalCanHear;
+                if (originalBlockedByIllusion != null)
+                    senses.BlockedByIllusionEffectHandler = originalBlockedByIllusion;
+                if (originalCanDetectOtherwise != null)
+                    senses.CanDetectOtherwiseHandler = originalCanDetectOtherwise;
                 handlersHooked = false;
                 senses.DetectedTarget = true;
             }
@@ -1183,6 +1365,29 @@ namespace DaggerfallWorkshop.Game
             if (state == TacticalState.Alerted)
                 return originalCanHear != null && originalCanHear();
             return CanHearPlayer();
+        }
+
+        /// <summary>
+        /// While not Alerted, report "blocked by illusion" so EnemySenses skips both the
+        /// TargetInSight→DetectedTarget path AND classic StealthCheck (the real instant-aggro
+        /// culprit through open gateways). Our awareness meter owns detection instead.
+        /// </summary>
+        bool TacticalBlockedByIllusion()
+        {
+            if (state == TacticalState.Alerted)
+                return originalBlockedByIllusion != null && originalBlockedByIllusion();
+            return true;
+        }
+
+        /// <summary>
+        /// Only report DetectedTarget via CanDetectOtherwise once Alerted (or awareness full,
+        /// which immediately enters Alerted). Prevents StealthCheck bypass.
+        /// </summary>
+        bool TacticalCanDetectOtherwise(DaggerfallEntityBehaviour target)
+        {
+            if (state == TacticalState.Alerted)
+                return true;
+            return false;
         }
 
         /// <summary>
