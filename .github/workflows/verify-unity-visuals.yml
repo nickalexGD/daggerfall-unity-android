@@ -105,11 +105,15 @@ jobs:
             || ls -la "${DFU_VERIFY_ARENA2_PATH}" | head -40
           echo "DFU_VERIFY_ARENA2_PATH=${DFU_VERIFY_ARENA2_PATH}"
           mkdir -p "${DFU_VERIFY_OUTPUT_DIR}"
-          # Symlink into StreamingAssets so DFU's default Arena2 probe finds it inside Docker
-          # without relying on brittle CLI customParameters path splitting.
+          # Relative symlink so it resolves inside the game-ci Docker mount (/github/workspace).
+          # Absolute host paths like $GITHUB_WORKSPACE break inside the container.
           mkdir -p Assets/StreamingAssets/GameFiles
-          ln -sfn "${DFU_VERIFY_ARENA2_PATH}" Assets/StreamingAssets/GameFiles/ARENA2
+          rm -rf Assets/StreamingAssets/GameFiles/ARENA2
+          ln -sfn ../../../ci-arena2/ARENA2 Assets/StreamingAssets/GameFiles/ARENA2
           ls -la Assets/StreamingAssets/GameFiles/
+          test -e Assets/StreamingAssets/GameFiles/ARENA2/ARCH3D.BSA \
+            -o -e Assets/StreamingAssets/GameFiles/ARENA2/arch3d.bsa \
+            || ls -la Assets/StreamingAssets/GameFiles/ARENA2 | head -20
 
       - name: Verify Unity license secrets
         env:
@@ -135,16 +139,17 @@ jobs:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          DFU_VERIFY_ARENA2_PATH: ${{ env.DFU_VERIFY_ARENA2_PATH }}
-          DFU_VERIFY_OUTPUT_DIR: ${{ env.DFU_VERIFY_OUTPUT_DIR }}
+          # Inside the game-ci container the project is mounted at /github/workspace.
+          DFU_VERIFY_ARENA2_PATH: /github/workspace/ci-arena2/ARENA2
+          DFU_VERIFY_OUTPUT_DIR: /github/workspace/verification-artifacts
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
           # Same OpenGL/Mesa image proven by build-android-release (Build #146).
           customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
           testMode: PlayMode
-          # Omit coverageEnabled:false — game-ci CLI v0.1.86 rejects --no-coverageEnabled.
           # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
-          customParameters: '-dfuVerifyOutputDir ${{ env.DFU_VERIFY_OUTPUT_DIR }} -dfuVerifyArena2Path ${{ env.DFU_VERIFY_ARENA2_PATH }}'
+          # Use /github/workspace paths (container mount), not ${{ github.workspace }} host paths.
+          customParameters: '-dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2'
 
       - name: Upload verification artifacts (screenshots + report)
         if: always()

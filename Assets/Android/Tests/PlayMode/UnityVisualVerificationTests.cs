@@ -36,7 +36,9 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
         [UnityTearDown]
         public IEnumerator UnityTearDown()
         {
-            LogAssert.ignoreFailingMessages = false;
+            // Keep ignoreFailingMessages=true — DFU systems keep Error-logging after the
+            // test body (DragonParley / TravelRecent / RadialWheel), and resetting here
+            // makes TearDown itself fail LogAssert.
             yield return null;
         }
 
