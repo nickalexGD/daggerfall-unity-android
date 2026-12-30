@@ -34,8 +34,9 @@ jobs:
   verify:
     name: PlayMode Visual Verification
     runs-on: ubuntu-latest
-    # Cold Library import of this repo is ~60–80m; leave room for the PlayMode suite.
-    timeout-minutes: 150
+    # Unity boots + PlayMode enter in ~5m cold / ~1–2m warm. A main-thread hang must not
+    # burn Actions minutes — keep this tight so hangs fail fast instead of waiting hours.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout

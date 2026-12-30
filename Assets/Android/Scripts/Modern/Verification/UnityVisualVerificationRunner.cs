@@ -67,6 +67,7 @@ namespace DaggerfallWorkshop.Game
         public IEnumerator RunAllCoroutine(string outputDirOverride = null)
         {
             // Note: cannot yield inside try/catch (CS1626). Guard sync setup separately.
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: begin");
             Status = RunnerStatus.Running;
             LastError = string.Empty;
             CriticalSetupFailed = false;
@@ -97,12 +98,19 @@ namespace DaggerfallWorkshop.Game
                 yield break;
             }
 
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: SetupDaggerfallRuntime begin");
             yield return SetupDaggerfallRuntime(arena2);
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: SetupDaggerfallRuntime done, critical=" + CriticalSetupFailed);
             if (CriticalSetupFailed)
                 yield break;
 
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots begin");
             yield return CaptureUiScreenshots();
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots done");
+
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit begin");
             yield return CaptureCampScreenshotsAndAudit();
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit done");
 
             report.finishedUtc = DateTime.UtcNow.ToString("o");
             report.criticalSetupFailed = CriticalSetupFailed;
@@ -112,6 +120,7 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogWarning("[UnityVisualVerification] WriteReport failed: " + ex.Message);
             }
             Status = CriticalSetupFailed ? RunnerStatus.Failed : RunnerStatus.Succeeded;
+            Debug.Log("[UnityVisualVerification] RunAllCoroutine: finished status=" + Status);
         }
 
         void FailCritical(string message)
@@ -513,24 +522,35 @@ namespace DaggerfallWorkshop.Game
         IEnumerator CaptureUiScreenshots()
         {
             report.uiSection.Add("Capturing contract board / chronicle / loot-compare UI");
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: seed contracts");
 
             SeedSampleContracts();
             yield return null;
 
             // --- Contract board ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: contract board");
             yield return CaptureWindowPng(
                 "ui_contract_board.png",
                 () => new ModernContractBoardWindow(DaggerfallUI.UIManager, "Verify Hamlet", "Verify", 9001),
                 CollectUiPanelMetrics);
 
-            // --- Chronicle journal (accepted + story-ish postings) ---
+            // --- Chronicle journal on Contracts tab (seeded accepted contracts; avoids QuestMachine) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle journal");
             yield return CaptureWindowPng(
                 "ui_chronicle_journal.png",
-                () => new ModernChronicleWindow(DaggerfallUI.UIManager),
+                () =>
+                {
+                    var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
+                    // 2 = Contracts — shows seeded accepted contracts without touching QuestMachine.
+                    win.SetTabForVerification(2);
+                    return win;
+                },
                 CollectUiPanelMetrics);
 
             // --- Loot compare card (fromRemote == true container-only card) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: loot compare");
             yield return CaptureLootComparePng();
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: all UI windows done");
         }
 
         void SeedSampleContracts()
@@ -671,6 +691,7 @@ namespace DaggerfallWorkshop.Game
             Func<IUserInterfaceWindow> createWindow,
             Action<IUserInterfaceWindow, string> metricsCollector)
         {
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: before create (" + fileName + ")");
             IUserInterfaceWindow window = null;
             string createError = null;
             try
@@ -684,25 +705,37 @@ namespace DaggerfallWorkshop.Game
             if (window == null)
             {
                 report.warnings.Add(fileName + ": window create failed — " + (createError ?? "null"));
+                Debug.LogWarning("[UnityVisualVerification] CaptureWindowPng: create failed (" + fileName + "): " + createError);
                 yield break;
             }
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: created (" + fileName + "), driving Setup via Update");
 
             // Drive Setup() without PushWindow (avoids InputManager side effects).
+            // First Update() runs Setup() synchronously on the main thread — keep markers tight
+            // so a hang is pinpointed to Setup vs later settle frames.
             float deadline = Time.realtimeSinceStartup + 5f;
+            bool setupDone = false;
             while (Time.realtimeSinceStartup < deadline)
             {
+                Debug.Log("[UnityVisualVerification] CaptureWindowPng: before Update/Setup (" + fileName + ")");
                 try { window.Update(); }
                 catch (Exception ex)
                 {
                     report.warnings.Add(fileName + ": Update failed — " + ex.Message);
+                    Debug.LogWarning("[UnityVisualVerification] CaptureWindowPng: Update threw (" + fileName + "): " + ex.Message);
                     break;
                 }
+                Debug.Log("[UnityVisualVerification] CaptureWindowPng: after Update/Setup (" + fileName + ")");
 
                 var baseWin = window as DaggerfallBaseWindow;
                 if (baseWin != null && baseWin.IsSetup)
+                {
+                    setupDone = true;
                     break;
+                }
                 yield return null;
             }
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: setupDone=" + setupDone + " (" + fileName + ")");
 
             // Extra frames so layout settles at CustomScreenRect size.
             for (int i = 0; i < 4; i++)
@@ -715,6 +748,7 @@ namespace DaggerfallWorkshop.Game
                 yield return null;
             }
 
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: before metrics (" + fileName + ")");
             try
             {
                 metricsCollector?.Invoke(window, fileName);
@@ -722,7 +756,9 @@ namespace DaggerfallWorkshop.Game
             catch (Exception ex)
             {
                 report.warnings.Add(fileName + ": metrics failed — " + ex.Message);
+                Debug.LogWarning("[UnityVisualVerification] CaptureWindowPng: metrics threw (" + fileName + "): " + ex.Message);
             }
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: after metrics (" + fileName + ")");
 
             string path = Path.Combine(OutputDirectory, fileName);
             bool saved = SaveWindowToPng(window, path);
@@ -730,6 +766,7 @@ namespace DaggerfallWorkshop.Game
                 report.screenshots.Add(fileName);
             else
                 report.warnings.Add(fileName + ": PNG capture failed");
+            Debug.Log("[UnityVisualVerification] CaptureWindowPng: saved=" + saved + " (" + fileName + ")");
 
             try { window.OnPop(); } catch { /* ignore */ }
         }
@@ -745,20 +782,25 @@ namespace DaggerfallWorkshop.Game
             {
                 RenderTexture.active = rt;
                 uiTarget.Clear(uiTarget.ClearColor);
+                Debug.Log("[UnityVisualVerification] SaveWindowToPng: before Draw (" + path + ")");
                 // Match DaggerfallUI.CustomRenderTarget path: draw the real window into the RT.
                 window.Draw();
+                Debug.Log("[UnityVisualVerification] SaveWindowToPng: after Draw, before ReadPixels (" + path + ")");
 
                 Texture2D tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
                 tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 tex.Apply(false, false);
+                Debug.Log("[UnityVisualVerification] SaveWindowToPng: after ReadPixels, before Encode/Write (" + path + ")");
                 byte[] png = tex.EncodeToPNG();
                 Destroy(tex);
                 File.WriteAllBytes(path, png);
+                Debug.Log("[UnityVisualVerification] SaveWindowToPng: after WriteAllBytes bytes=" + (png != null ? png.Length : 0) + " (" + path + ")");
                 return png != null && png.Length > 0;
             }
             catch (Exception ex)
             {
                 report.warnings.Add("SaveWindowToPng(" + path + "): " + ex.Message);
+                Debug.LogWarning("[UnityVisualVerification] SaveWindowToPng threw: " + ex.Message);
                 return false;
             }
             finally
@@ -772,13 +814,17 @@ namespace DaggerfallWorkshop.Game
             if (window == null || window.ParentPanel == null)
                 return;
 
+            // Visited set + hard cap: ParentPanel cycles (or self-referential Components) must
+            // never hang the main thread during metrics.
+            var visited = new HashSet<BaseScreenComponent>();
             var stack = new Stack<BaseScreenComponent>();
             stack.Push(window.ParentPanel);
             int checkedCount = 0;
-            while (stack.Count > 0)
+            const int maxNodes = 4096;
+            while (stack.Count > 0 && checkedCount < maxNodes)
             {
                 BaseScreenComponent c = stack.Pop();
-                if (c == null)
+                if (c == null || !visited.Add(c))
                     continue;
                 checkedCount++;
 
@@ -811,6 +857,9 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
+            if (stack.Count > 0)
+                report.warnings.Add(tag + ": CollectUiPanelMetrics hit maxNodes=" + maxNodes + " (possible cycle)");
+
             report.uiPanelsChecked += checkedCount;
         }
 
@@ -836,17 +885,20 @@ namespace DaggerfallWorkshop.Game
 
         IEnumerator CaptureCampScreenshotsAndAudit()
         {
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: begin");
             // UI windows may have spun up directors — quiet them again before camp work.
             QuiesceAmbientSystems();
             EnsureVerifyPlayerAndCamera();
 
             Terrain terrain = BuildSlopedTerrain(TerrainGradeDegrees);
             yield return null;
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: terrain ready");
 
             ModernContractEncounterController controller = ModernContractEncounterController.Instance;
             if (controller == null)
             {
                 report.warnings.Add("ModernContractEncounterController missing — camp spawn skipped");
+                Debug.LogWarning("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: no encounter controller");
                 yield break;
             }
             // Keep Instance alive for VerifySpawnCampLayout, but stop its Update maintain loop.
@@ -859,6 +911,7 @@ namespace DaggerfallWorkshop.Game
             for (int c = 0; c < RepresentativeCampIds.Length; c++)
             {
                 string campId = RepresentativeCampIds[c];
+                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId + " (" + (c + 1) + "/" + RepresentativeCampIds.Length + ")");
                 Vector3 campCenter = origin + new Vector3(c * 220f, 0f, 0f);
                 campCenter.y = SampleTerrainY(campCenter.x, campCenter.z, terrain);
 
@@ -924,11 +977,13 @@ namespace DaggerfallWorkshop.Game
                 AuditPlayerArrival(campCenter, layout, campId, campReport);
 
                 report.camps.Add(campReport);
+                Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: camp " + campId + " audited");
 
                 // Despawn before next layout (VerifySpawnCampLayout also despawns).
                 Destroy(root);
                 yield return null;
             }
+            Debug.Log("[UnityVisualVerification] CaptureCampScreenshotsAndAudit: all camps done");
         }
 
         Terrain BuildSlopedTerrain(float gradeDegrees)

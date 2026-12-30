@@ -715,6 +715,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     {
                         rowLength = i - lastEndOfRowByte;
                     }
+
+                    // Guard: a single glyph wider than maxWidth (or zero/NaN LocalScale → Inf width)
+                    // yields rowLength == 0. Without this, GetRange(..., 0) + content[^1] throws, and
+                    // some callers swallow the exception while retrying layout forever on the main thread.
+                    if (rowLength <= 0)
+                    {
+                        rowLength = 1;
+                        width = font.GetGlyphWidth(codes[i], LocalScale, spacing);
+                        // Force-consume the overflowing glyph so the outer loop always advances.
+                        lastEndOfRowByte = i + 1;
+                        int[] single = new int[] { codes[i] };
+                        rows.Add(single);
+                        rowWidth.Add(width);
+                        if (greatestWidthFound < width)
+                            greatestWidthFound = width;
+                        width = 0;
+                        continue;
+                    }
+
                     // The row of glyphs exceeded maxWidth. Add it to the list of rows and start
                     // counting width again with the remainder of the ASCII bytes.
                     List<int> content = new List<int>(codes).GetRange(lastEndOfRowByte, rowLength);
