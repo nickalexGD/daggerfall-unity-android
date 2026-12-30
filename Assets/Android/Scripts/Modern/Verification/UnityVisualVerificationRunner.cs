@@ -544,6 +544,7 @@ namespace DaggerfallWorkshop.Game
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: seed contracts");
 
             SeedSampleContracts();
+            LogLoadedV7Fonts();
             yield return null;
 
             // --- Contract board ---
@@ -577,75 +578,18 @@ namespace DaggerfallWorkshop.Game
             if (ModernQuestStateStore.Instance == null)
                 return;
 
-            var posted = new List<ModernContractState>();
-            string[] titles =
-            {
-                "Tier I — Roadside Toll Snatch",
-                "Tier II — Moonlit Wagon Raid",
-                "Tier III — Bastion Breach",
-                "Tier IV — Ironwatch Siege",
-                "Tier V — Starpoint Purge",
-                "Non-Combat — Ledger Recovery",
-            };
-            int[] tiers =
-            {
-                ContractThreatTier.Common,
-                ContractThreatTier.Dangerous,
-                ContractThreatTier.Perilous,
-                ContractThreatTier.Deadly,
-                ContractThreatTier.Legendary,
-                ContractThreatTier.Common,
-            };
-            int[] foes = { 3, 5, 7, 9, 12, 0 };
-
-            for (int i = 0; i < titles.Length; i++)
-            {
-                bool nonCombat = foes[i] == 0;
-                posted.Add(new ModernContractState
-                {
-                    ContractId = "verify_board_" + i,
-                    Title = titles[i],
-                    Body = nonCombat
-                        ? "Recover the sealed Guild ledger from the diamond toll redoubt without raising the camp. Faction impact recorded on turn-in."
-                        : "Clear the open camp and recover the marked stash. Threat seal and faction stakes shown in the detail pane.",
-                    ObjectiveHint = nonCombat
-                        ? "Retrieve the ledger quietly."
-                        : "Defeat camp foes and loot the chest.",
-                    ObjectivePattern = nonCombat
-                        ? "Recover the sealed ledger at {site}."
-                        : "Defeat {count} foes at {site}.",
-                    Type = nonCombat ? "investigate" : "hunt",
-                    GoldReward = 50 + i * 40,
-                    RepDelta = nonCombat ? 2 : 5,
-                    Active = true,
-                    Accepted = false,
-                    OriginTown = "Verify Hamlet",
-                    OriginRegion = "Verify",
-                    OriginMapId = 9001,
-                    VenueKind = ContractVenueKind.WildernessCamp,
-                    TargetFoeTheme = nonCombat ? "smugglers" : "bandits",
-                    TargetFoeCount = foes[i],
-                    ThreatTier = tiers[i],
-                    SponsorGroup = (int)ModernFactionGroup.Commonfolk,
-                    CampLabel = RepresentativeCampIds[i % RepresentativeCampIds.Length],
-                    TargetLocationName = RepresentativeCampIds[i % RepresentativeCampIds.Length],
-                });
-            }
-
-            ModernQuestStateStore.Instance.UpsertContractsForTown(9001, posted, clearAllOpenBoards: true);
-
-            // Accepted contracts for Chronicle Active tab.
-            var accepted = new List<ModernContractState>
+            var posted = new List<ModernContractState>
             {
                 new ModernContractState
                 {
-                    ContractId = "verify_accepted_camp",
-                    Title = "Active — Starpoint Bastion Sweep",
-                    Body = "An accepted wilderness camp contract so Chronicle shows list, tabs, scrollbar, and detail text.",
-                    ObjectiveHint = "Scout the bastion then clear the yard.",
+                    ContractId = "verify_board_starpoint",
+                    Title = "Starpoint Bastion Sweep",
+                    Body = "A company of veteran sellswords has fortified the old Starpoint Bastion and taken to robbing caravans on the Verify road. Two hired blades sent before you never returned. Clear the warband from the bastion and bring word back to the bailiff.",
+                    ObjectiveHint = "Defeat the warband at Starpoint Bastion",
                     ObjectivePattern = "Defeat {count} foes at {site}.",
                     Type = "hunt",
                     GoldReward = 220,
+                    RepDelta = 1,
                     Active = true,
                     Accepted = true,
                     OriginTown = "Verify Hamlet",
@@ -655,6 +599,7 @@ namespace DaggerfallWorkshop.Game
                     TargetFoeTheme = "bandits",
                     TargetFoeCount = 8,
                     ThreatTier = ContractThreatTier.Perilous,
+                    SponsorGroup = (int)ModernFactionGroup.Commonfolk,
                     CampLabel = "Starpoint Bastion",
                     TargetLocationName = "Starpoint Bastion",
                     TargetMapPixelX = 100,
@@ -662,12 +607,13 @@ namespace DaggerfallWorkshop.Game
                 },
                 new ModernContractState
                 {
-                    ContractId = "verify_accepted_story",
-                    Title = "Story — Mirror Peddler's Debt",
-                    Body = "A story-flavoured accepted posting so Chronicle detail text and faction impact remain visible.",
-                    ObjectiveHint = "Follow the rumor into town.",
+                    ContractId = "verify_board_mirror",
+                    Title = "Mirror Peddler's Debt",
+                    Body = "A traveling peddler left a silvered looking-glass with the clothier and never returned to settle the bill. The merchant wants the debt collected quietly, without a scene in the market square.",
+                    ObjectiveHint = "Recover the looking-glass and settle the peddler's debt.",
                     Type = "investigate",
                     GoldReward = 150,
+                    RepDelta = 1,
                     Active = true,
                     Accepted = true,
                     OriginTown = "Verify Hamlet",
@@ -676,15 +622,39 @@ namespace DaggerfallWorkshop.Game
                     VenueKind = ContractVenueKind.TownHideout,
                     TargetFoeTheme = "thieves",
                     TargetFoeCount = 0,
-                    ThreatTier = ContractThreatTier.Dangerous,
+                    ThreatTier = ContractThreatTier.Common,
                     Archetype = (int)ContractArchetypeKind.SceneDeduction,
+                    SponsorGroup = (int)ModernFactionGroup.Commonfolk,
                     TargetLocationName = "Clothier's Parlor",
+                    TargetBuildingName = "Clothier's Parlor",
+                },
+                new ModernContractState
+                {
+                    ContractId = "verify_board_signet",
+                    Title = "Ironclad Warband: The Signet Ring",
+                    Body = "An ironclad warband lifted a noble's signet ring from a courier on the east road. Recover the ring before the thieves fence it beyond the Iliac Bay.",
+                    ObjectiveHint = "Recover the signet ring from the ironclad warband.",
+                    ObjectivePattern = "Defeat {count} foes at {site}.",
+                    Type = "hunt",
+                    GoldReward = 1349,
+                    RepDelta = 2,
+                    Active = true,
+                    Accepted = false,
+                    OriginTown = "Verify Hamlet",
+                    OriginRegion = "Verify",
+                    OriginMapId = 9001,
+                    VenueKind = ContractVenueKind.WildernessCamp,
+                    TargetFoeTheme = "raiders",
+                    TargetFoeCount = 9,
+                    ThreatTier = ContractThreatTier.Deadly,
+                    SponsorGroup = (int)ModernFactionGroup.Commonfolk,
+                    CampLabel = "Ironwatch Redoubt",
+                    TargetLocationName = "Ironwatch Redoubt",
                 },
             };
 
-            // Accepted contracts are preserved by Upsert; add them directly after board seed.
-            ModernQuestStateStore.Instance.UpsertContractsForTown(9001, accepted, clearAllOpenBoards: false);
-            // Mark accepted explicitly (Upsert adds as posted unless already accepted).
+            ModernQuestStateStore.Instance.UpsertContractsForTown(9001, posted, clearAllOpenBoards: true);
+
             var all = ModernQuestStateStore.Instance.Data != null
                 ? ModernQuestStateStore.Instance.Data.Contracts
                 : null;
@@ -694,14 +664,51 @@ namespace DaggerfallWorkshop.Game
                 {
                     if (all[i] == null)
                         continue;
-                    if (all[i].ContractId == "verify_accepted_camp"
-                        || all[i].ContractId == "verify_accepted_story")
+                    if (all[i].ContractId == "verify_board_starpoint"
+                        || all[i].ContractId == "verify_board_mirror")
                     {
                         all[i].Accepted = true;
                         all[i].Active = true;
                         all[i].Completed = false;
                     }
                 }
+            }
+
+            try
+            {
+                if (QuestPinStore.Instance == null)
+                {
+                    GameObject pinGo = new GameObject("QuestPinStore");
+                    pinGo.AddComponent<QuestPinStore>();
+                }
+                if (QuestPinStore.Instance != null)
+                    QuestPinStore.Instance.PinModernObjective(
+                        "Starpoint Bastion Sweep",
+                        "Defeat the warband at Starpoint Bastion (0/8)");
+            }
+            catch (Exception ex)
+            {
+                report.warnings.Add("SeedSampleContracts pin: " + ex.Message);
+            }
+        }
+
+        void LogLoadedV7Fonts()
+        {
+            try
+            {
+                ModernV7Fonts.Ensure();
+                string[] names = ModernV7Fonts.LoadedFontNames;
+                report.v7Fonts.Clear();
+                if (names != null)
+                {
+                    for (int i = 0; i < names.Length; i++)
+                        report.v7Fonts.Add(names[i]);
+                }
+                report.uiSection.Add("v7 fonts: " + string.Join(", ", report.v7Fonts.ToArray()));
+            }
+            catch (Exception ex)
+            {
+                report.warnings.Add("v7 font log failed: " + ex.Message);
             }
         }
 
@@ -1747,6 +1754,7 @@ namespace DaggerfallWorkshop.Game
             AppendProp(sb, "criticalSetupFailed", r.criticalSetupFailed);
             AppendProp(sb, "uiWidth", r.uiWidth);
             AppendProp(sb, "uiHeight", r.uiHeight);
+            AppendStringArray(sb, "v7Fonts", r.v7Fonts);
             AppendProp(sb, "uiPanelsChecked", r.uiPanelsChecked);
             AppendStringArray(sb, "screenshots", r.screenshots);
             AppendStringArray(sb, "warnings", r.warnings);
@@ -1936,6 +1944,7 @@ namespace DaggerfallWorkshop.Game
             public List<string> warnings = new List<string>();
             public List<string> criticalErrors = new List<string>();
             public List<string> uiSection = new List<string>();
+            public List<string> v7Fonts = new List<string>();
             public List<UiLayoutIssue> uiLayoutIssues = new List<UiLayoutIssue>();
             public List<CampAudit> camps = new List<CampAudit>();
 
@@ -1948,6 +1957,7 @@ namespace DaggerfallWorkshop.Game
                 warnings = new List<string>();
                 criticalErrors = new List<string>();
                 uiSection = new List<string>();
+                v7Fonts = new List<string>();
                 uiLayoutIssues = new List<UiLayoutIssue>();
                 camps = new List<CampAudit>();
             }
@@ -2042,8 +2052,8 @@ namespace DaggerfallWorkshop.Game
         #endregion
 
         /// <summary>
-        /// Minimal window that paints the remote-loot comparison card chrome
-        /// (fromRemote == true) for screenshot capture when full inventory bootstrap is unavailable.
+        /// Paints the v7 remote-loot comparison card (fromRemote == true) for screenshot capture.
+        /// No captions outside the card.
         /// </summary>
         sealed class LootCompareVerifyWindow : DaggerfallPopupWindow
         {
@@ -2054,20 +2064,10 @@ namespace DaggerfallWorkshop.Game
 
             protected override void Setup()
             {
-                ParentPanel.BackgroundColor = new Color(0.07f, 0.09f, 0.11f, 1f);
+                ParentPanel.BackgroundColor = ModernV7Chrome.Hex("0C0B0A");
                 if (NativePanel != null)
                     NativePanel.Enabled = false;
-
-                // Mirror InventoryGamepadNav compare-card palette (fromRemote == true only).
-                Color cardBg = new Color(0.047f, 0.067f, 0.098f, 0.96f);
-                Color cardOutline = new Color(0.149f, 0.196f, 0.259f, 0.85f);
-                Color lootHeaderBg = new Color(0.212f, 0.165f, 0.071f, 0.98f);
-                Color equipHeaderBg = new Color(0.071f, 0.176f, 0.220f, 0.98f);
-                Color lootHeaderText = new Color(0.961f, 0.839f, 0.482f);
-                Color equipHeaderText = new Color(0.471f, 0.863f, 0.961f);
-                Color body = new Color(0.918f, 0.925f, 0.937f);
-                Color better = new Color(0.322f, 0.878f, 0.478f);
-                Color worse = new Color(0.941f, 0.416f, 0.416f);
+                ModernV7Fonts.Ensure();
 
                 float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
                 float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
@@ -2079,153 +2079,233 @@ namespace DaggerfallWorkshop.Game
                 }
                 ParentPanel.Size = new Vector2(pw, ph);
 
-                // v6 Jarvis loot compare — 54 px header strips, content-matched card height.
-                float comfort = Mathf.Clamp(ph / 740f, 1.15f, 2.4f);
-                float headerScale = Mathf.Clamp(0.92f * comfort, 1.8f, 3.0f);
-                float bodyScale = Mathf.Clamp(0.80f * comfort, 1.5f, 2.6f);
-
-                float refS = Mathf.Clamp(ph / DefaultUiHeight, 0.75f, 1.35f);
-                float pad = 24f * refS;
-                float midGap = 24f * refS;
-                float headerStripH = 54f * refS;
-                float nameBlockH = 44f * refS;
-                float rowPitch = 46f * refS;
-                int statRows = 5;
-
-                // h = 24 + 54 + 16 + 44 + 14 + (rows*46) + 24
-                float contentH = pad + headerStripH + 16f * refS + nameBlockH + 14f * refS
-                    + statRows * rowPitch + pad;
-                float cardW = Mathf.Clamp(pw * 0.538f, 680f, 1080f * refS);
-                float cardH = Mathf.Clamp(contentH, 240f, ph * 0.72f);
+                float s = Mathf.Min(pw / 2009f, ph / 1517f);
+                float cardW = 1560f * s;
+                float cardH = 880f * s;
                 float cardX = (pw - cardW) * 0.5f;
-                float cardY = Mathf.Max(72f, (ph - cardH) * 0.22f);
-
-                var banner = new TextLabel
-                {
-                    Text = "LOOT COMPARE — remote container / corpse (fromRemote = true)",
-                    TextColor = lootHeaderText,
-                    TextScale = Mathf.Min(headerScale, 2.8f),
-                    Position = new Vector2(24f, Mathf.Max(16f, cardY - 48f)),
-                    MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
-                    WrapText = true,
-                    WrapWords = true,
-                    ShadowColor = Color.clear,
-                };
-                ModernUiFonts.ApplyHeader(banner);
-                banner.Text = banner.Text;
-                ParentPanel.Components.Add(banner);
+                float cardY = (ph - cardH) * 0.5f;
 
                 var card = new Panel
                 {
-                    BackgroundColor = cardBg,
                     Position = new Vector2(cardX, cardY),
                     Size = new Vector2(cardW, cardH),
+                    BackgroundColor = Color.white,
                 };
-                card.Outline.Enabled = true;
-                card.Outline.Color = cardOutline;
-                card.Outline.Thickness = 1;
+                card.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(cardW)),
+                    Mathf.Max(8, Mathf.RoundToInt(cardH)),
+                    Mathf.Max(4, Mathf.RoundToInt(14f * s)),
+                    ModernV7Chrome.Hex("171512"),
+                    ModernV7Chrome.Hex("3A3329"),
+                    Mathf.Max(2, Mathf.RoundToInt(2f * s)));
+                card.Outline.Enabled = false;
                 ParentPanel.Components.Add(card);
 
-                float colW = (cardW - pad * 2f - midGap) * 0.5f;
-                float leftX = pad;
-                float rightX = pad + colW + midGap;
+                float mid = cardW * 0.5f;
+                float headerH = 106f * s;
+                AddFill(card, 2f * s, 2f * s, mid - 2f * s, headerH, ModernV7Chrome.Hex("2E2518"));
+                AddFill(card, mid, 2f * s, mid - 2f * s, headerH, ModernV7Chrome.Hex("18262C"));
+                AddFill(card, 2f * s, 2f * s, mid - 2f * s, Mathf.Max(2f, 3f * s), ModernV7Chrome.Hex("C9A455"));
+                AddFill(card, mid, 2f * s, mid - 2f * s, Mathf.Max(2f, 3f * s), ModernV7Chrome.Hex("5FA8B8"));
+                AddFill(card, mid, headerH, Mathf.Max(1f, s), cardH - headerH, ModernV7Chrome.Hex("2E2922"));
 
-                var leftStrip = new Panel
-                {
-                    BackgroundColor = lootHeaderBg,
-                    Position = new Vector2(leftX, pad),
-                    Size = new Vector2(colW, headerStripH),
-                };
-                var rightStrip = new Panel
-                {
-                    BackgroundColor = equipHeaderBg,
-                    Position = new Vector2(rightX, pad),
-                    Size = new Vector2(colW, headerStripH),
-                };
-                card.Components.Add(leftStrip);
-                card.Components.Add(rightStrip);
+                float leftPad = 56f * s;
+                float rightPad = mid + 56f * s;
+                float leftRight = mid - 56f * s;
+                float rightRight = cardW - 56f * s;
 
-                // Crisp mid-column divider.
-                var divider = new Panel
-                {
-                    BackgroundColor = cardOutline,
-                    Position = new Vector2(pad + colW + midGap * 0.5f - 1f, pad),
-                    Size = new Vector2(2f, cardH - pad * 2f),
-                };
-                card.Components.Add(divider);
+                AddV7(card, "LOOT", ModernV7Chrome.Hex("E8CF8E"), leftPad, 28f * s, 280f * s, 52f * s,
+                    ModernV7Fonts.CinzelMedium, 44f, s, HorizontalAlignment.Left);
+                AddV7(card, "CONTAINER", ModernV7Chrome.Hex("A89878"), leftPad, 28f * s, leftRight - leftPad, 52f * s,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Right);
+                AddV7(card, "EQUIPPED", ModernV7Chrome.Hex("A9DCE6"), rightPad, 28f * s, 320f * s, 52f * s,
+                    ModernV7Fonts.CinzelMedium, 44f, s, HorizontalAlignment.Left);
 
-                // Header text centered vertically inside the colored strips.
-                float headerTextY = pad + Mathf.Max(8f, (headerStripH - headerScale * 12f) * 0.38f);
-                AddLabel(card, "LOOT", lootHeaderText, new Vector2(leftX + 14f, headerTextY), colW - 28f, true, headerScale, wrap: false);
-                AddLabel(card, "EQUIPPED", equipHeaderText, new Vector2(rightX + 14f, headerTextY), colW - 28f, true, headerScale, wrap: false);
-
-                float nameY = pad + headerStripH + 12f;
-                AddLabel(card, "Steel Longsword +3", body, new Vector2(leftX + 14f, nameY), colW - 28f, false, bodyScale, wrap: true);
-                AddLabel(card, "Iron Shortsword", body, new Vector2(rightX + 14f, nameY), colW - 28f, false, bodyScale, wrap: true);
-
-                string[] leftStats =
+                float pillW = 224f * s;
+                float pillH = 50f * s;
+                var pill = new Panel
                 {
-                    "Damage  4-16",
-                    "Material  Steel",
-                    "Condition  85%",
-                    "Weight  3.0",
-                    "Enchant  None",
+                    Position = new Vector2(rightRight - pillW, (headerH - pillH) * 0.5f),
+                    Size = new Vector2(pillW, pillH),
+                    BackgroundColor = Color.white,
                 };
-                string[] rightStats =
+                pill.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(pillW)),
+                    Mathf.Max(8, Mathf.RoundToInt(pillH)),
+                    Mathf.Max(2, Mathf.RoundToInt(pillH * 0.5f)),
+                    ModernV7Chrome.Hex("23404A"),
+                    ModernV7Chrome.Hex("5FA8B8"),
+                    Mathf.Max(1, Mathf.RoundToInt(s)));
+                card.Components.Add(pill);
+                AddV7(pill, "YOUR GEAR", ModernV7Chrome.Hex("CDEDF3"), 0f, 0f, pillW, pillH,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Center);
+
+                AddV7(card, "Steel Longsword +3", ModernV7Chrome.Hex("EDE6D8"), leftPad, 168f * s, leftRight - leftPad, 64f * s,
+                    ModernV7Fonts.GaramondSemiBold, 54f, s, HorizontalAlignment.Left);
+                AddV7(card, "Iron Shortsword", ModernV7Chrome.Hex("DCD5C8"), rightPad, 168f * s, rightRight - rightPad, 64f * s,
+                    ModernV7Fonts.GaramondSemiBold, 54f, s, HorizontalAlignment.Left);
+                AddV7(card, "One-Handed Blade", ModernV7Chrome.Hex("A69B8A"), leftPad, 228f * s, leftRight - leftPad, 40f * s,
+                    ModernV7Fonts.GaramondRegular, 34f, s, HorizontalAlignment.Left);
+                AddV7(card, "One-Handed Blade", ModernV7Chrome.Hex("A69B8A"), rightPad, 228f * s, rightRight - rightPad, 40f * s,
+                    ModernV7Fonts.GaramondRegular, 34f, s, HorizontalAlignment.Left);
+
+                AddFill(card, 2f * s, 290f * s, cardW - 4f * s, Mathf.Max(1f, s), ModernV7Chrome.Hex("342E25"));
+
+                string[] labels = { "Damage", "Material", "Condition", "Weight", "Enchantment" };
+                string[] leftVals = { "4–16", "Steel", "85%", "3.0 kg", "None" };
+                string[] rightVals = { "1–6", "Iron", "62%", "2.5 kg", "None" };
+                int[] deltas = { 1, 1, 1, -1, 0 };
+                float rowH = 76f * s;
+                float tableTop = 291f * s;
+                for (int i = 0; i < labels.Length; i++)
                 {
-                    "Damage  1-6",
-                    "Material  Iron",
-                    "Condition  62%",
-                    "Weight  2.5",
-                    "Enchant  None",
-                };
-                Color[] leftColors = { better, better, better, worse, body };
-                float statsTop = nameY + nameBlockH + 14f * refS;
-                for (int i = 0; i < leftStats.Length; i++)
-                {
-                    float y = statsTop + i * rowPitch;
-                    AddLabel(card, leftStats[i], leftColors[i], new Vector2(leftX + 14f, y), colW - 28f, false, bodyScale, wrap: true);
-                    AddLabel(card, rightStats[i], body, new Vector2(rightX + 14f, y), colW - 28f, false, bodyScale, wrap: true);
+                    float y = tableTop + i * rowH;
+                    if (i == 1 || i == 3)
+                        AddFill(card, 2f * s, y, cardW - 4f * s, rowH, ModernV7Chrome.Hex("1B1915"));
+                    if (i > 0)
+                        AddFill(card, leftPad, y, cardW - leftPad * 2f, Mathf.Max(1f, s), ModernV7Chrome.Hex("26221C"));
+
+                    AddV7(card, labels[i], ModernV7Chrome.Hex("A69B8A"), leftPad, y, 220f * s, rowH,
+                        ModernV7Fonts.GaramondRegular, 40f, s, HorizontalAlignment.Left);
+                    AddV7(card, labels[i], ModernV7Chrome.Hex("A69B8A"), rightPad, y, 220f * s, rowH,
+                        ModernV7Fonts.GaramondRegular, 40f, s, HorizontalAlignment.Left);
+
+                    bool mark = deltas[i] != 0;
+                    Color leftColor = !mark
+                        ? ModernV7Chrome.Hex("8A8072")
+                        : (deltas[i] > 0 ? ModernV7Chrome.Hex("6BC48A") : ModernV7Chrome.Hex("D97777"));
+                    float valueW = (mark ? leftRight - 36f * s : leftRight) - leftPad;
+                    AddV7(card, leftVals[i], leftColor, leftPad, y, valueW, rowH,
+                        ModernV7Fonts.GaramondMedium, 44f, s, HorizontalAlignment.Right);
+                    Color rightColor = string.Equals(rightVals[i], "None", StringComparison.Ordinal)
+                        ? ModernV7Chrome.Hex("8A8072")
+                        : ModernV7Chrome.Hex("CFC7B9");
+                    AddV7(card, rightVals[i], rightColor, rightPad, y, rightRight - rightPad, rowH,
+                        ModernV7Fonts.GaramondMedium, 44f, s, HorizontalAlignment.Right);
+
+                    if (mark)
+                    {
+                        float mw = 16f * s;
+                        float mh = 17f * s;
+                        var tri = new Panel
+                        {
+                            Position = new Vector2(leftRight - 28f * s, y + (rowH - mh) * 0.5f),
+                            Size = new Vector2(mw, mh),
+                            BackgroundColor = Color.white,
+                        };
+                        tri.BackgroundTexture = ModernV7Chrome.DeltaTriangle(
+                            Mathf.Max(4, Mathf.RoundToInt(mw)),
+                            Mathf.Max(4, Mathf.RoundToInt(mh)),
+                            deltas[i] > 0 ? ModernV7Chrome.Hex("6BC48A") : ModernV7Chrome.Hex("D97777"),
+                            deltas[i] > 0);
+                        card.Components.Add(tri);
+                    }
                 }
 
-                var footnote = new TextLabel
+                AddFill(card, 2f * s, 671f * s, cardW - 4f * s, Mathf.Max(1f, s), ModernV7Chrome.Hex("2E2922"));
+                LayoutVerifyFooter(card, cardW, s);
+            }
+
+            static void LayoutVerifyFooter(Panel card, float cardW, float s)
+            {
+                float keyH = 44f * s;
+                float midY = 775f * s;
+                float gap = 16f * s;
+                float groupGap = 80f * s;
+                float aW = Mathf.Max(44f * s, ModernV7Chrome.ApproximateTextWidth("A", 27f * s) + 24f * s);
+                float xW = Mathf.Max(44f * s, ModernV7Chrome.ApproximateTextWidth("X", 27f * s) + 24f * s);
+                float bW = Mathf.Max(44f * s, ModernV7Chrome.ApproximateTextWidth("B", 27f * s) + 24f * s);
+                float equipW = ModernV7Chrome.ApproximateTextWidth("Equip", 34f * s);
+                float takeW = ModernV7Chrome.ApproximateTextWidth("Take", 34f * s);
+                float closeW = ModernV7Chrome.ApproximateTextWidth("Close", 34f * s);
+                float total = aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW;
+                float x = (cardW - total) * 0.5f;
+                AddLootKey(card, "A", x, midY - keyH * 0.5f, aW, keyH, s);
+                x += aW + gap;
+                AddV7(card, "Equip", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, equipW + 8f * s, 40f * s,
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+                x += equipW + groupGap * 0.5f;
+                AddDot(card, x, midY, s);
+                x += groupGap * 0.5f;
+                AddLootKey(card, "X", x, midY - keyH * 0.5f, xW, keyH, s);
+                x += xW + gap;
+                AddV7(card, "Take", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, takeW + 8f * s, 40f * s,
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+                x += takeW + groupGap * 0.5f;
+                AddDot(card, x, midY, s);
+                x += groupGap * 0.5f;
+                AddLootKey(card, "B", x, midY - keyH * 0.5f, bW, keyH, s);
+                x += bW + gap;
+                AddV7(card, "Close", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, closeW + 8f * s, 40f * s,
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+            }
+
+            static void AddLootKey(Panel parent, string text, float x, float y, float w, float h, float s)
+            {
+                var cap = new Panel
                 {
-                    Text = "Container-only comparison card — hidden when inspecting own gear in Inventory.",
-                    TextColor = new Color(0.62f, 0.66f, 0.70f, 1f),
-                    TextScale = Mathf.Clamp(0.72f * comfort, 1.4f, 2.4f),
-                    Position = new Vector2(24f, cardY + cardH + 16f),
-                    MaxWidth = Mathf.Max(80, (int)(pw - 48f)),
+                    Position = new Vector2(x, y),
+                    Size = new Vector2(w, h),
+                    BackgroundColor = Color.white,
+                };
+                cap.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(w)),
+                    Mathf.Max(8, Mathf.RoundToInt(h)),
+                    Mathf.Max(2, Mathf.RoundToInt(7f * s)),
+                    ModernV7Chrome.Hex("26221C"),
+                    ModernV7Chrome.Hex("5A4F3E"),
+                    Mathf.Max(1, Mathf.RoundToInt(s)));
+                parent.Components.Add(cap);
+                AddV7(cap, text, ModernV7Chrome.TextIvory, 0f, 0f, w, h,
+                    ModernV7Fonts.GaramondSemiBold, 27f, s, HorizontalAlignment.Center);
+            }
+
+            static void AddDot(Panel parent, float x, float midY, float s)
+            {
+                float d = 7f * s;
+                var dot = new Panel
+                {
+                    Position = new Vector2(x, midY - d * 0.5f),
+                    Size = new Vector2(d, d),
+                    BackgroundColor = Color.white,
+                };
+                dot.BackgroundTexture = ModernV7Chrome.RoundedRect(
+                    Mathf.Max(4, Mathf.RoundToInt(d)),
+                    Mathf.Max(4, Mathf.RoundToInt(d)),
+                    Mathf.Max(2, Mathf.RoundToInt(d * 0.5f)),
+                    ModernV7Chrome.Hex("6E6353"),
+                    ModernV7Chrome.Hex("6E6353"),
+                    0);
+                parent.Components.Add(dot);
+            }
+
+            static void AddFill(Panel parent, float x, float y, float w, float h, Color color)
+            {
+                parent.Components.Add(new Panel
+                {
+                    Position = new Vector2(x, y),
+                    Size = new Vector2(w, h),
+                    BackgroundColor = color,
+                });
+            }
+
+            static void AddV7(Panel parent, string text, Color color, float x, float y, float w, float h,
+                DaggerfallFont font, float refPx, float s, HorizontalAlignment align)
+            {
+                var label = new TextLabel
+                {
+                    Position = new Vector2(x, y),
+                    Size = new Vector2(Mathf.Max(8f, w), Mathf.Max(8f, h)),
+                    TextColor = color,
+                    MaxWidth = Mathf.Max(8, (int)w),
                     WrapText = true,
                     WrapWords = true,
                     ShadowColor = Color.clear,
+                    HorizontalAlignment = align,
+                    VerticalAlignment = VerticalAlignment.Middle,
+                    Text = text ?? string.Empty,
                 };
-                ModernUiFonts.ApplyBody(footnote);
-                footnote.Text = footnote.Text;
-                ParentPanel.Components.Add(footnote);
-            }
-
-            static void AddLabel(Panel parent, string text, Color color, Vector2 pos, float width, bool header, float scale, bool wrap = false)
-            {
-                int maxW = Mathf.Max(24, (int)width);
-                var label = new TextLabel
-                {
-                    Position = pos,
-                    TextColor = color,
-                    TextScale = scale,
-                    MaxWidth = maxW,
-                    WrapText = wrap,
-                    WrapWords = wrap,
-                    ShadowColor = Color.clear,
-                    // Explicit non-zero Size so CollectUiPanelMetrics never sees width=0
-                    // before SDF glyph layout finishes (RefreshLayout can temporarily zero Size).
-                    Size = new Vector2(maxW, Mathf.Max(18f, 14f * scale)),
-                };
-                if (header) ModernUiFonts.ApplyHeader(label);
-                else ModernUiFonts.ApplyBody(label);
-                label.Text = text ?? string.Empty;
-                // Re-assert Size after Text→RefreshLayout so zero-glyph frames stay measurable.
-                if (label.Size.x < 1f || label.Size.y < 1f)
-                    label.Size = new Vector2(maxW, Mathf.Max(18f, 14f * scale));
+                ModernV7Fonts.Apply(label, font, refPx, s);
                 parent.Components.Add(label);
             }
         }
