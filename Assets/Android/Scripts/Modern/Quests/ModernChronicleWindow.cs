@@ -200,8 +200,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.62f);
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
+            // Generous Z Fold 8 reading height — description panel needs real vertical space.
             float width = unfolded ? 318f : 304f;
-            float height = unfolded ? 178f : 170f;
+            float height = unfolded ? 194f : 188f;
 
             panel = new Panel
             {
@@ -446,23 +447,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             detailPanel.Components.Add(detailScrollThumb);
 
-            detailScrollArrowTop = ModernMenuStyle.Label(
-                detailPanel,
-                new Vector2(rightW - DetailPadX - DetailScrollBarW - 1f, 36f),
-                "^",
-                GoldSoft,
-                0.55f);
-            detailScrollArrowTop.Size = new Vector2(8f, 8f);
-            detailScrollArrowTop.Enabled = false;
-
-            detailScrollArrowBottom = ModernMenuStyle.Label(
-                detailPanel,
-                new Vector2(rightW - DetailPadX - DetailScrollBarW - 1f, 100f),
-                "v",
-                GoldSoft,
-                0.55f);
-            detailScrollArrowBottom.Size = new Vector2(8f, 8f);
-            detailScrollArrowBottom.Enabled = false;
+            // Clean track+thumb only — no raw "^"/"v" glyph arrows beside the scrollbar.
+            detailScrollArrowTop = null;
+            detailScrollArrowBottom = null;
 
             detailScrollHintLabel = ModernMenuStyle.Label(
                 detailPanel,
@@ -914,26 +901,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailScrollThumb.Enabled = false;
             }
 
-            if (detailScrollArrowTop != null)
-            {
-                detailScrollArrowTop.Enabled = show && detailScrollY > 1f;
-                if (detailViewportPanel != null)
-                {
-                    detailScrollArrowTop.Position = new Vector2(
-                        detailViewportPanel.Position.x + detailViewportPanel.Size.x + 0.5f,
-                        detailViewportPanel.Position.y - 7f);
-                }
-            }
-            if (detailScrollArrowBottom != null)
-            {
-                detailScrollArrowBottom.Enabled = show && detailScrollY < maxScroll - 1f;
-                if (detailViewportPanel != null)
-                {
-                    detailScrollArrowBottom.Position = new Vector2(
-                        detailViewportPanel.Position.x + detailViewportPanel.Size.x + 0.5f,
-                        detailViewportPanel.Position.y + viewportH - 1f);
-                }
-            }
+            // Intentionally no "^"/"v" glyph arrows — track + gold thumb only.
 
             if (detailScrollHintLabel != null)
             {

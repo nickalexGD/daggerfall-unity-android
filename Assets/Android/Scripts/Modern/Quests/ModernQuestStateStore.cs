@@ -215,8 +215,9 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Stakeout/specialist: drop crate or target item was seized/recovered.</summary>
         public bool ItemRecovered;
         /// <summary>
-        /// Anti-Oblivion threat tier (1 Local / 2 Seasoned / 3 Veteran / 4 Apex).
-        /// Older saves default to 0 — clamp via <see cref="DynamicQuestDirector.GetEffectiveThreatTier"/>.
+        /// Fixed world-objective threat seal (1 Common / 2 Dangerous / 3 Perilous / 4 Deadly / 5 Legendary).
+        /// Legacy names Local/Seasoned/Veteran/Apex remain as aliases. Older saves default to 0 —
+        /// clamp via <see cref="DynamicQuestDirector.GetEffectiveThreatTier"/>.
         /// </summary>
         public int ThreatTier = 1;
         /// <summary>
@@ -226,13 +227,20 @@ namespace DaggerfallWorkshop.Game
         public int TargetFoeCount;
     }
 
-    /// <summary>Anti-Oblivion contract threat tiers (saved as int on <see cref="ModernContractState.ThreatTier"/>).</summary>
+    /// <summary>Fixed world-objective contract threat seals (saved as int on <see cref="ModernContractState.ThreatTier"/>).</summary>
     public static class ContractThreatTier
     {
-        public const int Local = 1;
-        public const int Seasoned = 2;
-        public const int Veteran = 3;
-        public const int Apex = 4;
+        public const int Common = 1;
+        public const int Dangerous = 2;
+        public const int Perilous = 3;
+        public const int Deadly = 4;
+        public const int Legendary = 5;
+
+        // Backward-compatible aliases so older saves and references compile cleanly.
+        public const int Local = Common;
+        public const int Seasoned = Dangerous;
+        public const int Veteran = Perilous;
+        public const int Apex = Deadly;
     }
 
     [Serializable]
@@ -493,7 +501,8 @@ namespace DaggerfallWorkshop.Game
             {
                 string path = GetPath(blob.CharacterName);
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, JsonUtility.ToJson(blob, true));
+                // Compact JSON — pretty-print doubled write cost and hitch frames after accept.
+                File.WriteAllText(path, JsonUtility.ToJson(blob, false));
             }
             catch (Exception ex)
             {
@@ -1028,8 +1037,9 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 // Assign + discover a real venue target for older saves / fresh accepts.
+                // saveAfter:false — we Save() once below to avoid a double disk flush hitch.
                 if (DynamicQuestDirector.Instance != null)
-                    DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(blob.Contracts[i]);
+                    DynamicQuestDirector.Instance.EnsureContractTargetAndDiscover(blob.Contracts[i], false);
 
                 Save();
                 return true;

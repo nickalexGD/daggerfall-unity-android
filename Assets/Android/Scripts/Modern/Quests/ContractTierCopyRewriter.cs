@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Lore-matched Tier II-IV title prefixes, body addenda, and enemy noun rewrites.
+    /// Lore-matched Tier II-V title prefixes, body addenda, and enemy noun rewrites.
     /// Creative copy is FINAL and authored by Grok Bot - plain ASCII only.
     /// </summary>
     public static class ContractTierCopyRewriter
@@ -25,7 +25,7 @@ namespace DaggerfallWorkshop.Game
             int tier = DynamicQuestDirector.GetEffectiveThreatTier(contract);
             string theme = NormalizeTheme(canonicalTheme ?? contract.TargetFoeTheme);
 
-            if (tier <= ContractThreatTier.Local)
+            if (tier <= ContractThreatTier.Common)
             {
                 SyncObjectiveFoeCount(contract);
                 return;
@@ -64,6 +64,8 @@ namespace DaggerfallWorkshop.Game
             if (t.IndexOf("beast", StringComparison.Ordinal) >= 0 || t.IndexOf("wildlife", StringComparison.Ordinal) >= 0
                 || t.IndexOf("creature", StringComparison.Ordinal) >= 0)
                 return "beasts";
+            if (t.IndexOf("orc", StringComparison.Ordinal) >= 0)
+                return "orcs";
             // raiders / bandits / smugglers / default
             return "raiders";
         }
@@ -90,6 +92,10 @@ namespace DaggerfallWorkshop.Game
                 "Wilds Predator: ",
                 "Orc & Centaur Raid: ",
                 "Apex Monster Hunt: ",
+                "Orc Raid: ",
+                "Orc Warband: ",
+                "Orc Warhost: ",
+                "Crimson Seal: ",
             };
 
             string result = title;
@@ -116,27 +122,38 @@ namespace DaggerfallWorkshop.Game
                 case "thieves":
                     if (tier == 2) return "Night-Runners: ";
                     if (tier == 3) return "Syndicate Contract: ";
-                    if (tier >= 4) return "Shadow-Broker Mark: ";
+                    if (tier == 4) return "Shadow-Broker Mark: ";
+                    if (tier >= 5) return "Crimson Seal: ";
                     break;
                 case "cultists":
                     if (tier == 2) return "Coven Cell: ";
                     if (tier == 3) return "Summoner Circle: ";
-                    if (tier >= 4) return "Daedric Blood-Circle: ";
+                    if (tier == 4) return "Daedric Blood-Circle: ";
+                    if (tier >= 5) return "Crimson Seal: ";
                     break;
                 case "undead":
                     if (tier == 2) return "Barrow Curse: ";
                     if (tier == 3) return "Wraith & Brood: ";
-                    if (tier >= 4) return "Ancient Lichdom: ";
+                    if (tier == 4) return "Ancient Lichdom: ";
+                    if (tier >= 5) return "Crimson Seal: ";
                     break;
                 case "beasts":
                     if (tier == 2) return "Wilds Predator: ";
                     if (tier == 3) return "Orc & Centaur Raid: ";
-                    if (tier >= 4) return "Apex Monster Hunt: ";
+                    if (tier == 4) return "Apex Monster Hunt: ";
+                    if (tier >= 5) return "Crimson Seal: ";
                     break;
-                default: // raiders
+                case "orcs":
+                    if (tier == 2) return "Orc Raid: ";
+                    if (tier == 3) return "Orc Warband: ";
+                    if (tier == 4) return "Orc Warhost: ";
+                    if (tier >= 5) return "Crimson Seal: ";
+                    break;
+                default: // raiders / bandits
                     if (tier == 2) return "Brigand Job: ";
                     if (tier == 3) return "Deserter Company: ";
-                    if (tier >= 4) return "Ironclad Warband: ";
+                    if (tier == 4) return "Ironclad Warband: ";
+                    if (tier >= 5) return "Crimson Seal: ";
                     break;
             }
             return string.Empty;
@@ -149,27 +166,38 @@ namespace DaggerfallWorkshop.Game
                 case "thieves":
                     if (tier == 2) return " The crew are guild-trained night-runners who post archers and roof-acrobats at the exits.";
                     if (tier == 3) return " Informants swear this is a ruthless syndicate cell - hired assassins and nightblades who leave no witnesses.";
-                    if (tier >= 4) return " Rumor ties the job to a master Shadow-Broker: elite assassins and arcane fences armed with battle magic.";
+                    if (tier == 4) return " Rumor ties the job to a master Shadow-Broker: elite assassins and arcane fences armed with battle magic.";
+                    if (tier >= 5) return " Crimson seal: grandmaster killers and arch-mages -- enter only if prepared to die.";
                     break;
                 case "cultists":
                     if (tier == 2) return " Witnesses saw a full robed coven cell weaving hexes alongside blade-trained spellswords.";
                     if (tier == 3) return " Temple diviners warn this is a summoner circle: sorcerers and battlemages guarded by bound elemental atronachs.";
-                    if (tier >= 4) return " A High Blood-Circle has torn open a minor rift - expect master sorcerers flanked by bound Daedra.";
+                    if (tier == 4) return " A High Blood-Circle has torn open a minor rift - expect master sorcerers flanked by bound Daedra.";
+                    if (tier >= 5) return " Crimson seal: Daedra Lords walking in flesh -- only seasoned champions survive.";
                     break;
                 case "undead":
                     if (tier == 2) return " Barrow-priests warn the dead here are not mere bones - restless ghosts and embalmed mummies walk the dark.";
                     if (tier == 3) return " Hunters fled after seeing shrieking wraiths and a pale vampire brood stalking the ruins.";
-                    if (tier >= 4) return " The Temple seals this warrant in red wax: ancient vampires and a deathless lich command the site.";
+                    if (tier == 4) return " The Temple seals this warrant in red wax: ancient vampires and a deathless lich command the site.";
+                    if (tier >= 5) return " Crimson seal: Ancient Lich and elder vampires -- bring your strongest wards and silver.";
                     break;
                 case "beasts":
                     if (tier == 2) return " Trackers found sabertooth claw-gouges alongside spriggan bark and harpy feathers near the lair.";
                     if (tier == 3) return " Frontier scouts report an orc raiding party with centaurs and giant scorpions holding the ground.";
-                    if (tier >= 4) return " Guild hunters refused the job: an orc warlord, stone gargoyles, giants, and even a dragonling have been sighted.";
+                    if (tier == 4) return " Guild hunters refused the job: an orc warlord, stone gargoyles, giants, and even a dragonling have been sighted.";
+                    if (tier >= 5) return " Crimson seal: apex daedric horrors -- the bailiff urges all but masters to stay away.";
                     break;
-                default: // raiders
+                case "orcs":
+                    if (tier == 2) return " Seasoned orc raiders with heavy axes and shields.";
+                    if (tier == 3) return " Orc sergeants and shamans rallying a full warband.";
+                    if (tier == 4) return " Armored orc warlords and blood-shamans; expect brutal close quarters.";
+                    if (tier >= 5) return " Crimson seal: Orc Warlord host -- a full legion could bleed taking this ground.";
+                    break;
+                default: // raiders / bandits
                     if (tier == 2) return " Scouts report an organized brigand crew with bows and heavy steel, led by a seasoned bruiser.";
                     if (tier == 3) return " Watch captains warn these are armored mercenary deserters - rangers, spellswords, and a rogue knight in command.";
-                    if (tier >= 4) return " Bounty clerks identify them as an Ironclad Free-Company warband backed by knights and a rogue battlemage.";
+                    if (tier == 4) return " Bounty clerks identify them as an Ironclad Free-Company warband backed by knights and a rogue battlemage.";
+                    if (tier >= 5) return " Crimson seal: legendary outlaw warband -- entire garrisons have fallen here.";
                     break;
             }
             return string.Empty;
@@ -325,11 +353,11 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(contract.ObjectivePattern))
                 return;
 
-            // Replace only the first kill-count digit (2-7) so site/token digits stay intact.
+            // Replace only the first kill-count digit (2-8) so site/token digits stay intact.
             bool replaced = false;
             contract.ObjectivePattern = Regex.Replace(
                 contract.ObjectivePattern,
-                @"\b([2-7])\b",
+                @"\b([2-8])\b",
                 m =>
                 {
                     if (replaced)

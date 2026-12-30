@@ -29,10 +29,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel detailPanel;
         TextLabel detailTitleLabel;
         TextLabel detailMetaLabel;
+        Panel sealBadgePanel;
+        TextLabel sealBadgeLabel;
+        TextLabel hazardNoteLabel;
         TextLabel detailStakesLabel;
         TextLabel detailBodyLabel;
         TextLabel detailObjectiveLabel;
         readonly List<Button> listButtons = new List<Button>();
+        readonly List<TextLabel> listThreatTags = new List<TextLabel>();
         readonly List<Button> actionButtons = new List<Button>();
         readonly List<ModernContractState> contracts = new List<ModernContractState>();
         readonly GamepadMenuNavigator listNav = new GamepadMenuNavigator();
@@ -160,6 +164,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.WrapWords = true;
             detailMetaLabel.MaxWidth = detailWrapWidth;
 
+            sealBadgePanel = new Panel
+            {
+                Position = new Vector2(detailPadX, 26),
+                Size = new Vector2(detailWrapWidth, 12f),
+                BackgroundColor = new Color(0.24f, 0.16f, 0.09f, 0.95f)
+            };
+            sealBadgePanel.Outline.Enabled = true;
+            sealBadgePanel.Outline.Color = new Color(0.80f, 0.55f, 0.32f, 0.85f);
+            detailPanel.Components.Add(sealBadgePanel);
+
+            sealBadgeLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(3, 1), string.Empty, sealBadgePanel);
+            sealBadgeLabel.TextColor = new Color(0.80f, 0.55f, 0.32f);
+            sealBadgeLabel.ShadowColor = Color.clear;
+            sealBadgeLabel.TextScale = 0.78f;
+            sealBadgeLabel.WrapText = false;
+            sealBadgeLabel.MaxWidth = Mathf.Max(20, detailWrapWidth - 6);
+
+            hazardNoteLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 40), string.Empty, detailPanel);
+            hazardNoteLabel.TextColor = new Color(0.93f, 0.85f, 0.68f);
+            hazardNoteLabel.ShadowColor = Color.clear;
+            hazardNoteLabel.TextScale = 0.82f;
+            hazardNoteLabel.WrapText = true;
+            hazardNoteLabel.WrapWords = true;
+            hazardNoteLabel.MaxWidth = detailWrapWidth;
+
             detailStakesLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(detailPadX, 28), string.Empty, detailPanel);
             detailStakesLabel.TextColor = new Color(0.96f, 0.88f, 0.62f);
             detailStakesLabel.ShadowColor = Color.clear;
@@ -274,6 +303,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < listButtons.Count; i++)
                 listPanel.Components.Remove(listButtons[i]);
             listButtons.Clear();
+            for (int i = 0; i < listThreatTags.Count; i++)
+                listPanel.Components.Remove(listThreatTags[i]);
+            listThreatTags.Clear();
             contracts.Clear();
 
             ResolveScope(out string town, out string region, out int mapId);
@@ -289,6 +321,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = 0;
                 RenderEmptyDetail();
                 RefreshActionButtons();
+                SyncBoardStatusForSelection();
             }
             else
             {
@@ -307,25 +340,32 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             for (int i = 0; i < listButtons.Count; i++)
                 listPanel.Components.Remove(listButtons[i]);
             listButtons.Clear();
+            for (int i = 0; i < listThreatTags.Count; i++)
+                listPanel.Components.Remove(listThreatTags[i]);
+            listThreatTags.Clear();
 
             float y = 2f;
             int end = Mathf.Min(contracts.Count, scrollOffset + visibleRows);
+            const float tagW = 26f;
             for (int i = scrollOffset; i < end; i++)
             {
                 ModernContractState c = contracts[i];
                 string suffix = c.Accepted ? "  [Accepted]" : string.Empty;
                 if (c.Accepted && DynamicQuestDirector.CanTurnInContract(c))
                     suffix = "  [Ready]";
+                string compact = DynamicQuestDirector.FormatCompactThreatTag(c);
                 string label = string.Format("{0}  ({1}g){2}", c.Title, c.GoldReward, suffix);
                 int absIdx = i;
+                float rowW = Mathf.Max(8f, cachedListW - 14f);
                 Button b = DaggerfallUI.AddButton(
                     new Vector2(2, y),
-                    new Vector2(Mathf.Max(8f, cachedListW - 14f), cachedRowH - 1f),
+                    new Vector2(rowW, cachedRowH - 1f),
                     listPanel);
                 b.Label.Text = label;
                 b.Label.TextScale = 0.7f;
                 b.Label.TextColor = new Color(0.95f, 0.93f, 0.85f);
                 b.Label.ShadowColor = Color.clear;
+                b.Label.MaxWidth = Mathf.Max(8, (int)(rowW - tagW - 4f));
                 b.BackgroundColor = new Color(0.1f, 0.12f, 0.18f, 0.92f);
                 b.Outline.Enabled = true;
                 b.Outline.Color = new Color(0.45f, 0.5f, 0.55f, 0.7f);
@@ -336,6 +376,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     RefreshFocus();
                 };
                 listButtons.Add(b);
+
+                // Right-aligned compact seal so the colored tag is never ellipsis-truncated.
+                TextLabel tag = DaggerfallUI.AddTextLabel(
+                    DaggerfallUI.DefaultFont,
+                    new Vector2(2f + rowW - tagW, y + 2f),
+                    compact,
+                    listPanel);
+                tag.TextScale = 0.62f;
+                tag.TextColor = DynamicQuestDirector.GetThreatSealTextColor(c);
+                tag.ShadowColor = Color.clear;
+                tag.MaxWidth = (int)tagW;
+                tag.HorizontalAlignment = HorizontalAlignment.Right;
+                tag.Size = new Vector2(tagW, cachedRowH - 2f);
+                listThreatTags.Add(tag);
                 y += cachedRowH;
             }
         }
@@ -357,6 +411,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = selected - scrollOffset;
                 RenderContractDetail(contracts[selected]);
                 RefreshActionButtons();
+                SyncBoardStatusForSelection();
             }
             RefreshFocus();
             RefreshScrollButtons();
@@ -395,6 +450,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             RenderContractDetail(contracts[idx]);
             RefreshActionButtons();
             RefreshScrollButtons();
+            SyncBoardStatusForSelection();
         }
 
         void SetBoardStatus(string msg)
@@ -418,6 +474,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.Text = string.Empty;
             if (detailStakesLabel != null)
                 detailStakesLabel.Text = string.Empty;
+            if (sealBadgeLabel != null)
+                sealBadgeLabel.Text = string.Empty;
+            if (sealBadgePanel != null)
+                sealBadgePanel.Enabled = false;
+            if (hazardNoteLabel != null)
+                hazardNoteLabel.Text = string.Empty;
             if (detailBodyLabel != null)
                 detailBodyLabel.Text = "Check back in a few days or try another town.";
             if (detailObjectiveLabel != null)
@@ -449,11 +511,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailMetaLabel != null)
                 detailMetaLabel.Text = SanitizeForPixelFont(meta);
 
+            if (sealBadgeLabel != null)
+            {
+                string badge = DynamicQuestDirector.FormatThreatTierBadge(c) ?? string.Empty;
+                sealBadgeLabel.Text = SanitizeForPixelFont(badge);
+                Color fg = DynamicQuestDirector.GetThreatSealTextColor(c);
+                Color bg = DynamicQuestDirector.GetThreatSealBgColor(c);
+                sealBadgeLabel.TextColor = fg;
+                if (sealBadgePanel != null)
+                {
+                    sealBadgePanel.Enabled = !string.IsNullOrEmpty(sealBadgeLabel.Text);
+                    sealBadgePanel.BackgroundColor = bg;
+                    sealBadgePanel.Outline.Enabled = true;
+                    sealBadgePanel.Outline.Color = new Color(fg.r, fg.g, fg.b, 0.85f);
+                }
+            }
+
+            if (hazardNoteLabel != null)
+            {
+                string hazard = DynamicQuestDirector.GetContractHazardNote(c) ?? string.Empty;
+                hazardNoteLabel.Text = SanitizeForPixelFont(hazard.Replace('\n', ' ').Replace('\r', ' ').Trim());
+                hazardNoteLabel.TextColor = new Color(0.93f, 0.85f, 0.68f);
+                hazardNoteLabel.WrapText = true;
+                hazardNoteLabel.WrapWords = true;
+            }
+
             if (detailStakesLabel != null)
             {
+                // Badge is shown as the wax-seal pill; keep the stakes line as standing only.
                 string stakes = DynamicQuestDirector.FormatContractStakesLine(c) ?? string.Empty;
-                stakes = stakes.Replace('\n', ' ').Replace('\r', ' ');
-                detailStakesLabel.Text = SanitizeForPixelFont(stakes.Trim());
+                string badge = DynamicQuestDirector.FormatThreatTierBadge(c) ?? string.Empty;
+                stakes = stakes.Replace('\n', ' ').Replace('\r', ' ').Trim();
+                if (!string.IsNullOrEmpty(badge) && stakes.StartsWith(badge, System.StringComparison.Ordinal))
+                {
+                    stakes = stakes.Substring(badge.Length).TrimStart();
+                    if (stakes.StartsWith("|", System.StringComparison.Ordinal))
+                        stakes = stakes.Substring(1).TrimStart();
+                }
+                detailStakesLabel.Text = SanitizeForPixelFont(stakes);
             }
 
             // Story description only — no ObjectiveHint / Reward / From / Due / return notes.
@@ -482,10 +577,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
-            // Title -> Meta -> Stakes -> Story -> Objective; tighten gaps if content overflows.
+            // Title -> Meta -> Wax-Seal Badge -> Hazard Note -> Stakes -> Story -> Objective.
             const float bottomSafe = 22f;
             float gapTitle = 6f;
             float gapMeta = 8f;
+            float gapBadge = 4f;
+            float gapHazard = 6f;
             float gapStakes = 8f;
             float gapBody = 10f;
 
@@ -509,6 +606,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailMetaLabel.WrapWords = true;
                     detailMetaLabel.RefreshLayout();
                     y += Mathf.Max(9f, detailMetaLabel.TextHeight) + gapMeta;
+                }
+                if (sealBadgeLabel != null && !string.IsNullOrEmpty(sealBadgeLabel.Text))
+                {
+                    sealBadgeLabel.TextScale = 0.78f;
+                    sealBadgeLabel.MaxWidth = Mathf.Max(20, wrapW - 6);
+                    sealBadgeLabel.WrapText = false;
+                    sealBadgeLabel.RefreshLayout();
+                    float badgeH = Mathf.Max(11f, sealBadgeLabel.TextHeight + 3f);
+                    if (sealBadgePanel != null)
+                        sealBadgePanel.Size = new Vector2(wrapW, badgeH);
+                    y += badgeH + gapBadge;
+                }
+                if (hazardNoteLabel != null && !string.IsNullOrEmpty(hazardNoteLabel.Text))
+                {
+                    hazardNoteLabel.TextScale = 0.82f;
+                    hazardNoteLabel.MaxWidth = wrapW;
+                    hazardNoteLabel.WrapText = true;
+                    hazardNoteLabel.WrapWords = true;
+                    hazardNoteLabel.RefreshLayout();
+                    y += Mathf.Max(9f, hazardNoteLabel.TextHeight) + gapHazard;
                 }
                 if (detailStakesLabel != null && !string.IsNullOrEmpty(detailStakesLabel.Text))
                 {
@@ -546,6 +663,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 gapTitle = 4f;
                 gapMeta = 4f;
+                gapBadge = 3f;
+                gapHazard = 3f;
                 gapStakes = 4f;
                 gapBody = 4f;
                 contentH = Measure();
@@ -565,6 +684,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 detailMetaLabel.Position = new Vector2(detailPadX, y);
                 y += Mathf.Max(9f, detailMetaLabel.TextHeight) + gapMeta;
+            }
+            if (sealBadgePanel != null)
+            {
+                bool hasBadge = sealBadgeLabel != null && !string.IsNullOrEmpty(sealBadgeLabel.Text);
+                sealBadgePanel.Enabled = hasBadge;
+                if (sealBadgeLabel != null)
+                    sealBadgeLabel.Enabled = hasBadge;
+                if (hasBadge)
+                {
+                    float badgeH = Mathf.Max(11f, sealBadgeLabel.TextHeight + 3f);
+                    sealBadgePanel.Position = new Vector2(detailPadX, y);
+                    sealBadgePanel.Size = new Vector2(wrapW, badgeH);
+                    sealBadgeLabel.Position = new Vector2(3f, 1f);
+                    y += badgeH + gapBadge;
+                }
+            }
+            if (hazardNoteLabel != null)
+            {
+                bool hasHazard = !string.IsNullOrEmpty(hazardNoteLabel.Text);
+                hazardNoteLabel.Enabled = hasHazard;
+                if (hasHazard)
+                {
+                    hazardNoteLabel.Position = new Vector2(detailPadX, y);
+                    y += Mathf.Max(9f, hazardNoteLabel.TextHeight) + gapHazard;
+                }
             }
             if (detailStakesLabel != null)
             {
@@ -1036,6 +1180,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                     turnInBtn.Label.Text = "Turn In";
             }
+        }
+
+        /// <summary>
+        /// Bottom action bar must always mirror the currently selected contract:
+        /// accepted → tracking banner; unaccepted → clear banner so Accept/Track show.
+        /// </summary>
+        void SyncBoardStatusForSelection()
+        {
+            ModernContractState c = selected >= 0 && selected < contracts.Count ? contracts[selected] : null;
+            if (c == null)
+            {
+                SetBoardStatus(string.Empty);
+                return;
+            }
+            if (c.Accepted)
+                SetBoardStatus("Accepted & tracking: " + c.Title);
+            else
+                SetBoardStatus(string.Empty);
         }
 
         void EnsureControllerLegend()

@@ -53,6 +53,8 @@ namespace DaggerfallWorkshop.Game
         string activeCampContractId = string.Empty;
         Vector3 activeCampWorldPos;
         bool campSpawned;
+        string initialCampSpawnedContractId;
+        bool initialCampSpawnSucceeded;
         Light campfireLight;
         float nextCampPoll;
         float campLightPhase;
@@ -434,8 +436,8 @@ namespace DaggerfallWorkshop.Game
             int placed = 0;
             for (int i = 0; i < count; i++)
             {
-                // Tiers 3-4: first spawned foe is the leader.
-                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                // Perilous+: first spawned foe is the leader.
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Perilous)
                     ? leaderType
                     : pool[HashPick(contract.ContractId, i + 17) % pool.Length];
                 Vector3 pos;
@@ -461,7 +463,7 @@ namespace DaggerfallWorkshop.Game
             // Last-chance placements if floor sampling failed entirely.
             for (int i = placed; i < count; i++)
             {
-                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Perilous)
                     ? leaderType
                     : pool[HashPick(contract.ContractId, 200 + i) % pool.Length];
                 float ang = (i * 72f) * Mathf.Deg2Rad;
@@ -935,6 +937,13 @@ namespace DaggerfallWorkshop.Game
         {
             if (contract == null || string.IsNullOrEmpty(contract.ContractId))
                 return;
+            // After a successful initial spawn, never refill mid-fight even if live count
+            // transiently reads 0. Empty-camp recovery remains only when the first spawn
+            // yielded 0 foes and combat has not started.
+            if (initialCampSpawnedContractId == contract.ContractId && initialCampSpawnSucceeded)
+                return;
+            if (DynamicQuestDirector.GetContractKillProgress(contract) > 0)
+                return;
             if (DynamicQuestDirector.GetContractArchetype(contract) == ContractArchetypeKind.NightfallStakeout)
                 return;
 
@@ -1069,8 +1078,8 @@ namespace DaggerfallWorkshop.Game
                     }
                 }
 
-                // Tiers 3-4: first spawned foe is the leader.
-                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Veteran)
+                // Perilous+: first spawned foe is the leader.
+                MobileTypes foe = (i == 0 && threatTier >= ContractThreatTier.Perilous)
                     ? leaderType
                     : pool[HashPick(contract.ContractId, 90 + i) % pool.Length];
                 OpenCampLayoutCatalog.EnemyRole role = OpenCampLayoutCatalog.EnemyRole.FireGuard;
@@ -1116,6 +1125,12 @@ namespace DaggerfallWorkshop.Game
                 reason += ":" + skipReason;
             else if (spawned >= remaining)
                 reason += ":ok";
+
+            if (spawned > 0)
+            {
+                initialCampSpawnedContractId = contract.ContractId;
+                initialCampSpawnSucceeded = true;
+            }
 
             PlaytestTelemetryLogger.LogCampSpawn(
                 remaining, spawned, reason, activeCampLayoutId, activeCampLayoutTheme);
@@ -1912,7 +1927,7 @@ namespace DaggerfallWorkshop.Game
             int tier = DynamicQuestDirector.GetEffectiveThreatTier(contract);
             // Bonus elevated chests reward climbing/stealth with a one-tier bump.
             if (bonusElevated)
-                tier = Mathf.Min(ContractThreatTier.Apex, tier + 1);
+                tier = Mathf.Min(ContractThreatTier.Legendary, tier + 1);
             int level = 1;
             Genders gender = Genders.Male;
             Races race = Races.Breton;
@@ -1978,7 +1993,8 @@ namespace DaggerfallWorkshop.Game
                     }
                     break;
                 }
-                case ContractThreatTier.Apex:
+                case ContractThreatTier.Deadly:
+                case ContractThreatTier.Legendary:
                 {
                     int gold = 240 + (seed % (140 + level * 18));
                     loot.Items.AddItem(ItemBuilder.CreateGoldPieces(gold));
@@ -2257,6 +2273,8 @@ namespace DaggerfallWorkshop.Game
             activeCampContractId = string.Empty;
             activeCampWorldPos = Vector3.zero;
             campSpawned = false;
+            initialCampSpawnedContractId = null;
+            initialCampSpawnSucceeded = false;
             campResolveFailStreak = 0;
             activeCampLayout = null;
             activeCampYawDegrees = 0f;
@@ -2536,7 +2554,7 @@ namespace DaggerfallWorkshop.Game
             out MobileTypes leaderType)
         {
             string t = ContractTierCopyRewriter.NormalizeTheme(theme);
-            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5);
 
             switch (t)
             {
@@ -2552,6 +2570,9 @@ namespace DaggerfallWorkshop.Game
                         case 4:
                             leaderType = MobileTypes.Assassin;
                             return new[] { MobileTypes.Assassin, MobileTypes.Nightblade, MobileTypes.Spellsword, MobileTypes.Battlemage };
+                        case 5:
+                            leaderType = MobileTypes.Assassin;
+                            return new[] { MobileTypes.Assassin, MobileTypes.Nightblade, MobileTypes.Battlemage, MobileTypes.Sorcerer };
                         default:
                             leaderType = MobileTypes.Thief;
                             return new[] { MobileTypes.Burglar, MobileTypes.Thief, MobileTypes.Acrobat };
@@ -2573,6 +2594,11 @@ namespace DaggerfallWorkshop.Game
                             if (isTownHideout)
                                 return new[] { MobileTypes.Sorcerer, MobileTypes.Battlemage, MobileTypes.FireDaedra, MobileTypes.DaedraSeducer };
                             return new[] { MobileTypes.Sorcerer, MobileTypes.Battlemage, MobileTypes.FireDaedra, MobileTypes.FrostDaedra, MobileTypes.Daedroth, MobileTypes.DaedraSeducer };
+                        case 5:
+                            leaderType = isTownHideout ? MobileTypes.Sorcerer : MobileTypes.DaedraLord;
+                            if (isTownHideout)
+                                return new[] { MobileTypes.Sorcerer, MobileTypes.DaedraSeducer, MobileTypes.FireDaedra, MobileTypes.FrostDaedra };
+                            return new[] { MobileTypes.DaedraLord, MobileTypes.DaedraSeducer, MobileTypes.FireDaedra, MobileTypes.FrostDaedra, MobileTypes.Sorcerer };
                         default:
                             leaderType = MobileTypes.Mage;
                             return new[] { MobileTypes.Mage, MobileTypes.Healer, MobileTypes.Monk };
@@ -2590,6 +2616,9 @@ namespace DaggerfallWorkshop.Game
                         case 4:
                             leaderType = MobileTypes.AncientLich;
                             return new[] { MobileTypes.VampireAncient, MobileTypes.Lich, MobileTypes.Wraith, MobileTypes.Vampire };
+                        case 5:
+                            leaderType = MobileTypes.AncientLich;
+                            return new[] { MobileTypes.Lich, MobileTypes.VampireAncient, MobileTypes.Vampire, MobileTypes.Wraith, MobileTypes.Mummy };
                         default:
                             leaderType = MobileTypes.SkeletalWarrior;
                             return new[] { MobileTypes.SkeletalWarrior, MobileTypes.Zombie };
@@ -2613,6 +2642,9 @@ namespace DaggerfallWorkshop.Game
                             if (isTownHideout)
                                 return new[] { MobileTypes.OrcWarlord, MobileTypes.Gargoyle, MobileTypes.OrcShaman };
                             return new[] { MobileTypes.OrcWarlord, MobileTypes.Gargoyle, MobileTypes.Giant, MobileTypes.Dragonling };
+                        case 5:
+                            leaderType = MobileTypes.Daedroth;
+                            return new[] { MobileTypes.Daedroth, MobileTypes.Gargoyle, MobileTypes.GiantScorpion, MobileTypes.Wereboar, MobileTypes.Werewolf };
                         default:
                             if (isTownHideout)
                             {
@@ -2621,6 +2653,26 @@ namespace DaggerfallWorkshop.Game
                             }
                             leaderType = MobileTypes.GrizzlyBear;
                             return new[] { MobileTypes.GrizzlyBear, MobileTypes.Spider, MobileTypes.GiantBat, MobileTypes.Rat };
+                    }
+
+                case "orcs":
+                    switch (tier)
+                    {
+                        case 2:
+                            leaderType = MobileTypes.OrcSergeant;
+                            return new[] { MobileTypes.Orc, MobileTypes.OrcSergeant, MobileTypes.OrcShaman };
+                        case 3:
+                            leaderType = MobileTypes.OrcSergeant;
+                            return new[] { MobileTypes.OrcSergeant, MobileTypes.OrcShaman, MobileTypes.Orc };
+                        case 4:
+                            leaderType = MobileTypes.OrcWarlord;
+                            return new[] { MobileTypes.OrcWarlord, MobileTypes.OrcShaman, MobileTypes.OrcSergeant };
+                        case 5:
+                            leaderType = MobileTypes.OrcWarlord;
+                            return new[] { MobileTypes.OrcWarlord, MobileTypes.OrcShaman, MobileTypes.OrcSergeant, MobileTypes.Battlemage };
+                        default:
+                            leaderType = MobileTypes.Orc;
+                            return new[] { MobileTypes.Orc, MobileTypes.OrcSergeant };
                     }
 
                 default: // raiders / bandits / smugglers
@@ -2635,6 +2687,9 @@ namespace DaggerfallWorkshop.Game
                         case 4:
                             leaderType = MobileTypes.Battlemage;
                             return new[] { MobileTypes.Knight, MobileTypes.Battlemage, MobileTypes.Spellsword, MobileTypes.Ranger, MobileTypes.Barbarian };
+                        case 5:
+                            leaderType = isTownHideout ? MobileTypes.Knight : MobileTypes.OrcWarlord;
+                            return new[] { MobileTypes.Assassin, MobileTypes.Battlemage, MobileTypes.Knight, MobileTypes.Spellsword, MobileTypes.Sorcerer };
                         default:
                             leaderType = MobileTypes.Rogue;
                             return new[] { MobileTypes.Thief, MobileTypes.Rogue, MobileTypes.Archer };

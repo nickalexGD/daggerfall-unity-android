@@ -49,6 +49,16 @@ namespace DaggerfallWorkshop.Game
             Ensure<DungeonAutomapEnhancer>("DungeonAutomapEnhancer");
             Ensure<DungeonBossChamberController>("DungeonBossChamberController");
 
+            // Warm the Phase 2 open-world zone catalog off the accept / camp hot path.
+            try
+            {
+                OpenCampLayoutCatalog.Warm();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernUXBootstrap: OpenCampLayoutCatalog warm failed — " + ex.Message);
+            }
+
             // Apply thermal / FPS profile from settings (defaults to Balanced 45fps).
             try
             {
