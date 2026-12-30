@@ -42,10 +42,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-VerifyVisuals-${{ env.UNITY_VERSION }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          # v2: prior cancelled/timeout runs left a Library that segfaults on EnterPlayMode.
+          key: Library-VerifyVisuals-v2-${{ env.UNITY_VERSION }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-VerifyVisuals-${{ env.UNITY_VERSION }}-
-            Library-Android-
+            Library-VerifyVisuals-v2-${{ env.UNITY_VERSION }}-
 
       - name: Cache freeware ARENA2
         id: cache-arena2
@@ -149,7 +149,9 @@ jobs:
           testMode: PlayMode
           # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
           # Use /github/workspace paths (container mount), not ${{ github.workspace }} host paths.
-          customParameters: '-dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2'
+          # -burst-disable-compilation: Burst's signal handler was catching SIGSEGV during
+          # EnterPlayMode after corrupted Library restores from cancelled timeout runs.
+          customParameters: '-dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
 
       - name: Upload verification artifacts (screenshots + report)
         if: always()
