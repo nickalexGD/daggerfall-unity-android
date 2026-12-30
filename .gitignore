@@ -58,3 +58,7 @@ Assets/Resources/PerformanceTestRunInfo.json
 Assets/Resources/PerformanceTestRunInfo.json.meta
 Assets/Resources/PerformanceTestRunSettings.json
 Assets/Resources/PerformanceTestRunSettings.json.meta
+# Unity visual verification CI (never commit freeware game data or PNG dumps)
+/verification-artifacts/
+/ci-arena2/
+/DaggerfallGameFiles.zip

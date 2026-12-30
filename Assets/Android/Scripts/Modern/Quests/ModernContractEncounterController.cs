@@ -2429,6 +2429,137 @@ namespace DaggerfallWorkshop.Game
             activeCampLayoutTheme = string.Empty;
         }
 
+        /// <summary>
+        /// CI / PlayMode visual verification: spawn a Phase-2 open camp by layout id through the
+        /// real prop/door/ladder/loot path onto prepared terrain. Optionally plants proxy enemies
+        /// at authored slots when full mobile spawn is unavailable (headless CI).
+        /// </summary>
+        public GameObject VerifySpawnCampLayout(
+            string layoutId,
+            Vector3 campCenter,
+            float yawDegrees,
+            bool spawnEnemyProxies,
+            out OpenCampLayoutCatalog.OpenCampLayout layout)
+        {
+            layout = OpenCampLayoutCatalog.GetById(layoutId);
+            if (layout == null)
+            {
+                Debug.LogError("[VerifySpawnCampLayout] Unknown layout id: " + layoutId);
+                return null;
+            }
+
+            DespawnCamp();
+
+            string contractId = "verify_" + layoutId;
+            activeCampRoot = new GameObject("VerifyCamp_" + layoutId);
+            activeCampRoot.transform.position = campCenter;
+            activeCampContractId = contractId;
+            activeCampWorldPos = campCenter;
+            campSpawned = true;
+            activeCampLayout = layout;
+            activeCampLayoutId = layout.Id ?? layoutId;
+            activeCampLayoutTheme = layout.Theme ?? string.Empty;
+            activeCampYawDegrees = yawDegrees;
+
+            var contract = new ModernContractState
+            {
+                ContractId = contractId,
+                Title = "Verification Camp — " + (layout.DisplayName ?? layoutId),
+                Body = "CI visual verification spawn.",
+                ObjectiveHint = "Inspect geometry.",
+                Type = "hunt",
+                GoldReward = 100,
+                Active = true,
+                Accepted = true,
+                OriginTown = "Verify Hamlet",
+                OriginRegion = "Verify",
+                OriginMapId = 9001,
+                VenueKind = ContractVenueKind.WildernessCamp,
+                TargetFoeTheme = "bandits",
+                TargetFoeCount = spawnEnemyProxies ? Mathf.Max(1, layout.Enemies != null ? layout.Enemies.Length : 1) : 0,
+                ThreatTier = ContractThreatTier.Dangerous,
+                CampLabel = layout.DisplayName,
+            };
+
+            SpawnCampProps(contract, campCenter);
+
+            if (spawnEnemyProxies && layout.Enemies != null)
+                VerifySpawnEnemyProxies(layout, campCenter, contractId);
+
+            return activeCampRoot;
+        }
+
+        /// <summary>
+        /// Deterministic fast-travel arrival used by CI geometry checks — mirrors
+        /// <see cref="OnPostFastTravel"/> approach distance (45–55 m out from camp center).
+        /// </summary>
+        public static Vector3 ComputeVerifyArrivalPosition(
+            Vector3 campCenter,
+            string contractId,
+            Vector3 preferredAwayDir)
+        {
+            float approach = Mathf.Lerp(
+                CampApproachMetersMin,
+                CampApproachMetersMax,
+                (HashPick(contractId, 101) % 100) / 99f);
+
+            Vector3 away = preferredAwayDir;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f)
+            {
+                float ang = (HashPick(contractId, 102) % 360) * Mathf.Deg2Rad;
+                away = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            }
+            away.Normalize();
+
+            Vector3 approx = campCenter + away * approach;
+            approx.y = campCenter.y;
+            return approx;
+        }
+
+        void VerifySpawnEnemyProxies(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 campCenter,
+            string contractId)
+        {
+            if (layout == null || layout.Enemies == null || activeCampRoot == null)
+                return;
+
+            Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+            for (int i = 0; i < layout.Enemies.Length; i++)
+            {
+                OpenCampLayoutCatalog.CampEnemySlot slot = layout.Enemies[i];
+                Vector3 xz = TransformCampLocal(slot.LocalX, slot.LocalZ, campCenter);
+                float y = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                if (slot.YOffset >= 2.5f)
+                    y = campCenter.y + slot.YOffset;
+
+                GameObject go = new GameObject("VerifyEnemy_" + slot.Role + "_" + i);
+                go.transform.SetParent(activeCampRoot.transform, true);
+                go.transform.position = new Vector3(xz.x, y + 0.10f + slot.YOffset, xz.z);
+                go.tag = "Enemy";
+                CapsuleCollider capsule = go.AddComponent<CapsuleCollider>();
+                capsule.height = 1.8f;
+                capsule.radius = 0.35f;
+                capsule.center = new Vector3(0f, 0.9f, 0f);
+                Rigidbody rb = go.AddComponent<Rigidbody>();
+                rb.isKinematic = true;
+                rb.useGravity = false;
+
+                Vector3 facing;
+                Vector3[] worldWps;
+                ResolveSlotFacingAndWaypoints(slot, campCenter, fireWorld, out facing, out worldWps);
+                if (facing.sqrMagnitude > 0.01f)
+                    go.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
+
+                var tactics = go.AddComponent<OpenCampEnemyTactics>();
+                tactics.Configure(slot.Role, worldWps, facing, campCenter, slot.YOffset, slot.PocketId);
+
+                // Tag for CI queries (contract-scoped destroy still uses DestroyTaggedFoes naming).
+                go.name = "ContractFoe_" + contractId + "_" + i + "_" + slot.Role;
+            }
+        }
+
         #endregion
 
         #region Shared helpers
