@@ -788,7 +788,7 @@ namespace DaggerfallWorkshop.Game
             uiCaptureCamera.cullingMask = 0; // UI draw is manual in onPostRender
             uiCaptureCamera.nearClipPlane = 0.1f;
             uiCaptureCamera.farClipPlane = 10f;
-            // Tiny dummy target — only used to fire Camera.onPostRender. Real draws go to uiTarget RT.
+            // Tiny dummy target — only used to fire Camera.onPostRender; real draws go to uiTarget RT.
             uiCaptureDummyRt = new RenderTexture(8, 8, 0, RenderTextureFormat.ARGB32);
             uiCaptureDummyRt.Create();
             uiCaptureCamera.targetTexture = uiCaptureDummyRt;
