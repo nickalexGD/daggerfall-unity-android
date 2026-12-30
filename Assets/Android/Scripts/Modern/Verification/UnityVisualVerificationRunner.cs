@@ -2211,7 +2211,7 @@ namespace DaggerfallWorkshop.Game
                     Mathf.Max(1, Mathf.RoundToInt(s)));
                 card.Components.Add(pill);
                 AddV7(pill, "YOUR GEAR", ModernV7Chrome.Hex("CDEDF3"), 0f, 0f, pillW, pillH,
-                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Center);
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Center, extraLift: 2f * s);
 
                 AddV7(card, "Steel Longsword +3", ModernV7Chrome.Hex("EDE6D8"), leftPad, 168f * s, leftRight - leftPad, 64f * s,
                     ModernV7Fonts.GaramondSemiBold, 54f, s, HorizontalAlignment.Left);
@@ -2292,25 +2292,26 @@ namespace DaggerfallWorkshop.Game
                 float takeW = ModernV7Chrome.ApproximateTextWidth("Take", 34f * s);
                 float closeW = ModernV7Chrome.ApproximateTextWidth("Close", 34f * s);
                 float total = aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW;
-                float x = (cardW - total) * 0.5f;
+                // ApproximateTextWidth undershoots SDF advances → bias group left (~6px).
+                float x = (cardW - total) * 0.5f - 6f * s;
                 AddLootKey(card, "A", x, midY - keyH * 0.5f, aW, keyH, s);
                 x += aW + gap;
                 AddV7(card, "Equip", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, equipW + 8f * s, 40f * s,
-                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left, extraLift: 4f * s);
                 x += equipW + groupGap * 0.5f;
                 AddDot(card, x, midY, s);
                 x += groupGap * 0.5f;
                 AddLootKey(card, "X", x, midY - keyH * 0.5f, xW, keyH, s);
                 x += xW + gap;
                 AddV7(card, "Take", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, takeW + 8f * s, 40f * s,
-                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left, extraLift: 4f * s);
                 x += takeW + groupGap * 0.5f;
                 AddDot(card, x, midY, s);
                 x += groupGap * 0.5f;
                 AddLootKey(card, "B", x, midY - keyH * 0.5f, bW, keyH, s);
                 x += bW + gap;
                 AddV7(card, "Close", ModernV7Chrome.Hex("CFC5B3"), x, midY - 20f * s, closeW + 8f * s, 40f * s,
-                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left);
+                    ModernV7Fonts.GaramondMedium, 34f, s, HorizontalAlignment.Left, extraLift: 4f * s);
             }
 
             static void AddLootKey(Panel parent, string text, float x, float y, float w, float h, float s)
@@ -2329,8 +2330,9 @@ namespace DaggerfallWorkshop.Game
                     ModernV7Chrome.Hex("5A4F3E"),
                     Mathf.Max(1, Mathf.RoundToInt(s)));
                 parent.Components.Add(cap);
+                // 44px loot keycaps need extra lift vs 30px board/chronicle keycaps.
                 AddV7(cap, text, ModernV7Chrome.TextIvory, 0f, 0f, w, h,
-                    ModernV7Fonts.GaramondSemiBold, 27f, s, HorizontalAlignment.Center);
+                    ModernV7Fonts.GaramondSemiBold, 27f, s, HorizontalAlignment.Center, extraLift: 4f * s);
             }
 
             static void AddDot(Panel parent, float x, float midY, float s)
@@ -2363,7 +2365,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             static void AddV7(Panel parent, string text, Color color, float x, float y, float w, float h,
-                DaggerfallFont font, float refPx, float s, HorizontalAlignment align)
+                DaggerfallFont font, float refPx, float s, HorizontalAlignment align, float extraLift = -1f)
             {
                 // Single-line labels: no wrap (wrap + Middle align stacked glyphs into mush).
                 TextLabel label = DaggerfallUI.AddTextLabel(
@@ -2380,7 +2382,12 @@ namespace DaggerfallWorkshop.Game
                 label.VerticalAlignment = VerticalAlignment.None;
                 label.RefreshLayout();
                 float textH = Mathf.Max(label.TextHeight, refPx * s * 0.5f);
-                float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f);
+                // Match InventoryGamepadNav.LayoutV7: SDF optical nudge + tall-row extra lift.
+                if (extraLift < 0f)
+                    extraLift = 5f * s;
+                float drawY = y + Mathf.Max(0f, (h - textH) * 0.5f)
+                    + ModernV7Chrome.OpticalCenterNudgeY(textH)
+                    - extraLift;
                 float drawX = x;
                 if (align == HorizontalAlignment.Right)
                     drawX = x + w - label.TextWidth;
