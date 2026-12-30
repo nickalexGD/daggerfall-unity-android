@@ -169,6 +169,25 @@ namespace DaggerfallWorkshop.Game
             return null;
         }
 
+        static void EnsureTaggedStub(string tag, bool addCamera = false)
+        {
+            try
+            {
+                if (GameObject.FindGameObjectWithTag(tag) != null)
+                    return;
+            }
+            catch (UnityException)
+            {
+                return;
+            }
+
+            GameObject go = new GameObject(tag + "_VerifyStub");
+            go.tag = tag;
+            if (addCamera)
+                go.AddComponent<Camera>().tag = tag;
+            DontDestroyOnLoad(go);
+        }
+
         IEnumerator SetupDaggerfallRuntime(string arena2Path)
         {
             // Parse optional Fold resolution override: DFU_VERIFY_UI_SIZE=2448x1848
@@ -220,6 +239,9 @@ namespace DaggerfallWorkshop.Game
             }
 
             report.daggerfallUnityReady = true;
+
+            EnsureTaggedStub("Player");
+            EnsureTaggedStub("MainCamera", addCamera: true);
 
             if (FindObjectOfType<InputManager>() == null)
             {
