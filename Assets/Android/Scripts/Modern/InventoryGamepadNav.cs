@@ -75,10 +75,12 @@ namespace DaggerfallWorkshop.Game
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
-        // Side-by-side equip comparison card (ParentPanel letterbox / dock strip).
+        // Side-by-side equip comparison card over the left paperdoll column.
         const int CompareStatRows = 6;
         static Panel compareCard;
         static Panel compareAccent;
+        static Panel compareLeftHeaderStrip;
+        static Panel compareRightHeaderStrip;
         static TextLabel compareLeftRole;
         static TextLabel compareLeftName;
         static TextLabel compareRightRole;
@@ -86,6 +88,16 @@ namespace DaggerfallWorkshop.Game
         static readonly TextLabel[] compareLeftStats = new TextLabel[CompareStatRows];
         static readonly TextLabel[] compareRightStats = new TextLabel[CompareStatRows];
         static bool compareCardBuilt;
+
+        static readonly Color CompareLootHeaderText = new Color(0.96f, 0.77f, 0.26f);
+        static readonly Color CompareLootHeaderBg = new Color(0.28f, 0.20f, 0.06f, 0.95f);
+        static readonly Color CompareEquipHeaderText = new Color(0.36f, 0.88f, 0.90f);
+        static readonly Color CompareEquipHeaderBg = new Color(0.06f, 0.22f, 0.26f, 0.95f);
+        static readonly Color CompareCardBg = new Color(0.07f, 0.09f, 0.12f, 0.96f);
+        static readonly Color CompareCardOutline = new Color(0.76f, 0.62f, 0.30f, 0.85f);
+        static readonly Color CompareBetterBright = new Color(0.40f, 0.89f, 0.48f);
+        static readonly Color CompareWorseBright = new Color(1.00f, 0.42f, 0.42f);
+        static readonly Color CompareNeutralBright = new Color(0.90f, 0.88f, 0.82f);
 
         public static void Tick(DaggerfallInventoryWindow window)
         {
@@ -934,9 +946,11 @@ namespace DaggerfallWorkshop.Game
 
             ApplyCompareCardLayout(window, gamepadChrome);
 
-            compareLeftRole.Text = fromRemote ? "LOOT" : "SELECTED";
+            compareLeftRole.Text = fromRemote ? "LOOT ITEM" : "SELECTED ITEM";
+            compareLeftRole.TextColor = CompareLootHeaderText;
             compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
-            compareRightRole.Text = "EQUIPPED (" + FormatEquipSlotName(slot) + ")";
+            compareRightRole.Text = "CURRENTLY EQUIPPED";
+            compareRightRole.TextColor = CompareEquipHeaderText;
             if (equipped != null)
             {
                 compareRightName.Text = equipped.LongName ?? equipped.shortName ?? "Item";
@@ -970,6 +984,8 @@ namespace DaggerfallWorkshop.Game
             RemoveFromParent(compareCard);
             compareCard = null;
             compareAccent = null;
+            compareLeftHeaderStrip = null;
+            compareRightHeaderStrip = null;
             compareLeftRole = null;
             compareLeftName = null;
             compareRightRole = null;
@@ -983,11 +999,13 @@ namespace DaggerfallWorkshop.Game
 
             compareCard = new Panel
             {
-                BackgroundColor = LegendBg,
+                BackgroundColor = CompareCardBg,
                 Enabled = false,
                 HorizontalAlignment = HorizontalAlignment.None,
                 VerticalAlignment = VerticalAlignment.None
             };
+            compareCard.Outline.Enabled = true;
+            compareCard.Outline.Color = CompareCardOutline;
             compareAccent = new Panel
             {
                 BackgroundColor = LegendGold,
@@ -996,9 +1014,24 @@ namespace DaggerfallWorkshop.Game
             };
             compareCard.Components.Add(compareAccent);
 
-            compareLeftRole = MakeCompareLabel(CompareHeader, 0.85f);
+            compareLeftHeaderStrip = new Panel
+            {
+                BackgroundColor = CompareLootHeaderBg,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            compareRightHeaderStrip = new Panel
+            {
+                BackgroundColor = CompareEquipHeaderBg,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None
+            };
+            compareCard.Components.Add(compareLeftHeaderStrip);
+            compareCard.Components.Add(compareRightHeaderStrip);
+
+            compareLeftRole = MakeCompareLabel(CompareLootHeaderText, 0.85f);
             compareLeftName = MakeCompareLabel(HeaderText, 0.95f);
-            compareRightRole = MakeCompareLabel(CompareHeader, 0.85f);
+            compareRightRole = MakeCompareLabel(CompareEquipHeaderText, 0.85f);
             compareRightName = MakeCompareLabel(HeaderText, 0.95f);
             compareCard.Components.Add(compareLeftRole);
             compareCard.Components.Add(compareLeftName);
@@ -1033,8 +1066,8 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Dock the opaque comparison card in the top letterbox (unfolded 4:3) or in a clean
-        /// bar above the bottom controller legend (folded 16:10) — never covering loot grids.
+        /// Anchor the opaque comparison card over the left paperdoll column inside nativeR —
+        /// below WEAPONS/ARMOR/INGREDIENTS tabs, never overlapping inventory/loot grids.
         /// </summary>
         static void ApplyCompareCardLayout(DaggerfallInventoryWindow window, bool gamepadChrome)
         {
@@ -1046,77 +1079,73 @@ namespace DaggerfallWorkshop.Game
                 ? window.ModernNativePanel.Rectangle
                 : parentR;
 
-            float parentW = window.ParentPanel.Size.x;
-            if (parentW < 8f)
-                parentW = parentR.width;
-            float parentH = window.ParentPanel.Size.y;
-            if (parentH < 8f)
-                parentH = parentR.height;
+            float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
+            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.14f;
+            float cardW = Mathf.Clamp(nativeR.width * 0.34f, 220f, 700f);
+            float cardH = Mathf.Clamp(nativeR.height * 0.64f, 220f, 660f);
+            compareCard.Position = new Vector2(cardX, cardY);
+            compareCard.Size = new Vector2(cardW, cardH);
+            compareCard.BackgroundColor = CompareCardBg;
+            compareCard.Outline.Enabled = true;
+            compareCard.Outline.Color = CompareCardOutline;
 
-            float letterboxAbove = GetLetterboxAboveNative(window);
-            float letterboxBelow = GetLetterboxBelowNative(window);
-            const float minTopLetterbox = 28f;
-
-            float barY;
-            float barH;
-            if (letterboxAbove >= minTopLetterbox)
-            {
-                barY = 0f;
-                barH = letterboxAbove;
-            }
-            else if (letterboxBelow >= 36f)
-            {
-                // Folded: opaque bar above the bottom controller legend.
-                float legendH = Mathf.Clamp(letterboxBelow * 0.38f, 16f, 26f);
-                barH = Mathf.Clamp(letterboxBelow - legendH, 36f, 72f);
-                float legendY = nativeR.yMax - parentR.yMin;
-                barY = Mathf.Max(0f, legendY - barH);
-            }
-            else
-            {
-                barH = Mathf.Clamp(parentH * 0.16f, 40f, 72f);
-                barY = 0f;
-            }
-
-            compareCard.Position = new Vector2(0f, barY);
-            compareCard.Size = new Vector2(parentW, barH);
-            compareCard.BackgroundColor = LegendBg;
-
-            float accentH = Mathf.Clamp(barH * 0.06f, 1.5f, 2.5f);
+            float accentH = Mathf.Clamp(cardH * 0.012f, 1.5f, 3f);
             if (compareAccent != null)
             {
-                compareAccent.Position = new Vector2(0f, barH - accentH);
-                compareAccent.Size = new Vector2(parentW, accentH);
+                compareAccent.Position = new Vector2(0f, cardH - accentH);
+                compareAccent.Size = new Vector2(cardW, accentH);
             }
 
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
             float pad = Mathf.Max(8f, 10f * sx * 0.25f);
-            float midGap = Mathf.Max(10f, 12f * sx * 0.2f);
-            float colW = Mathf.Max(40f, (parentW - pad * 2f - midGap) * 0.5f);
+            float midGap = Mathf.Max(8f, 10f * sx * 0.2f);
+
+            // Side-by-side on Z Fold 8 unfolded; stacked on narrow/folded cover.
+            bool sideBySide = cardW >= 420f;
+            float colW = sideBySide
+                ? Mathf.Max(40f, (cardW - pad * 2f - midGap) * 0.5f)
+                : Mathf.Max(40f, cardW - pad * 2f);
             float leftX = pad;
-            float rightX = pad + colW + midGap;
+            float rightX = sideBySide ? (pad + colW + midGap) : pad;
 
-            float roleScale = Mathf.Clamp(0.70f * sx, 0.75f, 2.4f);
-            float nameScale = Mathf.Clamp(0.85f * sx, 0.80f, 2.8f);
-            float statScale = Mathf.Clamp(0.72f * sx, 0.75f, 2.4f);
-            // Cap by available height so folded dock stays readable without clipping.
-            float maxByHeight = Mathf.Max(0.75f, (barH - accentH) * 0.11f / 7f);
-            roleScale = Mathf.Min(roleScale, maxByHeight * 1.05f);
-            nameScale = Mathf.Min(nameScale, maxByHeight * 1.15f);
-            statScale = Mathf.Min(statScale, maxByHeight);
+            float roleScale = Mathf.Clamp(0.95f * sx, 1.0f, 2.8f);
+            float nameScale = Mathf.Clamp(1.15f * sx, 1.15f, 3.2f);
+            float statScale = Mathf.Clamp(1.05f * sx, 1.05f, 2.9f);
 
-            float y = Mathf.Max(3f, barH * 0.04f);
-            float roleH = Mathf.Max(12f, 9f * roleScale);
-            float nameH = Mathf.Max(14f, 11f * nameScale);
-            float statH = Mathf.Max(11f, 9f * statScale);
+            float roleH = Mathf.Max(14f, 10f * roleScale);
+            float nameH = Mathf.Max(16f, 12f * nameScale);
+            float statH = Mathf.Max(13f, 10f * statScale);
+            float headerStripH = roleH + 4f;
 
-            LayoutCompareLabel(compareLeftRole, leftX, y, colW, roleH, roleScale);
-            LayoutCompareLabel(compareRightRole, rightX, y, colW, roleH, roleScale);
-            y += roleH + 1f;
-            LayoutCompareLabel(compareLeftName, leftX, y, colW, nameH, nameScale);
-            LayoutCompareLabel(compareRightName, rightX, y, colW, nameH, nameScale);
-            // No ellipsis: allow names to wrap within the column.
+            float y = pad;
+            if (compareLeftHeaderStrip != null)
+            {
+                compareLeftHeaderStrip.Position = new Vector2(leftX, y);
+                compareLeftHeaderStrip.Size = new Vector2(colW, headerStripH);
+                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderBg;
+            }
+            if (compareRightHeaderStrip != null)
+            {
+                float rightY = sideBySide ? y : (y + headerStripH + nameH + pad + 8f);
+                compareRightHeaderStrip.Position = new Vector2(rightX, rightY);
+                compareRightHeaderStrip.Size = new Vector2(colW, headerStripH);
+                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderBg;
+            }
+
+            LayoutCompareLabel(compareLeftRole, leftX + 2f, y + 2f, colW - 4f, roleH, roleScale);
+            if (compareLeftRole != null)
+                compareLeftRole.TextColor = CompareLootHeaderText;
+
+            float rightHeaderY = sideBySide ? (y + 2f) : (y + headerStripH + nameH + pad + 10f);
+            LayoutCompareLabel(compareRightRole, rightX + 2f, rightHeaderY, colW - 4f, roleH, roleScale);
+            if (compareRightRole != null)
+                compareRightRole.TextColor = CompareEquipHeaderText;
+
+            float leftNameY = y + headerStripH + 2f;
+            float rightNameY = sideBySide ? leftNameY : (rightHeaderY + roleH + 2f);
+            LayoutCompareLabel(compareLeftName, leftX, leftNameY, colW, nameH, nameScale);
+            LayoutCompareLabel(compareRightName, rightX, rightNameY, colW, nameH, nameScale);
             compareLeftName.WrapText = true;
             compareLeftName.WrapWords = true;
             compareLeftName.MaxWidth = Mathf.Max(8, (int)colW);
@@ -1124,26 +1153,25 @@ namespace DaggerfallWorkshop.Game
             compareRightName.WrapWords = true;
             compareRightName.MaxWidth = Mathf.Max(8, (int)colW);
 
-            float nameUsed = Mathf.Max(
-                compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH,
-                compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH);
-            y += nameUsed + 3f;
+            float leftNameUsed = compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH;
+            float rightNameUsed = compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH;
 
+            float leftStatsY = leftNameY + leftNameUsed + 4f;
+            float rightStatsY = rightNameY + rightNameUsed + 4f;
             for (int i = 0; i < CompareStatRows; i++)
             {
-                LayoutCompareLabel(compareLeftStats[i], leftX, y, colW, statH, statScale);
-                LayoutCompareLabel(compareRightStats[i], rightX, y, colW, statH, statScale);
+                LayoutCompareLabel(compareLeftStats[i], leftX, leftStatsY, colW, statH, statScale);
+                LayoutCompareLabel(compareRightStats[i], rightX, rightStatsY, colW, statH, statScale);
                 compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)colW);
                 compareRightStats[i].MaxWidth = Mathf.Max(8, (int)colW);
                 compareLeftStats[i].WrapText = true;
                 compareLeftStats[i].WrapWords = true;
                 compareRightStats[i].WrapText = true;
                 compareRightStats[i].WrapWords = true;
-                y += statH + 1f;
+                leftStatsY += statH + 2f;
+                rightStatsY += statH + 2f;
             }
 
-            // When gamepad chrome is on and the top header shares this letterbox, keep compare
-            // card as the primary readout (header still hosts LT/RT when separately enabled).
             _ = gamepadChrome;
         }
 
@@ -1191,10 +1219,11 @@ namespace DaggerfallWorkshop.Game
                     rightDmg = string.Format("Damage {0}-{1}", eMin, eMax);
                     int score = (sMin + sMax) - (eMin + eMax);
                     dmgColor = ColorForDelta(score, true);
+                    leftDmg += FormatDeltaSuffix(score, true);
                 }
                 else if (equipped == null)
                 {
-                    dmgColor = CompareBetter;
+                    dmgColor = CompareBetterBright;
                 }
                 SetCompareRow(row++, leftDmg, rightDmg, dmgColor);
             }
@@ -1209,10 +1238,11 @@ namespace DaggerfallWorkshop.Game
                     int eAr = equipped.GetMaterialArmorValue();
                     rightAr = string.Format("Armor Rating {0}", eAr);
                     arColor = ColorForDelta(sAr - eAr, true);
+                    leftAr += FormatDeltaSuffix(sAr - eAr, true);
                 }
                 else if (equipped == null)
                 {
-                    arColor = CompareBetter;
+                    arColor = CompareBetterBright;
                 }
                 SetCompareRow(row++, leftAr, rightAr, arColor);
             }
@@ -1287,8 +1317,21 @@ namespace DaggerfallWorkshop.Game
         {
             float shown = higherIsBetter ? score : -score;
             if (Mathf.Abs(shown) < 0.001f)
-                return CompareNeutral;
-            return shown > 0f ? CompareBetter : CompareWorse;
+                return CompareNeutralBright;
+            return shown > 0f ? CompareBetterBright : CompareWorseBright;
+        }
+
+        static string FormatDeltaSuffix(float score, bool higherIsBetter)
+        {
+            float shown = higherIsBetter ? score : -score;
+            if (Mathf.Abs(shown) < 0.001f)
+                return string.Empty;
+            string num = Mathf.Abs(shown - Mathf.Round(shown)) < 0.001f
+                ? Mathf.RoundToInt(Mathf.Abs(shown)).ToString()
+                : FormatWeight(Mathf.Abs(shown));
+            if (shown > 0f)
+                return " (^ +" + num + ")";
+            return " (v -" + num + ")";
         }
 
         static string FormatWeight(float kg)

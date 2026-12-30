@@ -793,6 +793,16 @@ namespace DaggerfallWorkshop.Game
             return dst;
         }
 
+        /// <summary>
+        /// Touch the static catalog so the ~1 MB Phase 2 JSON parse happens at boot,
+        /// not on the first contract accept / camp resolve frame (snowy-town hitch).
+        /// </summary>
+        public static void Warm()
+        {
+            // Accessing Layouts forces the static constructor.
+            int _ = Layouts != null ? Layouts.Length : 0;
+        }
+
         public static OpenCampLayout GetByIndex(int index)
         {
             if (Layouts == null || Layouts.Length == 0)

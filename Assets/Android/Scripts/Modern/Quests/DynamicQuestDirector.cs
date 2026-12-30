@@ -3601,7 +3601,7 @@ namespace DaggerfallWorkshop.Game
         /// Ensure a contract has a real venue target and reveal it on the Travel Map when applicable.
         /// Safe for older saves that predate TargetLocationName / VenueKind.
         /// </summary>
-        public void EnsureContractTargetAndDiscover(ModernContractState contract)
+        public void EnsureContractTargetAndDiscover(ModernContractState contract, bool saveAfter = true)
         {
             if (contract == null)
                 return;
@@ -3612,7 +3612,9 @@ namespace DaggerfallWorkshop.Game
             else
                 AssignContractTargetDungeon(contract, null);
             DiscoverContractTarget(contract);
-            if (ModernQuestStateStore.Instance != null)
+            // TryAcceptContract passes saveAfter:false then Saves once — avoids a double
+            // synchronous JSON flush on the accept hot path (snowy-town hitch).
+            if (saveAfter && ModernQuestStateStore.Instance != null)
                 ModernQuestStateStore.Instance.Save();
         }
 
@@ -5480,22 +5482,89 @@ namespace DaggerfallWorkshop.Game
         public static int GetEffectiveThreatTier(ModernContractState c)
         {
             if (c == null)
-                return ContractThreatTier.Local;
+                return ContractThreatTier.Common;
             int tier = c.ThreatTier;
             if (tier <= 0)
-                tier = ContractThreatTier.Local;
-            return Mathf.Clamp(tier, ContractThreatTier.Local, ContractThreatTier.Apex);
+                tier = ContractThreatTier.Common;
+            return Mathf.Clamp(tier, ContractThreatTier.Common, ContractThreatTier.Legendary);
+        }
+
+        /// <summary>True when the posting has no kill target (survey / recovery / non-combat).</summary>
+        public static bool IsNonCombatContract(ModernContractState c)
+        {
+            return c != null && GetContractKillTarget(c) <= 0;
         }
 
         public static string FormatThreatTierBadge(int threatTier)
         {
-            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5);
             switch (tier)
             {
-                case 2: return "Tier II - Seasoned";
-                case 3: return "Tier III - Veteran";
-                case 4: return "Tier IV - Apex";
-                default: return "Tier I - Local";
+                case 2: return "[II - DANGEROUS **]";
+                case 3: return "[III - PERILOUS ***]";
+                case 4: return "[IV - DEADLY ****]";
+                case 5: return "[V - LEGENDARY *****]";
+                default: return "[I - COMMON *]";
+            }
+        }
+
+        public static string FormatThreatTierBadge(ModernContractState c)
+        {
+            if (IsNonCombatContract(c))
+                return "[NON-COMBAT]";
+            return FormatThreatTierBadge(GetEffectiveThreatTier(c));
+        }
+
+        public static string FormatCompactThreatTag(ModernContractState c)
+        {
+            if (IsNonCombatContract(c))
+                return "[NC]";
+            int tier = GetEffectiveThreatTier(c);
+            switch (tier)
+            {
+                case 2: return "[II]";
+                case 3: return "[III]";
+                case 4: return "[IV]";
+                case 5: return "[V]";
+                default: return "[I]";
+            }
+        }
+
+        public static Color GetThreatSealTextColor(ModernContractState c)
+        {
+            if (IsNonCombatContract(c))
+                return new Color(0.85f, 0.78f, 0.62f);
+            return GetThreatSealTextColor(GetEffectiveThreatTier(c));
+        }
+
+        public static Color GetThreatSealTextColor(int threatTier)
+        {
+            switch (Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5))
+            {
+                case 2: return new Color(0.72f, 0.77f, 0.83f);
+                case 3: return new Color(0.86f, 0.92f, 1.00f);
+                case 4: return new Color(0.96f, 0.77f, 0.26f);
+                case 5: return new Color(0.91f, 0.27f, 0.27f);
+                default: return new Color(0.80f, 0.55f, 0.32f);
+            }
+        }
+
+        public static Color GetThreatSealBgColor(ModernContractState c)
+        {
+            if (IsNonCombatContract(c))
+                return new Color(0.20f, 0.18f, 0.13f, 0.95f);
+            return GetThreatSealBgColor(GetEffectiveThreatTier(c));
+        }
+
+        public static Color GetThreatSealBgColor(int threatTier)
+        {
+            switch (Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5))
+            {
+                case 2: return new Color(0.16f, 0.19f, 0.24f, 0.95f);
+                case 3: return new Color(0.14f, 0.20f, 0.30f, 0.95f);
+                case 4: return new Color(0.28f, 0.21f, 0.05f, 0.95f);
+                case 5: return new Color(0.30f, 0.07f, 0.07f, 0.95f);
+                default: return new Color(0.24f, 0.16f, 0.09f, 0.95f);
             }
         }
 
@@ -5504,7 +5573,7 @@ namespace DaggerfallWorkshop.Game
             if (c == null)
                 return string.Empty;
 
-            string badge = FormatThreatTierBadge(GetEffectiveThreatTier(c));
+            string badge = FormatThreatTierBadge(c);
             string standing = FormatContractStandingOnly(c);
             if (string.IsNullOrEmpty(standing))
                 return badge;
@@ -5545,60 +5614,85 @@ namespace DaggerfallWorkshop.Game
             return line;
         }
 
-        /// <summary>Anti-Oblivion tier roll from player level. Lower tiers never vanish.</summary>
+        /// <summary>
+        /// Level-weighted Contract Board spawn frequency ONLY.
+        /// This table NEVER changes a seal's enemy strength, enemy pool, foe count, or threat tier label.
+        /// Lower seals never vanish; a Lv 1 player can still roll a Legendary posting.
+        /// </summary>
         public static int RollThreatTierFromPlayerLevel(int playerLevel, System.Random rng)
         {
             int level = Mathf.Max(1, playerLevel);
-            int roll = rng != null ? rng.Next(0, 100) : UnityEngine.Random.Range(0, 100);
+            int roll = rng != null ? rng.Next(100) : UnityEngine.Random.Range(0, 100);
             if (level <= 3)
             {
-                if (roll < 85) return ContractThreatTier.Local;
-                return ContractThreatTier.Seasoned;
+                // 55 / 30 / 10 / 4 / 1
+                if (roll < 55) return ContractThreatTier.Common;
+                if (roll < 85) return ContractThreatTier.Dangerous;
+                if (roll < 95) return ContractThreatTier.Perilous;
+                if (roll < 99) return ContractThreatTier.Deadly;
+                return ContractThreatTier.Legendary;
             }
             if (level <= 7)
             {
-                if (roll < 40) return ContractThreatTier.Local;
-                if (roll < 85) return ContractThreatTier.Seasoned;
-                return ContractThreatTier.Veteran;
+                // 25 / 38 / 23 / 10 / 4
+                if (roll < 25) return ContractThreatTier.Common;
+                if (roll < 63) return ContractThreatTier.Dangerous;
+                if (roll < 86) return ContractThreatTier.Perilous;
+                if (roll < 96) return ContractThreatTier.Deadly;
+                return ContractThreatTier.Legendary;
             }
             if (level <= 12)
             {
-                if (roll < 25) return ContractThreatTier.Local;
-                if (roll < 60) return ContractThreatTier.Seasoned;
-                if (roll < 90) return ContractThreatTier.Veteran;
-                return ContractThreatTier.Apex;
+                // 12 / 22 / 34 / 22 / 10
+                if (roll < 12) return ContractThreatTier.Common;
+                if (roll < 34) return ContractThreatTier.Dangerous;
+                if (roll < 68) return ContractThreatTier.Perilous;
+                if (roll < 90) return ContractThreatTier.Deadly;
+                return ContractThreatTier.Legendary;
             }
-            // 13+
-            if (roll < 15) return ContractThreatTier.Local;
-            if (roll < 40) return ContractThreatTier.Seasoned;
-            if (roll < 75) return ContractThreatTier.Veteran;
-            return ContractThreatTier.Apex;
+            if (level <= 17)
+            {
+                // 6 / 13 / 27 / 34 / 20
+                if (roll < 6) return ContractThreatTier.Common;
+                if (roll < 19) return ContractThreatTier.Dangerous;
+                if (roll < 46) return ContractThreatTier.Perilous;
+                if (roll < 80) return ContractThreatTier.Deadly;
+                return ContractThreatTier.Legendary;
+            }
+            // 18+: 3 / 8 / 22 / 35 / 32
+            if (roll < 3) return ContractThreatTier.Common;
+            if (roll < 11) return ContractThreatTier.Dangerous;
+            if (roll < 33) return ContractThreatTier.Perilous;
+            if (roll < 68) return ContractThreatTier.Deadly;
+            return ContractThreatTier.Legendary;
         }
 
         /// <summary>Tier foe-count range for camp (or hideout when <paramref name="townHideout"/>).</summary>
         public static int RollTierEnemyCount(int threatTier, bool townHideout, System.Random rng)
         {
-            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4);
+            int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5);
             int min;
             int maxExclusive;
             if (townHideout)
             {
                 switch (tier)
                 {
-                    case 2: min = 3; maxExclusive = 5; break;
-                    case 3: min = 4; maxExclusive = 6; break;
-                    case 4: min = 5; maxExclusive = 6; break; // cap at 5
-                    default: min = 2; maxExclusive = 4; break;
+                    case 2: min = 3; maxExclusive = 5; break; // 3-4
+                    case 3: min = 4; maxExclusive = 6; break; // 4-5
+                    case 4: min = 4; maxExclusive = 6; break; // 4-5
+                    case 5: min = 5; maxExclusive = 6; break; // 5
+                    default: min = 2; maxExclusive = 4; break; // 2-3
                 }
             }
             else
             {
                 switch (tier)
                 {
-                    case 2: min = 4; maxExclusive = 6; break;
-                    case 3: min = 5; maxExclusive = 7; break;
-                    case 4: min = 6; maxExclusive = 8; break;
-                    default: min = 3; maxExclusive = 5; break;
+                    case 2: min = 4; maxExclusive = 6; break; // 4-5
+                    case 3: min = 5; maxExclusive = 7; break; // 5-6
+                    case 4: min = 6; maxExclusive = 8; break; // 6-7
+                    case 5: min = 6; maxExclusive = 9; break; // 6-8
+                    default: min = 3; maxExclusive = 5; break; // 3-4
                 }
             }
             if (rng != null)
@@ -5608,12 +5702,128 @@ namespace DaggerfallWorkshop.Game
 
         public static float GetThreatTierGoldMultiplier(int threatTier)
         {
-            switch (Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 4))
+            switch (Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5))
             {
-                case 2: return 1.9f;
-                case 3: return 3.4f;
-                case 4: return 6.0f;
+                case 2: return 1.8f;
+                case 3: return 3.0f;
+                case 4: return 4.8f;
+                case 5: return 7.5f;
                 default: return 1.0f;
+            }
+        }
+
+        /// <summary>
+        /// Deterministic 1-line in-world hazard warning, hashed by ContractId so it stays
+        /// consistent across board re-opens. Authored copy is FINAL — do not rewrite.
+        /// </summary>
+        public static string GetContractHazardNote(ModernContractState contract)
+        {
+            if (contract == null)
+                return string.Empty;
+
+            if (IsNonCombatContract(contract))
+            {
+                string[] quiet =
+                {
+                    "No hostiles reported -- survey and recovery only.",
+                    "Quiet site per local scouts; keep your eyes open anyway.",
+                    "Civilian commission -- no armed resistance expected.",
+                };
+                return quiet[StableContractHash(contract.ContractId) % quiet.Length];
+            }
+
+            int tier = GetEffectiveThreatTier(contract);
+            string theme = ContractTierCopyRewriter.NormalizeTheme(contract.TargetFoeTheme);
+            if (theme == "raiders")
+                theme = "bandits";
+
+            if (tier <= 1)
+            {
+                if (theme == "bandits")
+                {
+                    string[] banditCommon =
+                    {
+                        "Local cutthroats and road-thieves; light leather and iron.",
+                        "Unorganized highwaymen working the road edges.",
+                    };
+                    return banditCommon[StableContractHash(contract.ContractId) % banditCommon.Length];
+                }
+                if (theme == "thieves") return "Pickpockets and petty burglars; quick feet, thin steel.";
+                if (theme == "cultists") return "Stray hedge-mages and novice acolytes spotted after dusk.";
+                if (theme == "undead") return "Restless skeletons and shambling dead near the cairns.";
+                if (theme == "beasts") return "Packs of hungry wolves and feral beasts prowling the brush.";
+                if (theme == "orcs") return "Young orc raiders testing the border farms.";
+                return "Local cutthroats and road-thieves; light leather and iron.";
+            }
+            if (tier == 2)
+            {
+                if (theme == "bandits")
+                {
+                    string[] banditDangerous =
+                    {
+                        "Armed brigands with archers watching the perimeter.",
+                        "Drilled outlaw crew holding a fortified camp.",
+                    };
+                    return banditDangerous[StableContractHash(contract.ContractId) % banditDangerous.Length];
+                }
+                if (theme == "thieves") return "Guild rogues and roof-archers; expect ambushes in tight corners.";
+                if (theme == "cultists") return "Robe-wearing casters and spellswords guarding the ritual ground.";
+                if (theme == "undead") return "Plague-ridden zombies and shrieking harpies among the stones.";
+                if (theme == "beasts") return "Cave bears and aggressive stalkers; one courier barely escaped.";
+                if (theme == "orcs") return "Seasoned orc raiders with heavy axes and shields.";
+                return "Armed brigands with archers watching the perimeter.";
+            }
+            if (tier == 3)
+            {
+                if (theme == "bandits")
+                {
+                    string[] banditPerilous =
+                    {
+                        "Veteran sellswords and battlemages -- two hired blades never returned.",
+                        "Heavy steel and arcane support reported behind the walls.",
+                    };
+                    return banditPerilous[StableContractHash(contract.ContractId) % banditPerilous.Length];
+                }
+                if (theme == "thieves") return "Contract killers and shadow-blades; bring poison cures.";
+                if (theme == "cultists") return "Bound atronachs and battle-sorcerers patrolling the sanctum.";
+                if (theme == "undead") return "Wraiths and stone gargoyles; mundane iron will barely scratch them.";
+                if (theme == "beasts") return "Lycanthropes and apex predators -- carry silver steel.";
+                if (theme == "orcs") return "Orc sergeants and shamans rallying a full warband.";
+                return "Veteran sellswords and battlemages -- two hired blades never returned.";
+            }
+            if (tier == 4)
+            {
+                if (theme == "thieves") return "Master assassins and nightblades; lethal on the first strike.";
+                if (theme == "cultists") return "Lesser daedra summoned openly; heavy spell-wards strongly advised.";
+                if (theme == "undead") return "Vampires and elder wraiths stalking the crypts -- prepare paralysis wards.";
+                if (theme == "beasts") return "Daedroth and monstrous beasts tearing apart passing patrols.";
+                if (theme == "orcs") return "Armored orc warlords and blood-shamans; expect brutal close quarters.";
+                return "Notorious warlords and rogue battlemages -- town guard refuses to enter.";
+            }
+
+            // Tier 5 Legendary
+            if (theme == "thieves") return "Crimson seal: grandmaster killers and arch-mages -- enter only if prepared to die.";
+            if (theme == "cultists") return "Crimson seal: Daedra Lords walking in flesh -- only seasoned champions survive.";
+            if (theme == "undead") return "Crimson seal: Ancient Lich and elder vampires -- bring your strongest wards and silver.";
+            if (theme == "beasts") return "Crimson seal: apex daedric horrors -- the bailiff urges all but masters to stay away.";
+            if (theme == "orcs") return "Crimson seal: Orc Warlord host -- a full legion could bleed taking this ground.";
+            return "Crimson seal: legendary outlaw warband -- entire garrisons have fallen here.";
+        }
+
+        static int StableContractHash(string contractId)
+        {
+            if (string.IsNullOrEmpty(contractId))
+                return 0;
+            unchecked
+            {
+                int h = 23;
+                for (int i = 0; i < contractId.Length; i++)
+                    h = h * 31 + contractId[i];
+                if (h < 0)
+                    h = -h;
+                if (h < 0)
+                    h = 0;
+                return h;
             }
         }
 

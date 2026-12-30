@@ -28,16 +28,16 @@ namespace DaggerfallWorkshop.Game
             Alerted = 2,
         }
 
-        public const float TacticalSightMeters = 22f;
-        public const float LookoutSightMeters = 28f;
+        public const float TacticalSightMeters = 19f;
+        public const float LookoutSightMeters = 26f;
         public const float UnalertedHalfFovDegrees = 58f;
-        public const float TacticalHearingMeters = 12f;
-        public const float QuietHearingMeters = 6f;
-        public const float AlertShoutRadiusMeters = 14f;
+        public const float TacticalHearingMeters = 9.5f;
+        public const float QuietHearingMeters = 5.5f;
+        public const float AlertShoutRadiusMeters = 8.5f;
         public const float SuspicionPauseSeconds = 1.5f;
         public const float InvestigateMaxSeconds = 5.0f;
         public const float InvestigateSpeedMeters = 1.6f;
-        public const float CloseInstantAlertMeters = 11f;
+        public const float CloseInstantAlertMeters = 6.5f;
         public const float InvestigateConfirmMeters = 3.5f;
         public const float PatrolSpeedMeters = 1.85f;
         public const float PatrolPauseMinSeconds = 2.5f;
@@ -70,6 +70,9 @@ namespace DaggerfallWorkshop.Game
         TacticalState state = TacticalState.Unalerted;
         bool localAlertReceived;
         bool alertBroadcastSent;
+        bool hasPendingLocalAlert;
+        float pendingAlertDelay;
+        Vector3 pendingAlertPos;
         int waypointIndex;
         float pauseRemaining;
         float healthAtSpawn = -1f;
@@ -77,6 +80,12 @@ namespace DaggerfallWorkshop.Game
         float suspicionTimer;
         float investigateTimer;
         float moveSpeed = PatrolSpeedMeters;
+        Vector3 lastProgressPos;
+        float progressSampleTimer;
+        float unstuckTimer;
+        Vector3 unstuckDir;
+        int patrolStallCount;
+        int unstuckLateralSign = 1;
 
         /// <summary>Horizontal patrol/investigate velocity direction (zero while paused / idle / alerted). Consumed in FixedUpdate.</summary>
         Vector3 patrolMoveDir;
@@ -116,6 +125,7 @@ namespace DaggerfallWorkshop.Game
 
             Vector3 spawnPos = transform.position;
             spawnWorldXZ = new Vector3(spawnPos.x, 0f, spawnPos.z);
+            lastProgressPos = spawnPos;
             // If Configure did not pass elevation, infer from spawn Y vs camp center (elevated decks).
             if (spawnYOffset <= 0f && campCenter != Vector3.zero)
             {
@@ -153,6 +163,16 @@ namespace DaggerfallWorkshop.Game
             patrolMoveDir = Vector3.zero;
             moveSpeed = PatrolSpeedMeters;
 
+            if (state != TacticalState.Alerted && hasPendingLocalAlert)
+            {
+                pendingAlertDelay -= Time.deltaTime;
+                if (pendingAlertDelay <= 0f)
+                {
+                    hasPendingLocalAlert = false;
+                    EnterAlerted(pendingAlertPos, broadcast: false);
+                }
+            }
+
             if (senses == null)
                 return;
 
@@ -177,8 +197,23 @@ namespace DaggerfallWorkshop.Game
 
         void FixedUpdate()
         {
-            // Alerted foes immediately yield CharacterController ownership to EnemyMotor.
-            if (state == TacticalState.Alerted || controller == null)
+            if (controller == null)
+                return;
+
+            TickStallDetector();
+
+            // Unstuck slide can run while Alerted so a stalled chase can clear a gatepost.
+            if (unstuckTimer > 0f)
+            {
+                unstuckTimer -= Time.fixedDeltaTime;
+                controller.SimpleMove(unstuckDir * 2.6f);
+                if (spawnYOffset >= ElevatedLookoutYOffset)
+                    SnapToElevatedSlab();
+                return;
+            }
+
+            // Alerted foes yield CharacterController ownership to EnemyMotor when not stuck.
+            if (state == TacticalState.Alerted)
                 return;
 
             // EnemyMotor owns movement once pursuing.
@@ -205,6 +240,139 @@ namespace DaggerfallWorkshop.Game
             // or drift upward after SimpleMove gravity.
             if (spawnYOffset >= ElevatedLookoutYOffset)
                 SnapToElevatedSlab();
+        }
+
+        void TickStallDetector()
+        {
+            if (IsElevatedLookout() || controller == null)
+                return;
+
+            progressSampleTimer += Time.fixedDeltaTime;
+            if (progressSampleTimer < 0.45f)
+                return;
+            progressSampleTimer = 0f;
+
+            bool activelyMoving = (state != TacticalState.Alerted && patrolMoveDir.sqrMagnitude > 0.01f)
+                || (state == TacticalState.Alerted && HorizontalDistanceToPlayer() > 2.6f);
+
+            Vector3 pos = transform.position;
+            Vector3 delta = pos - lastProgressPos;
+            delta.y = 0f;
+            float displacement = delta.magnitude;
+            lastProgressPos = pos;
+
+            if (!activelyMoving || displacement >= 0.25f)
+                return;
+
+            Vector3 wantDir = ResolveWantDir();
+            unstuckDir = PickUnstuckDirection(wantDir);
+            unstuckTimer = 1.1f;
+
+            if (state == TacticalState.Unalerted
+                && role == OpenCampLayoutCatalog.EnemyRole.Patrol
+                && worldWaypoints != null
+                && worldWaypoints.Length >= 2)
+            {
+                patrolStallCount++;
+                if (patrolStallCount >= 2)
+                {
+                    waypointIndex = (waypointIndex + 1) % worldWaypoints.Length;
+                    patrolStallCount = 0;
+                }
+            }
+        }
+
+        Vector3 ResolveWantDir()
+        {
+            if (state == TacticalState.Alerted)
+            {
+                Vector3 toPlayer = Flatten(GetPlayerPosition() - transform.position);
+                if (toPlayer.sqrMagnitude > 0.0001f)
+                    return toPlayer.normalized;
+            }
+            else if (patrolMoveDir.sqrMagnitude > 0.0001f)
+            {
+                return Flatten(patrolMoveDir).normalized;
+            }
+
+            Vector3 fwd = Flatten(transform.forward);
+            return fwd.sqrMagnitude > 0.0001f ? fwd.normalized : Vector3.forward;
+        }
+
+        Vector3 PickUnstuckDirection(Vector3 wantDir)
+        {
+            Vector3 origin = transform.position + Vector3.up * 1.0f;
+            float[] angles = { 45f, -45f, 90f, -90f };
+            for (int i = 0; i < angles.Length; i++)
+            {
+                Vector3 probe = Quaternion.Euler(0f, angles[i], 0f) * wantDir;
+                probe.y = 0f;
+                if (probe.sqrMagnitude < 0.0001f)
+                    continue;
+                probe.Normalize();
+                if (IsUnstuckProbeClear(origin, probe))
+                    return probe;
+            }
+
+            Vector3 lateral = Vector3.Cross(Vector3.up, wantDir);
+            if (lateral.sqrMagnitude < 0.0001f)
+                lateral = Vector3.Cross(Vector3.up, transform.forward);
+            lateral.Normalize();
+            lateral *= unstuckLateralSign;
+            unstuckLateralSign = -unstuckLateralSign;
+
+            if (campCenter != Vector3.zero)
+            {
+                Vector3 fromCenter = Flatten(transform.position - campCenter);
+                if (fromCenter.magnitude > 8f)
+                {
+                    Vector3 toCenter = Flatten(campCenter - transform.position);
+                    if (toCenter.sqrMagnitude > 0.01f)
+                        return toCenter.normalized;
+                }
+            }
+
+            return lateral;
+        }
+
+        bool IsUnstuckProbeClear(Vector3 origin, Vector3 dir)
+        {
+            int mask = DFULayerMasks.CorporealMaskWithPlayerExcluded;
+            RaycastHit[] hits = Physics.RaycastAll(
+                origin, dir, 2.2f, mask, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0)
+                return true;
+
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Transform hitT = hits[i].transform;
+                if (hitT == null)
+                    continue;
+                if (hitT == transform || hitT.IsChildOf(transform))
+                    continue;
+
+                DaggerfallEntityBehaviour hitEntity = hitT.GetComponent<DaggerfallEntityBehaviour>();
+                if (hitEntity == null)
+                    hitEntity = hitT.GetComponentInParent<DaggerfallEntityBehaviour>();
+                if (hitEntity != null)
+                    continue;
+                if (hitT.GetComponent<EnemyMotor>() != null || hitT.GetComponentInParent<EnemyMotor>() != null)
+                    continue;
+                if (hitT.GetComponent<CharacterController>() != null
+                    && hitT.GetComponentInParent<DaggerfallEntityBehaviour>() != null)
+                    continue;
+
+                return false;
+            }
+
+            return true;
+        }
+
+        float HorizontalDistanceToPlayer()
+        {
+            Vector3 toPlayer = Flatten(GetPlayerPosition() - transform.position);
+            return toPlayer.magnitude;
         }
 
         /// <summary>
@@ -395,10 +563,14 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public void ReceiveLocalAlert(Vector3 playerPos)
         {
-            if (state == TacticalState.Alerted)
+            if (state == TacticalState.Alerted || hasPendingLocalAlert)
                 return;
             localAlertReceived = true;
-            EnterAlerted(playerPos, broadcast: false);
+            hasPendingLocalAlert = true;
+            pendingAlertPos = playerPos;
+            pendingAlertDelay = Random.Range(0.8f, 1.8f);
+            if (state == TacticalState.Unalerted)
+                EnterSuspicious(playerPos);
         }
 
         void BroadcastLocalAlert(Vector3 playerPos)
