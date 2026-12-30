@@ -719,6 +719,10 @@ namespace DaggerfallWorkshop.Game
             }
             Debug.Log("[UnityVisualVerification] CaptureWindowPng: created (" + fileName + "), driving Setup via Update");
 
+            // Size the window's own ParentPanel to the Fold RT before Setup so ResolvePixelScale
+            // / ResolveUiScale see height=1517 (CustomScreenRect alone is not enough if Size is stale).
+            EnsureWindowFoldCanvas(window);
+
             // Drive Setup() without PushWindow (avoids InputManager side effects).
             // First Update() runs Setup() synchronously on the main thread — keep markers tight
             // so a hang is pinpointed to Setup vs later settle frames.
@@ -726,6 +730,7 @@ namespace DaggerfallWorkshop.Game
             bool setupDone = false;
             while (Time.realtimeSinceStartup < deadline)
             {
+                EnsureWindowFoldCanvas(window);
                 Debug.Log("[UnityVisualVerification] CaptureWindowPng: before Update/Setup (" + fileName + ")");
                 try { window.Update(); }
                 catch (Exception ex)
@@ -830,6 +835,22 @@ namespace DaggerfallWorkshop.Game
             root.Size = new Vector2(uiWidth, uiHeight);
         }
 
+        /// <summary>
+        /// Each window owns its own ParentPanel (not uiTarget.ParentPanel). Force Fold
+        /// canvas size + 1:1 Scale before Setup/layout so comfort TextScale uses 1517px height.
+        /// </summary>
+        void EnsureWindowFoldCanvas(IUserInterfaceWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+            Panel root = window.ParentPanel;
+            root.AutoSize = AutoSizeModes.None;
+            root.Scale = Vector2.one;
+            root.RootSize = new Vector2(uiWidth, uiHeight);
+            root.Size = new Vector2(uiWidth, uiHeight);
+            _ = root.Rectangle;
+        }
+
         bool SaveWindowToPng(IUserInterfaceWindow window, string path)
         {
             if (uiTarget == null || uiTarget.TargetTexture == null || window == null)
@@ -855,8 +876,10 @@ namespace DaggerfallWorkshop.Game
                     DaggerfallUI.ForceImmediateGuiDraw = true;
                     // Ensure UI blend/blit materials exist (Awake may not have run under headless stubs).
                     EnsureUiDrawMaterials();
-                    // Re-assert 1:1 Scale each capture — CheckTargetTexture may rewrite it.
+                    // Re-assert 1:1 Scale each capture — CheckTargetTexture may rewrite uiTarget;
+                    // also pin the window's own ParentPanel (independent of uiTarget).
                     EnsureCaptureParentPanelScale();
+                    EnsureWindowFoldCanvas(window);
                     RenderTexture.active = rt;
                     // Camera renders into an 8×8 dummy RT — without resetting viewport/projection
                     // to the capture RT, Graphics.DrawTexture panels clip to that tiny frustum
@@ -1869,9 +1892,10 @@ namespace DaggerfallWorkshop.Game
                 ParentPanel.Size = new Vector2(pw, ph);
 
                 // ~2× prior Fold comfort fonts so LOOT/EQUIPPED read at arm's length.
-                float comfort = Mathf.Clamp(ph / 900f, 1.0f, 2.2f);
-                float headerScale = Mathf.Clamp(2.1f * comfort, 2.1f, 4.8f);
-                float bodyScale = Mathf.Clamp(1.9f * comfort, 1.9f, 4.4f);
+                // Match chronicle comfort height (ph/520) then apply ~2× multipliers.
+                float comfort = Mathf.Clamp(ph / 520f, 1.4f, 3.2f);
+                float headerScale = Mathf.Clamp(1.05f * comfort * 2.0f, 2.1f, 5.6f);
+                float bodyScale = Mathf.Clamp(0.95f * comfort * 2.0f, 1.9f, 5.2f);
 
                 var banner = new TextLabel
                 {

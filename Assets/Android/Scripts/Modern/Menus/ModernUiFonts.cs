@@ -110,6 +110,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 SeedAsciiCharacters(tmp);
                 dfFont.UseSDFFontAsset(tmp);
+
+                // Classic FONT0003 FixedHeight is ~8px. Dynamic TMP atlases sample at
+                // ~45pt, and GetSDFGlyphScalingRatio = GlyphHeight/pointSize would then
+                // render Fold comfort TextScale (~3× at LocalScale 1) at ~40% of the
+                // classic bitmap size — unreadable at arm's length on Z Fold 8.
+                // Raise GlyphHeight so SDF TextScale 1 ≈ classic GlyphHeight screen
+                // pixels when LocalScale is 1 (modern chrome disables NativePanel).
+                float pointSize = tmp.faceInfo.pointSize > 1f ? tmp.faceInfo.pointSize : 45f;
+                dfFont.GlyphHeight = Mathf.Clamp(Mathf.RoundToInt(pointSize * 0.4f), 16, 22);
                 return dfFont;
             }
             catch (System.Exception ex)
