@@ -2055,11 +2055,11 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(objectName))
                     go.name = objectName;
 
-                // Slightly overlap perimeter wall joins so vertical cracks disappear.
+                // Overlap perimeter wall joins so curtain segments seal into a continuous ring.
                 if (IsWallCategory(placement.Category))
                 {
                     Vector3 ls = go.transform.localScale;
-                    go.transform.localScale = new Vector3(ls.x * 1.06f, ls.y, ls.z * 1.03f);
+                    go.transform.localScale = new Vector3(ls.x * 1.18f, ls.y, ls.z * 1.08f);
                 }
 
                 if (!elevated)
@@ -2794,11 +2794,11 @@ namespace DaggerfallWorkshop.Game
 
                 Vector3 finalScale = scale;
                 finalScale.y = height;
-                // Overlap perimeter wall joins slightly — kills vertical cracks between panels.
+                // Overlap perimeter wall joins — seals curtain into a continuous ring.
                 if (wall)
                 {
-                    finalScale.x *= 1.10f;
-                    finalScale.z *= 1.04f;
+                    finalScale.x *= 1.22f;
+                    finalScale.z *= 1.10f;
                 }
 
                 GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);

@@ -950,10 +950,10 @@ namespace DaggerfallWorkshop.Game
 
             ApplyCompareCardLayout(window, gamepadChrome);
 
-            compareLeftRole.Text = "LOOT ITEM";
+            compareLeftRole.Text = "LOOT";
             compareLeftRole.TextColor = CompareLootHeaderText;
             compareLeftName.Text = item.LongName ?? item.shortName ?? "Item";
-            compareRightRole.Text = "CURRENTLY EQUIPPED";
+            compareRightRole.Text = "EQUIPPED";
             compareRightRole.TextColor = CompareEquipHeaderText;
             if (equipped != null)
             {
@@ -1090,34 +1090,12 @@ namespace DaggerfallWorkshop.Game
                 ? window.ModernNativePanel.Rectangle
                 : parentR;
 
-            float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
-            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.12f;
-            // Larger card so ~2× arm's-length fonts fit without clipping.
-            float cardW = Mathf.Clamp(nativeR.width * 0.42f, 280f, 900f);
-            float cardH = Mathf.Clamp(nativeR.height * 0.70f, 280f, 820f);
-            compareCard.Position = new Vector2(cardX, cardY);
-            compareCard.Size = new Vector2(cardW, cardH);
-            compareCard.BackgroundColor = CompareCardBg;
-            // Whisper-thin slate edge — never thick gold CompareCardOutline.
-            compareCard.Outline.Enabled = true;
-            compareCard.Outline.Color = CompareCardOutline;
-            compareCard.Outline.Thickness = 1;
-
-            // 2–3 px warm-gold top rule (not a bottom accent bar).
-            float accentH = Mathf.Clamp(cardH * 0.008f, 2f, 3f);
-            if (compareAccent != null)
-            {
-                compareAccent.Position = new Vector2(0f, 0f);
-                compareAccent.Size = new Vector2(cardW, accentH);
-                compareAccent.BackgroundColor = CompareLootHeaderText;
-            }
-
             Vector2 nativeScale = GetNativeScreenScale(window);
             float sx = Mathf.Max(1f, nativeScale.x);
-            float pad = Mathf.Max(8f, 10f * sx * 0.25f);
-            float midGap = Mathf.Max(8f, 10f * sx * 0.2f);
+            float pad = Mathf.Max(12f, 10f * sx * 0.28f);
+            float midGap = Mathf.Max(10f, 10f * sx * 0.22f);
 
-            // Side-by-side on Z Fold 8 unfolded; stacked on narrow/folded cover.
+            float cardW = Mathf.Clamp(nativeR.width * 0.42f, 280f, 900f);
             bool sideBySide = cardW >= 420f;
             float colW = sideBySide
                 ? Mathf.Max(40f, (cardW - pad * 2f - midGap) * 0.5f)
@@ -1125,65 +1103,93 @@ namespace DaggerfallWorkshop.Game
             float leftX = pad;
             float rightX = sideBySide ? (pad + colW + midGap) : pad;
 
-            // Arm's-length Fold caps. ModernUiFonts GlyphHeight already lifts SDF ~2× vs
-            // classic FONT0003 — keep TextScale caps modest so names don't clip in-column.
-            float roleScale = Mathf.Clamp(0.95f * sx, 1.8f, 3.4f);
-            float nameScale = Mathf.Clamp(1.1f * sx, 2.0f, 3.8f);
-            float statScale = Mathf.Clamp(1.0f * sx, 1.8f, 3.6f);
+            float roleScale = Mathf.Clamp(0.85f * sx, 1.6f, 3.0f);
+            float nameScale = Mathf.Clamp(0.95f * sx, 1.8f, 3.4f);
+            float statScale = Mathf.Clamp(0.88f * sx, 1.6f, 3.2f);
 
-            float roleH = Mathf.Max(22f, 12f * roleScale);
-            float nameH = Mathf.Max(26f, 14f * nameScale);
-            float statH = Mathf.Max(20f, 12f * statScale);
-            float headerRuleH = Mathf.Max(2f, 3f);
-            float headerStripH = headerRuleH + roleH + 6f;
+            // Tall colored header strips — LOOT / EQUIPPED text sits centered INSIDE the strip.
+            float headerStripH = Mathf.Max(36f, 18f * roleScale);
+            float nameH = Mathf.Max(24f, 12f * nameScale);
+            float statH = Mathf.Max(20f, 11f * statScale);
+            float statGap = Mathf.Max(6f, 0.4f * statH);
+            float accentH = 2f;
+
+            // Size the card to content — no huge empty void under the last stat row.
+            float contentH = accentH + pad
+                + headerStripH + 10f
+                + nameH + 10f
+                + CompareStatRows * (statH + statGap)
+                + pad;
+            if (!sideBySide)
+                contentH = accentH + pad
+                    + (headerStripH + 10f + nameH + 10f + CompareStatRows * (statH + statGap)) * 2f
+                    + pad * 2f;
+            float cardH = Mathf.Clamp(contentH, 200f, nativeR.height * 0.85f);
+
+            float cardX = nativeR.xMin - parentR.xMin + nativeR.width * 0.015f;
+            float cardY = nativeR.yMin - parentR.yMin + nativeR.height * 0.12f;
+            compareCard.Position = new Vector2(cardX, cardY);
+            compareCard.Size = new Vector2(cardW, cardH);
+            compareCard.BackgroundColor = CompareCardBg;
+            compareCard.Outline.Enabled = true;
+            compareCard.Outline.Color = CompareCardOutline;
+            compareCard.Outline.Thickness = 1;
+
+            if (compareAccent != null)
+            {
+                compareAccent.Position = new Vector2(0f, 0f);
+                compareAccent.Size = new Vector2(cardW, accentH);
+                compareAccent.BackgroundColor = CompareLootHeaderText;
+            }
 
             float y = pad + accentH;
             if (compareLeftHeaderStrip != null)
             {
                 compareLeftHeaderStrip.Position = new Vector2(leftX, y);
-                compareLeftHeaderStrip.Size = new Vector2(colW, headerRuleH);
-                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderText;
+                compareLeftHeaderStrip.Size = new Vector2(colW, headerStripH);
+                compareLeftHeaderStrip.BackgroundColor = CompareLootHeaderBg;
             }
+            float rightHeaderY = sideBySide ? y : (y + headerStripH + nameH + pad + 8f);
             if (compareRightHeaderStrip != null)
             {
-                float rightY = sideBySide ? y : (y + headerStripH + nameH + pad + 8f);
-                compareRightHeaderStrip.Position = new Vector2(rightX, rightY);
-                compareRightHeaderStrip.Size = new Vector2(colW, headerRuleH);
-                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderText;
+                compareRightHeaderStrip.Position = new Vector2(rightX, rightHeaderY);
+                compareRightHeaderStrip.Size = new Vector2(colW, headerStripH);
+                compareRightHeaderStrip.BackgroundColor = CompareEquipHeaderBg;
             }
 
-            LayoutCompareLabel(compareLeftRole, leftX, y + headerRuleH + 2f, colW, roleH, roleScale);
+            // Center role labels inside the header strips.
+            float roleTextY = y + Mathf.Max(4f, (headerStripH - roleScale * 10f) * 0.35f);
+            LayoutCompareLabel(compareLeftRole, leftX + 10f, roleTextY, colW - 20f, headerStripH - 8f, roleScale);
             if (compareLeftRole != null)
                 compareLeftRole.TextColor = CompareLootHeaderText;
 
-            float rightHeaderY = sideBySide ? (y + headerRuleH + 2f) : (y + headerStripH + nameH + pad + 10f);
-            LayoutCompareLabel(compareRightRole, rightX + 2f, rightHeaderY, colW - 4f, roleH, roleScale);
+            float rightRoleTextY = rightHeaderY + Mathf.Max(4f, (headerStripH - roleScale * 10f) * 0.35f);
+            LayoutCompareLabel(compareRightRole, rightX + 10f, rightRoleTextY, colW - 20f, headerStripH - 8f, roleScale);
             if (compareRightRole != null)
                 compareRightRole.TextColor = CompareEquipHeaderText;
 
-            float leftNameY = y + headerStripH + 2f;
-            float rightNameY = sideBySide ? leftNameY : (rightHeaderY + roleH + 2f);
-            LayoutCompareLabel(compareLeftName, leftX, leftNameY, colW, nameH, nameScale);
-            LayoutCompareLabel(compareRightName, rightX, rightNameY, colW, nameH, nameScale);
+            float leftNameY = y + headerStripH + 10f;
+            float rightNameY = sideBySide ? leftNameY : (rightHeaderY + headerStripH + 10f);
+            LayoutCompareLabel(compareLeftName, leftX + 8f, leftNameY, colW - 16f, nameH, nameScale);
+            LayoutCompareLabel(compareRightName, rightX + 8f, rightNameY, colW - 16f, nameH, nameScale);
             compareLeftName.WrapText = true;
             compareLeftName.WrapWords = true;
-            compareLeftName.MaxWidth = Mathf.Max(8, (int)colW);
+            compareLeftName.MaxWidth = Mathf.Max(8, (int)(colW - 16f));
             compareRightName.WrapText = true;
             compareRightName.WrapWords = true;
-            compareRightName.MaxWidth = Mathf.Max(8, (int)colW);
+            compareRightName.MaxWidth = Mathf.Max(8, (int)(colW - 16f));
 
             float leftNameUsed = compareLeftName.TextHeight > 0 ? compareLeftName.TextHeight : nameH;
             float rightNameUsed = compareRightName.TextHeight > 0 ? compareRightName.TextHeight : nameH;
 
-            float leftStatsY = leftNameY + leftNameUsed + 8f;
-            float rightStatsY = rightNameY + rightNameUsed + 8f;
-            float statGap = Mathf.Max(4f, 0.35f * statH);
+            float leftStatsY = leftNameY + leftNameUsed + 10f;
+            float rightStatsY = rightNameY + rightNameUsed + 10f;
             for (int i = 0; i < CompareStatRows; i++)
             {
-                LayoutCompareLabel(compareLeftStats[i], leftX, leftStatsY, colW, statH, statScale);
-                LayoutCompareLabel(compareRightStats[i], rightX, rightStatsY, colW, statH, statScale);
-                compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)colW);
-                compareRightStats[i].MaxWidth = Mathf.Max(8, (int)colW);
+                LayoutCompareLabel(compareLeftStats[i], leftX + 8f, leftStatsY, colW - 16f, statH, statScale);
+                LayoutCompareLabel(compareRightStats[i], rightX + 8f, rightStatsY, colW - 16f, statH, statScale);
+                compareLeftStats[i].MaxWidth = Mathf.Max(8, (int)(colW - 16f));
+                compareRightStats[i].MaxWidth = Mathf.Max(8, (int)(colW - 16f));
                 compareLeftStats[i].WrapText = true;
                 compareLeftStats[i].WrapWords = true;
                 compareRightStats[i].WrapText = true;

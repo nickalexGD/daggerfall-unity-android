@@ -332,12 +332,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             // ParentPanel-hosted chrome is already in screen pixels (LocalScale ≈ 1).
-            // NEVER use ParentPanel.Size.y / 200 — that blows TextScale ~7.5× on Fold
-            // (2009×1517) and clips the board. Arm's-length Fold comfort: ~3.3× at 1517px.
+            // NEVER use ParentPanel.Size.y / 200 — that blows TextScale ~7.5× on Fold.
+            // Comfort reading with breathing room (dialed ~20% under the max Fold blow-up).
             float ph = ParentPanel != null ? ParentPanel.Size.y : 900f;
             if (ph < 8f)
                 ph = 900f;
-            return Mathf.Clamp(ph / 460f, 1.5f, 3.6f);
+            return Mathf.Clamp(ph / 560f, 1.4f, 3.0f);
         }
 
         void ApplyBoardLayout(bool force)
@@ -377,29 +377,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             canvasEdge.Position = Vector2.zero;
             canvasEdge.Size = new Vector2(cw, 1f);
 
-            // Geometry tracks TextScale so arm's-length Fold comfort (~3.3×) never clips glyphs.
-            // Stack title above town — never overlap (title glyphs are ~50px at Fold comfort).
-            float titleBlockH = Mathf.Max(34f, 18f * pixelScale);
-            float townBlockH = Mathf.Max(22f, 12f * pixelScale);
-            float headerH = Mathf.Max(72f, 6f + titleBlockH + 6f + townBlockH + 8f);
+            // Geometry tracks TextScale. Stack title above town with a clean divider before the list.
+            float titleBlockH = Mathf.Max(32f, 16f * pixelScale);
+            float townBlockH = Mathf.Max(20f, 11f * pixelScale);
+            float headerGap = Mathf.Max(10f, 6f * pixelScale);
+            float headerH = Mathf.Max(84f, 8f + titleBlockH + 6f + townBlockH + headerGap);
             headerBar.Position = new Vector2(0f, 6f);
             headerBar.Size = new Vector2(cw, headerH);
 
-            titleLabel.TextScale = 0.92f * pixelScale;
-            titleLabel.Position = new Vector2(16f, 6f);
-            titleLabel.MaxWidth = (int)(cw * 0.55f);
+            titleLabel.TextScale = 0.88f * pixelScale;
+            titleLabel.Position = new Vector2(16f, 8f);
+            titleLabel.MaxWidth = (int)(cw * 0.52f);
 
-            townLabel.TextScale = 0.62f * pixelScale;
-            townLabel.Position = new Vector2(16f, 6f + titleBlockH + 4f);
-            townLabel.MaxWidth = (int)(cw * 0.55f);
+            townLabel.TextScale = 0.56f * pixelScale;
+            townLabel.Position = new Vector2(16f, 8f + titleBlockH + 6f);
+            townLabel.MaxWidth = (int)(cw * 0.52f);
 
-            float closeW = Mathf.Max(88f, 52f * pixelScale * 0.62f);
-            float closeH = Mathf.Max(36f, Mathf.Min(headerH - 12f, 22f * pixelScale));
-            closeBtn.Position = new Vector2(cw - closeW - 12f, 8f);
+            // Close: wide enough for centered label with generous horizontal padding.
+            float closeTextScale = 0.56f * pixelScale;
+            float closePadX = Mathf.Max(18f, 12f * pixelScale);
+            float closeW = Mathf.Max(110f, closePadX * 2f + 48f * closeTextScale);
+            float closeH = Mathf.Max(36f, Mathf.Min(headerH - 16f, 18f * pixelScale));
+            closeBtn.Position = new Vector2(cw - closeW - 12f, 10f);
             closeBtn.Size = new Vector2(closeW, closeH);
-            closeBtn.Label.TextScale = 0.62f * pixelScale;
+            closeBtn.Label.TextScale = closeTextScale;
+            closeBtn.Label.HorizontalAlignment = HorizontalAlignment.Center;
+            closeBtn.Label.VerticalAlignment = VerticalAlignment.Middle;
+            closeBtn.Label.Position = Vector2.zero;
 
-            float bodyTop = headerH + 12f;
+            // Subtle divider under header before the list starts.
+            if (canvasEdge != null)
+            {
+                canvasEdge.Position = new Vector2(0f, headerH);
+                canvasEdge.Size = new Vector2(cw, 1f);
+            }
+
+            float bodyTop = headerH + Mathf.Max(14f, 8f * pixelScale);
             float bodyH = Mathf.Max(40f, ch - bodyTop - 8f);
             // Wider list rail so arm's-length titles wrap instead of mid-word clipping.
             float railW = Mathf.Floor(cw * 0.42f);
@@ -453,8 +466,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             cachedListW = railW;
             cachedBodyH = bodyH;
-            // Tall enough for 2-line wrapped titles at Fold comfort TextScale.
-            cachedRowH = Mathf.Max(58f, 30f * pixelScale * 0.85f);
+            // Generous row pitch so multi-line titles breathe and never touch neighbors.
+            cachedRowH = Mathf.Max(68f, 36f * pixelScale * 0.85f);
             visibleRows = Mathf.Max(1, (int)((bodyH - 8f) / cachedRowH));
 
             RebuildContractList(railW, bodyH);
@@ -535,12 +548,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearListRows();
 
-            float y = 4f;
+            float rowGap = Mathf.Max(8f, 5f * pixelScale);
+            float y = 6f;
             int end = Mathf.Min(contracts.Count, scrollOffset + visibleRows);
-            float tagW = Mathf.Max(48f, 26f * pixelScale * 0.62f);
+            // Reserve enough for full "[III]" / "[NC]" with right padding — never clip to "[I".
+            float tagW = Mathf.Max(64f, 34f * pixelScale * 0.72f);
+            float tagPadR = Mathf.Max(10f, 6f * pixelScale);
             float scrollReserve = listScrollTrack != null ? listScrollTrack.Size.x + 10f : 10f;
             float rowW = Mathf.Max(8f, cachedListW - 8f - scrollReserve);
             float accentW = Mathf.Max(3f, 3.5f * Mathf.Min(pixelScale, 2.8f));
+            float rowInnerH = Mathf.Max(40f, cachedRowH - rowGap);
 
             for (int i = scrollOffset; i < end; i++)
             {
@@ -556,18 +573,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 Button b = DaggerfallUI.AddButton(
                     new Vector2(4f, y),
-                    new Vector2(rowW, cachedRowH - 3f),
+                    new Vector2(rowW, rowInnerH),
                     listPanel);
                 b.Label.Text = label;
-                b.Label.TextScale = 0.64f * pixelScale;
+                b.Label.TextScale = 0.52f * pixelScale;
                 b.Label.TextColor = TitleIvory;
                 b.Label.ShadowColor = Color.clear;
-                b.Label.MaxWidth = Mathf.Max(8, (int)(rowW - tagW - accentW - 12f));
+                b.Label.MaxWidth = Mathf.Max(8, (int)(rowW - tagW - tagPadR - accentW - 14f));
                 b.Label.WrapText = true;
                 b.Label.WrapWords = true;
                 b.Label.HorizontalAlignment = HorizontalAlignment.None;
                 b.Label.VerticalAlignment = VerticalAlignment.Middle;
-                b.Label.Position = new Vector2(accentW + 8f, 0f);
+                b.Label.Position = new Vector2(accentW + 10f, 0f);
                 ModernUiFonts.ApplyBody(b);
                 b.BackgroundColor = RowBg;
                 b.Outline.Enabled = false;
@@ -583,7 +600,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Panel accent = new Panel
                 {
                     Position = Vector2.zero,
-                    Size = new Vector2(accentW, cachedRowH - 3f),
+                    Size = new Vector2(accentW, rowInnerH),
                     BackgroundColor = Color.clear
                 };
                 b.Components.Add(accent);
@@ -592,16 +609,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 TextLabel tag = DaggerfallUI.AddTextLabel(
                     ModernUiFonts.Body,
-                    new Vector2(rowW - tagW - 4f, 0f),
+                    new Vector2(rowW - tagW - tagPadR, 0f),
                     compact,
                     b);
-                tag.TextScale = 0.56f * pixelScale;
+                tag.TextScale = 0.48f * pixelScale;
                 tag.TextColor = DynamicQuestDirector.GetThreatSealTextColor(c);
                 tag.ShadowColor = Color.clear;
                 tag.MaxWidth = (int)tagW;
                 tag.HorizontalAlignment = HorizontalAlignment.Right;
                 tag.VerticalAlignment = VerticalAlignment.Middle;
-                tag.Size = new Vector2(tagW, cachedRowH - 3f);
+                tag.Size = new Vector2(tagW, rowInnerH);
                 ModernUiFonts.ApplyBody(tag);
                 listThreatTags.Add(tag);
                 y += cachedRowH;
@@ -791,9 +808,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailObjectiveLabel != null)
             {
-                string objective = DynamicQuestDirector.FormatContractObjectiveLine(c);
-                detailObjectiveLabel.Text = SanitizeForPixelFont(SanitizeContractText(objective))
+                // Section header already says OBJECTIVE — strip duplicate "Objective:" prefix.
+                string objective = DynamicQuestDirector.FormatContractObjectiveLine(c) ?? string.Empty;
+                objective = SanitizeForPixelFont(SanitizeContractText(objective))
                     .Replace('\n', ' ').Replace('\r', ' ').Trim();
+                if (objective.StartsWith("Objective:", System.StringComparison.OrdinalIgnoreCase))
+                    objective = objective.Substring("Objective:".Length).TrimStart();
+                detailObjectiveLabel.Text = objective;
             }
 
             LayoutDetailLabels();
@@ -812,22 +833,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int wrapW = Mathf.Max(40, (int)(panelW - detailPadX * 2f));
             detailWrapWidth = wrapW;
 
-            float titleScale = 0.98f * pixelScale;
-            float metaScale = 0.60f * pixelScale;
-            float sealScale = 0.62f * pixelScale;
-            float bodyScale = 0.68f * pixelScale;
-            float hazardScale = 0.60f * pixelScale;
-            float sectionScale = 0.58f * pixelScale;
+            float titleScale = 0.86f * pixelScale;
+            float metaScale = 0.50f * pixelScale;
+            float sealScale = 0.52f * pixelScale;
+            float bodyScale = 0.56f * pixelScale;
+            float hazardScale = 0.50f * pixelScale;
+            float sectionScale = 0.50f * pixelScale;
             float accentW = Mathf.Max(3f, 4f * Mathf.Min(pixelScale, 2.8f));
 
-            // Detail gaps track comfort scale so wax-seal / body / sections stay spaced at Fold size.
-            float gapCap = 3.4f;
-            float gapTitle = 8f * Mathf.Min(pixelScale, gapCap);
-            float gapMeta = 10f * Mathf.Min(pixelScale, gapCap);
-            float gapBadge = 8f * Mathf.Min(pixelScale, gapCap);
-            float gapHazard = 8f * Mathf.Min(pixelScale, gapCap);
-            float gapBody = 12f * Mathf.Min(pixelScale, gapCap);
-            float gapSection = 10f * Mathf.Min(pixelScale, gapCap);
+            // Generous section gaps so title → meta → seal → body → objective → stakes breathe.
+            float gapCap = 3.0f;
+            float gapTitle = 12f * Mathf.Min(pixelScale, gapCap);
+            float gapMeta = 14f * Mathf.Min(pixelScale, gapCap);
+            float gapBadge = 12f * Mathf.Min(pixelScale, gapCap);
+            float gapHazard = 12f * Mathf.Min(pixelScale, gapCap);
+            float gapBody = 16f * Mathf.Min(pixelScale, gapCap);
+            float gapSection = 14f * Mathf.Min(pixelScale, gapCap);
 
             float Measure()
             {

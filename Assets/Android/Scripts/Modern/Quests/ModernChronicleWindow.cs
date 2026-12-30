@@ -541,15 +541,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (ParentPanel != null && ParentPanel.Size.y > 1f)
             {
-                // ParentPanel is screen pixels (LocalScale ≈ 1). Arm's-length Fold comfort
-                // (~2.9× at 1517px) — NOT /200 (that exploded ~7.5× and clipped the journal).
-                scale = Mathf.Clamp(ParentPanel.Size.y / 520f, 1.4f, 3.2f);
+                // ParentPanel is screen pixels (LocalScale ≈ 1). Comfort reading with breathing
+                // room (~18% under prior max) — NOT /200 (that exploded ~7.5×).
+                scale = Mathf.Clamp(ParentPanel.Size.y / 620f, 1.3f, 2.8f);
             }
             uiScale = Mathf.Max(1f, scale);
-            // Room for 2-line wrapped list titles at Fold comfort TextScale.
-            ListRowHeight = Ui(28f);
-            ListRowPitch = Ui(34f);
-            DetailButtonReserve = Ui(42f);
+            // Generous row pitch so left-list cards never collide.
+            ListRowHeight = Ui(26f);
+            ListRowPitch = Ui(36f);
+            DetailButtonReserve = Ui(48f);
             DetailPadX = Ui(12f);
             DetailScrollBarW = Mathf.Max(3f, Ui(3.5f));
         }
@@ -658,7 +658,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ModernUiFonts.ApplyHeader(pageLabel);
             }
 
-            float listTop = Ui(18f);
+            // pageLabel is unused (count lives on the tab) — list starts at the top of the column.
+            float listTop = Ui(6f);
             if (listHost != null)
             {
                 listHost.Position = new Vector2(0f, listTop);
@@ -965,7 +966,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             detailViewportTop = headerCursorY;
-            float hintReserve = Ui(18f);
+            // Keep R-Stick Scroll well clear of Travel Map / Track buttons.
+            float hintReserve = Ui(24f);
 
             // Measure pinned status first so the clipped viewport never slices it in half.
             float statusH = MeasurePinnedStatusHeight(wrapW, contentW);
@@ -1224,8 +1226,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailScrollHintLabel != null)
             {
-                // Keep hint above action buttons with Fold-scale clearance (was overlapping TRAVEL MAP).
-                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(18f));
+                // Keep hint above action buttons with crisp vertical gap (never crowds TRAVEL MAP).
+                detailScrollHintLabel.Position = new Vector2(DetailPadX, btnY - Ui(22f));
                 if (show)
                 {
                     detailScrollHintLabel.Enabled = true;
@@ -1731,6 +1733,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 default:
                     subtitleLabel.Text = "Guild, main, and Chronicle arcs together.";
                     break;
+            }
+        }
+
+        void RefreshTabCountLabels(int count = -1)
+        {
+            if (count < 0)
+                count = CountContentEntries();
+            string[] bases = { "Active", "Town", "Contracts", "Status" };
+            for (int i = 0; i < TabCount; i++)
+            {
+                if (tabButtons[i] == null || tabButtons[i].Label == null)
+                    continue;
+                // Only the active list tab shows a count — avoids a stray "2" over the first row.
+                if (i == (int)tab && (tab == Tab.Quests || tab == Tab.Contracts) && count >= 0)
+                    tabButtons[i].Label.Text = string.Format("{0} ({1})", bases[i], count);
+                else
+                    tabButtons[i].Label.Text = bases[i];
             }
         }
 
@@ -3225,7 +3244,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool atOrigin = DynamicQuestDirector.IsPlayerAtContractOrigin(c);
             string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
 
-            detailObjectiveLabel.Text = DynamicQuestDirector.FormatContractObjectiveLine(c);
+            string objLine = DynamicQuestDirector.FormatContractObjectiveLine(c) ?? string.Empty;
+            if (objLine.StartsWith("Objective:", StringComparison.OrdinalIgnoreCase))
+                objLine = objLine.Substring("Objective:".Length).TrimStart();
+            detailObjectiveLabel.Text = objLine;
             detailObjectiveLabel.TextColor = ActiveBlue;
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;
@@ -3375,23 +3397,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             rowAccentBars.Clear();
 
             contentListCount = CountContentEntries();
+            // Count lives in the tab label (e.g. "Contracts (2)") — never as a stray "2" over the list.
             if (pageLabel != null)
             {
-                if (tab == Tab.Town)
-                    pageLabel.Text = "Town";
-                else if (tab == Tab.Status)
-                    pageLabel.Text = "Status";
-                else if (contentListCount <= 0)
-                    pageLabel.Text = "0";
-                else if (listEntries.Count > MaxVisibleRows)
-                {
-                    int start = listOffset + 1;
-                    int end = Mathf.Min(listEntries.Count, listOffset + MaxVisibleRows);
-                    pageLabel.Text = string.Format("{0}-{1} of {2}", start, end, contentListCount);
-                }
-                else
-                    pageLabel.Text = string.Format("{0}", contentListCount);
+                pageLabel.Text = string.Empty;
+                pageLabel.Enabled = false;
             }
+            RefreshTabCountLabels(contentListCount);
             RefreshScrollButtons();
 
             float RowLeftPad = Ui(6f);
@@ -3411,7 +3423,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Position = new Vector2(RowLeftPad, rowY),
                     Size = new Vector2(rowW, ListRowHeight),
-                    BackgroundColor = Color.clear,
+                    // Subtle row card so generous ListRowPitch reads as clean separation.
+                    BackgroundColor = new Color(1f, 1f, 1f, 0.03f),
                 };
                 listHost.Components.Add(shell);
                 rowShells.Add(shell);
@@ -3910,16 +3923,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void EnsureControllerLegend()
         {
-            bool show = GamepadMapInput.IsActive
-                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
-
-            if (!show)
-            {
-                if (controllerLegendBar != null)
-                    controllerLegendBar.Enabled = false;
-                return;
-            }
-
+            // Always keep the bottom legend bar available (gamepad + touch prompts).
             if (!controllerLegendAdded)
             {
                 controllerLegendBar = new Panel
@@ -3955,60 +3959,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (controllerLegendBar == null || controllerLegendLabel == null || ParentPanel == null)
                 return;
 
-            bool gamepad = GamepadMapInput.IsActive
-                || (AndroidXboxGamepadAdapter.IsGamepadMode && !AndroidXboxGamepadAdapter.HasRecentTouchActivity);
-            if (!gamepad)
-            {
-                controllerLegendBar.Enabled = false;
-                if (footerLabel != null)
-                    footerLabel.Enabled = true;
-                return;
-            }
-
-            float letterboxBelow = 0f;
+            // Always paint a clean full-width bottom legend bar (NativePanel letterbox OR
+            // the reserved ParentPanel bottom strip when NativePanel is disabled).
             Rect parentR = ParentPanel.Rectangle;
-            Rect nativeR = parentR;
-            if (NativePanel != null)
+            float parentW = ParentPanel.Size.x;
+            float parentH = ParentPanel.Size.y;
+            if (parentW < 8f)
+                parentW = parentR.width;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            float barH = Mathf.Max(48f, Ui(22f));
+            float barY = parentH - barH;
+            if (NativePanel != null && NativePanel.Enabled)
             {
                 _ = NativePanel.Rectangle;
-                nativeR = NativePanel.Rectangle;
-                letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
-            }
-
-            const float minBottomLetterbox = 18f;
-            if (letterboxBelow < minBottomLetterbox)
-            {
-                controllerLegendBar.Enabled = false;
-                if (footerLabel != null)
-                    footerLabel.Enabled = true;
-                return;
-            }
-
-            Vector2 nativeScale = Vector2.one;
-            if (NativePanel != null)
-                nativeScale = NativePanel.LocalScale;
-            if (nativeScale.x < 1.05f || nativeScale.y < 1.05f)
-            {
-                float pw = ParentPanel.Size.x;
-                float ph = ParentPanel.Size.y;
-                if (pw > 1f && ph > 1f)
+                Rect nativeR = NativePanel.Rectangle;
+                float letterboxBelow = Mathf.Max(0f, parentR.yMax - nativeR.yMax);
+                if (letterboxBelow >= 18f)
                 {
-                    float scale = pw > ph ? ph / 200f : pw / 320f;
-                    if (320f * scale > pw)
-                        scale = pw / 320f;
-                    if (scale >= 1.05f)
-                        nativeScale = new Vector2(scale, scale);
+                    barY = nativeR.yMax - parentR.yMin;
+                    barH = letterboxBelow;
                 }
             }
 
-            float parentW = ParentPanel.Size.x;
-            if (parentW < 8f)
-                parentW = parentR.width;
-
-            float barY = nativeR.yMax - parentR.yMin;
-            float barH = letterboxBelow;
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float accentH = Mathf.Clamp(barH * 0.08f, 1.5f, 2f);
+            float sx = Mathf.Max(1f, uiScale);
+            float accentH = Mathf.Clamp(barH * 0.10f, 2f, 3f);
+            if (footerLabel != null)
+                footerLabel.Enabled = false;
 
             controllerLegendBar.Enabled = true;
             controllerLegendBar.BackgroundColor = ControllerLegendBg;

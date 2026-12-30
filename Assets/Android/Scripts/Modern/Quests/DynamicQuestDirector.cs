@@ -5301,8 +5301,10 @@ namespace DaggerfallWorkshop.Game
                     ? c.ObjectiveHint
                     : "Complete the contract objective.";
 
+            // Callers that show an "OBJECTIVE" section header should strip any residual prefix;
+            // prefer bare hint text so the header is never duplicated.
             if (!c.Accepted)
-                return "Objective: " + hint;
+                return hint;
 
             ContractArchetypeKind kind = GetContractArchetype(c);
             if (kind == ContractArchetypeKind.ClassicKill)
@@ -5310,10 +5312,10 @@ namespace DaggerfallWorkshop.Game
                 int target = GetContractKillTarget(c);
                 int current = Mathf.Min(GetContractKillProgress(c), target);
                 // Parentheses keep "1/6" glued so the hyphen never wraps alone onto a new line.
-                return "Objective: " + hint + " (" + current + "/" + target + ")";
+                return hint + " (" + current + "/" + target + ")";
             }
 
-            string line = "Objective: " + hint;
+            string line = hint;
             int objCount = GetContractObjectiveCount(c);
             if (objCount > 1)
             {
@@ -5498,13 +5500,14 @@ namespace DaggerfallWorkshop.Game
         public static string FormatThreatTierBadge(int threatTier)
         {
             int tier = Mathf.Clamp(threatTier <= 0 ? 1 : threatTier, 1, 5);
+            // Clean wax-seal labels — no oversized asterisk trails.
             switch (tier)
             {
-                case 2: return "[II - DANGEROUS **]";
-                case 3: return "[III - PERILOUS ***]";
-                case 4: return "[IV - DEADLY ****]";
-                case 5: return "[V - LEGENDARY *****]";
-                default: return "[I - COMMON *]";
+                case 2: return "[II · Dangerous]";
+                case 3: return "[III · Perilous]";
+                case 4: return "[IV · Deadly]";
+                case 5: return "[V · Legendary]";
+                default: return "[I · Common]";
             }
         }
 
