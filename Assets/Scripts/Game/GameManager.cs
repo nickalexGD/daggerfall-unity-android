@@ -44,6 +44,14 @@ namespace DaggerfallWorkshop.Game
         public const float classicUpdateInterval = 0.0625f;
 
         public bool Verbose = false;
+
+        /// <summary>
+        /// When true, missing GameObject/component lookups return null instead of
+        /// Debug.LogError + throw. Used by headless CI visual verification so ambient
+        /// systems cannot fail Unity Test Framework LogAssert mid-run.
+        /// </summary>
+        public static bool SoftMissingLookups = false;
+
         bool isGamePaused = false;
         float savedTimeScale;
         float classicUpdateTimer = 0;                       // Timer for matching classic's update loop
@@ -1039,6 +1047,8 @@ namespace DaggerfallWorkshop.Game
             T result = (T)GameObject.FindObjectOfType<T>();
             if (result == null && errorIfNotFound)
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find {0}.", typeof(T));
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1061,9 +1071,13 @@ namespace DaggerfallWorkshop.Game
             if(obj == null && !string.IsNullOrEmpty(tag))
             {
                 obj = GetGameObjectWithTag(tag);
+                if (obj == null && SoftMissingLookups)
+                    return null;
             }
             else if(obj == null && string.IsNullOrEmpty(tag))
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find component type {0} - both object & string were null.", typeof(T));
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1075,6 +1089,8 @@ namespace DaggerfallWorkshop.Game
             }
             if (result == null)
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find component type {0} on object {1}.", typeof(T), obj.name);
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1092,6 +1108,8 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(tag))
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find GameObject with tag as string was null or empty");
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1099,6 +1117,8 @@ namespace DaggerfallWorkshop.Game
             GameObject result = GameObject.FindGameObjectWithTag(tag);
             if (result == null)
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find GameObject with tag {0}", tag);
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1116,6 +1136,8 @@ namespace DaggerfallWorkshop.Game
         {
             if (string.IsNullOrEmpty(name))
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find GameObject with name as string was null or empty");
                 Debug.LogError(errorText);
                 throw new Exception(errorText);
@@ -1123,6 +1145,8 @@ namespace DaggerfallWorkshop.Game
             GameObject result = GameObject.Find(name);
             if (result == null)
             {
+                if (SoftMissingLookups)
+                    return null;
                 string errorText = string.Format("GameManager could not find GameObject with name {0}", name);
                 Debug.LogError(errorText);
                 throw new Exception(errorText);

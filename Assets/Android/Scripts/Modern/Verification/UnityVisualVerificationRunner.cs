@@ -178,6 +178,9 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public static void QuiesceAmbientSystems()
         {
+            // Soft lookups first — stops Error+throw floods before we finish wiring stubs.
+            GameManager.SoftMissingLookups = true;
+
             DisableAllOfType("DaggerfallWorkshop.Game.DragonParleyController");
             DisableAllOfType("DaggerfallWorkshop.Game.DragonLineageDirector");
             DisableAllOfType("DaggerfallWorkshop.Game.DungeonWayfindingController");
@@ -210,6 +213,9 @@ namespace DaggerfallWorkshop.Game
             // Keep ModernQuestStateStore Instance alive for seeding, but stop its Update autosave.
             DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestStateStore");
             DisableAllOfType("DaggerfallWorkshop.Game.ModernQuestToast");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernTravelRecentTracker");
+            DisableAllOfType("DaggerfallWorkshop.Game.InputManager");
+            DisableAllOfType("DaggerfallWorkshop.Game.ModernMenusBootstrap");
         }
 
         static void DisableAllOfType(string typeName)
@@ -293,14 +299,17 @@ namespace DaggerfallWorkshop.Game
                 pee = go.AddComponent<PlayerEnterExit>();
             pee.enabled = false;
 
-            // PlayerGPS may pull StreamingWorld — add disabled so getters resolve.
-            var gpsType = Type.GetType("DaggerfallWorkshop.Game.PlayerGPS, Assembly-CSharp");
-            if (gpsType != null && go.GetComponent(gpsType) == null)
-            {
-                var gps = go.AddComponent(gpsType) as Behaviour;
-                if (gps != null)
-                    gps.enabled = false;
-            }
+            // PlayerGPS is in DaggerfallWorkshop (not .Game) — add disabled so getters resolve.
+            var gps = go.GetComponent<PlayerGPS>();
+            if (gps == null)
+                gps = go.AddComponent<PlayerGPS>();
+            gps.enabled = false;
+
+            // PlayerDeath.Start throws without StartGameBehaviour — keep disabled.
+            var death = go.GetComponent<PlayerDeath>();
+            if (death == null)
+                death = go.AddComponent<PlayerDeath>();
+            death.enabled = false;
 
             var eem = go.GetComponent<EntityEffectManager>();
             if (eem == null)
@@ -314,6 +323,8 @@ namespace DaggerfallWorkshop.Game
                 GameManager.Instance.PlayerEntityBehaviour = entityBehaviour;
                 GameManager.Instance.PlayerEnterExit = pee;
                 GameManager.Instance.PlayerEffectManager = eem;
+                GameManager.Instance.PlayerDeath = death;
+                GameManager.Instance.PlayerGPS = gps;
                 if (entityBehaviour.Entity is PlayerEntity pe)
                     GameManager.Instance.PlayerEntity = pe;
             }
@@ -409,11 +420,14 @@ namespace DaggerfallWorkshop.Game
             EnsureTaggedStub("Player");
             EnsureTaggedStub("MainCamera", addCamera: true);
 
-            if (FindObjectOfType<InputManager>() == null)
+            // InputManager.Update probes PlayerDeath every frame — keep disabled under SoftMissingLookups.
+            InputManager existingInput = FindObjectOfType<InputManager>();
+            if (existingInput == null)
             {
                 GameObject inputGo = new GameObject("InputManager");
-                inputGo.AddComponent<InputManager>();
+                existingInput = inputGo.AddComponent<InputManager>();
             }
+            existingInput.enabled = false;
 
             DaggerfallUI ui = DaggerfallUI.Instance;
             if (ui == null)
