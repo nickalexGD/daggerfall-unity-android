@@ -901,6 +901,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, 1f);
             ModernV7Fonts.Apply(label, ModernV7Fonts.CinzelMedium, refPx, v7Scale);
             label.TextColor = color;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
             return label;
         }
 
@@ -3952,7 +3954,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailMetaLabel.TextColor = ReadyGold;
             detailStageLabel.Text = string.Empty;
             detailBodyLabel.Text = NormalizeDetailBody(body ?? string.Empty);
-            detailObjectiveLabel.Text = objective ?? string.Empty;
+            detailObjectiveLabel.Text = NormalizeDetailBody(objective ?? string.Empty);
             detailStatusLine.Text = inlineStatus ?? string.Empty;
             if (!string.IsNullOrEmpty(primaryLabel) && primary != null)
                 SetPrimaryAction(primaryLabel, primary);
@@ -4209,8 +4211,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 lbl.Size = new Vector2(ModernV7Chrome.ApproximateTextWidth(e.Label, 21f * s) + 8f * s, 24f * s);
                 lbl.TextColor = ControllerLegendText;
                 lbl.ShadowColor = Color.clear;
-                lbl.VerticalAlignment = VerticalAlignment.Middle;
                 ModernV7Fonts.Apply(lbl, ModernV7Fonts.GaramondMedium, 21f, s);
+                PlaceLm(lbl, x, midY);
                 x += lbl.Size.x + gapItem;
             }
         }
@@ -4704,32 +4706,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             float textX = DetailPadX + seal + Ui(12f);
             float rowCenterY = y + seal * 0.5f;
+            float nameW = Ui(80f);
             if (detailThreatName != null)
             {
                 detailThreatName.Enabled = true;
-                detailThreatName.Size = new Vector2(Ui(160f), Ui(36f));
                 ApplyV7Semi(detailThreatName, 28f);
                 PlaceLm(detailThreatName, textX, rowCenterY);
+                nameW = Mathf.Max(Ui(40f), detailThreatName.TextWidth);
             }
+            // Spec §5: hairline after the threat word, then FACTION IMPACT, then impact text.
+            float ruleX = Mathf.Max(DetailPadX + Ui(200f), textX + nameW + Ui(16f));
+            float factionLabelX = ruleX + Ui(16f);
             if (detailFactionRule != null)
             {
                 detailFactionRule.Enabled = true;
-                detailFactionRule.Position = new Vector2(DetailPadX + Ui(200f), y + Ui(10f));
+                detailFactionRule.Position = new Vector2(ruleX, y + Ui(10f));
                 detailFactionRule.Size = new Vector2(Mathf.Max(1f, v7Scale), Ui(36f));
             }
+            float factionLabelW = Ui(160f);
             if (detailFactionLabel != null)
             {
                 detailFactionLabel.Enabled = true;
-                detailFactionLabel.Size = new Vector2(Ui(180f), Ui(28f));
                 ApplyV7Semi(detailFactionLabel, 20f);
-                PlaceLm(detailFactionLabel, DetailPadX + Ui(220f), rowCenterY);
+                PlaceLm(detailFactionLabel, factionLabelX, rowCenterY);
+                factionLabelW = Mathf.Max(Ui(40f), detailFactionLabel.TextWidth);
             }
             if (detailFactionText != null)
             {
+                float factionTextX = factionLabelX + factionLabelW + Ui(22f);
                 detailFactionText.Enabled = true;
-                detailFactionText.Size = new Vector2(Mathf.Max(40f, contentW - Ui(410f)), Ui(32f));
                 ApplyV7Body(detailFactionText, 27f);
-                PlaceLm(detailFactionText, DetailPadX + Ui(410f), rowCenterY);
+                detailFactionText.MaxWidth = Mathf.Max(40, (int)(contentW - (factionTextX - DetailPadX)));
+                detailFactionText.WrapText = true;
+                detailFactionText.WrapWords = true;
+                PlaceLm(detailFactionText, factionTextX, rowCenterY);
             }
             return y + seal + Ui(28f);
         }
