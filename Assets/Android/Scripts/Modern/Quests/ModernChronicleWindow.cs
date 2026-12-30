@@ -339,7 +339,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pageLabel = MakeBodyLabel(leftColumn, Vector2.zero, "CONTRACTS", GoldSoft, 20f);
             ModernV7Fonts.Apply(pageLabel, ModernV7Fonts.GaramondSemiBold, 20f, v7Scale);
             listCountLabel = MakeBodyLabel(leftColumn, Vector2.zero, string.Empty, TextMuted, 22f);
-            listCountLabel.HorizontalAlignment = HorizontalAlignment.Right;
+            listCountLabel.HorizontalAlignment = HorizontalAlignment.None;
+            listCountLabel.VerticalAlignment = VerticalAlignment.None;
             listHeadingRule = new Panel { BackgroundColor = Hairline };
             leftColumn.Components.Add(listHeadingRule);
 
@@ -835,31 +836,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailPanelW = rightW;
             detailPanelH = contentH;
 
-            if (pageLabel != null)
-            {
-                pageLabel.Enabled = true;
-                // DFU VerticalAlignment.Middle centers in the PARENT and ignores Position.y —
-                // keep None so the header stays at the top of the left pane.
-                pageLabel.HorizontalAlignment = HorizontalAlignment.None;
-                pageLabel.VerticalAlignment = VerticalAlignment.None;
-                pageLabel.Position = new Vector2(Ui(28f), Ui(32f));
-                pageLabel.Size = new Vector2(leftW - Ui(200f), Ui(24f));
-                ModernV7Fonts.Apply(pageLabel, ModernV7Fonts.GaramondSemiBold, 20f, s);
-                pageLabel.TextColor = GoldSoft;
-            }
-            if (listCountLabel != null)
-            {
-                // Right-align via Position (not HorizontalAlignment.Right + Middle, which
-                // vertically centers in the full left column).
-                listCountLabel.HorizontalAlignment = HorizontalAlignment.None;
-                listCountLabel.VerticalAlignment = VerticalAlignment.None;
-                ModernV7Fonts.Apply(listCountLabel, ModernV7Fonts.GaramondRegular, 22f, s);
-                listCountLabel.TextColor = TextMuted;
-                listCountLabel.RefreshLayout();
-                float countW = Mathf.Max(Ui(40f), listCountLabel.TextWidth + Ui(4f));
-                listCountLabel.Size = new Vector2(countW, Ui(24f));
-                listCountLabel.Position = new Vector2(leftW - Ui(28f) - countW, Ui(32f));
-            }
+            LayoutListHeading(leftW, s);
             if (listHeadingRule != null)
             {
                 listHeadingRule.Position = new Vector2(Ui(28f), Ui(72f));
@@ -932,6 +909,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             TextLabel label = ModernMenuStyle.Label(parent, pos, text, color, 1f);
             ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondRegular, refPx, v7Scale);
             label.TextColor = color;
+            // DFU Middle/Right align against the parent rect, not Size — pin None and
+            // place with explicit Position (PlaceLm / PlaceRm).
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
             return label;
         }
 
@@ -1013,8 +994,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float titleH = Mathf.Max(Ui(44f), detailTitleLabel.TextHeight);
                 detailTitleLabel.Size = new Vector2(Mathf.Max(40f, fullContentW - pillReserve), titleH);
                 // Never Middle — DFU centers Middle labels in the parent panel.
-                detailTitleLabel.HorizontalAlignment = HorizontalAlignment.None;
-                detailTitleLabel.VerticalAlignment = VerticalAlignment.None;
+                // Spec §5: title center y 230 (pane top 168 → relative 62).
+                PlaceLm(detailTitleLabel, DetailPadX, headerCursorY + titleH * 0.5f);
                 headerCursorY += titleH + Ui(16f);
             }
             if (detailMetaLabel != null)
@@ -1047,7 +1028,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailMetaLabel.Enabled = hasMeta;
                 if (hasMeta && detailStatusPill != null)
                 {
-                    detailMetaLabel.Position = detailStatusPill.Position;
+                    // detailMetaLabel is the ACTIVE pill caption. The gold metadata line
+                    // under the title is detailStageLabel (220 gp · town · site).
                     detailMetaLabel.Size = detailStatusPill.Size;
                     detailMetaLabel.HorizontalAlignment = HorizontalAlignment.Center;
                     detailMetaLabel.VerticalAlignment = VerticalAlignment.Middle;
@@ -1058,8 +1040,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         if (detailMetaLabel.Parent is Panel oldParent)
                             oldParent.Components.Remove(detailMetaLabel);
                         detailStatusPill.Components.Add(detailMetaLabel);
-                        detailMetaLabel.Position = Vector2.zero;
                     }
+                    // Always local to the pill — a leftover detailPanel-space Position
+                    // would shove ACTIVE off the chip on the next RelayoutDetailContent.
+                    detailMetaLabel.Position = Vector2.zero;
                 }
 
                 if (detailTrackedBadge != null)
@@ -3421,7 +3405,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (objLine.IndexOf('/') < 0)
                     objLine += " (" + current + "/" + c.TargetFoeCount + ")";
             }
-            detailObjectiveLabel.Text = objLine;
+            // Collapse leftover double spaces from board patterns ("Defeat  foes").
+            detailObjectiveLabel.Text = NormalizeDetailBody(objLine);
             detailObjectiveLabel.TextColor = TextPrimary;
 
             detailStatusLine.Text = inlineStatus ?? string.Empty;
@@ -3650,9 +3635,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 titleLbl.MaxWidth = (int)titleMax;
                 titleLbl.WrapText = true;
                 titleLbl.WrapWords = true;
-                // Top-anchored inside the row card — Middle would stack title+meta at card center.
-                titleLbl.HorizontalAlignment = HorizontalAlignment.None;
-                titleLbl.VerticalAlignment = VerticalAlignment.None;
+                // Spec §5: title center y = cardTop+44. Never Middle (centers in the full card).
+                PlaceLm(titleLbl, titleX, Ui(44f));
                 rowTitleLabels.Add(titleLbl);
 
                 string meta = !string.IsNullOrEmpty(entry.MetaLine)
@@ -3663,8 +3647,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     metaColor = ReadyGold;
                 TextLabel metaLbl = MakeBodyLabel(shell, new Vector2(titleX, Ui(68f)), meta, metaColor, 25f);
                 metaLbl.Size = new Vector2(rowW - titleX - Ui(16f), Ui(32f));
-                metaLbl.HorizontalAlignment = HorizontalAlignment.None;
-                metaLbl.VerticalAlignment = VerticalAlignment.None;
+                // Spec §5: metadata center y = cardTop+88 — never the same Y as the title.
+                PlaceLm(metaLbl, titleX, Ui(88f));
                 rowMetaLabels.Add(metaLbl);
 
                 Button b = DaggerfallUI.AddButton(
@@ -4320,6 +4304,61 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, refPx, v7Scale);
         }
 
+        /// <summary>
+        /// DFU VerticalAlignment.Middle / HorizontalAlignment.Right are parent-relative
+        /// and ignore Position. Pin None and place from the text box top-left.
+        /// </summary>
+        void PinLabel(TextLabel label)
+        {
+            if (label == null)
+                return;
+            label.HorizontalAlignment = HorizontalAlignment.None;
+            label.VerticalAlignment = VerticalAlignment.None;
+        }
+
+        void PlaceLm(TextLabel label, float x, float centerY)
+        {
+            if (label == null)
+                return;
+            PinLabel(label);
+            label.RefreshLayout();
+            float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
+            label.Position = new Vector2(x, centerY - h * 0.5f);
+        }
+
+        void PlaceRm(TextLabel label, float right, float centerY)
+        {
+            if (label == null)
+                return;
+            PinLabel(label);
+            label.RefreshLayout();
+            float w = label.TextWidth > 0.5f ? label.TextWidth : Mathf.Max(1f, label.Size.x);
+            float h = label.TextHeight > 0.5f ? label.TextHeight : Mathf.Max(1f, label.Size.y);
+            label.Size = new Vector2(Mathf.Max(w, Ui(8f)), Mathf.Max(h, Ui(16f)));
+            label.Position = new Vector2(right - w, centerY - h * 0.5f);
+        }
+
+        void LayoutListHeading(float leftW, float s)
+        {
+            // Spec §5: CONTRACTS x 64, center y 208; "2 accepted" right edge 735.
+            // Left pane is x 36..763, y 168 → relative x 28, center y 40, right 699.
+            float headingCenterY = Ui(40f);
+            if (pageLabel != null)
+            {
+                pageLabel.Enabled = true;
+                ModernV7Fonts.Apply(pageLabel, ModernV7Fonts.GaramondSemiBold, 20f, s);
+                pageLabel.TextColor = GoldSoft;
+                pageLabel.Size = new Vector2(Mathf.Max(Ui(80f), leftW - Ui(200f)), Ui(24f));
+                PlaceLm(pageLabel, Ui(28f), headingCenterY);
+            }
+            if (listCountLabel != null)
+            {
+                ModernV7Fonts.Apply(listCountLabel, ModernV7Fonts.GaramondRegular, 22f, s);
+                listCountLabel.TextColor = TextMuted;
+                PlaceRm(listCountLabel, leftW - Ui(28f), headingCenterY);
+            }
+        }
+
         void ApplyRoundedPane(Panel pane, float x, float y, float w, float h, float s)
         {
             if (pane == null)
@@ -4508,20 +4547,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 pageLabel.Enabled = true;
                 pageLabel.Text = heading;
-                pageLabel.HorizontalAlignment = HorizontalAlignment.None;
-                pageLabel.VerticalAlignment = VerticalAlignment.None;
             }
             if (listCountLabel != null)
-            {
                 listCountLabel.Text = countText;
-                listCountLabel.HorizontalAlignment = HorizontalAlignment.None;
-                listCountLabel.VerticalAlignment = VerticalAlignment.None;
-                listCountLabel.RefreshLayout();
-                float leftW = leftColumn != null ? leftColumn.Size.x : Ui(727f);
-                float countW = Mathf.Max(Ui(40f), listCountLabel.TextWidth + Ui(4f));
-                listCountLabel.Size = new Vector2(countW, Ui(24f));
-                listCountLabel.Position = new Vector2(leftW - Ui(28f) - countW, Ui(32f));
-            }
+            float leftW = leftColumn != null && leftColumn.Size.x > 8f ? leftColumn.Size.x : Ui(727f);
+            LayoutListHeading(leftW, v7Scale);
         }
 
         static string CleanListTitle(string title)
@@ -4673,14 +4703,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailThreatGlyph.Size = detailThreatSeal.Size;
             }
             float textX = DetailPadX + seal + Ui(12f);
+            float rowCenterY = y + seal * 0.5f;
             if (detailThreatName != null)
             {
                 detailThreatName.Enabled = true;
-                detailThreatName.Position = new Vector2(textX, y + Ui(8f));
                 detailThreatName.Size = new Vector2(Ui(160f), Ui(36f));
-                detailThreatName.HorizontalAlignment = HorizontalAlignment.None;
-                detailThreatName.VerticalAlignment = VerticalAlignment.None;
                 ApplyV7Semi(detailThreatName, 28f);
+                PlaceLm(detailThreatName, textX, rowCenterY);
             }
             if (detailFactionRule != null)
             {
@@ -4691,20 +4720,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (detailFactionLabel != null)
             {
                 detailFactionLabel.Enabled = true;
-                detailFactionLabel.Position = new Vector2(DetailPadX + Ui(220f), y + Ui(12f));
                 detailFactionLabel.Size = new Vector2(Ui(180f), Ui(28f));
-                detailFactionLabel.HorizontalAlignment = HorizontalAlignment.None;
-                detailFactionLabel.VerticalAlignment = VerticalAlignment.None;
                 ApplyV7Semi(detailFactionLabel, 20f);
+                PlaceLm(detailFactionLabel, DetailPadX + Ui(220f), rowCenterY);
             }
             if (detailFactionText != null)
             {
                 detailFactionText.Enabled = true;
-                detailFactionText.Position = new Vector2(DetailPadX + Ui(410f), y + Ui(10f));
                 detailFactionText.Size = new Vector2(Mathf.Max(40f, contentW - Ui(410f)), Ui(32f));
-                detailFactionText.HorizontalAlignment = HorizontalAlignment.None;
-                detailFactionText.VerticalAlignment = VerticalAlignment.None;
                 ApplyV7Body(detailFactionText, 27f);
+                PlaceLm(detailFactionText, DetailPadX + Ui(410f), rowCenterY);
             }
             return y + seal + Ui(28f);
         }
