@@ -11,6 +11,8 @@ on:
     paths:
       - 'Assets/Android/**'
       - 'Assets/Scripts/Game/UserInterfaceWindows/**'
+      - 'Assets/Scripts/Game/GameManager.cs'
+      - 'ProjectSettings/TagManager.asset'
       - '.github/workflows/verify-unity-visuals.yml'
 
 concurrency:
@@ -24,12 +26,16 @@ env:
   DFU_GAMEFILES_DRIVE_ID: 0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
   DFU_VERIFY_OUTPUT_DIR: ${{ github.workspace }}/verification-artifacts
   DFU_VERIFY_ARENA2_PATH: ${{ github.workspace }}/ci-arena2/ARENA2
+  # Explicit cache key prefixes (saved with if:always() so timeouts still warm the next run).
+  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v3-2022.3.62f3
+  DFU_ARENA2_CACHE_KEY: dfu-arena2-gamefiles-v1-0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
 
 jobs:
   verify:
     name: PlayMode Visual Verification
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Cold Library import of this repo is ~60–80m; leave room for the PlayMode suite.
+    timeout-minutes: 150
 
     steps:
       - name: Checkout
@@ -38,21 +44,21 @@ jobs:
           lfs: true
           fetch-depth: 1
 
-      - name: Cache Unity Library
-        uses: actions/cache@v4
+      - name: Restore Unity Library cache
+        id: cache-lib
+        uses: actions/cache/restore@v4
         with:
           path: Library
-          # v2: prior cancelled/timeout runs left a Library that segfaults on EnterPlayMode.
-          key: Library-VerifyVisuals-v2-${{ env.UNITY_VERSION }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-VerifyVisuals-v2-${{ env.UNITY_VERSION }}-
+            ${{ env.DFU_LIBRARY_CACHE_KEY }}-
 
-      - name: Cache freeware ARENA2
+      - name: Restore freeware ARENA2 cache
         id: cache-arena2
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ci-arena2
-          key: dfu-arena2-gamefiles-v1-${{ env.DFU_GAMEFILES_DRIVE_ID }}
+          key: ${{ env.DFU_ARENA2_CACHE_KEY }}
 
       - name: Stage freeware Daggerfall ARENA2
         if: steps.cache-arena2.outputs.cache-hit != 'true'
@@ -148,10 +154,8 @@ jobs:
           customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
           testMode: PlayMode
           # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
-          # Use /github/workspace paths (container mount), not ${{ github.workspace }} host paths.
-          # -burst-disable-compilation: Burst's signal handler was catching SIGSEGV during
-          # EnterPlayMode after corrupted Library restores from cancelled timeout runs.
-          customParameters: '-dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
+          # -assemblyNames limits to our suite; -burst-disable-compilation avoids SIGSEGV.
+          customParameters: '-assemblyNames Android.PlayModeTests -dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
 
       - name: Upload verification artifacts (screenshots + report)
         if: always()
@@ -163,3 +167,20 @@ jobs:
             artifacts/
           if-no-files-found: warn
           retention-days: 30
+
+      # Timeout cancels skip the automatic cache post-step, which left every run cold-compiling
+      # for ~80m. Explicit save with if:always() persists Library after cancelled test steps
+      # (upload-artifact already proves post-cancel steps still run).
+      - name: Save Unity Library cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: Library
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+
+      - name: Save freeware ARENA2 cache
+        if: always() && steps.cache-arena2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ci-arena2
+          key: ${{ env.DFU_ARENA2_CACHE_KEY }}
