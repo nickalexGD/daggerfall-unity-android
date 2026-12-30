@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -16,6 +17,7 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
     /// PlayMode entry points for CI visual verification.
     /// Lives in a TestAssemblies asmdef and bridges into Assembly-CSharp via reflection
     /// so the suite compiles without requiring a game-code asmdef refactor.
+    /// Supports VERIFY_MODE=full|ui-only|single-camp (and VERIFY_CAMP_ID for single-camp).
     /// </summary>
     public class UnityVisualVerificationTests
     {
@@ -68,6 +70,13 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Type runnerType = Type.GetType(RunnerTypeName);
             Assert.IsNotNull(runnerType, "UnityVisualVerificationRunner missing from Assembly-CSharp");
 
+            string verifyMode = ResolveModeForAssertions();
+            bool uiOnly = string.Equals(verifyMode, "ui-only", StringComparison.OrdinalIgnoreCase);
+            bool singleCamp = string.Equals(verifyMode, "single-camp", StringComparison.OrdinalIgnoreCase);
+            string verifyCampId = Environment.GetEnvironmentVariable("VERIFY_CAMP_ID") ?? string.Empty;
+            if (string.IsNullOrEmpty(verifyCampId) || verifyCampId == "_")
+                verifyCampId = "land_12_starpoint_bastion";
+
             string outputDir = Environment.GetEnvironmentVariable("DFU_VERIFY_OUTPUT_DIR");
             if (string.IsNullOrEmpty(outputDir))
                 outputDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "verification-artifacts"));
@@ -117,27 +126,15 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                     "Missing UI screenshot: " + expectedUi[i]);
             }
 
-            // Screenshot camps must produce overview/ground/entrance PNGs.
-            string[] angles = { "overview", "ground", "entrance" };
-            for (int c = 0; c < ScreenshotCampIds.Length; c++)
-            {
-                for (int a = 0; a < angles.Length; a++)
-                {
-                    string fileName = "camp_" + ScreenshotCampIds[c] + "_" + angles[a] + ".png";
-                    Assert.IsTrue(
-                        File.Exists(Path.Combine(outputDir, fileName)),
-                        "Missing camp screenshot: " + fileName);
-                }
-            }
-
             string reportText = File.ReadAllText(reportPath);
-            Assert.IsTrue(reportText.Contains("\"arrival\""), "Report missing arrival checks");
-            Assert.IsTrue(reportText.Contains("floatingObjects"), "Report missing floatingObjects");
-            Assert.IsTrue(reportText.Contains("doorIssues"), "Report missing doorIssues");
-            Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
-            Assert.IsTrue(reportText.Contains("aiStatesOk"), "Report missing aiStatesOk");
+            Assert.IsTrue(
+                reportText.Contains("\"verifyMode\":\"" + verifyMode + "\"")
+                || reportText.Contains("\"verifyMode\": \"" + verifyMode + "\""),
+                "Report missing verifyMode=" + verifyMode);
+            Assert.IsTrue(reportText.Contains("uiPanelsChecked"), "Report missing uiPanelsChecked");
+            Assert.IsTrue(reportText.Contains("uiLayoutIssues"), "Report missing uiLayoutIssues");
+            Assert.IsTrue(reportText.Contains("v7Fonts"), "Report missing v7Fonts");
 
-            // Hard gates — must match verification_report.json acceptance criteria.
             Assert.IsFalse(
                 reportText.Contains("\"criticalSetupFailed\": true")
                 || reportText.Contains("\"criticalSetupFailed\":true"),
@@ -146,12 +143,63 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             int uiLayoutIssues = CountJsonArrayItems(reportText, "uiLayoutIssues");
             Assert.AreEqual(0, uiLayoutIssues, "uiLayoutIssues must be 0");
 
-            // Gate EVERY camp in the report (all Phase 2 layouts), not just the screenshot set.
+            if (uiOnly)
+            {
+                Match emptyCamps = Regex.Match(reportText, "\"camps\"\\s*:\\s*\\[\\s*\\]");
+                Assert.IsTrue(
+                    emptyCamps.Success || ExtractAllCampLayoutIds(reportText).Length == 0,
+                    "ui-only mode must not audit camps");
+                Assert.IsFalse(
+                    File.Exists(Path.Combine(outputDir, "camp_land_12_starpoint_bastion_overview.png")),
+                    "ui-only must not write camp 3D screenshots");
+                yield break;
+            }
+
+            // Camp screenshot expectations.
+            string[] angles = { "overview", "ground", "entrance" };
+            if (singleCamp)
+            {
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    string fileName = "camp_" + verifyCampId + "_" + angles[a] + ".png";
+                    Assert.IsTrue(
+                        File.Exists(Path.Combine(outputDir, fileName)),
+                        "Missing single-camp screenshot: " + fileName);
+                }
+            }
+            else
+            {
+                for (int c = 0; c < ScreenshotCampIds.Length; c++)
+                {
+                    for (int a = 0; a < angles.Length; a++)
+                    {
+                        string fileName = "camp_" + ScreenshotCampIds[c] + "_" + angles[a] + ".png";
+                        Assert.IsTrue(
+                            File.Exists(Path.Combine(outputDir, fileName)),
+                            "Missing camp screenshot: " + fileName);
+                    }
+                }
+            }
+
+            Assert.IsTrue(reportText.Contains("\"arrival\""), "Report missing arrival checks");
+            Assert.IsTrue(reportText.Contains("floatingObjects"), "Report missing floatingObjects");
+            Assert.IsTrue(reportText.Contains("doorIssues"), "Report missing doorIssues");
+            Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
+            Assert.IsTrue(reportText.Contains("aiStatesOk"), "Report missing aiStatesOk");
+
             string[] campIds = ExtractAllCampLayoutIds(reportText);
-            Assert.GreaterOrEqual(
-                campIds.Length,
-                ExpectedCampLayoutCount,
-                "Expected ≥" + ExpectedCampLayoutCount + " camp audits, got " + campIds.Length);
+            if (singleCamp)
+            {
+                Assert.AreEqual(1, campIds.Length, "single-camp mode should audit exactly one camp");
+                Assert.AreEqual(verifyCampId, campIds[0], "single-camp audited unexpected layout");
+            }
+            else
+            {
+                Assert.GreaterOrEqual(
+                    campIds.Length,
+                    ExpectedCampLayoutCount,
+                    "Expected ≥" + ExpectedCampLayoutCount + " camp audits, got " + campIds.Length);
+            }
 
             for (int c = 0; c < campIds.Length; c++)
             {
@@ -172,13 +220,28 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                     campId + ": aiStatesOk must be true");
             }
 
-            // Screenshot set must be present among audited camps.
-            for (int c = 0; c < ScreenshotCampIds.Length; c++)
+            if (!singleCamp)
             {
-                Assert.IsFalse(
-                    string.IsNullOrEmpty(ExtractCampBlock(reportText, ScreenshotCampIds[c])),
-                    "Missing screenshot-set camp audit: " + ScreenshotCampIds[c]);
+                for (int c = 0; c < ScreenshotCampIds.Length; c++)
+                {
+                    Assert.IsFalse(
+                        string.IsNullOrEmpty(ExtractCampBlock(reportText, ScreenshotCampIds[c])),
+                        "Missing screenshot-set camp audit: " + ScreenshotCampIds[c]);
+                }
             }
+        }
+
+        static string ResolveModeForAssertions()
+        {
+            string raw = Environment.GetEnvironmentVariable("VERIFY_MODE");
+            if (string.IsNullOrEmpty(raw))
+                return "full";
+            string normalized = raw.Trim().ToLowerInvariant().Replace('_', '-');
+            if (normalized == "ui" || normalized == "uionly" || normalized == "ui-only")
+                return "ui-only";
+            if (normalized == "single" || normalized == "singlecamp" || normalized == "single-camp")
+                return "single-camp";
+            return "full";
         }
 
         static string[] ExtractAllCampLayoutIds(string json)

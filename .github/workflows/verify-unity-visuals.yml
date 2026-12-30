@@ -1,10 +1,30 @@
 # Real Unity visual & geometry verification for Android DFU menus + open-world camps.
 # Captures authentic UI/camp PNGs via PlayMode tests and uploads them even on assertion failure.
+#
+# VERIFY_MODE:
+#   full        — UI + all 64 open-camp layouts + Modern Enemy AI (default / camp-AI changes)
+#   ui-only     — real Unity UI screens + layout/font checks only (skips camp spawns)
+#   single-camp — UI + one VERIFY_CAMP_ID (targeted 3D audit)
 
 name: Verify Unity Visuals
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_mode:
+        description: "Verification mode"
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - ui-only
+          - single-camp
+      camp_id:
+        description: "Camp layout id (required when verify_mode=single-camp), e.g. land_12_starpoint_bastion"
+        required: false
+        type: string
+        default: ""
   pull_request:
     branches:
       - android
@@ -35,6 +55,7 @@ jobs:
     name: PlayMode Visual Verification
     runs-on: ubuntu-latest
     # Unity boots + PlayMode enter in ~5m cold / ~1–2m warm. NEVER let a hang burn Actions minutes.
+    # ui-only targets ~2–3m warm; full 64-camp needs headroom up to ~25m.
     timeout-minutes: 25
     # game-ci posts a Checks API run after tests; without checks:write the step fails
     # even when PlayMode already passed (seen on run 52776870821).
@@ -48,7 +69,116 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
-          fetch-depth: 1
+          # Need enough history to diff against origin/android for auto VERIFY_MODE.
+          fetch-depth: 0
+
+      - name: Resolve VERIFY_MODE
+        id: mode
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          MODE="${{ github.event.inputs.verify_mode || '' }}"
+          CAMP_ID="${{ github.event.inputs.camp_id || '' }}"
+          REASON="workflow_dispatch"
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch origin android --depth=1 2>/dev/null || git fetch origin android
+            BASE_REF="origin/android"
+            mapfile -t CHANGED < <(git diff --name-only "${BASE_REF}"...HEAD || true)
+
+            FORCE_FULL=0
+            ONLY_UI=1
+            if ((${#CHANGED[@]} == 0)); then
+              ONLY_UI=0
+              FORCE_FULL=1
+              REASON="pull_request (no changed files detected — default full)"
+            else
+              echo "Changed files vs ${BASE_REF}:"
+              printf '  %s\n' "${CHANGED[@]}"
+
+              for f in "${CHANGED[@]}"; do
+                # Any camp / AI / navigation / zone catalog change forces full.
+                if [[ "$f" == *open_world_zones* ]] \
+                  || [[ "$f" == *OpenCampLayoutCatalog* ]] \
+                  || [[ "$f" == *OpenCampEnemyTactics* ]] \
+                  || [[ "$f" == *ModernContractEncounterController* ]] \
+                  || [[ "$f" == *OpenZoneDoor* ]] \
+                  || [[ "$f" == *OpenZoneInteractables* ]] \
+                  || [[ "$f" == *EnemyMotor* ]] \
+                  || [[ "$f" == *AStar* ]] \
+                  || [[ "$f" == *Pathfinding* ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Quests/* ]]; then
+                  FORCE_FULL=1
+                  ONLY_UI=0
+                  REASON="pull_request (camp/AI/zone path changed: $f)"
+                  break
+                fi
+
+                # Allowed UI / font / harness / workflow-only paths keep ui-only eligibility.
+                if [[ "$f" == .github/workflows/verify-unity-visuals.yml ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Verification/* ]] \
+                  || [[ "$f" == Assets/Android/Tests/* ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Menus/* ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/InventoryGamepadNav.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Help/* ]] \
+                  || [[ "$f" == Assets/Scripts/Game/UserInterfaceWindows/* ]] \
+                  || [[ "$f" == Assets/Scripts/Game/UserInterface/* ]] \
+                  || [[ "$f" == *Font* ]] \
+                  || [[ "$f" == *Fonts/* ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/*Window*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/*UI*.cs ]] \
+                  || [[ "$f" == Assets/Android/Resources/Fonts/* ]] \
+                  || [[ "$f" == ProjectSettings/TagManager.asset ]]; then
+                  continue
+                fi
+
+                ONLY_UI=0
+                FORCE_FULL=1
+                REASON="pull_request (non-UI path changed: $f)"
+                break
+              done
+
+              if [[ "${FORCE_FULL}" -eq 0 && "${ONLY_UI}" -eq 1 ]]; then
+                MODE="ui-only"
+                REASON="pull_request (UI/font/harness-only changes)"
+              else
+                MODE="full"
+              fi
+            fi
+          else
+            if [[ -z "${MODE}" ]]; then
+              MODE="full"
+            fi
+            REASON="workflow_dispatch (verify_mode=${MODE})"
+          fi
+
+          MODE="$(echo "${MODE}" | tr '[:upper:]' '[:lower:]' | tr '_' '-')"
+          case "${MODE}" in
+            ui|uionly|ui-only) MODE="ui-only" ;;
+            single|singlecamp|single-camp) MODE="single-camp" ;;
+            *) MODE="full" ;;
+          esac
+
+          if [[ "${MODE}" == "single-camp" && -z "${CAMP_ID}" ]]; then
+            CAMP_ID="land_12_starpoint_bastion"
+            echo "::warning::single-camp without camp_id — defaulting to ${CAMP_ID}"
+          fi
+
+          echo "verify_mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "camp_id=${CAMP_ID}" >> "$GITHUB_OUTPUT"
+          echo "reason=${REASON}" >> "$GITHUB_OUTPUT"
+          echo "VERIFY_MODE=${MODE}" >> "$GITHUB_ENV"
+          echo "VERIFY_CAMP_ID=${CAMP_ID}" >> "$GITHUB_ENV"
+
+          {
+            echo "## Verify mode resolution"
+            echo "- **verify_mode:** \`${MODE}\`"
+            echo "- **camp_id:** \`${CAMP_ID:-_(none)_}\`"
+            echo "- **reason:** ${REASON}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Resolved VERIFY_MODE=${MODE} CAMP_ID='${CAMP_ID}' (${REASON})"
 
       - name: Restore Unity Library cache
         id: cache-lib
@@ -146,6 +276,7 @@ jobs:
           echo "Unity license secrets present."
 
       - name: Run PlayMode visual verification tests
+        id: unity-tests
         uses: game-ci/unity-test-runner@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -154,21 +285,29 @@ jobs:
           # Inside the game-ci container the project is mounted at /github/workspace.
           DFU_VERIFY_ARENA2_PATH: /github/workspace/ci-arena2/ARENA2
           DFU_VERIFY_OUTPUT_DIR: /github/workspace/verification-artifacts
+          VERIFY_MODE: ${{ steps.mode.outputs.verify_mode }}
+          VERIFY_CAMP_ID: ${{ steps.mode.outputs.camp_id }}
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
           # Same OpenGL/Mesa image proven by build-android-release (Build #146).
           customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
           testMode: PlayMode
           githubToken: ${{ secrets.GITHUB_TOKEN }}
-          # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
-          # -assemblyNames limits to our suite; -burst-disable-compilation avoids SIGSEGV.
-          customParameters: '-assemblyNames Android.PlayModeTests -dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
+          # Always pass -dfuVerifyCampId with a non-empty token ("_" when unset) so the next
+          # argv (-burst-disable-compilation) is never consumed as the camp id.
+          customParameters: >-
+            -assemblyNames Android.PlayModeTests
+            -dfuVerifyOutputDir /github/workspace/verification-artifacts
+            -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2
+            -dfuVerifyMode ${{ steps.mode.outputs.verify_mode }}
+            -dfuVerifyCampId ${{ steps.mode.outputs.camp_id || '_' }}
+            -burst-disable-compilation
 
       - name: Upload verification artifacts (screenshots + report)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unity-visual-verification-${{ github.run_number }}
+          name: unity-visual-verification-${{ github.run_number }}-${{ steps.mode.outputs.verify_mode }}
           path: |
             verification-artifacts/
             artifacts/
@@ -191,3 +330,103 @@ jobs:
         with:
           path: ci-arena2
           key: ${{ env.DFU_ARENA2_CACHE_KEY }}
+
+      - name: Verification summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="${DFU_VERIFY_OUTPUT_DIR}/verification_report.json"
+          MODE="${{ steps.mode.outputs.verify_mode }}"
+          CAMP="${{ steps.mode.outputs.camp_id }}"
+          REASON="${{ steps.mode.outputs.reason }}"
+
+          RUNTIME="n/a"
+          if [[ -f "${REPORT}" ]]; then
+            RUNTIME="$(python3 - <<'PY'
+          import json, os
+          from datetime import datetime
+          path = os.environ.get("DFU_VERIFY_OUTPUT_DIR", "verification-artifacts") + "/verification_report.json"
+          try:
+              with open(path) as f:
+                  r = json.load(f)
+              s = r.get("startedUtc") or ""
+              e = r.get("finishedUtc") or ""
+              if s and e:
+                  a = datetime.fromisoformat(s.replace("Z", "+00:00"))
+                  b = datetime.fromisoformat(e.replace("Z", "+00:00"))
+                  secs = (b - a).total_seconds()
+                  m, s2 = divmod(int(secs), 60)
+                  print(f"{m}m {s2}s ({secs:.1f}s harness)")
+              else:
+                  print("n/a")
+          except Exception as ex:
+              print(f"n/a ({ex})")
+          PY
+          )"
+          fi
+
+          {
+            echo "## Unity Visual Verification Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| verify_mode | \`${MODE}\` |"
+            echo "| camp_id | \`${CAMP:-_(none)_}\` |"
+            echo "| reason | ${REASON} |"
+            echo "| harness runtime | ${RUNTIME} |"
+            echo "| library cache | \`${{ steps.cache-lib.outputs.cache-hit || 'unknown' }}\` |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -f "${REPORT}" ]]; then
+            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          path = os.environ["DFU_VERIFY_OUTPUT_DIR"] + "/verification_report.json"
+          with open(path) as f:
+              r = json.load(f)
+          camps = r.get("camps") or []
+          floating = sum(len(c.get("floatingObjects") or []) for c in camps)
+          doors = sum(len(c.get("doorIssues") or []) for c in camps)
+          patrols = sum(len(c.get("patrolStalls") or []) for c in camps)
+          arrivals_flagged = sum(1 for c in camps if (c.get("arrival") or {}).get("flagged"))
+          ai_bad = sum(1 for c in camps if c.get("aiStatesOk") is False)
+          ui_issues = len(r.get("uiLayoutIssues") or [])
+          fonts = r.get("v7Fonts") or []
+          shots = r.get("screenshots") or []
+          print("### UI")
+          print(f"- uiPanelsChecked: **{r.get('uiPanelsChecked', 0)}**")
+          print(f"- uiLayoutIssues: **{ui_issues}**")
+          print(f"- fonts: {', '.join(fonts) if fonts else '_(none)_'}")
+          print(f"- UI screenshots: {', '.join(s for s in shots if s.startswith('ui_')) or '_(none)_'}")
+          print("")
+          print("### Camps")
+          print(f"- camps audited: **{len(camps)}**")
+          print(f"- floatingObjects: **{floating}**")
+          print(f"- doorIssues: **{doors}**")
+          print(f"- patrolStalls: **{patrols}**")
+          print(f"- arrival.flagged: **{arrivals_flagged}**")
+          print(f"- aiStatesOk=false: **{ai_bad}**")
+          if camps:
+              print("")
+              print("| layoutId | spawned | floating | doors | patrols | arrival | aiOk |")
+              print("| --- | --- | --- | --- | --- | --- | --- |")
+              for c in camps[:12]:
+                  arr = c.get("arrival") or {}
+                  print("| `{id}` | {sp} | {fl} | {dr} | {pt} | {af} | {ai} |".format(
+                      id=c.get("layoutId", "?"),
+                      sp=c.get("spawned"),
+                      fl=len(c.get("floatingObjects") or []),
+                      dr=len(c.get("doorIssues") or []),
+                      pt=len(c.get("patrolStalls") or []),
+                      af=arr.get("flagged"),
+                      ai=c.get("aiStatesOk"),
+                  ))
+              if len(camps) > 12:
+                  print(f"| … | ({len(camps) - 12} more) | | | | | |")
+          print("")
+          print(f"Report: `{path}`")
+          PY
+          else
+            echo "_verification_report.json not found — Unity step may have failed before writing it._" >> "$GITHUB_STEP_SUMMARY"
+          fi
