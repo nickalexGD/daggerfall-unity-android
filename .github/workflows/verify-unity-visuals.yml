@@ -105,6 +105,11 @@ jobs:
             || ls -la "${DFU_VERIFY_ARENA2_PATH}" | head -40
           echo "DFU_VERIFY_ARENA2_PATH=${DFU_VERIFY_ARENA2_PATH}"
           mkdir -p "${DFU_VERIFY_OUTPUT_DIR}"
+          # Symlink into StreamingAssets so DFU's default Arena2 probe finds it inside Docker
+          # without relying on brittle CLI customParameters path splitting.
+          mkdir -p Assets/StreamingAssets/GameFiles
+          ln -sfn "${DFU_VERIFY_ARENA2_PATH}" Assets/StreamingAssets/GameFiles/ARENA2
+          ls -la Assets/StreamingAssets/GameFiles/
 
       - name: Verify Unity license secrets
         env:
@@ -134,9 +139,12 @@ jobs:
           DFU_VERIFY_OUTPUT_DIR: ${{ env.DFU_VERIFY_OUTPUT_DIR }}
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
+          # Same OpenGL/Mesa image proven by build-android-release (Build #146).
+          customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
           testMode: PlayMode
-          coverageEnabled: false
-          customParameters: -dfuVerifyOutputDir ${{ env.DFU_VERIFY_OUTPUT_DIR }} -dfuVerifyArena2Path ${{ env.DFU_VERIFY_ARENA2_PATH }}
+          # Omit coverageEnabled:false — game-ci CLI v0.1.86 rejects --no-coverageEnabled.
+          # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
+          customParameters: '-dfuVerifyOutputDir ${{ env.DFU_VERIFY_OUTPUT_DIR }} -dfuVerifyArena2Path ${{ env.DFU_VERIFY_ARENA2_PATH }}'
 
       - name: Upload verification artifacts (screenshots + report)
         if: always()
