@@ -294,10 +294,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             footerLabel = MakeBodyLabel(panel, Vector2.zero, string.Empty, ModernMenuStyle.MutedText, 0.80f);
 
             chromeBuilt = true;
+            Debug.Log("[UnityVisualVerification] ModernChronicleWindow.Setup: chrome built, applying layout");
             ApplyParentPanelChromeLayout();
             EnsureControllerLegend();
             RefreshFooter();
+            Debug.Log("[UnityVisualVerification] ModernChronicleWindow.Setup: RebuildTab begin (tab=" + tab + ")");
             RebuildTab();
+            Debug.Log("[UnityVisualVerification] ModernChronicleWindow.Setup: RebuildTab done, entries=" + listEntries.Count);
+        }
+
+        /// <summary>
+        /// CI/visual-verification helper: select a tab before or after Setup without input.
+        /// tabIndex: 0=Quests, 1=Town, 2=Contracts, 3=Status.
+        /// </summary>
+        public void SetTabForVerification(int tabIndex)
+        {
+            tab = (Tab)Mathf.Clamp(tabIndex, 0, TabCount - 1);
+            listOffset = 0;
+            focusIndex = 0;
+            selectedUnifiedIndex = -1;
+            inlineStatus = string.Empty;
+            lastLegendPromptText = null;
+            ResetDetailScroll();
+            if (chromeBuilt)
+                RebuildTab();
         }
 
         void BuildTabBar()
@@ -1800,10 +1820,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             unifiedRows.Clear();
             storyRows.Clear();
+            Debug.Log("[UnityVisualVerification] ModernChronicleWindow: CollectCustomStoryRows begin");
             CollectCustomStoryRows();
+            Debug.Log("[UnityVisualVerification] ModernChronicleWindow: CollectCustomStoryRows done, storyRows=" + storyRows.Count);
 
-            if (QuestMachine.Instance != null)
+            // CRITICAL: use HasInstance — QuestMachine.Instance auto-creates a GameObject and
+            // runs Awake (table loads / log I/O) when none exists. In headless CI that path
+            // main-thread hangs for hours after "Could not locate QuestMachine…", so NUnit
+            // [Timeout] never fires. Only read vanilla quests when a real instance already exists.
+            if (QuestMachine.HasInstance)
             {
+                Debug.Log("[UnityVisualVerification] ModernChronicleWindow: QuestMachine present, reading active quests");
                 ulong[] uids = QuestMachine.Instance.GetAllActiveQuests();
                 if (uids != null)
                 {
@@ -1822,6 +1849,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         });
                     }
                 }
+            }
+            else
+            {
+                Debug.Log("[UnityVisualVerification] ModernChronicleWindow: QuestMachine.HasInstance=false — skip vanilla (do not auto-create)");
             }
 
             for (int i = 0; i < storyRows.Count; i++)
@@ -2039,7 +2070,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            Quest quest = QuestMachine.Instance != null
+            Quest quest = QuestMachine.HasInstance
                 ? QuestMachine.Instance.GetQuest(row.VanillaUid)
                 : null;
             if (quest == null)

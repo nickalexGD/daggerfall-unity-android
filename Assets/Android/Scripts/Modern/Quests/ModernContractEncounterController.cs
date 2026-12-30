@@ -2429,6 +2429,291 @@ namespace DaggerfallWorkshop.Game
             activeCampLayoutTheme = string.Empty;
         }
 
+        /// <summary>
+        /// CI / PlayMode visual verification: spawn a Phase-2 open camp by layout id.
+        /// When <paramref name="proxyGeometryOnly"/> is true (recommended for headless CI),
+        /// plants colored box proxies at authored structure/door/loot locals instead of loading
+        /// BSA meshes via MeshReader — which can hang indefinitely under game-ci OpenGL.
+        /// </summary>
+        public GameObject VerifySpawnCampLayout(
+            string layoutId,
+            Vector3 campCenter,
+            float yawDegrees,
+            bool spawnEnemyProxies,
+            out OpenCampLayoutCatalog.OpenCampLayout layout,
+            bool proxyGeometryOnly = false)
+        {
+            layout = OpenCampLayoutCatalog.GetById(layoutId);
+            if (layout == null)
+            {
+                Debug.LogError("[VerifySpawnCampLayout] Unknown layout id: " + layoutId);
+                return null;
+            }
+
+            DespawnCamp();
+
+            string contractId = "verify_" + layoutId;
+            activeCampRoot = new GameObject("VerifyCamp_" + layoutId);
+            activeCampRoot.transform.position = campCenter;
+            activeCampContractId = contractId;
+            activeCampWorldPos = campCenter;
+            campSpawned = true;
+            activeCampLayout = layout;
+            activeCampLayoutId = layout.Id ?? layoutId;
+            activeCampLayoutTheme = layout.Theme ?? string.Empty;
+            activeCampYawDegrees = yawDegrees;
+
+            var contract = new ModernContractState
+            {
+                ContractId = contractId,
+                Title = "Verification Camp — " + (layout.DisplayName ?? layoutId),
+                Body = "CI visual verification spawn.",
+                ObjectiveHint = "Inspect geometry.",
+                Type = "hunt",
+                GoldReward = 100,
+                Active = true,
+                Accepted = true,
+                OriginTown = "Verify Hamlet",
+                OriginRegion = "Verify",
+                OriginMapId = 9001,
+                VenueKind = ContractVenueKind.WildernessCamp,
+                TargetFoeTheme = "bandits",
+                TargetFoeCount = spawnEnemyProxies ? Mathf.Max(1, layout.Enemies != null ? layout.Enemies.Length : 1) : 0,
+                ThreatTier = ContractThreatTier.Dangerous,
+                CampLabel = layout.DisplayName,
+            };
+
+            if (proxyGeometryOnly || GameManager.SoftMissingLookups)
+                SpawnCampProxyGeometry(layout, campCenter, contract);
+            else
+                SpawnCampProps(contract, campCenter);
+
+            if (spawnEnemyProxies && layout.Enemies != null)
+                VerifySpawnEnemyProxies(layout, campCenter, contractId);
+
+            return activeCampRoot;
+        }
+
+        /// <summary>
+        /// Headless-safe camp stand-in: boxes/capsules at authored locals (no MeshReader/BSA).
+        /// Preserves perimeter, door positions, and enemy slots for geometry + arrival audits.
+        /// </summary>
+        // Cached unlit shared materials — NEVER touch Renderer.material in CI.
+        // .material instantiates + compiles Standard under Mesa llvmpipe and can hang for hours.
+        static Material proxyMatFire;
+        static Material proxyMatStructure;
+        static Material proxyMatProp;
+        static Material proxyMatChest;
+        static Material proxyMatDoor;
+
+        static Material GetOrCreateProxyMat(ref Material slot, Color color)
+        {
+            if (slot != null)
+                return slot;
+            Shader shader = Shader.Find("Unlit/Color");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
+            if (shader == null)
+                shader = Shader.Find("UI/Default");
+            if (shader == null)
+                shader = Shader.Find("Legacy Shaders/Diffuse");
+            if (shader == null)
+                return null; // leave CreatePrimitive default shared material alone — never touch .material
+            slot = new Material(shader);
+            if (slot.HasProperty("_Color"))
+                slot.color = color;
+            return slot;
+        }
+
+        void SpawnCampProxyGeometry(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 campCenter,
+            ModernContractState contract)
+        {
+            if (layout == null || activeCampRoot == null)
+                return;
+
+            Debug.Log("[UnityVisualVerification] SpawnCampProxyGeometry begin id=" + (layout.Id ?? "?")
+                + " structures=" + (layout.Structures != null ? layout.Structures.Length : 0)
+                + " props=" + (layout.Props != null ? layout.Props.Length : 0));
+
+            // SoftMissingLookups / CI: skip Physics terrain probes (Mesa raycasts against Terrain
+            // can stall). Camp center Y is already authored by the verification harness.
+            bool skipTerrainProbe = GameManager.SoftMissingLookups;
+
+            Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+            float fireY = skipTerrainProbe
+                ? campCenter.y
+                : SampleTerrainOrFallback(fireWorld.x, fireWorld.z, campCenter.y);
+            fireWorld.y = fireY;
+
+            GameObject fire = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            fire.name = "ProxyCampfire";
+            fire.transform.SetParent(activeCampRoot.transform, true);
+            fire.transform.position = fireWorld + Vector3.up * 0.4f;
+            fire.transform.localScale = new Vector3(1.2f, 0.4f, 1.2f);
+            var fireRend = fire.GetComponent<Renderer>();
+            if (fireRend != null)
+                fireRend.sharedMaterial = GetOrCreateProxyMat(ref proxyMatFire, new Color(1f, 0.45f, 0.1f, 1f));
+
+            GameObject lightGo = new GameObject("CampfireLight");
+            lightGo.transform.SetParent(activeCampRoot.transform, false);
+            lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
+            campfireLight = lightGo.AddComponent<Light>();
+            campfireLight.type = LightType.Point;
+            campfireLight.range = 48f;
+            campfireLight.intensity = 1.15f;
+            campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
+
+            SpawnProxyPlacements(layout.Structures, campCenter, "ProxyStructure",
+                GetOrCreateProxyMat(ref proxyMatStructure, new Color(0.55f, 0.5f, 0.42f)),
+                new Vector3(3.2f, 2.4f, 3.2f), skipTerrainProbe);
+            SpawnProxyPlacements(layout.Props, campCenter, "ProxyProp",
+                GetOrCreateProxyMat(ref proxyMatProp, new Color(0.45f, 0.4f, 0.35f)),
+                new Vector3(1.4f, 1.2f, 1.4f), skipTerrainProbe);
+
+            OpenCampLayoutCatalog.CampPlacement[] chestSource =
+                (layout.Chests != null && layout.Chests.Length > 0) ? layout.Chests : layout.Loot;
+            SpawnProxyPlacements(chestSource, campCenter, "ProxyChest",
+                GetOrCreateProxyMat(ref proxyMatChest, new Color(0.72f, 0.55f, 0.18f)),
+                new Vector3(0.9f, 0.7f, 0.9f), skipTerrainProbe);
+
+            if (layout.Doors != null)
+            {
+                Material doorMat = GetOrCreateProxyMat(ref proxyMatDoor, new Color(0.35f, 0.28f, 0.2f));
+                for (int i = 0; i < layout.Doors.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampDoor door = layout.Doors[i];
+                    Vector3 xz = TransformCampLocal(door.LocalX, door.LocalZ, campCenter);
+                    float y = (skipTerrainProbe
+                        ? campCenter.y
+                        : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y)) + door.GroundOffsetY;
+                    GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    go.name = "ProxyDoor_" + i;
+                    go.transform.SetParent(activeCampRoot.transform, true);
+                    go.transform.position = new Vector3(xz.x, y + 1.0f, xz.z);
+                    go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + door.RotYDegrees, 0f);
+                    go.transform.localScale = new Vector3(1.2f, 2.0f, 0.25f);
+                    var rend = go.GetComponent<Renderer>();
+                    if (rend != null)
+                        rend.sharedMaterial = doorMat;
+                }
+            }
+
+            Debug.Log("[UnityVisualVerification] SpawnCampProxyGeometry done");
+
+            // Quiet unused formal parameter (kept for API symmetry with SpawnCampProps).
+            if (contract == null)
+                return;
+        }
+
+        void SpawnProxyPlacements(
+            OpenCampLayoutCatalog.CampPlacement[] placements,
+            Vector3 campCenter,
+            string namePrefix,
+            Material sharedMat,
+            Vector3 scale,
+            bool skipTerrainProbe)
+        {
+            if (placements == null || activeCampRoot == null)
+                return;
+            for (int i = 0; i < placements.Length; i++)
+            {
+                OpenCampLayoutCatalog.CampPlacement p = placements[i];
+                Vector3 xz = TransformCampLocal(p.LocalX, p.LocalZ, campCenter);
+                float y = (skipTerrainProbe
+                    ? campCenter.y
+                    : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y)) + p.GroundOffsetY;
+                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.name = namePrefix + "_" + p.ModelId + "_" + i;
+                go.transform.SetParent(activeCampRoot.transform, true);
+                go.transform.position = new Vector3(xz.x, y + scale.y * 0.5f, xz.z);
+                go.transform.rotation = Quaternion.Euler(0f, activeCampYawDegrees + p.RotYDegrees, 0f);
+                go.transform.localScale = scale;
+                var rend = go.GetComponent<Renderer>();
+                if (rend != null && sharedMat != null)
+                    rend.sharedMaterial = sharedMat;
+            }
+        }
+
+        /// <summary>
+        /// Deterministic fast-travel arrival used by CI geometry checks — mirrors
+        /// <see cref="OnPostFastTravel"/> approach distance (45–55 m out from camp center).
+        /// </summary>
+        public static Vector3 ComputeVerifyArrivalPosition(
+            Vector3 campCenter,
+            string contractId,
+            Vector3 preferredAwayDir)
+        {
+            float approach = Mathf.Lerp(
+                CampApproachMetersMin,
+                CampApproachMetersMax,
+                (HashPick(contractId, 101) % 100) / 99f);
+
+            Vector3 away = preferredAwayDir;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f)
+            {
+                float ang = (HashPick(contractId, 102) % 360) * Mathf.Deg2Rad;
+                away = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            }
+            away.Normalize();
+
+            Vector3 approx = campCenter + away * approach;
+            approx.y = campCenter.y;
+            return approx;
+        }
+
+        void VerifySpawnEnemyProxies(
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 campCenter,
+            string contractId)
+        {
+            if (layout == null || layout.Enemies == null || activeCampRoot == null)
+                return;
+
+            bool skipTerrainProbe = GameManager.SoftMissingLookups;
+            Vector3 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
+            for (int i = 0; i < layout.Enemies.Length; i++)
+            {
+                OpenCampLayoutCatalog.CampEnemySlot slot = layout.Enemies[i];
+                Vector3 xz = TransformCampLocal(slot.LocalX, slot.LocalZ, campCenter);
+                float y = skipTerrainProbe
+                    ? campCenter.y
+                    : SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
+                if (slot.YOffset >= 2.5f)
+                    y = campCenter.y + slot.YOffset;
+
+                GameObject go = new GameObject("VerifyEnemy_" + slot.Role + "_" + i);
+                go.transform.SetParent(activeCampRoot.transform, true);
+                go.transform.position = new Vector3(xz.x, y + 0.10f + slot.YOffset, xz.z);
+                try { go.tag = "Enemy"; }
+                catch (UnityException)
+                {
+                    // Tag may be missing in headless/TagManager-minimal environments.
+                }
+                CapsuleCollider capsule = go.AddComponent<CapsuleCollider>();
+                capsule.height = 1.8f;
+                capsule.radius = 0.35f;
+                capsule.center = new Vector3(0f, 0.9f, 0f);
+                Rigidbody rb = go.AddComponent<Rigidbody>();
+                rb.isKinematic = true;
+                rb.useGravity = false;
+
+                Vector3 facing;
+                Vector3[] worldWps;
+                ResolveSlotFacingAndWaypoints(slot, campCenter, fireWorld, out facing, out worldWps);
+                if (facing.sqrMagnitude > 0.01f)
+                    go.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
+
+                var tactics = go.AddComponent<OpenCampEnemyTactics>();
+                tactics.Configure(slot.Role, worldWps, facing, campCenter, slot.YOffset, slot.PocketId);
+
+                // Tag for CI queries (contract-scoped destroy still uses DestroyTaggedFoes naming).
+                go.name = "ContractFoe_" + contractId + "_" + i + "_" + slot.Role;
+            }
+        }
+
         #endregion
 
         #region Shared helpers

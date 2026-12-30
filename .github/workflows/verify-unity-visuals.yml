@@ -1,0 +1,193 @@
+# Real Unity visual & geometry verification for Android DFU menus + open-world camps.
+# Captures authentic UI/camp PNGs via PlayMode tests and uploads them even on assertion failure.
+
+name: Verify Unity Visuals
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - android
+    paths:
+      - 'Assets/Android/**'
+      - 'Assets/Scripts/Game/UserInterfaceWindows/**'
+      - 'Assets/Scripts/Game/GameManager.cs'
+      - 'ProjectSettings/TagManager.asset'
+      - '.github/workflows/verify-unity-visuals.yml'
+
+concurrency:
+  group: verify-unity-visuals-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNITY_VERSION: 2022.3.62f3
+  # Official DFU freeware game-files mirror (DaggerfallGameFiles.zip on Google Drive).
+  # See: https://github.com/Interkarma/daggerfall-unity/wiki/Installing-Daggerfall-Unity-Cross-Platform
+  DFU_GAMEFILES_DRIVE_ID: 0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
+  DFU_VERIFY_OUTPUT_DIR: ${{ github.workspace }}/verification-artifacts
+  DFU_VERIFY_ARENA2_PATH: ${{ github.workspace }}/ci-arena2/ARENA2
+  # Explicit cache key prefixes (saved with if:always() so timeouts still warm the next run).
+  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v3-2022.3.62f3
+  DFU_ARENA2_CACHE_KEY: dfu-arena2-gamefiles-v1-0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
+
+jobs:
+  verify:
+    name: PlayMode Visual Verification
+    runs-on: ubuntu-latest
+    # Unity boots + PlayMode enter in ~5m cold / ~1–2m warm. NEVER let a hang burn Actions minutes.
+    timeout-minutes: 25
+    # game-ci posts a Checks API run after tests; without checks:write the step fails
+    # even when PlayMode already passed (seen on run 52776870821).
+    permissions:
+      contents: read
+      checks: write
+      statuses: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 1
+
+      - name: Restore Unity Library cache
+        id: cache-lib
+        uses: actions/cache/restore@v4
+        with:
+          path: Library
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            ${{ env.DFU_LIBRARY_CACHE_KEY }}-
+
+      - name: Restore freeware ARENA2 cache
+        id: cache-arena2
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-arena2
+          key: ${{ env.DFU_ARENA2_CACHE_KEY }}
+
+      - name: Stage freeware Daggerfall ARENA2
+        if: steps.cache-arena2.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-arena2
+          python3 -m pip install --user 'gdown>=5.1.0'
+          export PATH="${HOME}/.local/bin:${PATH}"
+          # gdown 7.x removed --id; pass the Drive file id / uc URL positionally.
+          gdown "https://drive.google.com/uc?id=${DFU_GAMEFILES_DRIVE_ID}" \
+            -O ci-arena2/DaggerfallGameFiles.zip --clobber
+          python3 - <<'PY'
+          import zipfile, os, shutil
+          root = "ci-arena2"
+          zpath = os.path.join(root, "DaggerfallGameFiles.zip")
+          extract = os.path.join(root, "_extract")
+          if os.path.isdir(extract):
+              shutil.rmtree(extract)
+          os.makedirs(extract, exist_ok=True)
+          with zipfile.ZipFile(zpath) as zf:
+              zf.extractall(extract)
+          arena2 = None
+          for dirpath, dirnames, _ in os.walk(extract):
+              for d in dirnames:
+                  if d.upper() == "ARENA2":
+                      arena2 = os.path.join(dirpath, d)
+                      break
+              if arena2:
+                  break
+          if not arena2:
+              raise SystemExit("ARENA2 folder not found inside DaggerfallGameFiles.zip")
+          dest = os.path.join(root, "ARENA2")
+          if os.path.isdir(dest):
+              shutil.rmtree(dest)
+          shutil.move(arena2, dest)
+          # Drop the zip + extract tree so the cache stays lean (ARENA2 only).
+          os.remove(zpath)
+          shutil.rmtree(extract, ignore_errors=True)
+          print("Staged ARENA2 at", os.path.abspath(dest))
+          print("Sample entries:", sorted(os.listdir(dest))[:12])
+          PY
+
+      - name: Confirm ARENA2 present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "${DFU_VERIFY_ARENA2_PATH}"
+          test -f "${DFU_VERIFY_ARENA2_PATH}/ARCH3D.BSA" -o -f "${DFU_VERIFY_ARENA2_PATH}/arch3d.bsa" \
+            || ls -la "${DFU_VERIFY_ARENA2_PATH}" | head -40
+          echo "DFU_VERIFY_ARENA2_PATH=${DFU_VERIFY_ARENA2_PATH}"
+          mkdir -p "${DFU_VERIFY_OUTPUT_DIR}"
+          # Relative symlink so it resolves inside the game-ci Docker mount (/github/workspace).
+          # Absolute host paths like $GITHUB_WORKSPACE break inside the container.
+          mkdir -p Assets/StreamingAssets/GameFiles
+          rm -rf Assets/StreamingAssets/GameFiles/ARENA2
+          ln -sfn ../../../ci-arena2/ARENA2 Assets/StreamingAssets/GameFiles/ARENA2
+          ls -la Assets/StreamingAssets/GameFiles/
+          test -e Assets/StreamingAssets/GameFiles/ARENA2/ARCH3D.BSA \
+            -o -e Assets/StreamingAssets/GameFiles/ARENA2/arch3d.bsa \
+            || ls -la Assets/StreamingAssets/GameFiles/ARENA2 | head -20
+
+      - name: Verify Unity license secrets
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -z "${UNITY_LICENSE}" ]] && missing+=("UNITY_LICENSE")
+          [[ -z "${UNITY_EMAIL}" ]] && missing+=("UNITY_EMAIL")
+          [[ -z "${UNITY_PASSWORD}" ]] && missing+=("UNITY_PASSWORD")
+          if ((${#missing[@]})); then
+            echo "::error::Missing required GitHub Actions secrets: ${missing[*]}"
+            exit 1
+          fi
+          echo "Unity license secrets present."
+
+      - name: Run PlayMode visual verification tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # Inside the game-ci container the project is mounted at /github/workspace.
+          DFU_VERIFY_ARENA2_PATH: /github/workspace/ci-arena2/ARENA2
+          DFU_VERIFY_OUTPUT_DIR: /github/workspace/verification-artifacts
+        with:
+          unityVersion: ${{ env.UNITY_VERSION }}
+          # Same OpenGL/Mesa image proven by build-android-release (Build #146).
+          customImage: unityci/editor:ubuntu-2022.3.62f3-android-3
+          testMode: PlayMode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          # Quote as ONE string: unquoted paths are character-split by the CLI and exit 1.
+          # -assemblyNames limits to our suite; -burst-disable-compilation avoids SIGSEGV.
+          customParameters: '-assemblyNames Android.PlayModeTests -dfuVerifyOutputDir /github/workspace/verification-artifacts -dfuVerifyArena2Path /github/workspace/ci-arena2/ARENA2 -burst-disable-compilation'
+
+      - name: Upload verification artifacts (screenshots + report)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-visual-verification-${{ github.run_number }}
+          path: |
+            verification-artifacts/
+            artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Timeout cancels skip the automatic cache post-step, which left every run cold-compiling
+      # for ~80m. Explicit save with if:always() persists Library after cancelled test steps
+      # (upload-artifact already proves post-cancel steps still run).
+      - name: Save Unity Library cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: Library
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+
+      - name: Save freeware ARENA2 cache
+        if: always() && steps.cache-arena2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ci-arena2
+          key: ${{ env.DFU_ARENA2_CACHE_KEY }}

@@ -163,6 +163,14 @@ namespace DaggerfallWorkshop.Game
         public Material UIBlendMaterial { get { return uiBlendMaterial; } set { uiBlendMaterial = value; } }
         public Material UIBlitMaterial { get { return uiBlitMaterial; } set { uiBlitMaterial = value; } }
 
+        /// <summary>
+        /// When true, <see cref="DrawTexture"/> / <see cref="DrawTextureWithTexCoords"/> use
+        /// Graphics.DrawTexture (Mac path) on all platforms. Required for headless CI captures
+        /// that draw during Camera.onPostRender — batchmode never fires MonoBehaviour.OnGUI,
+        /// and Linux's GUI.DrawTexture path throws outside OnGUI.
+        /// </summary>
+        public static bool ForceImmediateGuiDraw { get; set; }
+
         PaperDollRenderer paperDollRenderer;
 
         public void ReinstantiatePersistentWindowInstances()
@@ -1467,10 +1475,11 @@ namespace DaggerfallWorkshop.Game
         /// <param name="color">A tint color to apply on the texture.</param>
         public static void DrawTexture(Rect position, Texture image, ScaleMode scaleMode, bool alphaBlend, Color color)
         {
-            if (SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
+            if (ForceImmediateGuiDraw || SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
             {
                 // Mac UI rendering to get correct linear output requires Graphics.DrawTexture with sRGB textures
                 // Using GUI.DrawTexture on Mac with sRGB textures results in improper colour space adjustment and they appear bright
+                // ForceImmediateGuiDraw: same path for headless CI (Camera.onPostRender; no OnGUI).
                 Rect screenRect = new Rect();
                 Rect sourceRect = new Rect();
                 float imageAspect = (float)image.width / image.height;
@@ -1515,7 +1524,7 @@ namespace DaggerfallWorkshop.Game
         {
             // Mac UI rendering to get correct linear output requires Graphics.DrawTexture with sRGB textures
             // Using GUI.DrawTexture on Mac with sRGB textures results in improper colour space adjustment and they appear bright
-            if (SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
+            if (ForceImmediateGuiDraw || SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
             {
                 Material mat = (alphaBlend) ? DaggerfallUI.Instance.UIBlendMaterial : DaggerfallUI.Instance.UIBlitMaterial;
                 mat.SetColor(UIShaderParam._ColorTint, color);
