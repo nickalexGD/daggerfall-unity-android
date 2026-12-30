@@ -1301,11 +1301,12 @@ namespace DaggerfallWorkshop.Game
                 compareRightPillLabel.Text = "YOUR GEAR";
                 compareRightPillLabel.TextColor = CompareGearPillText;
                 ModernV7Fonts.Apply(compareRightPillLabel, ModernV7Fonts.GaramondSemiBold, 26f, s);
-                ModernV7Chrome.CenterLabelInBox(compareRightPillLabel, pillW, pillH);
-                // Tall pill (50px): one extra px lift past chrome frac for uppercase ink.
+                // Match LootCompareVerifyWindow: -0.15 TextHeight (shared -0.20 overshoots 50px pill).
+                ModernV7Chrome.CenterLabelInBox(compareRightPillLabel, pillW, pillH, opticalNudge: false);
+                float pTh = Mathf.Max(1f, compareRightPillLabel.TextHeight);
                 compareRightPillLabel.Position = new Vector2(
                     compareRightPillLabel.Position.x,
-                    compareRightPillLabel.Position.y - 2f * s);
+                    Mathf.Round((pillH - pTh) * 0.5f - pTh * 0.15f));
             }
 
             LayoutV7(compareLeftName, leftPad, 168f * s, leftRight - leftPad, 64f * s, ModernV7Fonts.GaramondSemiBold, 54f, s);
@@ -1432,7 +1433,11 @@ namespace DaggerfallWorkshop.Game
                 compareFooterAText.Text = "Equip";
                 compareFooterAText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterAText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY - 4f * s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterAText, x + equipW * 0.5f, midY, opticalNudge: false);
+                float aTh = Mathf.Max(1f, compareFooterAText.TextHeight);
+                compareFooterAText.Position = new Vector2(
+                    compareFooterAText.Position.x,
+                    Mathf.Round(midY - aTh * 0.5f - aTh * 0.15f));
             }
             x += equipW + groupGap * 0.5f;
             PlaceDot(compareFooterDot1, x, midY, s);
@@ -1444,7 +1449,11 @@ namespace DaggerfallWorkshop.Game
                 compareFooterXText.Text = "Take";
                 compareFooterXText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY - 4f * s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY, opticalNudge: false);
+                float tTh = Mathf.Max(1f, compareFooterXText.TextHeight);
+                compareFooterXText.Position = new Vector2(
+                    compareFooterXText.Position.x,
+                    Mathf.Round(midY - tTh * 0.5f - tTh * 0.15f));
             }
             x += takeW + groupGap * 0.5f;
             PlaceDot(compareFooterDot2, x, midY, s);
@@ -1456,7 +1465,11 @@ namespace DaggerfallWorkshop.Game
                 compareFooterBText.Text = "Close";
                 compareFooterBText.TextColor = CompareLegendText;
                 ModernV7Fonts.Apply(compareFooterBText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY - 4f * s);
+                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterBText, x + closeW * 0.5f, midY, opticalNudge: false);
+                float cTh = Mathf.Max(1f, compareFooterBText.TextHeight);
+                compareFooterBText.Position = new Vector2(
+                    compareFooterBText.Position.x,
+                    Mathf.Round(midY - cTh * 0.5f - cTh * 0.15f));
             }
         }
 
@@ -1641,9 +1654,12 @@ namespace DaggerfallWorkshop.Game
             {
                 label.Text = text;
                 ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, 27f, s);
-                ModernV7Chrome.CenterLabelInBox(label, w, h);
-                // 44px loot keycaps need extra lift vs 30px board/chronicle keycaps.
-                label.Position = new Vector2(label.Position.x, label.Position.y - 4f * s);
+                // Match harness AddV7: -0.15 TextHeight (shared -0.20 + fixed lifts overshot).
+                ModernV7Chrome.CenterLabelInBox(label, w, h, opticalNudge: false);
+                float th = Mathf.Max(1f, label.TextHeight);
+                label.Position = new Vector2(
+                    label.Position.x,
+                    Mathf.Round((h - th) * 0.5f - th * 0.15f));
             }
         }
 
