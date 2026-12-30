@@ -3245,7 +3245,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             string originName = string.IsNullOrEmpty(c.OriginTown) ? "the origin town" : c.OriginTown;
 
             string objLine = DynamicQuestDirector.FormatContractObjectiveLine(c) ?? string.Empty;
-            if (objLine.StartsWith("Objective:", StringComparison.OrdinalIgnoreCase))
+            if (objLine.StartsWith("Objective:", System.StringComparison.OrdinalIgnoreCase))
                 objLine = objLine.Substring("Objective:".Length).TrimStart();
             detailObjectiveLabel.Text = objLine;
             detailObjectiveLabel.TextColor = ActiveBlue;
