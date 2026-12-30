@@ -180,12 +180,28 @@ jobs:
 
           echo "Resolved VERIFY_MODE=${MODE} CAMP_ID='${CAMP_ID}' (${REASON})"
 
+      # hashFiles('Assets/**', ...) times out at 120s on this large Unity tree (run 52861825144).
+      # Prefer a fast git-tree fingerprint so cache restore never blocks PlayMode verification.
+      - name: Library cache fingerprint
+        id: lib-fp
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Tree OIDs are constant-time; avoids walking every Asset blob in the Actions runner.
+          PKG=$(git rev-parse HEAD:Packages 2>/dev/null || echo none)
+          PS=$(git rev-parse HEAD:ProjectSettings 2>/dev/null || echo none)
+          AND=$(git rev-parse HEAD:Assets/Android 2>/dev/null || echo none)
+          FP=$(printf '%s\n%s\n%s\n' "$PKG" "$PS" "$AND" | sha256sum | cut -c1-20)
+          echo "fingerprint=${FP}" >> "$GITHUB_OUTPUT"
+          echo "Library cache fingerprint=${FP}"
+
       - name: Restore Unity Library cache
         id: cache-lib
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: Library
-          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ steps.lib-fp.outputs.fingerprint }}
           restore-keys: |
             ${{ env.DFU_LIBRARY_CACHE_KEY }}-
 
@@ -318,11 +334,12 @@ jobs:
       # for ~80m. Explicit save with if:always() persists Library after cancelled test steps
       # (upload-artifact already proves post-cancel steps still run).
       - name: Save Unity Library cache
-        if: always()
+        if: always() && steps.lib-fp.outputs.fingerprint != ''
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: Library
-          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ steps.lib-fp.outputs.fingerprint }}
 
       - name: Save freeware ARENA2 cache
         if: always() && steps.cache-arena2.outputs.cache-hit != 'true'
