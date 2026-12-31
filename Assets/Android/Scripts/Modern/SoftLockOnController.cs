@@ -191,9 +191,12 @@ namespace DaggerfallWorkshop.Game
             if (CombatFeedback.ReticleTarget != null && IsCandidate(CombatFeedback.ReticleTarget, cam, out bestScore))
                 return CombatFeedback.ReticleTarget;
 
-            var mobiles = GameObject.FindObjectsOfType<DaggerfallEntityBehaviour>();
-            foreach (var b in mobiles)
+            // Use ActiveGameObjectDatabase — FindObjectsOfType allocs caused town street hitch spikes
+            // (Nick playtest log: fpsMin 0.8–12, worstFrameMs up to 1313 in Daggerfall).
+            foreach (var b in ActiveGameObjectDatabase.GetActiveEnemyBehaviours())
             {
+                if (b == null)
+                    continue;
                 if (b.EntityType != EntityTypes.EnemyMonster && b.EntityType != EntityTypes.EnemyClass)
                     continue;
                 float score;

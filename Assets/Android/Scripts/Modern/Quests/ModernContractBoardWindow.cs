@@ -1227,19 +1227,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     ApplyFont(objectiveHeaderLabel, ModernV7Fonts.GaramondSemiBold, 20f, ModernV7Chrome.GoldSoft);
                     ApplyFont(detailObjectiveLabel, ModernV7Fonts.GaramondMedium, 32f, ModernV7Chrome.TextPrimary);
-                    detailObjectiveLabel.MaxWidth = Mathf.Max(40, (int)(wrapW - S(40f)));
+                    // Inset text inside the #221E18 callout so multi-line objectives never clip.
+                    float objPadX = S(28f);
+                    float objInnerW = Mathf.Max(40f, wrapW - objPadX * 2f);
+                    detailObjectiveLabel.MaxWidth = Mathf.Max(40, (int)objInnerW);
                     detailObjectiveLabel.WrapText = true;
                     detailObjectiveLabel.WrapWords = true;
+                    detailObjectiveLabel.Size = new Vector2(objInnerW, S(400f));
                     detailObjectiveLabel.RefreshLayout();
-                    float objH = Mathf.Max(S(132f), S(36f) + detailObjectiveLabel.TextHeight + S(28f));
+                    float objTextH = Mathf.Max(detailObjectiveLabel.TextHeight, S(32f));
+                    // Dynamic box height: header + text + vertical padding (never overflow/clip).
+                    float objH = Mathf.Max(S(132f), S(28f) + S(36f) + objTextH + S(28f));
                     objectiveStrip.Position = new Vector2(padX, objTop);
                     objectiveStrip.Size = new Vector2(wrapW, objH);
                     ModernV7Chrome.ApplyRounded(objectiveStrip, Mathf.Max(1, Mathf.RoundToInt(S(6f))),
                         ModernV7Chrome.CalloutSurface, ModernV7Chrome.CalloutSurface, 0);
                     objectiveAccent.Position = new Vector2(0f, S(8f));
                     objectiveAccent.Size = new Vector2(Mathf.Max(2f, S(3f)), objH - S(16f));
-                    PlaceLm(objectiveHeaderLabel, S(28f), S(36f));
-                    detailObjectiveLabel.Position = new Vector2(S(28f), S(68f));
+                    PlaceLm(objectiveHeaderLabel, objPadX, S(28f));
+                    detailObjectiveLabel.Position = new Vector2(objPadX, S(60f));
+                    detailObjectiveLabel.Size = new Vector2(objInnerW, objTextH + S(8f));
                     objTop += objH;
                 }
             }

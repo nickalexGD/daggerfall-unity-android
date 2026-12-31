@@ -461,6 +461,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         void StartTimedRest()
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            // Vanilla DFU: town streets allow Wait/Loiter, not sleeping (illegal without inn/house/ship).
+            // Match that cleanly — outdoors in town, Rest/Wait loiters instead of camping.
+            if (IsTownStreetRestRestricted())
+            {
+                if (MaybeWarnQuestTimer(hours, () => ModernBeginLoiter(hours)))
+                    return;
+                ModernBeginLoiter(hours);
+                return;
+            }
             if (MaybeWarnQuestTimer(hours, () => StartTimedRestAfterQuestWarn()))
                 return;
             StartTimedRestAfterQuestWarn();
@@ -471,6 +480,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (MaybeWarnIllegal(() => ModernBeginTimedRest(hours, true)))
                 return;
             ModernBeginTimedRest(hours, false);
+        }
+
+        static bool IsTownStreetRestRestricted()
+        {
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return false;
+                if (GameManager.Instance.PlayerEnterExit != null
+                    && GameManager.Instance.PlayerEnterExit.IsPlayerInside)
+                    return false;
+                return GameManager.Instance.PlayerGPS.IsPlayerInTown(true, true);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         void StartUntilHealed()

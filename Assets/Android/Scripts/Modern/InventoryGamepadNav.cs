@@ -55,7 +55,16 @@ namespace DaggerfallWorkshop.Game
         static bool prevLeftTrigger;
         static bool prevRightTrigger;
         static bool focusRemote;
+        /// <summary>0 = local list, 1 = remote loot list, 2 = right action column.</summary>
+        static int focusColumn;
+        static int actionFocusIndex;
+        static bool compareToggledOn;
+        static DaggerfallUnityItem comparePinnedItem;
+        static bool comparePinnedFromRemote;
         static Button sendToWagonBtn;
+        static Panel goldReadoutBar;
+        static TextLabel goldReadoutLabel;
+        static Panel actionColumnHighlight;
         static Panel legendBar;
         static Panel legendAccent;
         static TextLabel legendLabel;
@@ -183,6 +192,11 @@ namespace DaggerfallWorkshop.Game
                 boundWindow = window;
                 seededForBoundWindow = false;
                 focusRemote = window.ModernHasRemoteItems && remote != null && remote.Items != null && remote.Items.Count > 0;
+                focusColumn = focusRemote ? 1 : 0;
+                actionFocusIndex = 0;
+                compareToggledOn = false;
+                comparePinnedItem = null;
+                comparePinnedFromRemote = false;
                 TearDownLegend();
             }
 
@@ -197,12 +211,11 @@ namespace DaggerfallWorkshop.Game
                 if (remote != null)
                     remote.SelectionHighlightEnabled = false;
                 UpdateSendToWagonButton(window, local != null ? local.SelectedItem : null, true);
+                UpdateGoldReadout(window);
 
-                // Touch parity: comparison card from SelectedItem / hover, no controller chrome.
-                DaggerfallUnityItem touchItem;
-                bool touchRemote;
-                ResolveCompareItem(window, local, remote, null, out touchItem, out touchRemote);
-                UpdateCompareCard(window, touchItem, touchRemote, false);
+                // Touch: no auto-pop compare while browsing — only show when an equippable
+                // remote item is the active SelectedItem (explicit tap), never while scrolling lists.
+                HideCompareCard();
                 return;
             }
 
@@ -227,28 +240,36 @@ namespace DaggerfallWorkshop.Game
 
             // Ensure a valid selection exists on the focused pane
             ItemListScroller focused = GetFocused(window, local, remote);
-            if (focused.SelectedIndex < 0 && focused.Items != null && focused.Items.Count > 0)
+            if (focused != null && focused.SelectedIndex < 0 && focused.Items != null && focused.Items.Count > 0)
                 focused.SelectedIndex = 0;
 
             // Highlight only the focused pane so the gold block reads clearly
-            local.SelectionHighlightEnabled = focused == local;
+            bool onActionColumn = focusColumn == 2;
+            local.SelectionHighlightEnabled = !onActionColumn && focused == local;
             if (remote != null)
-                remote.SelectionHighlightEnabled = focused == remote;
+                remote.SelectionHighlightEnabled = !onActionColumn && focused == remote;
 
             HandleColumnSwitch(window, local, remote);
             HandleTabCycle(window);
-            HandleGridNavigate(window, local, remote, focused);
+            if (focusColumn == 2)
+                HandleActionColumnNavigate(window);
+            else
+                HandleGridNavigate(window, local, remote, focused);
+            HandleCompareToggle(window, local, remote, focused);
             HandleActions(window, local, remote, focused);
             UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
             UpdateTabAndPaneHighlights(window, focused == local);
             UpdateTopHeader(window, focused != null ? focused.SelectedItem : null);
             UpdateLegend(window, focused == local);
             UpdateTradeReadout(window);
+            UpdateGoldReadout(window);
+            UpdateActionColumnHighlight(window);
 
-            DaggerfallUnityItem compareItem;
-            bool fromRemote;
-            ResolveCompareItem(window, local, remote, focused, out compareItem, out fromRemote);
-            UpdateCompareCard(window, compareItem, fromRemote, true);
+            // R3 toggle only — never auto-pop while scrolling loot (Nick playtest).
+            if (compareToggledOn && comparePinnedItem != null && comparePinnedFromRemote)
+                UpdateCompareCard(window, comparePinnedItem, true, true);
+            else
+                HideCompareCard();
         }
 
         static void ResolveCompareItem(
@@ -295,6 +316,11 @@ namespace DaggerfallWorkshop.Game
         {
             SuppressVirtualCursor = false;
             focusRemote = false;
+            focusColumn = 0;
+            actionFocusIndex = 0;
+            compareToggledOn = false;
+            comparePinnedItem = null;
+            comparePinnedFromRemote = false;
             nextNavTime = 0f;
             heldDx = heldDy = 0;
             prevLeftTrigger = prevRightTrigger = false;
@@ -302,6 +328,10 @@ namespace DaggerfallWorkshop.Game
             seededForBoundWindow = false;
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
+            if (goldReadoutBar != null)
+                goldReadoutBar.Enabled = false;
+            if (actionColumnHighlight != null)
+                actionColumnHighlight.Enabled = false;
             HideGamepadOverlays();
             HideCompareCard();
             TearDownLegend();
@@ -310,28 +340,58 @@ namespace DaggerfallWorkshop.Game
         static ItemListScroller GetFocused(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
         {
             bool remoteOk = remote != null && remote.Enabled && remote.Items != null && window.ModernHasRemoteItems;
-            if (!remoteOk)
-                focusRemote = false;
+            if (!remoteOk && focusColumn == 1)
+                focusColumn = 0;
+            focusRemote = focusColumn == 1 && remoteOk;
+            if (focusColumn == 2)
+                return focusRemote && remoteOk ? remote : local;
             return (focusRemote && remoteOk) ? remote : local;
         }
 
         static void HandleColumnSwitch(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
         {
-            bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems;
+            bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems
+                && remote.Items != null && remote.Items.Count > 0;
+            // LB/RB: jump between local / remote / action column.
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
-                focusRemote = false;
-                if (local.SelectedIndex < 0 && local.Items != null && local.Items.Count > 0)
-                    local.SelectedIndex = 0;
+                if (focusColumn == 2)
+                    focusColumn = remoteOk ? 1 : 0;
+                else if (focusColumn == 1)
+                    focusColumn = 0;
+                else
+                    focusColumn = 2; // wrap to action column
+                SyncFocusFromColumn(local, remote, remoteOk);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
-            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB) && remoteOk)
+            else if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxRB))
             {
-                focusRemote = true;
-                if (remote.SelectedIndex < 0 && remote.Items != null && remote.Items.Count > 0)
-                    remote.SelectedIndex = 0;
+                if (focusColumn == 0 && remoteOk)
+                    focusColumn = 1;
+                else if (focusColumn == 0 || focusColumn == 1)
+                    focusColumn = 2;
+                else
+                    focusColumn = 0;
+                SyncFocusFromColumn(local, remote, remoteOk);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
+        }
+
+        static void SyncFocusFromColumn(ItemListScroller local, ItemListScroller remote, bool remoteOk)
+        {
+            focusRemote = focusColumn == 1 && remoteOk;
+            if (focusColumn == 0)
+            {
+                if (local != null && local.SelectedIndex < 0 && local.Items != null && local.Items.Count > 0)
+                    local.SelectedIndex = 0;
+            }
+            else if (focusColumn == 1 && remoteOk)
+            {
+                if (remote.SelectedIndex < 0)
+                    remote.SelectedIndex = 0;
+            }
+            else if (focusColumn == 2)
+                actionFocusIndex = Mathf.Clamp(actionFocusIndex, 0, 5);
         }
 
         static void HandleTabCycle(DaggerfallInventoryWindow window)
@@ -414,18 +474,26 @@ namespace DaggerfallWorkshop.Game
                 }
                 else if (dx != 0)
                 {
-                    // Cross from player inventory into loot/ground (and back) at the grid edge
+                    // Cross from player inventory into loot/ground / action column at the grid edge
                     bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems
                         && remote.Items != null && remote.Items.Count > 0;
                     if (dx > 0 && focused == local && remoteOk)
                     {
+                        focusColumn = 1;
                         focusRemote = true;
                         if (remote.SelectedIndex < 0)
                             remote.SelectedIndex = 0;
                         DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     }
+                    else if (dx > 0 && (focused == remote || (!remoteOk && focused == local)))
+                    {
+                        focusColumn = 2;
+                        actionFocusIndex = 0;
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
                     else if (dx < 0 && focused == remote)
                     {
+                        focusColumn = 0;
                         focusRemote = false;
                         if (local.SelectedIndex < 0 && local.Items != null && local.Items.Count > 0)
                             local.SelectedIndex = 0;
@@ -435,15 +503,160 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        static void HandleActionColumnNavigate(DaggerfallInventoryWindow window)
+        {
+            int rawDy = 0;
+            int rawDx = 0;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp)) rawDy = -1;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadDown)) rawDy = 1;
+            if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadLeft)) rawDx = -1;
+            else if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadRight)) rawDx = 1;
+
+            Vector2 stick = AndroidXboxGamepadAdapter.LeftStick;
+            if (rawDx == 0)
+            {
+                if (stick.x <= -StickDeadzone) rawDx = -1;
+                else if (stick.x >= StickDeadzone) rawDx = 1;
+            }
+            if (rawDy == 0)
+            {
+                if (stick.y >= StickDeadzone) rawDy = -1;
+                else if (stick.y <= -StickDeadzone) rawDy = 1;
+            }
+
+            float now = Time.unscaledTime;
+            int dy = 0;
+            int dx = 0;
+            if (rawDx != 0 || rawDy != 0)
+            {
+                if (rawDx != heldDx || rawDy != heldDy)
+                {
+                    heldDx = rawDx;
+                    heldDy = rawDy;
+                    nextNavTime = now + StickRepeatDelay;
+                    dx = rawDx;
+                    dy = rawDy;
+                }
+                else if (now >= nextNavTime)
+                {
+                    nextNavTime = now + StickRepeatRate;
+                    dx = rawDx;
+                    dy = rawDy;
+                }
+            }
+            else
+            {
+                heldDx = heldDy = 0;
+            }
+
+            if (dx < 0)
+            {
+                // Leave action column back to remote (if open) or local inventory.
+                bool remoteOk = window.ModernHasRemoteItems
+                    && window.ModernRemoteScroller != null
+                    && window.ModernRemoteScroller.Items != null
+                    && window.ModernRemoteScroller.Items.Count > 0;
+                focusColumn = remoteOk ? 1 : 0;
+                focusRemote = focusColumn == 1;
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                return;
+            }
+
+            if (dy != 0)
+            {
+                actionFocusIndex = Mathf.Clamp(actionFocusIndex + dy, 0, 5);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+        }
+
+        static void HandleCompareToggle(
+            DaggerfallInventoryWindow window,
+            ItemListScroller local,
+            ItemListScroller remote,
+            ItemListScroller focused)
+        {
+            if (!AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxR3))
+                return;
+            AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxR3);
+
+            // Close compare card with R3 when already open.
+            if (compareToggledOn && compareCard != null && compareCard.Enabled)
+            {
+                compareToggledOn = false;
+                comparePinnedItem = null;
+                HideCompareCard();
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                return;
+            }
+
+            DaggerfallUnityItem item;
+            bool fromRemote;
+            ResolveCompareItem(window, local, remote, focused, out item, out fromRemote);
+            if (!fromRemote || item == null || !IsEquippableGear(item))
+                return;
+
+            compareToggledOn = true;
+            comparePinnedItem = item;
+            comparePinnedFromRemote = true;
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+        }
+
         static void HandleActions(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote, ItemListScroller focused)
         {
+            bool compareOpen = compareToggledOn && compareCard != null && compareCard.Enabled;
+
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxB))
             {
-                // AllowCancel is false on inventory; one B path closes and consumes so Escape/back cannot double-fire.
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxB);
                 if (InputManager.Instance != null)
                     InputManager.Instance.ConsumeBackButton();
+                if (compareOpen)
+                {
+                    compareToggledOn = false;
+                    comparePinnedItem = null;
+                    HideCompareCard();
+                    return;
+                }
                 window.ModernCloseWindow();
+                return;
+            }
+
+            // Compare card owns A / X while open — Equip / Take then close cleanly.
+            if (compareOpen)
+            {
+                DaggerfallUnityItem pinned = comparePinnedItem;
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && pinned != null)
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                    window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Equip);
+                    window.ModernActivateItem(pinned, false);
+                    compareToggledOn = false;
+                    comparePinnedItem = null;
+                    HideCompareCard();
+                    return;
+                }
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX) && pinned != null)
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
+                    // Take into inventory without equipping.
+                    window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Remove);
+                    window.ModernActivateItem(pinned, false);
+                    compareToggledOn = false;
+                    comparePinnedItem = null;
+                    HideCompareCard();
+                    return;
+                }
+                return;
+            }
+
+            // Action column: A activates Wagon / Info / Equip / Remove / Use / Gold.
+            if (focusColumn == 2)
+            {
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                    ActivateActionColumnButton(window, actionFocusIndex);
+                }
                 return;
             }
 
@@ -495,6 +708,24 @@ namespace DaggerfallWorkshop.Game
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
                 WagonQuickTransfer.TrySendToWagon(window, item);
             }
+        }
+
+        static void ActivateActionColumnButton(DaggerfallInventoryWindow window, int index)
+        {
+            if (window == null)
+                return;
+            Button btn = null;
+            switch (index)
+            {
+                case 0: btn = window.ModernWagonButton; break;
+                case 1: btn = window.ModernInfoButton; break;
+                case 2: btn = window.ModernEquipButton; break;
+                case 3: btn = window.ModernRemoveButton; break;
+                case 4: btn = window.ModernUseButton; break;
+                case 5: btn = window.ModernGoldButton; break;
+            }
+            if (btn != null && btn.Enabled)
+                btn.TriggerMouseClick();
         }
 
         static void UpdateSendToWagonButton(DaggerfallInventoryWindow window, DaggerfallUnityItem item, bool isLocal)
@@ -908,6 +1139,7 @@ namespace DaggerfallWorkshop.Game
             if (headerBar != null) headerBar.Enabled = false;
             if (legendBar != null) legendBar.Enabled = false;
             if (tradeReadoutBar != null) tradeReadoutBar.Enabled = false;
+            if (actionColumnHighlight != null) actionColumnHighlight.Enabled = false;
             // Touch mode: restore the (Android-enlarged) classic info panel unless compare card owns the letterbox.
             if (boundWindow != null && boundWindow.ModernItemInfoPanel != null
                 && (compareCard == null || !compareCard.Enabled))
@@ -978,6 +1210,46 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>
+        /// Empty EQUIPPED subtitle — e.g. "No Helm Equipped" / "No Weapon Equipped".
+        /// </summary>
+        static string FormatEmptyEquippedLabel(EquipSlots slot, DaggerfallUnityItem lootItem)
+        {
+            string noun;
+            switch (slot)
+            {
+                case EquipSlots.Head: noun = "Helm"; break;
+                case EquipSlots.RightArm: noun = "Right Arm"; break;
+                case EquipSlots.LeftArm: noun = "Left Arm"; break;
+                case EquipSlots.ChestArmor: noun = "Chest Armor"; break;
+                case EquipSlots.Gloves: noun = "Gloves"; break;
+                case EquipSlots.LegsArmor: noun = "Leg Armor"; break;
+                case EquipSlots.Feet: noun = "Boots"; break;
+                case EquipSlots.RightHand:
+                case EquipSlots.LeftHand:
+                    if (lootItem != null && lootItem.IsShield)
+                        noun = "Shield";
+                    else if (lootItem != null && lootItem.ItemGroup == ItemGroups.Weapons)
+                        noun = "Weapon";
+                    else
+                        noun = slot == EquipSlots.LeftHand ? "Off-Hand" : "Weapon";
+                    break;
+                case EquipSlots.Cloak1:
+                case EquipSlots.Cloak2:
+                    noun = "Cloak";
+                    break;
+                default:
+                    if (lootItem != null && lootItem.ItemGroup == ItemGroups.Weapons)
+                        noun = "Weapon";
+                    else if (lootItem != null && lootItem.ItemGroup == ItemGroups.Armor)
+                        noun = "Armor";
+                    else
+                        noun = FormatEquipSlotName(slot);
+                    break;
+            }
+            return "No " + noun + " Equipped";
+        }
+
         static void UpdateCompareCard(
             DaggerfallInventoryWindow window,
             DaggerfallUnityItem item,
@@ -1031,10 +1303,11 @@ namespace DaggerfallWorkshop.Game
             }
             else
             {
-                compareRightName.Text = "Empty Slot";
+                // Polish empty EQUIPPED side so every LOOT stat reads as a clear ▲ upgrade.
+                compareRightName.Text = FormatEmptyEquippedLabel(slot, item);
                 compareRightName.TextColor = CompareMuted;
                 if (compareRightType != null)
-                    compareRightType.Text = string.Empty;
+                    compareRightType.Text = "—";
             }
 
             // Fill stats before layout so card height matches active row count (v6).
@@ -1519,6 +1792,8 @@ namespace DaggerfallWorkshop.Game
             int matDelta = 0;
             if (equipped != null)
                 matDelta = DeltaSign(MaterialRank(selected) - MaterialRank(equipped));
+            else if (!string.IsNullOrEmpty(sMat))
+                matDelta = 1; // Empty slot → any material is an upgrade.
             SetCompareStat(row++, "Material",
                 string.IsNullOrEmpty(sMat) ? "None" : sMat,
                 equipped == null ? "—" : (string.IsNullOrEmpty(eMat) ? "None" : eMat),
@@ -1540,8 +1815,9 @@ namespace DaggerfallWorkshop.Game
             {
                 float eWt = equipped.weightInKg * Mathf.Max(1, equipped.stackCount);
                 rightWt = FormatWeight(eWt) + " kg";
-                wtDelta = DeltaSign(eWt - sWt);
+                wtDelta = DeltaSign(eWt - sWt); // lighter loot = better
             }
+            // Empty slot: weight is informational only (no green/red mark).
             SetCompareStat(row++, "Weight", FormatWeight(sWt) + " kg", rightWt, wtDelta, equipped == null);
 
             string leftEnc = EnchantLabel(selected);
@@ -1827,18 +2103,233 @@ namespace DaggerfallWorkshop.Game
                         break;
                 }
             }
+            else if (compareToggledOn && compareCard != null && compareCard.Enabled)
+            {
+                legendLabel.Text = "[A] Equip    [X] Take    [B]/R3] Close";
+            }
+            else if (focusColumn == 2)
+            {
+                legendLabel.Text = "[D-Pad] Actions    [A] Select    [LB/RB] Column    [B] Close";
+            }
             else
             {
                 bool lootOpen = window.ModernHasRemoteItems;
                 string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
                 bool wagon = WagonQuickTransfer.CanAccessWagon(window);
                 string yPart = wagon ? "    [Y] Wagon" : string.Empty;
+                string r3Part = string.Empty;
+                if (!localFocused && lootOpen)
+                {
+                    ItemListScroller remote = window.ModernRemoteScroller;
+                    DaggerfallUnityItem sel = remote != null ? remote.SelectedItem : null;
+                    if (sel != null && IsEquippableGear(sel))
+                        r3Part = "    [R3] Compare";
+                }
                 legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
-                    + xAction + yPart + "    [B] Close";
+                    + xAction + yPart + r3Part + "    [B] Close";
             }
 
             // Layout after text so width-fit uses the live legend string.
             ApplyLegendLayout(window);
+        }
+
+        static void UpdateGoldReadout(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+
+            // Skip trade windows — they already show Cost / Your Gold in the trade strip.
+            if (window is DaggerfallTradeWindow)
+            {
+                if (goldReadoutBar != null)
+                    goldReadoutBar.Enabled = false;
+                return;
+            }
+
+            EnsureGoldReadout(window);
+            if (goldReadoutBar == null || goldReadoutLabel == null)
+                return;
+
+            int gold = window.ModernPlayerGoldAmount;
+            goldReadoutLabel.Text = string.Format("{0:N0} gp", gold);
+            goldReadoutBar.Enabled = true;
+            ApplyGoldReadoutLayout(window);
+        }
+
+        static void EnsureGoldReadout(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ParentPanel == null)
+                return;
+
+            if (goldReadoutBar != null && goldReadoutBar.Parent == window.ParentPanel)
+                return;
+
+            RemoveFromParent(goldReadoutBar);
+            goldReadoutBar = null;
+            goldReadoutLabel = null;
+
+            goldReadoutBar = new Panel
+            {
+                BackgroundColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero,
+                Enabled = true
+            };
+            goldReadoutLabel = new TextLabel
+            {
+                TextColor = LegendGold,
+                ShadowColor = Color.clear,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Middle,
+                Position = Vector2.zero,
+                Text = "0 gp"
+            };
+            goldReadoutBar.Components.Add(goldReadoutLabel);
+            window.ParentPanel.Components.Add(goldReadoutBar);
+        }
+
+        /// <summary>
+        /// Gold pill near the inventory Gold button so Nick can check wealth without
+        /// tapping Gold and opening the drop-amount Android keyboard.
+        /// </summary>
+        static void ApplyGoldReadoutLayout(DaggerfallInventoryWindow window)
+        {
+            if (goldReadoutBar == null || goldReadoutLabel == null || window == null || window.ParentPanel == null)
+                return;
+
+            Rect parentR = window.ParentPanel.Rectangle;
+            float parentW = window.ParentPanel.Size.x;
+            if (parentW < 8f)
+                parentW = parentR.width;
+            float parentH = window.ParentPanel.Size.y;
+            if (parentH < 8f)
+                parentH = parentR.height;
+
+            Button goldBtn = window.ModernGoldButton;
+            float pillW = Mathf.Clamp(parentW * 0.14f, 72f, 140f);
+            float pillH = Mathf.Clamp(parentH * 0.045f, 16f, 28f);
+            float pillX;
+            float pillY;
+            if (goldBtn != null && goldBtn.Enabled)
+            {
+                Rect g = goldBtn.Rectangle;
+                // Sit just above the Gold button in parent-panel space.
+                pillX = (g.xMin - parentR.xMin) + (g.width - pillW) * 0.5f;
+                pillY = (g.yMin - parentR.yMin) - pillH - 4f;
+                if (pillY < 2f)
+                    pillY = (g.yMax - parentR.yMin) + 4f;
+            }
+            else
+            {
+                // Fallback: top-right inventory chrome.
+                pillX = parentW - pillW - 12f;
+                pillY = Mathf.Max(4f, GetLetterboxAboveNative(window) * 0.15f);
+            }
+
+            goldReadoutBar.Position = new Vector2(Mathf.Max(2f, pillX), Mathf.Max(2f, pillY));
+            goldReadoutBar.Size = new Vector2(pillW, pillH);
+            goldReadoutBar.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                Mathf.Max(8, Mathf.RoundToInt(pillW)),
+                Mathf.Max(8, Mathf.RoundToInt(pillH)),
+                Mathf.Max(2, Mathf.RoundToInt(pillH * 0.45f)),
+                new Color(0.10f, 0.09f, 0.07f, 0.92f),
+                LegendGold,
+                1);
+            goldReadoutBar.BackgroundColor = Color.clear;
+
+            Vector2 nativeScale = GetNativeScreenScale(window);
+            float sx = Mathf.Max(1f, nativeScale.x);
+            float textScale = Mathf.Clamp(0.55f * sx, 0.55f, 2.4f);
+            goldReadoutLabel.TextScale = textScale;
+            goldReadoutLabel.TextColor = LegendText;
+            goldReadoutLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            goldReadoutLabel.VerticalAlignment = VerticalAlignment.Middle;
+            goldReadoutLabel.Position = Vector2.zero;
+            goldReadoutLabel.Size = new Vector2(pillW, pillH);
+        }
+
+        static void UpdateActionColumnHighlight(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ModernNativePanel == null)
+            {
+                if (actionColumnHighlight != null)
+                    actionColumnHighlight.Enabled = false;
+                return;
+            }
+
+            if (focusColumn != 2)
+            {
+                if (actionColumnHighlight != null)
+                    actionColumnHighlight.Enabled = false;
+                return;
+            }
+
+            Button btn = null;
+            switch (actionFocusIndex)
+            {
+                case 0: btn = window.ModernWagonButton; break;
+                case 1: btn = window.ModernInfoButton; break;
+                case 2: btn = window.ModernEquipButton; break;
+                case 3: btn = window.ModernRemoveButton; break;
+                case 4: btn = window.ModernUseButton; break;
+                case 5: btn = window.ModernGoldButton; break;
+            }
+            if (btn == null || !btn.Enabled)
+            {
+                if (actionColumnHighlight != null)
+                    actionColumnHighlight.Enabled = false;
+                return;
+            }
+
+            EnsureActionColumnHighlight(window);
+            if (actionColumnHighlight == null)
+                return;
+
+            // Highlight lives on NativePanel so it tracks classic inventory button rects.
+            Rect nativeR = window.ModernNativePanel.Rectangle;
+            Rect btnR = btn.Rectangle;
+            float x = btnR.xMin - nativeR.xMin;
+            float y = btnR.yMin - nativeR.yMin;
+            // Buttons report screen-ish rects; fall back to Position/Size when needed.
+            if (btnR.width < 2f || btnR.height < 2f)
+            {
+                x = btn.Position.x;
+                y = btn.Position.y;
+                actionColumnHighlight.Position = new Vector2(x - 2f, y - 2f);
+                actionColumnHighlight.Size = new Vector2(btn.Size.x + 4f, btn.Size.y + 4f);
+            }
+            else
+            {
+                // Convert from screen pixels into native panel local units via LocalScale.
+                Vector2 ls = window.ModernNativePanel.LocalScale;
+                float sx = Mathf.Max(0.01f, ls.x);
+                float sy = Mathf.Max(0.01f, ls.y);
+                actionColumnHighlight.Position = new Vector2(x / sx - 2f, y / sy - 2f);
+                actionColumnHighlight.Size = new Vector2(btnR.width / sx + 4f, btnR.height / sy + 4f);
+            }
+            actionColumnHighlight.BackgroundColor = new Color(FocusGold.r, FocusGold.g, FocusGold.b, 0.28f);
+            actionColumnHighlight.Enabled = true;
+        }
+
+        static void EnsureActionColumnHighlight(DaggerfallInventoryWindow window)
+        {
+            if (window == null || window.ModernNativePanel == null)
+                return;
+
+            if (actionColumnHighlight != null && actionColumnHighlight.Parent == window.ModernNativePanel)
+                return;
+
+            RemoveFromParent(actionColumnHighlight);
+            actionColumnHighlight = new Panel
+            {
+                BackgroundColor = new Color(FocusGold.r, FocusGold.g, FocusGold.b, 0.28f),
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
+                Position = Vector2.zero,
+                Enabled = false
+            };
+            window.ModernNativePanel.Components.Add(actionColumnHighlight);
         }
 
         static void UpdateTradeReadout(DaggerfallInventoryWindow window)

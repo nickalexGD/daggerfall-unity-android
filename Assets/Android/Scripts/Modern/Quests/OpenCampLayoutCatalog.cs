@@ -49,7 +49,7 @@ namespace DaggerfallWorkshop.Game
         public const string ZoneClassTemporaryCamp = "temporary_camp";
         public const string ZoneClassNoncombatHybrid = "noncombat_hybrid";
 
-        const string ResourceName = "open_world_zones_v7.min";
+        const string ResourceName = "open_world_zones_v8.min";
         const string VisitCountsKey = "OpenZone_VisitCounts_v3";
         const string RecentRingKey = "OpenZone_RecentRing_v3";
         const int RecentRingCap = 36;
@@ -522,14 +522,19 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Jarvis v7 JSON uses Json-array vec2s ([x,y]) for fireLocalXZ / waypoints.
+        /// Open-zone JSON uses Json-array vec2s ([x,y]) for fireLocalXZ / waypoints.
         /// Unity JsonUtility only deserializes object vec2s ({x,y}) — rewrite in-memory
         /// without mutating the authored Resources asset on disk.
+        /// v8 also ships optional maze metadata (interiorSections / interiorDoorways /
+        /// interiorDensity) that JsonUtility cannot map; strip those nested values before
+        /// FromJson so unknown object-arrays cannot trip the serializer.
         /// </summary>
         static string NormalizeJsonUtilityVec2Arrays(string json)
         {
             if (string.IsNullOrEmpty(json))
                 return json;
+
+            json = StripUnsupportedV8Metadata(json);
 
             // "fireLocalXZ":[x,y] -> {"x":x,"y":y}
             json = Regex.Replace(
@@ -554,6 +559,140 @@ namespace DaggerfallWorkshop.Game
             return json;
         }
 
+        /// <summary>
+        /// Remove v8-only metadata keys (nested arrays/objects + density string) in-memory.
+        /// Authored Resources JSON is left untouched on disk.
+        /// </summary>
+        static string StripUnsupportedV8Metadata(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return json;
+
+            json = StripJsonProperty(json, "interiorSections");
+            json = StripJsonProperty(json, "interiorDoorways");
+            json = StripJsonProperty(json, "interiorDensity");
+            return json;
+        }
+
+        static string StripJsonProperty(string json, string propertyName)
+        {
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(propertyName))
+                return json;
+
+            string needle = "\"" + propertyName + "\"";
+            var sb = new StringBuilder(json.Length);
+            int i = 0;
+            while (i < json.Length)
+            {
+                int hit = json.IndexOf(needle, i, StringComparison.Ordinal);
+                if (hit < 0)
+                {
+                    sb.Append(json, i, json.Length - i);
+                    break;
+                }
+
+                sb.Append(json, i, hit - i);
+                int cursor = hit + needle.Length;
+                while (cursor < json.Length && char.IsWhiteSpace(json[cursor]))
+                    cursor++;
+                if (cursor >= json.Length || json[cursor] != ':')
+                {
+                    // Not a property assignment — keep the matched text and continue.
+                    sb.Append(json, hit, cursor - hit);
+                    i = cursor;
+                    continue;
+                }
+
+                cursor++; // skip ':'
+                while (cursor < json.Length && char.IsWhiteSpace(json[cursor]))
+                    cursor++;
+                cursor = SkipJsonValue(json, cursor);
+                while (cursor < json.Length && char.IsWhiteSpace(json[cursor]))
+                    cursor++;
+                if (cursor < json.Length && json[cursor] == ',')
+                    cursor++;
+                else
+                {
+                    // Value was last in its object — drop a preceding comma if we left one.
+                    int trimmed = sb.Length;
+                    while (trimmed > 0 && char.IsWhiteSpace(sb[trimmed - 1]))
+                        trimmed--;
+                    if (trimmed > 0 && sb[trimmed - 1] == ',')
+                        sb.Length = trimmed - 1;
+                }
+
+                i = cursor;
+            }
+
+            return sb.ToString();
+        }
+
+        static int SkipJsonValue(string json, int index)
+        {
+            if (index >= json.Length)
+                return index;
+
+            char c = json[index];
+            if (c == '"')
+            {
+                index++;
+                while (index < json.Length)
+                {
+                    char ch = json[index++];
+                    if (ch == '\\' && index < json.Length)
+                    {
+                        index++;
+                        continue;
+                    }
+                    if (ch == '"')
+                        break;
+                }
+                return index;
+            }
+
+            if (c == '{' || c == '[')
+            {
+                char open = c;
+                char close = c == '{' ? '}' : ']';
+                int depth = 1;
+                index++;
+                while (index < json.Length && depth > 0)
+                {
+                    char ch = json[index++];
+                    if (ch == '"')
+                    {
+                        while (index < json.Length)
+                        {
+                            char s = json[index++];
+                            if (s == '\\' && index < json.Length)
+                            {
+                                index++;
+                                continue;
+                            }
+                            if (s == '"')
+                                break;
+                        }
+                        continue;
+                    }
+                    if (ch == open)
+                        depth++;
+                    else if (ch == close)
+                        depth--;
+                }
+                return index;
+            }
+
+            // number / true / false / null / bare token
+            while (index < json.Length)
+            {
+                char ch = json[index];
+                if (ch == ',' || ch == '}' || ch == ']' || char.IsWhiteSpace(ch))
+                    break;
+                index++;
+            }
+            return index;
+        }
+
         static OpenCampLayout[] LoadLayoutsFromResources(out OpenWorldZoneDto[] dtos)
         {
             dtos = Array.Empty<OpenWorldZoneDto>();
@@ -570,7 +709,7 @@ namespace DaggerfallWorkshop.Game
                 OpenWorldZoneDatabase db = JsonUtility.FromJson<OpenWorldZoneDatabase>(normalized);
                 if (db == null || db.zones == null || db.zones.Length == 0)
                 {
-                    Debug.LogError("[OpenCampLayoutCatalog] open_world_zones_v7.min JSON parsed empty.");
+                    Debug.LogError("[OpenCampLayoutCatalog] open_world_zones_v8.min JSON parsed empty.");
                     return Array.Empty<OpenCampLayout>();
                 }
 

@@ -3466,16 +3466,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     FinishChronicleContractTurnIn(captured, false);
                 });
             }
-            else if (objectiveMet && !atOrigin && primaryActionBtn != null)
+            else if (objectiveMet && !atOrigin)
             {
-                primaryAction = null;
-                primaryActionBtn.Enabled = false;
-                // Keep the full town name when it fits the button; no forced "..." trim.
-                string returnLabel = "Return to " + originName;
-                if (returnLabel.Length > 42)
-                    returnLabel = "Return to town";
-                primaryActionBtn.Label.Text = returnLabel;
-                StyleActionButton(primaryActionBtn, returnLabel);
+                // Ready to turn in — open Travel Map focused on the turn-in town (Nick playtest).
+                ModernContractState turnInTarget = c;
+                string turnInTown = !string.IsNullOrEmpty(originName) ? originName : "town";
+                string travelLabel = "Travel to Turn-In [A]";
+                if (("Fast Travel to " + turnInTown).Length <= 28)
+                    travelLabel = "Travel to " + turnInTown + " [A]";
+                SetPrimaryAction(travelLabel, () =>
+                {
+                    CloseWindow();
+                    string regionName = turnInTarget.OriginRegion;
+                    if (string.IsNullOrEmpty(regionName)
+                        && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                        regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
+                    QuestPinStore.OpenTravelMapFocused(
+                        -1, regionName, turnInTarget.OriginMapId, turnInTarget.OriginTown);
+                });
             }
             else if (c.VenueKind == ContractVenueKind.TownHideout && atOrigin)
             {

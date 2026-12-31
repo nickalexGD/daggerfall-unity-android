@@ -25,7 +25,8 @@ namespace DaggerfallWorkshop.Game
         public static ModernContractEncounterController Instance { get; private set; }
 
         const float CampProximityMeters = 140f;
-        const float CampLeaveMeters = 180f;
+        /// <summary>Despawn only after the player leaves this far (or fast-travels away).</summary>
+        const float CampLeaveMeters = 200f;
         const float InteriorDoorClearance = 4.0f;
         const float CampPollSeconds = 0.55f;
         /// <summary>Unified team for all contract camp/hideout foes so mixed careers never infight.</summary>
@@ -233,8 +234,21 @@ namespace DaggerfallWorkshop.Game
 
                 Vector3 approachApprox = campWorld + away * approach;
                 Vector3 approachPos;
-                if (!TryFindDryGroundNear(approachApprox, 14f, 18, out approachPos))
-                    return;
+                if (!TryFindDryGroundNear(approachApprox, 18f, 24, out approachPos))
+                {
+                    // Never abort approach placement — falling back keeps the player outside
+                    // the perimeter instead of spawning inside the wall/gate (playtest 12/30).
+                    approachPos = approachApprox;
+                    RaycastHit groundHit;
+                    if (Physics.Raycast(approachPos + Vector3.up * 80f, Vector3.down, out groundHit, 200f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                        approachPos = groundHit.point;
+                }
+
+                // Lock camp authority BEFORE moving the player so Maintain/Spawn cannot
+                // recenter the layout on the post-teleport player position.
+                pendingApproachCampWorld = campWorld;
+                hasPendingApproachCamp = true;
 
                 CharacterController cc = GameManager.Instance.PlayerObject.GetComponent<CharacterController>();
                 if (cc != null)
@@ -259,8 +273,10 @@ namespace DaggerfallWorkshop.Game
                         mouseLook.SetHorizontalFacing(look.normalized);
                 }
 
-                pendingApproachCampWorld = campWorld;
-                hasPendingApproachCamp = true;
+                // Clear intersecting wilderness trees/billboards at arrival + camp footprint.
+                SuppressWildernessFlatsNear(approachPos, 10f);
+                SuppressWildernessFlatsNear(campWorld, Mathf.Max(14f, layoutRadius + 6f));
+
                 // Force a camp maintain poll soon so the clearing appears while still visible from afar.
                 nextCampPoll = Time.unscaledTime + 0.15f;
             }
@@ -734,9 +750,12 @@ namespace DaggerfallWorkshop.Game
                     continue;
                 if (c.VenueKind != ContractVenueKind.WildernessCamp)
                     continue;
-                if (DynamicQuestDirector.IsContractObjectiveMet(c))
-                    continue;
                 if (c.TargetMapPixelX < 0 || c.TargetMapPixelY < 0)
+                    continue;
+                // Cleared camps must stay standing while the player loots nearby.
+                // Only skip objective-met contracts that are not the currently spawned camp.
+                if (DynamicQuestDirector.IsContractObjectiveMet(c)
+                    && !(campSpawned && activeCampContractId == c.ContractId))
                     continue;
 
                 if (havePixel && playerPixel.X == c.TargetMapPixelX && playerPixel.Y == c.TargetMapPixelY)
@@ -873,6 +892,41 @@ namespace DaggerfallWorkshop.Game
             {
                 ContractObjectivePropSpawner.Instance.SpawnForCamp(
                     contract, activeCampRoot, firePos, activeCampYawDegrees, activeCampLayout);
+            }
+
+            float clearR = activeCampLayout != null ? Mathf.Max(14f, activeCampLayout.Radius + 6f) : 18f;
+            SuppressWildernessFlatsNear(firePos, clearR);
+        }
+
+        /// <summary>
+        /// Hide intersecting wilderness tree/plant billboards around arrival / camp so the
+        /// player never spawns inside foliage or wall+tree clipping (Nick playtest 12/30).
+        /// Does not touch camp-owned props under <see cref="activeCampRoot"/>.
+        /// </summary>
+        void SuppressWildernessFlatsNear(Vector3 center, float radius)
+        {
+            float r2 = radius * radius;
+            try
+            {
+                foreach (DaggerfallBillboard bill in ActiveGameObjectDatabase.GetActiveBillboards())
+                {
+                    if (bill == null || !bill.gameObject.activeInHierarchy)
+                        continue;
+                    if (activeCampRoot != null && bill.transform.IsChildOf(activeCampRoot.transform))
+                        continue;
+                    Vector3 d = bill.transform.position - center;
+                    d.y = 0f;
+                    if (d.sqrMagnitude > r2)
+                        continue;
+                    // Keep campfire / light flats (archive 210) so the clearing still reads.
+                    if (bill.Summary.Archive == 210)
+                        continue;
+                    bill.gameObject.SetActive(false);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning("ModernContractEncounterController: flat suppress failed - " + ex.Message);
             }
         }
 
