@@ -463,6 +463,50 @@ namespace DaggerfallWorkshop.Game
             });
         }
 
+        /// <summary>
+        /// Lightweight open-camp spawn/fail line for playtest logs — always records zoneId,
+        /// mapPixel, campPos, playerPos, enemyCount, and catalogCount so empty Beast Lair
+        /// arrivals are diagnosable without device logcat.
+        /// </summary>
+        public static void LogOpenCampSpawn(
+            ModernContractState contract,
+            DaggerfallConnect.Utility.DFPosition mapPixel,
+            Vector3 campPos,
+            Vector3 playerPos,
+            int enemyCount,
+            int catalogCount,
+            bool spawned,
+            string reason = null,
+            string zoneId = null)
+        {
+            if (Instance == null || !IsRecording)
+                return;
+
+            if (string.IsNullOrEmpty(zoneId) && contract != null)
+                zoneId = contract.ContractId ?? string.Empty;
+
+            Instance.WriteEvent("open_camp_spawn", sb =>
+            {
+                AppendField(sb, "zoneId", zoneId ?? string.Empty);
+                AppendNumber(sb, "mapPixelX", mapPixel.X, 0);
+                AppendNumber(sb, "mapPixelY", mapPixel.Y, 0);
+                AppendNumber(sb, "campPosX", campPos.x, 2);
+                AppendNumber(sb, "campPosY", campPos.y, 2);
+                AppendNumber(sb, "campPosZ", campPos.z, 2);
+                AppendNumber(sb, "playerPosX", playerPos.x, 2);
+                AppendNumber(sb, "playerPosY", playerPos.y, 2);
+                AppendNumber(sb, "playerPosZ", playerPos.z, 2);
+                AppendNumber(sb, "enemyCount", enemyCount, 0);
+                AppendNumber(sb, "catalogCount", catalogCount, 0);
+                AppendField(sb, "spawned", spawned ? "true" : "false");
+                if (!string.IsNullOrEmpty(reason))
+                    AppendField(sb, "reason", reason);
+                if (contract != null && !string.IsNullOrEmpty(contract.Title))
+                    AppendField(sb, "title", contract.Title);
+            });
+            Instance.Flush();
+        }
+
         /// <summary>Force-flush the active session writer to disk.</summary>
         public static void FlushNow()
         {

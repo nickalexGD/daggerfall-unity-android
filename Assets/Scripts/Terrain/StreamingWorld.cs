@@ -372,11 +372,22 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>
-        /// Teleport to specific map pixel and apply a specific reposition.
+        /// Teleport to specific map pixel and apply a specific reposition offset
+        /// with <see cref="RepositionMethods.Offset"/> once terrain is ready.
         /// </summary>
         public void TeleportToCoordinates(int mapPixelX, int mapPixelY, Vector3 repositionOffset)
         {
-            TeleportToMapPixel(mapPixelX, mapPixelY, repositionOffset, RepositionMethods.None);
+            TeleportToMapPixel(mapPixelX, mapPixelY, repositionOffset, RepositionMethods.Offset);
+        }
+
+        /// <summary>
+        /// Teleport to specific map pixel with an explicit reposition method and offset.
+        /// Use <see cref="RepositionMethods.Offset"/> for open-camp wilderness arrivals so the
+        /// player is not left at the tile Origin corner (0,0) after terrain init.
+        /// </summary>
+        public void TeleportToCoordinates(int mapPixelX, int mapPixelY, Vector3 repositionOffset, RepositionMethods autoReposition)
+        {
+            TeleportToMapPixel(mapPixelX, mapPixelY, repositionOffset, autoReposition);
         }
 
         /// <summary>

@@ -11,6 +11,8 @@
 
 using System;
 using UnityEngine;
+using DaggerfallWorkshop;
+using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallConnect.Utility;
 using DaggerfallConnect.Arena2;
@@ -368,15 +370,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             GameManager.Instance.StreamingWorld.RestoreWorldCompensationHeight(0);
             // Open-camp wilderness pixels have no location start marker. DirectionFromStartMarker
             // would otherwise snap to the nearest dungeon exterior (e.g. Privateer's Hold).
-            // Use Origin for empty wilderness so OnPostFastTravel can place the 35 m approach.
+            // NEVER use Origin for empty wilderness — that parks the player at the SW tile
+            // corner (0,0) AFTER OnPostFastTravel already placed the 35 m approach, wiping it
+            // (playtest_20261230_224035: x=0,z=0 empty Beast Lair). Land with Offset at the
+            // tile-center approach instead so StreamingWorld's deferred reposition matches camp.
             ContentReader.MapSummary arrivalSummary;
             bool hasNamedLocation = DaggerfallUnity.Instance != null
                 && DaggerfallUnity.Instance.ContentReader != null
                 && DaggerfallUnity.Instance.ContentReader.HasLocation(endPos.X, endPos.Y, out arrivalSummary);
-            StreamingWorld.RepositionMethods arriveMethod = hasNamedLocation
-                ? StreamingWorld.RepositionMethods.DirectionFromStartMarker
-                : StreamingWorld.RepositionMethods.Origin;
-            GameManager.Instance.StreamingWorld.TeleportToCoordinates((int)endPos.X, (int)endPos.Y, arriveMethod);
+            if (hasNamedLocation)
+            {
+                GameManager.Instance.StreamingWorld.TeleportToCoordinates(
+                    (int)endPos.X, (int)endPos.Y, StreamingWorld.RepositionMethods.DirectionFromStartMarker);
+            }
+            else
+            {
+                Vector3 approachOffset;
+                Vector3 campLocal;
+                if (!ModernContractEncounterController.TryComputeWildernessTravelOffsets(
+                        (int)endPos.X, (int)endPos.Y, out approachOffset, out campLocal))
+                {
+                    // Generic empty wilderness: land near tile center, never the (0,0) corner.
+                    float dim = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+                    approachOffset = new Vector3(dim * 0.5f, 0f, dim * 0.5f);
+                }
+                GameManager.Instance.StreamingWorld.TeleportToCoordinates(
+                    (int)endPos.X, (int)endPos.Y, approachOffset, StreamingWorld.RepositionMethods.Offset);
+            }
 
             if (speedCautious)
             {

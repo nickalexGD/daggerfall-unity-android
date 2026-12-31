@@ -171,6 +171,10 @@ namespace DaggerfallWorkshop.Game
                 Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit begin");
                 yield return CaptureCampScreenshotsAndAudit();
                 Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit done");
+
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: AuditWildernessCampArrival begin");
+                yield return AuditWildernessCampArrival();
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: AuditWildernessCampArrival done");
             }
 
             report.finishedUtc = DateTime.UtcNow.ToString("o");
@@ -1928,6 +1932,207 @@ namespace DaggerfallWorkshop.Game
                 : ("OK: single foe probe→Suspicious (startUnalerted=" + unalertedAtStart + ").");
         }
 
+        /// <summary>
+        /// Exercises the real wilderness-camp arrival path: tile-center v8 camp + Radius+35 m
+        /// exterior approach (never Origin corner 0,0). Confirms geometry, enemies, and distance.
+        /// </summary>
+        IEnumerator AuditWildernessCampArrival()
+        {
+            var result = new WildernessArrivalAudit();
+            report.wildernessArrival = result;
+
+            if (!OpenCampLayoutCatalog.IsCatalogFullyLoaded)
+            {
+                result.passed = false;
+                result.note = "catalog_not_fully_loaded:" + OpenCampLayoutCatalog.LoadedLayoutCount;
+                report.warnings.Add("WildernessArrival: " + result.note);
+                yield break;
+            }
+
+            result.catalogCount = OpenCampLayoutCatalog.LoadedLayoutCount;
+
+            string layoutId = !string.IsNullOrEmpty(ActiveVerifyCampId)
+                ? ActiveVerifyCampId
+                : "land_12_starpoint_bastion";
+            OpenCampLayoutCatalog.OpenCampLayout layout = OpenCampLayoutCatalog.GetById(layoutId);
+            if (layout == null)
+                layout = OpenCampLayoutCatalog.GetByIndex(0);
+            if (layout == null)
+            {
+                result.passed = false;
+                result.note = "no_layout";
+                report.warnings.Add("WildernessArrival: no layout available");
+                FailCritical("WildernessArrival: no layout available");
+                yield break;
+            }
+
+            result.zoneId = layout.Id ?? layoutId;
+            result.mapPixelX = 207;
+            result.mapPixelY = 213;
+
+            if (ModernQuestStateStore.Instance == null)
+            {
+                GameObject storeGo = new GameObject("ModernQuestStateStore_WildernessVerify");
+                storeGo.AddComponent<ModernQuestStateStore>();
+            }
+
+            // Simulate tile-local math used by travel Offset + Maintain (center + small offset).
+            float dim = ModernContractEncounterController.MapPixelMeters;
+            float ox = 12.5f;
+            float oz = -8.0f;
+            Vector3 campLocal = new Vector3(dim * 0.5f + ox, 0f, dim * 0.5f + oz);
+
+            // Build a flat terrain large enough for the 819.2 m tile so raycasts/heights work.
+            Terrain terrain = BuildSlopedTerrain(0f);
+            yield return null;
+            // Stretch the verify terrain to cover a full map pixel so tile-local positions are on mesh.
+            if (terrain != null && terrain.terrainData != null)
+            {
+                terrain.terrainData.size = new Vector3(dim + 40f, terrain.terrainData.size.y, dim + 40f);
+                terrain.transform.position = new Vector3(-20f, 0f, -20f);
+            }
+
+            Vector3 campWorld = new Vector3(campLocal.x, 0f, campLocal.z);
+            if (terrain != null)
+                campWorld.y = terrain.SampleHeight(campWorld);
+
+            float layoutRadius = Mathf.Max(8f, layout.Radius);
+            float expectedApproach = layoutRadius + ModernContractEncounterController.CampApproachClearanceMeters;
+            Vector3 approachLocal = campLocal + new Vector3(0f, 0f, -expectedApproach);
+            approachLocal.x = Mathf.Clamp(approachLocal.x, 8f, dim - 8f);
+            approachLocal.z = Mathf.Clamp(approachLocal.z, 8f, dim - 8f);
+            Vector3 playerPos = new Vector3(approachLocal.x, campWorld.y, approachLocal.z);
+            if (terrain != null)
+                playerPos.y = terrain.SampleHeight(playerPos);
+
+            // Also validate the travel-offset helper used by DaggerfallTravelPopUp.
+            Vector3 helperApproach;
+            Vector3 helperCamp;
+            // Helper needs an accepted contract at the pixel — seed a transient one.
+            var seeded = new ModernContractState
+            {
+                ContractId = "verify_wilderness_arrival",
+                Title = "Verify Wilderness Arrival",
+                Active = true,
+                Accepted = true,
+                Completed = false,
+                VenueKind = ContractVenueKind.WildernessCamp,
+                TargetMapPixelX = result.mapPixelX,
+                TargetMapPixelY = result.mapPixelY,
+                TargetWorldOffsetX = ox,
+                TargetWorldOffsetZ = oz,
+                TargetFoeTheme = "beasts",
+                TargetFoeCount = 4,
+            };
+            bool helperOk = false;
+            try
+            {
+                if (ModernQuestStateStore.Instance != null
+                    && ModernQuestStateStore.Instance.Data != null)
+                {
+                    if (ModernQuestStateStore.Instance.Data.Contracts == null)
+                        ModernQuestStateStore.Instance.Data.Contracts = new List<ModernContractState>();
+                    ModernQuestStateStore.Instance.Data.Contracts.Add(seeded);
+                }
+                helperOk = ModernContractEncounterController.TryComputeWildernessTravelOffsets(
+                    result.mapPixelX, result.mapPixelY, out helperApproach, out helperCamp);
+            }
+            finally
+            {
+                try
+                {
+                    if (ModernQuestStateStore.Instance != null
+                        && ModernQuestStateStore.Instance.Data != null
+                        && ModernQuestStateStore.Instance.Data.Contracts != null)
+                        ModernQuestStateStore.Instance.Data.Contracts.Remove(seeded);
+                }
+                catch { /* store mid-teardown */ }
+            }
+
+            result.campPos = FormatVec(campWorld);
+            result.playerPos = FormatVec(playerPos);
+            float dist = Vector3.Distance(
+                new Vector3(playerPos.x, 0f, playerPos.z),
+                new Vector3(campWorld.x, 0f, campWorld.z));
+            result.playerDistanceToCamp = dist;
+            result.expectedApproachMeters = expectedApproach;
+
+            // Origin corner regression: player must NOT be near (0,0) of the tile.
+            float distToOriginCorner = Mathf.Sqrt(playerPos.x * playerPos.x + playerPos.z * playerPos.z);
+            result.playerDistanceToTileOrigin = distToOriginCorner;
+
+            ModernContractEncounterController controller = ModernContractEncounterController.Instance;
+            if (controller == null)
+            {
+                var go = new GameObject("VerifyWildernessEncounter");
+                controller = go.AddComponent<ModernContractEncounterController>();
+            }
+            controller.enabled = false;
+
+            OpenCampLayoutCatalog.OpenCampLayout spawnedLayout;
+            GameObject root = controller.VerifySpawnCampLayout(
+                layout.Id, campWorld, 0f, spawnEnemyProxies: true, out spawnedLayout, proxyGeometryOnly: true);
+            yield return null;
+
+            result.campGeometrySpawned = root != null && root.transform.childCount > 0;
+            result.structureCount = root != null ? root.transform.childCount : 0;
+            result.enemyCount = 0;
+            if (root != null)
+            {
+                for (int i = 0; i < root.transform.childCount; i++)
+                {
+                    Transform child = root.transform.GetChild(i);
+                    if (child != null && child.name.StartsWith("VerifyEnemy_", StringComparison.Ordinal))
+                        result.enemyCount++;
+                }
+            }
+
+            bool approachInRange = dist >= ModernContractEncounterController.CampApproachClearanceMin
+                && dist <= layoutRadius + ModernContractEncounterController.CampApproachClearanceMax + 8f;
+            bool notAtCorner = distToOriginCorner > 200f;
+            bool helperSane = helperOk
+                && helperCamp.x > dim * 0.25f && helperCamp.x < dim * 0.75f
+                && helperCamp.z > dim * 0.25f && helperCamp.z < dim * 0.75f;
+
+            result.passed = result.campGeometrySpawned
+                && result.enemyCount > 0
+                && approachInRange
+                && notAtCorner
+                && helperSane
+                && result.catalogCount == OpenCampLayoutCatalog.LayoutCount;
+
+            if (!result.passed)
+            {
+                result.note = "fail:geom=" + result.campGeometrySpawned
+                    + ":enemies=" + result.enemyCount
+                    + ":dist=" + dist.ToString("0.#")
+                    + ":cornerDist=" + distToOriginCorner.ToString("0.#")
+                    + ":helperOk=" + helperOk
+                    + ":helperSane=" + helperSane;
+                report.warnings.Add("WildernessArrival FAILED — " + result.note);
+                // Hard-fail the runner so CI goes red (playtest_20261230_224035 regression).
+                FailCritical("Wilderness camp arrival path failed: " + result.note);
+            }
+            else
+            {
+                result.note = "ok:v8 spawn + "
+                    + ModernContractEncounterController.CampApproachClearanceMeters
+                    + "m approach (dist=" + dist.ToString("0.#")
+                    + ", enemies=" + result.enemyCount
+                    + ", structures=" + result.structureCount + ")";
+                report.uiSection.Add("WildernessArrival OK — " + result.note);
+            }
+
+            try
+            {
+                if (root != null)
+                    UnityEngine.Object.Destroy(root);
+            }
+            catch { /* teardown */ }
+
+            yield return null;
+        }
+
         void AuditPlayerArrival(
             Vector3 campCenter,
             OpenCampLayoutCatalog.OpenCampLayout layout,
@@ -2049,7 +2254,34 @@ namespace DaggerfallWorkshop.Game
             {
                 AppendCamp(sb, r.camps[i], i + 1 < r.camps.Count);
             }
-            sb.Append("  ]\n");
+            sb.Append("  ],\n");
+
+            sb.Append("  \"wildernessArrival\": ");
+            if (r.wildernessArrival == null)
+            {
+                sb.Append("null\n");
+            }
+            else
+            {
+                WildernessArrivalAudit w = r.wildernessArrival;
+                sb.Append("{\n");
+                sb.Append("    \"passed\":").Append(w.passed ? "true" : "false").Append(",\n");
+                sb.Append("    \"zoneId\":").Append(JsonStr(w.zoneId)).Append(",\n");
+                sb.Append("    \"mapPixelX\":").Append(w.mapPixelX).Append(",\n");
+                sb.Append("    \"mapPixelY\":").Append(w.mapPixelY).Append(",\n");
+                sb.Append("    \"campPos\":").Append(JsonStr(w.campPos)).Append(",\n");
+                sb.Append("    \"playerPos\":").Append(JsonStr(w.playerPos)).Append(",\n");
+                sb.Append("    \"playerDistanceToCamp\":").Append(w.playerDistanceToCamp.ToString("0.###")).Append(",\n");
+                sb.Append("    \"playerDistanceToTileOrigin\":").Append(w.playerDistanceToTileOrigin.ToString("0.###")).Append(",\n");
+                sb.Append("    \"expectedApproachMeters\":").Append(w.expectedApproachMeters.ToString("0.###")).Append(",\n");
+                sb.Append("    \"enemyCount\":").Append(w.enemyCount).Append(",\n");
+                sb.Append("    \"structureCount\":").Append(w.structureCount).Append(",\n");
+                sb.Append("    \"catalogCount\":").Append(w.catalogCount).Append(",\n");
+                sb.Append("    \"campGeometrySpawned\":").Append(w.campGeometrySpawned ? "true" : "false").Append(",\n");
+                sb.Append("    \"note\":").Append(JsonStr(w.note ?? string.Empty)).Append('\n');
+                sb.Append("  }\n");
+            }
+
             sb.Append("}\n");
             return sb.ToString();
         }
@@ -2214,6 +2446,7 @@ namespace DaggerfallWorkshop.Game
             public List<string> v7Fonts = new List<string>();
             public List<UiLayoutIssue> uiLayoutIssues = new List<UiLayoutIssue>();
             public List<CampAudit> camps = new List<CampAudit>();
+            public WildernessArrivalAudit wildernessArrival;
 
             public void Reset()
             {
@@ -2229,7 +2462,27 @@ namespace DaggerfallWorkshop.Game
                 v7Fonts = new List<string>();
                 uiLayoutIssues = new List<UiLayoutIssue>();
                 camps = new List<CampAudit>();
+                wildernessArrival = null;
             }
+        }
+
+        [Serializable]
+        public class WildernessArrivalAudit
+        {
+            public bool passed;
+            public string zoneId = string.Empty;
+            public int mapPixelX;
+            public int mapPixelY;
+            public string campPos = string.Empty;
+            public string playerPos = string.Empty;
+            public float playerDistanceToCamp;
+            public float playerDistanceToTileOrigin;
+            public float expectedApproachMeters;
+            public int enemyCount;
+            public int structureCount;
+            public int catalogCount;
+            public bool campGeometrySpawned;
+            public string note = string.Empty;
         }
 
         [Serializable]

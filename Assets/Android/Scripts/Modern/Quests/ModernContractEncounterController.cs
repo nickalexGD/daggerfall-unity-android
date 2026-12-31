@@ -77,6 +77,16 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Sticky camp world position after a stealth-approach landing (overrides player-relative resolve once).</summary>
         Vector3 pendingApproachCampWorld;
         bool hasPendingApproachCamp;
+        /// <summary>
+        /// Tile-local camp XZ (meters from SW terrain corner) locked at travel time so FloatingOrigin
+        /// / Origin reposition cannot rebase camp onto the player corner.
+        /// </summary>
+        float pendingCampLocalX;
+        float pendingCampLocalZ;
+        int pendingCampPixelX = -1;
+        int pendingCampPixelY = -1;
+        /// <summary>True until StreamingWorld finishes deferred Offset/Origin reposition and we snap to the 35 m approach.</summary>
+        bool pendingApproachPlacement;
 
         string activeHideoutContractId = string.Empty;
         int activeHideoutBuildingKey;
@@ -160,15 +170,101 @@ namespace DaggerfallWorkshop.Game
         {
             DespawnCamp();
             DespawnHideoutFoes();
-            hasPendingApproachCamp = false;
+            ClearPendingApproach();
             // If already inside a hideout target after load, spawn on next interior check.
             nextCampPoll = Time.unscaledTime + 0.4f;
             TrySpawnHideoutIfInsideTarget();
         }
 
+        void ClearPendingApproach()
+        {
+            hasPendingApproachCamp = false;
+            pendingApproachPlacement = false;
+            pendingCampPixelX = -1;
+            pendingCampPixelY = -1;
+            pendingCampLocalX = 0f;
+            pendingCampLocalZ = 0f;
+            pendingApproachCampWorld = Vector3.zero;
+        }
+
         /// <summary>
-        /// After fast-travel onto a WildernessCamp pixel, land ~50m out on dry ground facing the camp
-        /// so the blaze/clearing reads from afar and the player can stealth or charge.
+        /// Tile size in Unity meters (819.2). Open camps sit near the tile center + authored offset.
+        /// </summary>
+        public static float MapPixelMeters
+        {
+            get { return MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale; }
+        }
+
+        /// <summary>
+        /// Compute tile-local camp center and 35 m exterior approach offsets for wilderness travel.
+        /// Camp = tile center (409.6, 409.6) + TargetWorldOffset; approach = Radius+35 m on the gate side.
+        /// Used by <see cref="DaggerfallTravelPopUp"/> so StreamingWorld lands with Offset (never Origin 0,0).
+        /// </summary>
+        public static bool TryComputeWildernessTravelOffsets(
+            int mapPixelX,
+            int mapPixelY,
+            out Vector3 approachLocalOffset,
+            out Vector3 campLocalOffset)
+        {
+            approachLocalOffset = Vector3.zero;
+            campLocalOffset = Vector3.zero;
+            float dim = MapPixelMeters;
+            float center = dim * 0.5f;
+
+            ModernContractState camp = FindAcceptedWildernessCampAtPixel(mapPixelX, mapPixelY);
+            float ox = camp != null ? camp.TargetWorldOffsetX : 0f;
+            float oz = camp != null ? camp.TargetWorldOffsetZ : 0f;
+            campLocalOffset = new Vector3(center + ox, 0f, center + oz);
+
+            float layoutRadius = 20f;
+            string contractId = camp != null ? camp.ContractId : "wilderness";
+            string theme = camp != null ? camp.TargetFoeTheme : null;
+            bool nonCombat = camp != null && PrefersNonCombatZone(camp);
+            OpenCampLayoutCatalog.OpenCampLayout layout =
+                OpenCampLayoutCatalog.PickLayout(contractId, theme, nonCombat);
+            if (layout != null)
+                layoutRadius = Mathf.Max(8f, layout.Radius);
+            float approach = layoutRadius + CampApproachClearanceMeters;
+
+            // Arrive from -Z (south) with a small deterministic yaw so the gate/perimeter reads
+            // and the player faces +Z into the camp clearing.
+            float ang = (HashPick(contractId, 102) % 360) * Mathf.Deg2Rad;
+            Vector3 away = new Vector3(Mathf.Cos(ang) * 0.35f, 0f, -Mathf.Abs(Mathf.Sin(ang)) - 0.65f);
+            away.Normalize();
+
+            approachLocalOffset = campLocalOffset + away * approach;
+            // Keep the arrival on the same tile (never spill into an adjacent 819.2 m pixel).
+            float margin = 8f;
+            approachLocalOffset.x = Mathf.Clamp(approachLocalOffset.x, margin, dim - margin);
+            approachLocalOffset.z = Mathf.Clamp(approachLocalOffset.z, margin, dim - margin);
+            return camp != null;
+        }
+
+        static ModernContractState FindAcceptedWildernessCampAtPixel(int mapPixelX, int mapPixelY)
+        {
+            if (ModernQuestStateStore.Instance == null)
+                return null;
+            var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
+            if (accepted == null)
+                return null;
+            for (int i = 0; i < accepted.Count; i++)
+            {
+                ModernContractState c = accepted[i];
+                if (c == null || c.VenueKind != ContractVenueKind.WildernessCamp)
+                    continue;
+                if (DynamicQuestDirector.IsContractObjectiveMet(c))
+                    continue;
+                if (c.TargetMapPixelX == mapPixelX && c.TargetMapPixelY == mapPixelY)
+                    return c;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// After fast-travel onto a WildernessCamp pixel, lock the tile-local camp authority and
+        /// schedule a 35 m approach snap once StreamingWorld finishes deferred Offset reposition.
+        /// Do NOT move the player here — Origin/Offset runs later in StreamingWorld.Update and would
+        /// wipe any immediate placement (playtest_20261230_224035).
         /// </summary>
         void OnPostFastTravel()
         {
@@ -183,107 +279,152 @@ namespace DaggerfallWorkshop.Game
                     return;
 
                 DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
-                ModernContractState camp = null;
-                var accepted = ModernQuestStateStore.Instance.GetAcceptedContracts();
-                if (accepted == null)
-                    return;
-                for (int i = 0; i < accepted.Count; i++)
-                {
-                    ModernContractState c = accepted[i];
-                    if (c == null || c.VenueKind != ContractVenueKind.WildernessCamp)
-                        continue;
-                    if (DynamicQuestDirector.IsContractObjectiveMet(c))
-                        continue;
-                    if (c.TargetMapPixelX == playerPixel.X && c.TargetMapPixelY == playerPixel.Y)
-                    {
-                        camp = c;
-                        break;
-                    }
-                }
+                ModernContractState camp = FindAcceptedWildernessCampAtPixel(playerPixel.X, playerPixel.Y);
                 if (camp == null)
                     return;
 
-                Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
-                // Camp sits at a deterministic offset from the map-pixel landing.
-                Vector3 campApprox = playerPos + new Vector3(camp.TargetWorldOffsetX, 0f, camp.TargetWorldOffsetZ);
-                Vector3 campWorld;
-                if (!TryFindFlatCampGround(campApprox, camp, out campWorld))
-                {
-                    if (!TryFindDryGroundNear(campApprox, 24f, 16, out campWorld))
-                        campWorld = campApprox;
-                }
+                Vector3 approachLocal;
+                Vector3 campLocal;
+                TryComputeWildernessTravelOffsets(playerPixel.X, playerPixel.Y, out approachLocal, out campLocal);
 
-                // Spawn Radius + 35 m outside the outer perimeter on the approach side.
-                OpenCampLayoutCatalog.OpenCampLayout approachLayout =
-                    OpenCampLayoutCatalog.PickLayout(
-                        camp.ContractId,
-                        camp.TargetFoeTheme,
-                        PrefersNonCombatZone(camp));
-                float layoutRadius = approachLayout != null ? Mathf.Max(8f, approachLayout.Radius) : 20f;
-                float approach = layoutRadius + CampApproachClearanceMeters;
-
-                // Prefer approach from the opposite side of the travel facing when possible.
-                Vector3 away = playerPos - campWorld;
-                away.y = 0f;
-                if (away.sqrMagnitude < 0.25f)
-                {
-                    float ang = (HashPick(camp.ContractId, 102) % 360) * Mathf.Deg2Rad;
-                    away = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                }
-                away.Normalize();
-
-                Vector3 approachApprox = campWorld + away * approach;
-                Vector3 approachPos;
-                if (!TryFindDryGroundNear(approachApprox, 18f, 24, out approachPos))
-                {
-                    // Never abort approach placement — falling back keeps the player outside
-                    // the perimeter instead of spawning inside the wall/gate (playtest 12/30).
-                    approachPos = approachApprox;
-                    RaycastHit groundHit;
-                    if (Physics.Raycast(approachPos + Vector3.up * 80f, Vector3.down, out groundHit, 200f,
-                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                        approachPos = groundHit.point;
-                }
-
-                // Lock camp authority BEFORE moving the player so Maintain/Spawn cannot
-                // recenter the layout on the post-teleport player position.
-                pendingApproachCampWorld = campWorld;
+                pendingCampLocalX = campLocal.x;
+                pendingCampLocalZ = campLocal.z;
+                pendingCampPixelX = playerPixel.X;
+                pendingCampPixelY = playerPixel.Y;
                 hasPendingApproachCamp = true;
+                pendingApproachPlacement = true;
+                // Approximate world until terrain exists; refined in TryApplyPendingApproachPlacement.
+                pendingApproachCampWorld = GameManager.Instance.PlayerObject.transform.position
+                    + new Vector3(campLocal.x, 0f, campLocal.z);
 
-                CharacterController cc = GameManager.Instance.PlayerObject.GetComponent<CharacterController>();
-                if (cc != null)
-                {
-                    // Lift slightly then snap so the capsule isn't buried.
-                    Vector3 place = approachPos + Vector3.up * 0.15f;
-                    GameManager.Instance.PlayerObject.transform.position = place;
-                    GameObjectHelper.AlignControllerToGround(cc);
-                }
-                else
-                {
-                    GameManager.Instance.PlayerObject.transform.position = approachPos;
-                }
-
-                // Face the camp clearing.
-                Vector3 look = campWorld - GameManager.Instance.PlayerObject.transform.position;
-                look.y = 0f;
-                if (look.sqrMagnitude > 0.01f)
-                {
-                    PlayerMouseLook mouseLook = GameManager.Instance.PlayerMouseLook;
-                    if (mouseLook != null)
-                        mouseLook.SetHorizontalFacing(look.normalized);
-                }
-
-                // Clear intersecting wilderness trees/billboards at arrival + camp footprint.
-                SuppressWildernessFlatsNear(approachPos, 10f);
-                SuppressWildernessFlatsNear(campWorld, Mathf.Max(14f, layoutRadius + 6f));
-
-                // Force a camp maintain poll soon so the clearing appears while still visible from afar.
-                nextCampPoll = Time.unscaledTime + 0.15f;
+                nextCampPoll = Time.unscaledTime + 0.05f;
             }
             catch (System.Exception ex)
             {
                 Debug.LogWarning("ModernContractEncounterController: camp approach failed - " + ex.Message);
+                PlaytestTelemetryLogger.LogOpenCampSpawn(
+                    null, default(DFPosition), Vector3.zero, Vector3.zero, 0,
+                    OpenCampLayoutCatalog.LoadedLayoutCount, false, "approach_exception:" + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Once StreamingWorld terrain is ready, resolve tile-local camp to world, place the player
+        /// Radius+35 m outside the gate, and face the clearing.
+        /// </summary>
+        bool TryApplyPendingApproachPlacement(ModernContractState camp)
+        {
+            if (!pendingApproachPlacement || camp == null)
+                return false;
+            if (GameManager.Instance == null || GameManager.Instance.PlayerObject == null)
+                return false;
+
+            Vector3 campWorld;
+            if (!TryResolveTileLocalCampWorld(
+                    pendingCampPixelX, pendingCampPixelY,
+                    pendingCampLocalX, pendingCampLocalZ,
+                    out campWorld))
+                return false;
+
+            if (!IsCampTerrainReady(campWorld))
+                return false;
+
+            pendingApproachCampWorld = campWorld;
+
+            OpenCampLayoutCatalog.OpenCampLayout approachLayout =
+                OpenCampLayoutCatalog.PickLayout(
+                    camp.ContractId,
+                    camp.TargetFoeTheme,
+                    PrefersNonCombatZone(camp));
+            float layoutRadius = approachLayout != null ? Mathf.Max(8f, approachLayout.Radius) : 20f;
+            float approach = layoutRadius + CampApproachClearanceMeters;
+
+            Vector3 approachLocal;
+            Vector3 campLocal;
+            TryComputeWildernessTravelOffsets(
+                pendingCampPixelX, pendingCampPixelY, out approachLocal, out campLocal);
+
+            Vector3 approachWorld;
+            if (!TryResolveTileLocalCampWorld(
+                    pendingCampPixelX, pendingCampPixelY,
+                    approachLocal.x, approachLocal.z,
+                    out approachWorld))
+            {
+                Vector3 away = -Vector3.forward;
+                approachWorld = campWorld + away * approach;
+            }
+
+            Vector3 approachPos;
+            if (!TryFindDryGroundNear(approachWorld, 18f, 24, out approachPos))
+            {
+                approachPos = approachWorld;
+                RaycastHit groundHit;
+                if (Physics.Raycast(approachPos + Vector3.up * 80f, Vector3.down, out groundHit, 200f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    approachPos = groundHit.point;
+            }
+
+            CharacterController cc = GameManager.Instance.PlayerObject.GetComponent<CharacterController>();
+            if (cc != null)
+            {
+                Vector3 place = approachPos + Vector3.up * 0.15f;
+                GameManager.Instance.PlayerObject.transform.position = place;
+                GameObjectHelper.AlignControllerToGround(cc);
+            }
+            else
+            {
+                GameManager.Instance.PlayerObject.transform.position = approachPos;
+            }
+
+            Vector3 look = campWorld - GameManager.Instance.PlayerObject.transform.position;
+            look.y = 0f;
+            if (look.sqrMagnitude > 0.01f)
+            {
+                PlayerMouseLook mouseLook = GameManager.Instance.PlayerMouseLook;
+                if (mouseLook != null)
+                    mouseLook.SetHorizontalFacing(look.normalized);
+            }
+
+            SuppressWildernessFlatsNear(approachPos, 10f);
+            SuppressWildernessFlatsNear(campWorld, Mathf.Max(14f, layoutRadius + 6f));
+            pendingApproachPlacement = false;
+            return true;
+        }
+
+        /// <summary>
+        /// Convert tile-local XZ (meters from SW terrain corner) into a grounded world position.
+        /// </summary>
+        static bool TryResolveTileLocalCampWorld(
+            int mapPixelX,
+            int mapPixelY,
+            float localX,
+            float localZ,
+            out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            if (mapPixelX < 0 || mapPixelY < 0)
+                return false;
+            if (GameManager.Instance == null || GameManager.Instance.StreamingWorld == null)
+                return false;
+
+            GameObject terrainGo = GameManager.Instance.StreamingWorld.GetTerrainFromPixel(mapPixelX, mapPixelY);
+            if (terrainGo == null)
+                return false;
+
+            Vector3 origin = terrainGo.transform.position;
+            worldPos = origin + new Vector3(localX, 0f, localZ);
+
+            Terrain terrain = terrainGo.GetComponent<Terrain>();
+            if (terrain != null)
+                worldPos.y = terrain.SampleHeight(worldPos) + GameManager.Instance.StreamingWorld.WorldCompensation.y;
+            else
+            {
+                RaycastHit hit;
+                if (Physics.Raycast(worldPos + Vector3.up * 80f, Vector3.down, out hit, 200f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    worldPos = hit.point;
+            }
+            return true;
         }
 
         void OnTransitionInterior(PlayerEnterExit.TransitionEventArgs args)
@@ -658,6 +799,10 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            // Finish deferred 35 m approach AFTER StreamingWorld Offset/Origin reposition.
+            if (pendingApproachPlacement)
+                TryApplyPendingApproachPlacement(camp);
+
             Vector3 campWorld;
             if (!TryResolveCampWorldPosition(camp, out campWorld))
             {
@@ -786,14 +931,23 @@ namespace DaggerfallWorkshop.Game
                 || GameManager.Instance.PlayerGPS == null)
                 return false;
 
-            // Sticky approach landing: camp stays put after we offset the player ~50m out.
+            // Sticky approach landing: camp stays at tile-local authority after travel.
             if (hasPendingApproachCamp && !campSpawned)
             {
                 DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
                 if (camp.TargetMapPixelX == playerPixel.X && camp.TargetMapPixelY == playerPixel.Y)
                 {
+                    if (pendingCampPixelX >= 0
+                        && TryResolveTileLocalCampWorld(
+                            pendingCampPixelX, pendingCampPixelY,
+                            pendingCampLocalX, pendingCampLocalZ,
+                            out worldPos))
+                    {
+                        pendingApproachCampWorld = worldPos;
+                        return true;
+                    }
                     worldPos = pendingApproachCampWorld;
-                    return true;
+                    return worldPos.sqrMagnitude > 0.01f || hasPendingApproachCamp;
                 }
             }
 
@@ -803,16 +957,23 @@ namespace DaggerfallWorkshop.Game
                 return true;
             }
 
+            // Stable tile-anchored resolve: SW terrain corner + center + TargetWorldOffset.
+            // NEVER anchor to the player transform — Origin landings at (0,0) would otherwise
+            // plant the camp on the SW corner ~580 m from the intended tile-center clearing.
+            float dim = MapPixelMeters;
+            float localX = dim * 0.5f + camp.TargetWorldOffsetX;
+            float localZ = dim * 0.5f + camp.TargetWorldOffsetZ;
+            if (TryResolveTileLocalCampWorld(
+                    camp.TargetMapPixelX, camp.TargetMapPixelY, localX, localZ, out worldPos))
+                return true;
+
+            // Terrain not streamed yet — approximate from player pixel delta so Maintain can wait.
             DFPosition px = GameManager.Instance.PlayerGPS.CurrentMapPixel;
             Vector3 playerPos = GameManager.Instance.PlayerObject.transform.position;
+            float east = (camp.TargetMapPixelX - px.X) * dim;
+            float north = (px.Y - camp.TargetMapPixelY) * dim;
+            worldPos = playerPos + new Vector3(east + localX, 0f, north + localZ);
 
-            // Approximate: offset from player by map-pixel delta, then apply stored world offsets.
-            // When in the same pixel, use player terrain as base + deterministic offset.
-            float east = (camp.TargetMapPixelX - px.X) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
-            float north = (px.Y - camp.TargetMapPixelY) * MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
-            worldPos = playerPos + new Vector3(east + camp.TargetWorldOffsetX, 0f, north + camp.TargetWorldOffsetZ);
-
-            // Snap Y to terrain when possible.
             RaycastHit hit;
             Vector3 from = worldPos + Vector3.up * 80f;
             if (Physics.Raycast(from, Vector3.down, out hit, 200f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
@@ -829,17 +990,38 @@ namespace DaggerfallWorkshop.Game
             if (contract == null)
                 return;
 
+            DFPosition mapPixel = new DFPosition(contract.TargetMapPixelX, contract.TargetMapPixelY);
+            Vector3 playerPos = GameManager.Instance != null && GameManager.Instance.PlayerObject != null
+                ? GameManager.Instance.PlayerObject.transform.position
+                : Vector3.zero;
+
             Vector3 firePos = approximateWorld;
             if (hasPendingApproachCamp)
             {
-                firePos = pendingApproachCampWorld;
+                if (pendingCampPixelX >= 0
+                    && TryResolveTileLocalCampWorld(
+                        pendingCampPixelX, pendingCampPixelY,
+                        pendingCampLocalX, pendingCampLocalZ,
+                        out firePos))
+                {
+                    pendingApproachCampWorld = firePos;
+                }
+                else
+                {
+                    firePos = pendingApproachCampWorld;
+                }
                 hasPendingApproachCamp = false;
             }
             else if (!TryFindFlatCampGround(approximateWorld, contract, out firePos))
             {
                 // Last resort: still refuse water — search a wider dry ring around the approx.
                 if (!TryFindDryGroundNear(approximateWorld, 48f, 28, out firePos))
+                {
+                    PlaytestTelemetryLogger.LogOpenCampSpawn(
+                        contract, mapPixel, approximateWorld, playerPos, 0,
+                        OpenCampLayoutCatalog.LoadedLayoutCount, false, "dry_ground_failed");
                     return; // Never plant a camp in/on water.
+                }
             }
 
             // Resolve v8 layout BEFORE planting a root — never fall back to legacy empty camps.
@@ -849,6 +1031,9 @@ namespace DaggerfallWorkshop.Game
                     + OpenCampLayoutCatalog.LoadedLayoutCount + "/" + OpenCampLayoutCatalog.LayoutCount
                     + "). Refusing to spawn a legacy/empty wilderness camp for "
                     + (contract.ContractId ?? "?") + ".");
+                PlaytestTelemetryLogger.LogOpenCampSpawn(
+                    contract, mapPixel, firePos, playerPos, 0,
+                    OpenCampLayoutCatalog.LoadedLayoutCount, false, "catalog_not_fully_loaded");
                 return;
             }
 
@@ -865,6 +1050,9 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogError("[ModernContractEncounterController] PickLayout returned null for "
                     + (contract.ContractId ?? "?") + " theme=" + (contract.TargetFoeTheme ?? "")
                     + " — refusing incomplete camp (no legacy organic fallback).");
+                PlaytestTelemetryLogger.LogOpenCampSpawn(
+                    contract, mapPixel, firePos, playerPos, 0,
+                    OpenCampLayoutCatalog.LoadedLayoutCount, false, "pick_layout_null");
                 return;
             }
 
@@ -913,6 +1101,14 @@ namespace DaggerfallWorkshop.Game
 
             float clearR = activeCampLayout != null ? Mathf.Max(14f, activeCampLayout.Radius + 6f) : 18f;
             SuppressWildernessFlatsNear(firePos, clearR);
+
+            int enemyCount = CountLivingTaggedFoes(contract.ContractId);
+            int structureCount = activeCampRoot != null ? activeCampRoot.transform.childCount : 0;
+            PlaytestTelemetryLogger.LogOpenCampSpawn(
+                contract, mapPixel, firePos, playerPos, enemyCount,
+                OpenCampLayoutCatalog.LoadedLayoutCount, true,
+                "ok:structures=" + structureCount + ":layout=" + activeCampLayoutId,
+                activeCampLayoutId);
         }
 
         /// <summary>
@@ -2596,6 +2792,8 @@ namespace DaggerfallWorkshop.Game
             activeCampYawDegrees = 0f;
             activeCampLayoutId = string.Empty;
             activeCampLayoutTheme = string.Empty;
+            // NOTE: do not ClearPendingApproach here — SpawnWildernessCamp calls DespawnCamp
+            // first and must still consume the sticky tile-local travel authority.
         }
 
         /// <summary>
