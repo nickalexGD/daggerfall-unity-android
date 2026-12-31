@@ -47,7 +47,8 @@ env:
   DFU_VERIFY_OUTPUT_DIR: ${{ github.workspace }}/verification-artifacts
   DFU_VERIFY_ARENA2_PATH: ${{ github.workspace }}/ci-arena2/ARENA2
   # Explicit cache key prefixes (saved with if:always() so timeouts still warm the next run).
-  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v3-2022.3.62f3
+  # v4: force cold Library after v8 catalog TextAsset import (v3 partial restore SIGSEGV'd EnterPlayMode on run 52866853416).
+  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v4-2022.3.62f3
   DFU_ARENA2_CACHE_KEY: dfu-arena2-gamefiles-v1-0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
 
 jobs:
