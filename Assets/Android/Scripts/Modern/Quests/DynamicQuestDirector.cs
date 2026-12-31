@@ -3845,9 +3845,6 @@ namespace DaggerfallWorkshop.Game
                 int seed = unchecked((contractId != null ? contractId.GetHashCode() : 0) ^ 0x2c1b3);
                 System.Random rng = new System.Random(seed);
 
-                // ~70%: prefer empty wilderness; ~30%: allow dry rural/farm/tavern outskirts.
-                bool preferEmptyWilderness = rng.Next(0, 100) < 70;
-
                 // Prefer 2-6 map pixels away in a clear cardinal direction.
                 int[] dists = { 3, 4, 2, 5, 6 };
                 int[][] dirs =
@@ -3857,12 +3854,12 @@ namespace DaggerfallWorkshop.Game
                 };
                 string[] dirNames = { "east", "west", "north", "south", "northeast", "northwest", "southeast", "southwest" };
 
-                // Pass 0: inland dry land (no ocean climate / low height / ocean neighbors).
-                // Pass 1: any dry land pixel (still never Ocean / submerged height).
-                // When preferEmptyWilderness: Pass 0a/1a empty-only, then Pass 0b/1b rural outskirts.
-                DFPosition fallbackPixel = origin;
-                string fallbackCardinal = "east";
-                bool haveFallback = false;
+                // Pass 0: inland dry empty wilderness.
+                // Pass 1: any dry empty wilderness (still never Ocean / submerged height).
+                // NEVER accept a pixel that already has a vanilla Daggerfall location
+                // (HomeFarms / Tavern / Town / Dungeon / etc.) — landing there prints
+                // "You are entering The Old Masterham Place" and overlays broken farm RMB
+                // props (floating lanterns/chains) with zero open-camp spawn authority.
                 DFPosition emptyFallback = origin;
                 string emptyFallbackCardinal = "east";
                 bool haveEmptyFallback = false;
@@ -3870,86 +3867,52 @@ namespace DaggerfallWorkshop.Game
                 int startDir = rng.Next(0, dirs.Length);
                 for (int pass = 0; pass < 2; pass++)
                 {
-                    // Sub-pass 0: empty wilderness only (when preferred). Sub-pass 1: allow rural.
-                    int subPassMax = preferEmptyWilderness ? 2 : 1;
-                    for (int sub = 0; sub < subPassMax; sub++)
+                    for (int d = 0; d < dists.Length; d++)
                     {
-                        bool emptyOnly = preferEmptyWilderness && sub == 0;
-                        for (int d = 0; d < dists.Length; d++)
+                        int dist = dists[d];
+                        for (int i = 0; i < dirs.Length; i++)
                         {
-                            int dist = dists[d];
-                            for (int i = 0; i < dirs.Length; i++)
+                            int di = (startDir + i) % dirs.Length;
+                            int x = origin.X + dirs[di][0] * dist;
+                            int y = origin.Y + dirs[di][1] * dist;
+                            if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
+                                continue;
+
+                            if (!IsDryCampMapPixel(maps, woods, x, y))
+                                continue;
+
+                            ContentReader.MapSummary summary;
+                            if (reader.HasLocation(x, y, out summary))
+                                continue; // empty wilderness only — no vanilla location overlap
+
+                            string key = "camp:" + x + "," + y;
+                            if (usedTargets != null && usedTargets.Contains(key))
+                                continue;
+
+                            bool inland = IsInlandFromOcean(maps, woods, x, y);
+                            if (pass == 0 && !inland)
                             {
-                                int di = (startDir + i) % dirs.Length;
-                                int x = origin.X + dirs[di][0] * dist;
-                                int y = origin.Y + dirs[di][1] * dist;
-                                if (x < 1 || y < 1 || x >= MapsFile.MaxMapPixelX - 1 || y >= MapsFile.MaxMapPixelY - 1)
-                                    continue;
-
-                                if (!IsDryCampMapPixel(maps, woods, x, y))
-                                    continue;
-
-                                ContentReader.MapSummary summary;
-                                bool hasLoc = reader.HasLocation(x, y, out summary);
-                                if (hasLoc)
+                                if (!haveEmptyFallback)
                                 {
-                                    DFRegion.LocationTypes lt = summary.LocationType;
-                                    if (lt == DFRegion.LocationTypes.DungeonKeep
-                                        || lt == DFRegion.LocationTypes.DungeonLabyrinth
-                                        || lt == DFRegion.LocationTypes.DungeonRuin
-                                        || lt == DFRegion.LocationTypes.Graveyard)
-                                        continue;
-                                    // Avoid dense towns for open camps; rural/tavern/farm outskirts OK.
-                                    if (lt == DFRegion.LocationTypes.TownCity)
-                                        continue;
-                                    if (emptyOnly)
-                                        continue; // prefer pure empty wilderness this sub-pass
+                                    emptyFallback = new DFPosition(x, y);
+                                    emptyFallbackCardinal = dirNames[di];
+                                    haveEmptyFallback = true;
                                 }
-
-                                string key = "camp:" + x + "," + y;
-                                if (usedTargets != null && usedTargets.Contains(key))
-                                    continue;
-
-                                bool inland = IsInlandFromOcean(maps, woods, x, y);
-                                if (pass == 0 && !inland)
-                                {
-                                    if (!hasLoc && !haveEmptyFallback)
-                                    {
-                                        emptyFallback = new DFPosition(x, y);
-                                        emptyFallbackCardinal = dirNames[di];
-                                        haveEmptyFallback = true;
-                                    }
-                                    if (!haveFallback)
-                                    {
-                                        fallbackPixel = new DFPosition(x, y);
-                                        fallbackCardinal = dirNames[di];
-                                        haveFallback = true;
-                                    }
-                                    continue;
-                                }
-
-                                campPixel = new DFPosition(x, y);
-                                cardinal = dirNames[di];
-                                return true;
+                                continue;
                             }
+
+                            campPixel = new DFPosition(x, y);
+                            cardinal = dirNames[di];
+                            return true;
                         }
                     }
 
-                    // After inland pass fails, accept the best dry coastal-adjacent fallback.
-                    if (pass == 0)
+                    // After inland pass fails, accept the best dry coastal-adjacent empty pixel.
+                    if (pass == 0 && haveEmptyFallback)
                     {
-                        if (preferEmptyWilderness && haveEmptyFallback)
-                        {
-                            campPixel = emptyFallback;
-                            cardinal = emptyFallbackCardinal;
-                            return true;
-                        }
-                        if (haveFallback)
-                        {
-                            campPixel = fallbackPixel;
-                            cardinal = fallbackCardinal;
-                            return true;
-                        }
+                        campPixel = emptyFallback;
+                        cardinal = emptyFallbackCardinal;
+                        return true;
                     }
                 }
             }
@@ -5162,13 +5125,21 @@ namespace DaggerfallWorkshop.Game
 
             // Non-combat open-camp archetypes intentionally author TargetFoeCount=0.
             // Honor that zero — do not fall back to legacy 3–5 hostile spawns.
+            // Exception: open-camp DebtMoralCall (Contested Heirloom) still fields an ambient
+            // deserter/guard band so the site is not empty; objective completion stays on the
+            // moral-choice interactable, not on kills.
             ContractArchetypeKind kind = GetContractArchetype(c);
             if (c.TargetFoeCount <= 0
                 && (kind == ContractArchetypeKind.SceneDeduction
-                    || kind == ContractArchetypeKind.DebtMoralCall
                     || kind == ContractArchetypeKind.RuinSurvey
                     || kind == ContractArchetypeKind.WardCleansing))
             {
+                return 0;
+            }
+            if (c.TargetFoeCount <= 0 && kind == ContractArchetypeKind.DebtMoralCall)
+            {
+                if (c.VenueKind == ContractVenueKind.WildernessCamp)
+                    return 4;
                 return 0;
             }
 

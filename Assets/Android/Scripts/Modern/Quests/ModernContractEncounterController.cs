@@ -842,6 +842,32 @@ namespace DaggerfallWorkshop.Game
                     return; // Never plant a camp in/on water.
             }
 
+            // Resolve v8 layout BEFORE planting a root — never fall back to legacy empty camps.
+            if (!OpenCampLayoutCatalog.IsCatalogFullyLoaded)
+            {
+                Debug.LogError("[ModernContractEncounterController] OpenCampLayoutCatalog not fully loaded ("
+                    + OpenCampLayoutCatalog.LoadedLayoutCount + "/" + OpenCampLayoutCatalog.LayoutCount
+                    + "). Refusing to spawn a legacy/empty wilderness camp for "
+                    + (contract.ContractId ?? "?") + ".");
+                return;
+            }
+
+            OpenCampLayoutCatalog.OpenCampLayout locked =
+                ContractObjectivePropSpawner.ResolveLockedLayout(contract);
+            bool preferNonCombat = PrefersNonCombatZone(contract);
+            OpenCampLayoutCatalog.OpenCampLayout resolvedLayout = locked
+                ?? OpenCampLayoutCatalog.PickLayout(
+                    contract.ContractId,
+                    contract.TargetFoeTheme,
+                    preferNonCombat);
+            if (resolvedLayout == null)
+            {
+                Debug.LogError("[ModernContractEncounterController] PickLayout returned null for "
+                    + (contract.ContractId ?? "?") + " theme=" + (contract.TargetFoeTheme ?? "")
+                    + " — refusing incomplete camp (no legacy organic fallback).");
+                return;
+            }
+
             activeCampRoot = new GameObject("ModernContractCamp_" + (contract.ContractId ?? "x"));
             // Parent under StreamingTarget so FloatingOrigin shifts move camp props with terrain/foes
             // (orphan scene-root props flicker/disappear when the origin rebases).
@@ -860,19 +886,10 @@ namespace DaggerfallWorkshop.Game
             campSpawned = true;
             campResolveFailStreak = 0;
 
-            // Deterministic tactical layout from contract seed + foe archetype theme.
-            OpenCampLayoutCatalog.OpenCampLayout locked =
-                ContractObjectivePropSpawner.ResolveLockedLayout(contract);
-            bool preferNonCombat = PrefersNonCombatZone(contract);
-            activeCampLayout = locked
-                ?? OpenCampLayoutCatalog.PickLayout(
-                    contract.ContractId,
-                    contract.TargetFoeTheme,
-                    preferNonCombat);
-            activeCampLayoutId = activeCampLayout != null ? activeCampLayout.Id : string.Empty;
-            activeCampLayoutTheme = activeCampLayout != null ? activeCampLayout.Theme : string.Empty;
-            if (activeCampLayout != null)
-                OpenCampLayoutCatalog.RecordZoneVisited(activeCampLayout.Id);
+            activeCampLayout = resolvedLayout;
+            activeCampLayoutId = resolvedLayout.Id ?? string.Empty;
+            activeCampLayoutTheme = resolvedLayout.Theme ?? string.Empty;
+            OpenCampLayoutCatalog.RecordZoneVisited(resolvedLayout.Id);
             activeCampYawDegrees = ComputeCampYawFacingPlayer(firePos);
             // Deterministic per-contract yaw jitter (+/- 25 deg) breaks grid sameness
             // while cover still faces the player's approach.
@@ -918,8 +935,12 @@ namespace DaggerfallWorkshop.Game
                     d.y = 0f;
                     if (d.sqrMagnitude > r2)
                         continue;
-                    // Keep campfire / light flats (archive 210) so the clearing still reads.
-                    if (bill.Summary.Archive == 210)
+                    // Keep ONLY grounded outdoor fire flats (TEXTURE.210 record 0/1).
+                    // Hanging lanterns (210.8/11/22–27), chandeliers, and hanging chains
+                    // (TEXTURE.211) from nearby vanilla RMB blocks float when a camp used to
+                    // land on a farmstead pixel — suppress them so v8 camps stay clean.
+                    if (bill.Summary.Archive == 210
+                        && (bill.Summary.Record == 0 || bill.Summary.Record == 1))
                         continue;
                     bill.gameObject.SetActive(false);
                 }
