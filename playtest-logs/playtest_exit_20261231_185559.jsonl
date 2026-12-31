@@ -1,0 +1,1 @@
+{"utc":"2026-12-31T23:55:59.1810040Z","type":"android_exit_info","timestampMs":1798761352300,"reason":"PACKAGE_UPDATED","reasonCode":16,"status":0,"description":"stop net.dfworkshop.dfu due to killDueToPackageUpdate","pssKb":0,"rssKb":1200472}
