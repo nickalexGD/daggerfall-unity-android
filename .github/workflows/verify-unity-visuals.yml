@@ -46,9 +46,10 @@ env:
   DFU_GAMEFILES_DRIVE_ID: 0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
   DFU_VERIFY_OUTPUT_DIR: ${{ github.workspace }}/verification-artifacts
   DFU_VERIFY_ARENA2_PATH: ${{ github.workspace }}/ci-arena2/ARENA2
-  # Explicit cache key prefixes (saved with if:always() so timeouts still warm the next run).
-  # v4: force cold Library after v8 catalog TextAsset import (v3 partial restore SIGSEGV'd EnterPlayMode on run 52866853416).
-  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v4-2022.3.62f3
+  # Explicit cache key prefixes (saved on success so crashed EnterPlayMode runs do not poison Library).
+  # v5: drop prefix restore-keys — partial Library restore SIGSEGV'd EnterPlayMode on run 52903736500
+  # (same class of failure as v3 on 52866853416 after v8 TextAsset import).
+  DFU_LIBRARY_CACHE_KEY: Library-VerifyVisuals-v5-2022.3.62f3
   DFU_ARENA2_CACHE_KEY: dfu-arena2-gamefiles-v1-0B0i8ZocaUWLGWHc1WlF3dHNUNTQ
 
 jobs:
@@ -202,9 +203,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: Library
+          # Exact fingerprint only — prefix restore-keys can leave a half-matching Library that
+          # SIGSEGVs Unity during EnterPlayMode / domain reload (runs 52866853416, 52903736500).
           key: ${{ env.DFU_LIBRARY_CACHE_KEY }}-${{ steps.lib-fp.outputs.fingerprint }}
-          restore-keys: |
-            ${{ env.DFU_LIBRARY_CACHE_KEY }}-
 
       - name: Restore freeware ARENA2 cache
         id: cache-arena2
@@ -331,11 +332,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      # Timeout cancels skip the automatic cache post-step, which left every run cold-compiling
-      # for ~80m. Explicit save with if:always() persists Library after cancelled test steps
-      # (upload-artifact already proves post-cancel steps still run).
+      # Persist Library only after a green Unity step so SIGSEGV / assertion-failure trees
+      # cannot poison the next exact-fingerprint restore.
       - name: Save Unity Library cache
-        if: always() && steps.lib-fp.outputs.fingerprint != ''
+        if: success() && steps.lib-fp.outputs.fingerprint != ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

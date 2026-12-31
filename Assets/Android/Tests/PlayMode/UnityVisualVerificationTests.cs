@@ -194,6 +194,23 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsTrue(reportText.Contains("patrolStalls"), "Report missing patrolStalls");
             Assert.IsTrue(reportText.Contains("aiStatesOk"), "Report missing aiStatesOk");
 
+            // Wilderness fast-travel arrival path: v8 camp at tile center + 35 m exterior approach
+            // (regression for playtest_20261230_224035 empty Beast Lair at Origin 0,0).
+            Assert.IsTrue(
+                reportText.Contains("\"wildernessArrival\""),
+                "Report missing wildernessArrival audit");
+            Assert.IsFalse(
+                reportText.Contains("\"wildernessArrival\": null")
+                || reportText.Contains("\"wildernessArrival\":null"),
+                "wildernessArrival must not be null outside ui-only");
+            Assert.IsTrue(
+                reportText.Contains("\"passed\":true")
+                || reportText.Contains("\"passed\": true"),
+                "wildernessArrival.passed must be true");
+            Assert.IsTrue(
+                reportText.Contains("WildernessArrival OK"),
+                "uiSection must record WildernessArrival OK");
+
             string[] campIds = ExtractAllCampLayoutIds(reportText);
             if (singleCamp)
             {
