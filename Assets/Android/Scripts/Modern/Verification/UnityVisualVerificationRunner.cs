@@ -693,8 +693,15 @@ namespace DaggerfallWorkshop.Game
                 },
                 CollectUiPanelMetrics);
 
-            // --- Loot compare card (fromRemote == true container-only card) ---
-            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: loot compare");
+            // --- Loot / Inventory Compare (R3 toggle + legend; no auto-pop) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: loot/inventory compare");
+            string compareDetail;
+            if (!InventoryGamepadNav.RunCompareSemanticsSelfCheck(out compareDetail))
+            {
+                FailCritical("Inventory Compare R3 semantics: " + compareDetail);
+                yield break;
+            }
+            report.uiSection.Add("Inventory Compare R3 semantics: " + compareDetail);
             yield return CaptureLootComparePng();
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: all UI windows done");
         }
@@ -2590,8 +2597,8 @@ namespace DaggerfallWorkshop.Game
         #endregion
 
         /// <summary>
-        /// Paints the v7 remote-loot comparison card (fromRemote == true) for screenshot capture.
-        /// No captions outside the card.
+        /// Paints the v7 comparison card + [R3] Compare legend for screenshot capture.
+        /// Verifies the instruction renders alongside the toggled compare card (no auto-pop).
         /// </summary>
         sealed class LootCompareVerifyWindow : DaggerfallPopupWindow
         {
@@ -2744,6 +2751,22 @@ namespace DaggerfallWorkshop.Game
 
                 AddFill(card, 2f * s, 671f * s, cardW - 4f * s, Mathf.Max(1f, s), ModernV7Chrome.Hex("2E2922"));
                 LayoutVerifyFooter(card, cardW, s);
+
+                // Bottom controller legend with [R3] Compare — asserts instruction is visible
+                // when highlighting comparable equippable gear (loot AND inventory).
+                string legend = InventoryGamepadNav.BuildControllerLegendText(
+                    lootOpen: true, localFocused: false, equippableSelected: true,
+                    compareOpen: false, compareFromRemote: true);
+                float barH = Mathf.Clamp(ph * 0.055f, 36f, 56f);
+                var legendBar = new Panel
+                {
+                    Position = new Vector2(0f, ph - barH),
+                    Size = new Vector2(pw, barH),
+                    BackgroundColor = ModernV7Chrome.Hex("12100E"),
+                };
+                ParentPanel.Components.Add(legendBar);
+                AddV7(legendBar, legend, ModernV7Chrome.Hex("CFC5B3"), 24f * s, 0f, pw - 48f * s, barH,
+                    ModernV7Fonts.GaramondMedium, 28f, s, HorizontalAlignment.Center);
             }
 
             static void LayoutVerifyFooter(Panel card, float cardW, float s)

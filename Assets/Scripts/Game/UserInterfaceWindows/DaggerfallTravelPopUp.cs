@@ -442,6 +442,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             DaggerfallUI.Instance.UserInterfaceManager.PopWindow();
             travelWindow.CloseTravelWindows(true);
+            // Contract Board / Chronicle can remain under Travel Map when opened from those
+            // screens — dismiss them so arrival never flashes the board (Nick playtest 1.0.153).
+            QuestPinStore.DismissModernQuestUiWindows();
             GameManager.Instance.PlayerEntity.RaiseSkills();
             DaggerfallUI.Instance.FadeBehaviour.FadeHUDFromBlack();
 

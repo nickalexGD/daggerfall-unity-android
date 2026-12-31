@@ -9,6 +9,7 @@ using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Questing;
+using DaggerfallWorkshop.Game.UserInterface;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
 using DaggerfallWorkshop.Utility;
 
@@ -1364,14 +1365,46 @@ namespace DaggerfallWorkshop.Game
             OpenTravelMapFocused(regionIndex2, regionName2, mapId, locName);
         }
 
+
+        /// <summary>
+        /// Pop Contract Board / Chronicle while they are on top of the UI stack so Travel Map
+        /// → loading never flashes those windows underneath (Nick playtest 1.0.153).
+        /// Safe to call before opening Travel Map and after TravelPopUp closes travel windows.
+        /// </summary>
+        public static void DismissModernQuestUiWindows()
+        {
+            IUserInterfaceManager ui = DaggerfallUI.UIManager;
+            if (ui == null)
+                return;
+
+            int guard = 0;
+            while (guard++ < 16)
+            {
+                IUserInterfaceWindow top = ui.TopWindow;
+                if (top is ModernContractBoardWindow || top is ModernChronicleWindow)
+                    ui.PopWindow();
+                else
+                    break;
+            }
+        }
+
         /// <summary>Open Travel Map focused on a contract target site (region + location find).</summary>
         public static void OpenTravelMapFocused(int regionIndex, string regionName, int mapId, string locationName)
+        {
+            OpenTravelMapFocused(regionIndex, regionName, mapId, locationName, null);
+        }
+
+        /// <summary>Open Travel Map focused on a location, optionally selecting a quest row by title.</summary>
+        public static void OpenTravelMapFocused(int regionIndex, string regionName, int mapId, string locationName, string questTitle)
         {
             if (string.IsNullOrEmpty(locationName))
             {
                 DaggerfallUI.AddHUDText("No destination to show on map.");
                 return;
             }
+
+            DismissModernQuestUiWindows();
+            ModernWorldMapSidebar.RequestFocusQuest(questTitle, locationName, mapId);
 
             if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
             {
@@ -1410,6 +1443,18 @@ namespace DaggerfallWorkshop.Game
                     && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                     regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
 
+                DismissModernQuestUiWindows();
+                string campName = !string.IsNullOrEmpty(contract.TargetLocationName)
+                    ? contract.TargetLocationName
+                    : "Open Camp";
+                ModernWorldMapSidebar.RequestFocusQuest(
+                    contract.Title,
+                    campName,
+                    MapsFile.GetMapPixelID(contract.TargetMapPixelX, contract.TargetMapPixelY),
+                    isCamp: true,
+                    mapPixelX: contract.TargetMapPixelX,
+                    mapPixelY: contract.TargetMapPixelY);
+
                 if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.DfTravelMapWindow != null)
                 {
                     // browseOnly: center + highlight — never auto-trigger fast travel.
@@ -1443,7 +1488,7 @@ namespace DaggerfallWorkshop.Game
                 if (string.IsNullOrEmpty(regionName)
                     && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                     regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
-                OpenTravelMapFocused(-1, regionName, contract.OriginMapId, contract.OriginTown);
+                OpenTravelMapFocused(-1, regionName, contract.OriginMapId, contract.OriginTown, contract.Title);
                 return;
             }
 
@@ -1456,7 +1501,8 @@ namespace DaggerfallWorkshop.Game
                 contract.TargetRegionIndex,
                 dungeonRegion,
                 contract.TargetMapId,
-                contract.TargetLocationName);
+                contract.TargetLocationName,
+                contract.Title);
         }
 
         /// <summary>Open ExteriorAutomap (Town Map) with the hideout building selected.</summary>

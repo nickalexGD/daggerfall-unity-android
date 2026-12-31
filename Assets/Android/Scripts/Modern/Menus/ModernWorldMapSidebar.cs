@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
@@ -88,6 +89,37 @@ namespace DaggerfallWorkshop.Game
         public static bool ConsumedBackThisFrame { get; private set; }
 
         static ModernWorldMapSidebar liveInstance;
+
+        // Pending quest-row focus requested when opening Travel Map from Board/Chronicle.
+        static string pendingFocusQuestTitle;
+        static string pendingFocusLocationName;
+        static int pendingFocusMapId;
+        static bool pendingFocusCamp;
+        static int pendingFocusPixelX = -1;
+        static int pendingFocusPixelY = -1;
+
+
+        /// <summary>
+        /// Ask the Quests sidebar to select a specific contract/quest when the Travel Map opens,
+        /// instead of defaulting to index 0 (Nick playtest 1.0.153).
+        /// </summary>
+        public static void RequestFocusQuest(
+            string questTitle,
+            string locationName,
+            int mapId,
+            bool isCamp = false,
+            int mapPixelX = -1,
+            int mapPixelY = -1)
+        {
+            // Stash only — ApplyPendingFocus runs from Bind/RebuildList when Travel Map opens.
+            // Do not clear or apply here; Teardown must also preserve these fields.
+            pendingFocusQuestTitle = questTitle ?? string.Empty;
+            pendingFocusLocationName = locationName ?? string.Empty;
+            pendingFocusMapId = mapId;
+            pendingFocusCamp = isCamp;
+            pendingFocusPixelX = mapPixelX;
+            pendingFocusPixelY = mapPixelY;
+        }
 
         /// <summary>Expand the drawer from map view (Y / LB / RB when collapsed).</summary>
         public static void RequestExpand()
@@ -339,6 +371,7 @@ namespace DaggerfallWorkshop.Game
             tab = Tab.Quests;
             focusIndex = 0;
             scrollOffset = 0;
+            // Pending RequestFocusQuest (from Board/Chronicle) is applied in RebuildList.
             IsExpanded = true;
             IsDungeonsTab = false;
 
@@ -541,6 +574,7 @@ namespace DaggerfallWorkshop.Game
             hiddenForTravelPopup = false;
             scrollOffset = 0;
             focusIndex = 0;
+            // Keep pendingFocus* — OpenTravelMapFocused sets them before Travel Map rebinds.
         }
 
         void RebuildList()
@@ -568,6 +602,7 @@ namespace DaggerfallWorkshop.Game
             EnsureVisible();
             RefreshTabButtons();
             RefreshActionButtons();
+            ApplyPendingFocus();
             RefreshFocus();
             IsDungeonsTab = tab == Tab.Dungeons;
         }
@@ -576,6 +611,65 @@ namespace DaggerfallWorkshop.Game
         {
             return tab == Tab.Dungeons ? dungeonEntries.Count : entries.Count;
         }
+
+        void ApplyPendingFocus()
+        {
+            bool hasPending = !string.IsNullOrEmpty(pendingFocusQuestTitle)
+                || !string.IsNullOrEmpty(pendingFocusLocationName)
+                || pendingFocusCamp
+                || pendingFocusMapId != 0;
+            if (!hasPending || tab != Tab.Quests || entries.Count == 0)
+                return;
+
+            int best = -1;
+            int titleOnly = -1;
+            int locationOnly = -1;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                ModernTravelDestEntry e = entries[i];
+                if (e == null)
+                    continue;
+
+                bool titleMatch = !string.IsNullOrEmpty(pendingFocusQuestTitle)
+                    && string.Equals(e.QuestTitle, pendingFocusQuestTitle, StringComparison.OrdinalIgnoreCase);
+                bool locMatch = !string.IsNullOrEmpty(pendingFocusLocationName)
+                    && string.Equals(e.LocationName, pendingFocusLocationName, StringComparison.OrdinalIgnoreCase);
+                bool mapMatch = pendingFocusMapId != 0 && e.MapId == pendingFocusMapId;
+                bool campMatch = pendingFocusCamp && e.IsCampPixel
+                    && e.MapPixelX == pendingFocusPixelX
+                    && e.MapPixelY == pendingFocusPixelY;
+
+                if (titleMatch && (locMatch || mapMatch || campMatch))
+                {
+                    best = i;
+                    break;
+                }
+                if (titleOnly < 0 && titleMatch)
+                    titleOnly = i;
+                if (locationOnly < 0 && (locMatch || campMatch || mapMatch))
+                    locationOnly = i;
+            }
+
+            if (best < 0)
+                best = titleOnly >= 0 ? titleOnly : locationOnly;
+
+            if (best >= 0)
+            {
+                focusIndex = best;
+                EnsureVisible();
+                try { PanMapToFocused(); }
+                catch { /* map may still be initializing */ }
+            }
+
+            // One-shot — clear even on miss so we never stick to a stale request.
+            pendingFocusQuestTitle = null;
+            pendingFocusLocationName = null;
+            pendingFocusMapId = 0;
+            pendingFocusCamp = false;
+            pendingFocusPixelX = -1;
+            pendingFocusPixelY = -1;
+        }
+
 
         void CollectQuestDestinations()
         {
