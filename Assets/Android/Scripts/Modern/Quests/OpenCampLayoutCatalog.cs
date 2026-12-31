@@ -485,7 +485,22 @@ namespace DaggerfallWorkshop.Game
             ThemeTagIndexCache = new Dictionary<string, List<int>>();
             RoleTagIndexCache = new Dictionary<string, List<int>>();
             if (Layouts == null)
+            {
+                Debug.LogError("[OpenCampLayoutCatalog] Layouts null after load — open camps will be empty.");
                 return;
+            }
+
+            if (Layouts.Length != LayoutCount)
+            {
+                Debug.LogError("[OpenCampLayoutCatalog] Expected " + LayoutCount
+                    + " v8 zones, loaded " + Layouts.Length
+                    + ". Refusing silent fallback — open-camp spawns require a complete catalog.");
+            }
+            else
+            {
+                Debug.Log("[OpenCampLayoutCatalog] Loaded " + Layouts.Length
+                    + " open_world_zones_v8 zones (zero fallback).");
+            }
 
             for (int i = 0; i < Layouts.Length; i++)
             {
@@ -508,6 +523,21 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(layout.RoleTag))
                     AddIndex(RoleTagIndexCache, layout.RoleTag, i);
             }
+        }
+
+        /// <summary>
+        /// True when Resources/<see cref="ResourceName"/> loaded exactly <see cref="LayoutCount"/> zones.
+        /// Used by CI / runtime asserts — never treat a partial or empty catalog as success.
+        /// </summary>
+        public static bool IsCatalogFullyLoaded
+        {
+            get { return Layouts != null && Layouts.Length == LayoutCount; }
+        }
+
+        /// <summary>Number of layouts currently loaded (0 when Resources JSON failed).</summary>
+        public static int LoadedLayoutCount
+        {
+            get { return Layouts != null ? Layouts.Length : 0; }
         }
 
         static void AddIndex(Dictionary<string, List<int>> cache, string key, int index)
@@ -710,6 +740,15 @@ namespace DaggerfallWorkshop.Game
                 if (db == null || db.zones == null || db.zones.Length == 0)
                 {
                     Debug.LogError("[OpenCampLayoutCatalog] open_world_zones_v8.min JSON parsed empty.");
+                    return Array.Empty<OpenCampLayout>();
+                }
+
+                if (db.zones.Length != LayoutCount)
+                {
+                    Debug.LogError("[OpenCampLayoutCatalog] open_world_zones_v8.min parsed "
+                        + db.zones.Length + " zones; expected " + LayoutCount
+                        + ". Returning empty so callers cannot silently use a partial catalog.");
+                    dtos = Array.Empty<OpenWorldZoneDto>();
                     return Array.Empty<OpenCampLayout>();
                 }
 

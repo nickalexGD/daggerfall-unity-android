@@ -142,6 +142,21 @@ namespace DaggerfallWorkshop.Game
             if (CriticalSetupFailed)
                 yield break;
 
+            // Hard assert: open_world_zones_v8.min must load all 64 zones with zero fallback.
+            OpenCampLayoutCatalog.Warm();
+            if (!OpenCampLayoutCatalog.IsCatalogFullyLoaded)
+            {
+                FailCritical("OpenCampLayoutCatalog loaded "
+                    + OpenCampLayoutCatalog.LoadedLayoutCount + "/" + OpenCampLayoutCatalog.LayoutCount
+                    + " v8 zones (expected " + OpenCampLayoutCatalog.LayoutCount
+                    + " with zero fallback).");
+                yield break;
+            }
+            report.uiSection.Add("OpenCampLayoutCatalog loaded "
+                + OpenCampLayoutCatalog.LoadedLayoutCount + " v8 zones (zero fallback)");
+            Debug.Log("[UnityVisualVerification] OpenCampLayoutCatalog OK: "
+                + OpenCampLayoutCatalog.LoadedLayoutCount + " zones");
+
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots begin");
             yield return CaptureUiScreenshots();
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots done");
@@ -647,10 +662,18 @@ namespace DaggerfallWorkshop.Game
             yield return null;
 
             // --- Contract board ---
+            // Select Contested Heirloom so the long Bailiff/Broker FACTION IMPACT line is
+            // laid out + metrics-checked for horizontal wrap (Nick playtest Dec 30).
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: contract board");
             yield return CaptureWindowPng(
                 "ui_contract_board.png",
-                () => new ModernContractBoardWindow(DaggerfallUI.UIManager, "Verify Hamlet", "Verify", 9001),
+                () =>
+                {
+                    var board = new ModernContractBoardWindow(
+                        DaggerfallUI.UIManager, "Verify Hamlet", "Verify", 9001);
+                    board.SelectContractForVerification("verify_board_heirloom");
+                    return board;
+                },
                 CollectUiPanelMetrics);
 
             // --- Chronicle journal on Contracts tab (seeded accepted contracts; avoids QuestMachine) ---
@@ -750,6 +773,35 @@ namespace DaggerfallWorkshop.Game
                     SponsorGroup = (int)ModernFactionGroup.Commonfolk,
                     CampLabel = "Ironwatch Redoubt",
                     TargetLocationName = "Ironwatch Redoubt",
+                },
+                // Long Bailiff/Broker FACTION IMPACT line — must word-wrap inside the detail card
+                // (Nick playtest Dec 30: Contested Heirloom clipped past the right edge).
+                new ModernContractState
+                {
+                    ContractId = "verify_board_heirloom",
+                    Title = "Ironclad Warband: The Contested Heirloom",
+                    Body = "A noble house claims an ancestral sword held by deserters camped outside town. Recover the sword and decide who keeps it.",
+                    ObjectiveHint = "Recover the contested sword at Deserters' Camp east of Verify Hamlet and decide who keeps it, then return to Verify Hamlet",
+                    ObjectivePattern = "Recover the contested sword at {site} and decide who keeps it, then return to {town}",
+                    Type = "debt",
+                    GoldReward = 250,
+                    RepDelta = 2,
+                    Active = true,
+                    Accepted = false,
+                    OriginTown = "Verify Hamlet",
+                    OriginRegion = "Verify",
+                    OriginMapId = 9001,
+                    VenueKind = ContractVenueKind.WildernessCamp,
+                    TargetFoeTheme = "raiders",
+                    TargetFoeCount = 0,
+                    ThreatTier = ContractThreatTier.Deadly,
+                    Archetype = (int)ContractArchetypeKind.DebtMoralCall,
+                    TemplateId = "debt_heirloom_claim",
+                    SponsorGroup = (int)ModernFactionGroup.Nobility,
+                    CampLabel = "Deserters' Camp",
+                    TargetLocationName = "Deserters' Camp east of Verify Hamlet",
+                    TargetMapPixelX = 120,
+                    TargetMapPixelY = 210,
                 },
             };
 
@@ -1123,6 +1175,36 @@ namespace DaggerfallWorkshop.Game
                         zeroSize = zero,
                         outOfBounds = overflow,
                     });
+                }
+
+                // Catch labels that horizontally overflow their CustomParent clip viewport
+                // (e.g. FACTION IMPACT stakes clipped by the contract-board detail card).
+                if (asLabel != null && asLabel.Enabled && !string.IsNullOrEmpty(asLabel.Text)
+                    && asLabel.RestrictedRenderAreaCustomParent != null
+                    && asLabel.RestrictedRenderAreaCoordinateType
+                        == BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent)
+                {
+                    Rect clip = asLabel.RestrictedRenderAreaCustomParent.Rectangle;
+                    // Unwrapped single-line overflow: TextWidth exceeds remaining clip width
+                    // by more than a few pixels and WrapText is off (or MaxWidth unset).
+                    float labelRight = r.xMin + Mathf.Max(r.width, asLabel.TextWidth);
+                    if (labelRight > clip.xMax + 6f
+                        && (!asLabel.WrapText || asLabel.MaxWidth <= 0)
+                        && asLabel.TextWidth > 8f)
+                    {
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        {
+                            screenshot = tag,
+                            component = "TextLabelHorizontalClip",
+                            name = TruncateUiText(asLabel.Text, 40),
+                            rect = string.Format(
+                                "labelR={0:0.##} clipR={1:0.##} textW={2:0.##} wrap={3} maxW={4}",
+                                labelRight, clip.xMax, asLabel.TextWidth, asLabel.WrapText, asLabel.MaxWidth),
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = true,
+                        });
+                    }
                 }
 
                 if (asLabel != null && asLabel.Enabled && !string.IsNullOrEmpty(asLabel.Text)

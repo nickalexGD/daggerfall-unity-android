@@ -115,6 +115,12 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsFalse(string.IsNullOrEmpty(reportPath), "ReportPath empty");
             Assert.IsTrue(File.Exists(reportPath), "verification_report.json missing at " + reportPath);
 
+            string reportText = File.ReadAllText(reportPath);
+            Assert.IsTrue(
+                reportText.Contains("OpenCampLayoutCatalog loaded " + ExpectedCampLayoutCount + " v8 zones"),
+                "Report must assert OpenCampLayoutCatalog loaded all " + ExpectedCampLayoutCount
+                + " v8 zones with zero fallback");
+
             string[] expectedUi =
             {
                 "ui_contract_board.png",
@@ -128,7 +134,6 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                     "Missing UI screenshot: " + expectedUi[i]);
             }
 
-            string reportText = File.ReadAllText(reportPath);
             Assert.IsTrue(
                 reportText.Contains("\"verifyMode\":\"" + verifyMode + "\"")
                 || reportText.Contains("\"verifyMode\": \"" + verifyMode + "\""),

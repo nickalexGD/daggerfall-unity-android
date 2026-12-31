@@ -245,8 +245,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             factionHeaderLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondSemiBold, 20f, ModernV7Chrome.GoldSoft, "FACTION IMPACT");
             factionBodyLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondRegular, 28f, ModernV7Chrome.FactionBody, string.Empty);
+            factionBodyLabel.WrapText = true;
+            factionBodyLabel.WrapWords = true;
             factionDot = MakeDot(detailViewport, 5);
             factionDeltaLabel = MakeLabel(detailViewport, ModernV7Fonts.GaramondRegular, 28f, ModernV7Chrome.Better, string.Empty);
+            factionDeltaLabel.WrapText = true;
+            factionDeltaLabel.WrapWords = true;
 
             footerDivider = new Panel { BackgroundColor = ModernV7Chrome.Hairline };
             detailPanel.Components.Add(footerDivider);
@@ -870,6 +874,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             listScrollThumb.Position = new Vector2(0f, t * Mathf.Max(0f, trackH - thumbH));
         }
 
+        /// <summary>
+        /// CI helper: select a seeded contract by id so FACTION IMPACT wrap / objective layout
+        /// are exercised on the intended posting (e.g. Contested Heirloom).
+        /// </summary>
+        public void SelectContractForVerification(string contractId)
+        {
+            if (string.IsNullOrEmpty(contractId) || contracts == null)
+                return;
+            for (int i = 0; i < contracts.Count; i++)
+            {
+                if (contracts[i] != null
+                    && string.Equals(contracts[i].ContractId, contractId, System.StringComparison.Ordinal))
+                {
+                    SelectContract(i);
+                    RefreshFocus();
+                    return;
+                }
+            }
+        }
+
         void SelectContract(int idx)
         {
             if (idx < 0 || idx >= contracts.Count)
@@ -1257,27 +1281,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 factionHeaderLabel.Enabled = hasFac;
             if (factionBodyLabel != null)
                 factionBodyLabel.Enabled = hasFac;
+            float facBottom = facY;
             if (hasFac)
             {
+                // Header on its own row; body/delta wrap to the full detail pad width so long
+                // stakes lines (e.g. Contested Heirloom Bailiff/Broker copy) never clip right.
                 ApplyFont(factionHeaderLabel, ModernV7Fonts.GaramondSemiBold, 20f, ModernV7Chrome.GoldSoft);
                 factionHeaderLabel.Text = "FACTION IMPACT";
+                factionHeaderLabel.WrapText = false;
+                factionHeaderLabel.MaxWidth = -1;
+                factionHeaderLabel.RefreshLayout();
                 PlaceLm(factionHeaderLabel, padX, facY);
+
+                float bodyY = facY + Mathf.Max(factionHeaderLabel.TextHeight, S(20f)) + S(12f);
+                float bodyMaxW = Mathf.Max(40f, wrapW);
                 ApplyFont(factionBodyLabel, ModernV7Fonts.GaramondRegular, 28f, ModernV7Chrome.FactionBody);
-                PlaceLm(factionBodyLabel, factionHeaderLabel.Position.x + factionHeaderLabel.TextWidth + S(28f), facY);
-                float fx = factionBodyLabel.Position.x + factionBodyLabel.TextWidth;
+                factionBodyLabel.WrapText = true;
+                factionBodyLabel.WrapWords = true;
+                factionBodyLabel.MaxWidth = Mathf.Max(40, (int)bodyMaxW);
+                factionBodyLabel.Size = new Vector2(bodyMaxW, S(400f));
+                factionBodyLabel.RefreshLayout();
+                PlaceLm(factionBodyLabel, padX, bodyY);
+                float bodyH = Mathf.Max(factionBodyLabel.TextHeight, S(28f));
+                facBottom = bodyY + bodyH;
+
                 bool hasDelta = factionDeltaLabel != null && !string.IsNullOrEmpty(factionDeltaLabel.Text);
                 if (factionDot != null)
-                    factionDot.Enabled = hasDelta;
+                    factionDot.Enabled = false; // stacked wrap layout — no mid-line dot separator
+                if (factionDeltaLabel != null)
+                    factionDeltaLabel.Enabled = hasDelta;
                 if (hasDelta)
                 {
-                    factionDot.Size = new Vector2(dotD, dotD);
-                    factionDot.Position = new Vector2(fx + S(12f), facY - dotD * 0.5f);
+                    float deltaY = facBottom + S(10f);
                     ApplyFont(factionDeltaLabel, ModernV7Fonts.GaramondRegular, 28f, ModernV7Chrome.Better);
-                    PlaceLm(factionDeltaLabel, factionDot.Position.x + dotD + S(12f), facY);
+                    factionDeltaLabel.WrapText = true;
+                    factionDeltaLabel.WrapWords = true;
+                    factionDeltaLabel.MaxWidth = Mathf.Max(40, (int)bodyMaxW);
+                    factionDeltaLabel.Size = new Vector2(bodyMaxW, S(400f));
+                    factionDeltaLabel.RefreshLayout();
+                    PlaceLm(factionDeltaLabel, padX, deltaY);
+                    facBottom = deltaY + Mathf.Max(factionDeltaLabel.TextHeight, S(28f));
                 }
             }
 
-            float contentH = facY + S(40f) + scroll;
+            float contentH = facBottom + S(40f) + scroll;
             detailContentHeight = Mathf.CeilToInt(contentH);
             float viewH = detailViewport.Size.y;
             int maxScroll = Mathf.Max(0, detailContentHeight - Mathf.CeilToInt(viewH - S(24f)));
