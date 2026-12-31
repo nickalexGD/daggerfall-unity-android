@@ -2073,19 +2073,23 @@ namespace DaggerfallWorkshop.Game
             GameObject root = controller.VerifySpawnCampLayout(
                 layout.Id, campWorld, 0f, spawnEnemyProxies: true, out spawnedLayout, proxyGeometryOnly: true);
             yield return null;
+            yield return null;
 
             result.campGeometrySpawned = root != null && root.transform.childCount > 0;
             result.structureCount = root != null ? root.transform.childCount : 0;
+            // VerifySpawnEnemyProxies renames proxies to ContractFoe_<contractId>_… (not VerifyEnemy_).
             result.enemyCount = 0;
             if (root != null)
             {
-                for (int i = 0; i < root.transform.childCount; i++)
+                Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < transforms.Length; i++)
                 {
-                    Transform child = root.transform.GetChild(i);
-                    if (child != null && child.name.StartsWith("VerifyEnemy_", StringComparison.Ordinal))
+                    if (transforms[i] != null && transforms[i].name != null
+                        && transforms[i].name.StartsWith("ContractFoe_", StringComparison.Ordinal))
                         result.enemyCount++;
                 }
             }
+            int expectedEnemies = layout.Enemies != null ? layout.Enemies.Length : 0;
 
             bool approachInRange = dist >= ModernContractEncounterController.CampApproachClearanceMin
                 && dist <= layoutRadius + ModernContractEncounterController.CampApproachClearanceMax + 8f;
@@ -2096,6 +2100,7 @@ namespace DaggerfallWorkshop.Game
 
             result.passed = result.campGeometrySpawned
                 && result.enemyCount > 0
+                && result.enemyCount >= Mathf.Max(1, expectedEnemies)
                 && approachInRange
                 && notAtCorner
                 && helperSane
@@ -2104,7 +2109,7 @@ namespace DaggerfallWorkshop.Game
             if (!result.passed)
             {
                 result.note = "fail:geom=" + result.campGeometrySpawned
-                    + ":enemies=" + result.enemyCount
+                    + ":enemies=" + result.enemyCount + "/" + expectedEnemies
                     + ":dist=" + dist.ToString("0.#")
                     + ":cornerDist=" + distToOriginCorner.ToString("0.#")
                     + ":helperOk=" + helperOk
