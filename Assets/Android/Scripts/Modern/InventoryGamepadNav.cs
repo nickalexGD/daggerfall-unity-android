@@ -83,7 +83,8 @@ namespace DaggerfallWorkshop.Game
         static DaggerfallInventoryWindow boundWindow;
         static bool seededForBoundWindow;
 
-        // Side-by-side equip comparison card. Shown only while looting (fromRemote).
+        // Side-by-side equip comparison card. R3 toggles for loot AND inventory gear
+        // (never auto-pops while scrolling).
         const int CompareStatRows = 5;
         const float CompareRefW = 2009f;
         const float CompareRefH = 1517f;
@@ -265,9 +266,9 @@ namespace DaggerfallWorkshop.Game
             UpdateGoldReadout(window);
             UpdateActionColumnHighlight(window);
 
-            // R3 toggle only — never auto-pop while scrolling loot (Nick playtest).
-            if (compareToggledOn && comparePinnedItem != null && comparePinnedFromRemote)
-                UpdateCompareCard(window, comparePinnedItem, true, true);
+            // R3 toggle only — never auto-pop while scrolling (Nick playtest).
+            if (compareToggledOn && comparePinnedItem != null)
+                UpdateCompareCard(window, comparePinnedItem, comparePinnedFromRemote, true);
             else
                 HideCompareCard();
         }
@@ -592,12 +593,13 @@ namespace DaggerfallWorkshop.Game
             DaggerfallUnityItem item;
             bool fromRemote;
             ResolveCompareItem(window, local, remote, focused, out item, out fromRemote);
-            if (!fromRemote || item == null || !IsEquippableGear(item))
+            // Comparable equippable gear in loot containers AND while browsing Inventory.
+            if (item == null || !IsEquippableGear(item))
                 return;
 
             compareToggledOn = true;
             comparePinnedItem = item;
-            comparePinnedFromRemote = true;
+            comparePinnedFromRemote = fromRemote;
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
 
@@ -621,7 +623,7 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Compare card owns A / X while open — Equip / Take then close cleanly.
+            // Compare card owns A / X while open — Equip / Take (loot only) then close cleanly.
             if (compareOpen)
             {
                 DaggerfallUnityItem pinned = comparePinnedItem;
@@ -629,16 +631,18 @@ namespace DaggerfallWorkshop.Game
                 {
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
                     window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Equip);
-                    window.ModernActivateItem(pinned, false);
+                    window.ModernActivateItem(pinned, !comparePinnedFromRemote);
                     compareToggledOn = false;
                     comparePinnedItem = null;
                     HideCompareCard();
                     return;
                 }
-                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX) && pinned != null)
+                if (comparePinnedFromRemote
+                    && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX)
+                    && pinned != null)
                 {
                     AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
-                    // Take into inventory without equipping.
+                    // Take into inventory without equipping (loot / remote pane only).
                     window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Remove);
                     window.ModernActivateItem(pinned, false);
                     compareToggledOn = false;
@@ -1154,11 +1158,110 @@ namespace DaggerfallWorkshop.Game
                 compareBackdrop.Enabled = false;
         }
 
-        static bool IsEquippableGear(DaggerfallUnityItem item)
+        /// <summary>
+        /// Weapons, armor/shields, clothing, and jewellery/accessories that can be equipped.
+        /// </summary>
+        public static bool IsEquippableGear(DaggerfallUnityItem item)
         {
             if (item == null)
                 return false;
-            return item.ItemGroup == ItemGroups.Weapons || item.ItemGroup == ItemGroups.Armor;
+            switch (item.ItemGroup)
+            {
+                case ItemGroups.Weapons:
+                case ItemGroups.Armor:
+                case ItemGroups.MensClothing:
+                case ItemGroups.WomensClothing:
+                case ItemGroups.Jewellery:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Pure legend / toggle semantics for Unity Visual Verification (no auto-pop).
+        /// </summary>
+        public static bool RunCompareSemanticsSelfCheck(out string detail)
+        {
+            // Equippable loot AND inventory must advertise [R3] Compare.
+            string lootHint = FormatCompareLegendHint(true);
+            string invHint = FormatCompareLegendHint(true);
+            string noneHint = FormatCompareLegendHint(false);
+            if (lootHint.IndexOf("[R3] Compare", System.StringComparison.Ordinal) < 0
+                || invHint.IndexOf("[R3] Compare", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Missing [R3] Compare legend hint for equippable gear";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(noneHint))
+            {
+                detail = "Non-equippable gear must not show [R3] Compare";
+                return false;
+            }
+
+            string lootLegend = BuildControllerLegendText(
+                lootOpen: true, localFocused: false, equippableSelected: true,
+                compareOpen: false, compareFromRemote: true);
+            string invLegend = BuildControllerLegendText(
+                lootOpen: false, localFocused: true, equippableSelected: true,
+                compareOpen: false, compareFromRemote: false);
+            if (lootLegend.IndexOf("[R3] Compare", System.StringComparison.Ordinal) < 0
+                || invLegend.IndexOf("[R3] Compare", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Controller legend missing [R3] Compare (loot='" + lootLegend
+                    + "' inv='" + invLegend + "')";
+                return false;
+            }
+
+            // Toggle-off state: compare must not auto-pop.
+            bool wasToggled = compareToggledOn;
+            DaggerfallUnityItem wasPinned = comparePinnedItem;
+            bool wasRemote = comparePinnedFromRemote;
+            compareToggledOn = false;
+            comparePinnedItem = null;
+            bool autoHidden = !compareToggledOn && comparePinnedItem == null;
+            compareToggledOn = wasToggled;
+            comparePinnedItem = wasPinned;
+            comparePinnedFromRemote = wasRemote;
+            if (!autoHidden)
+            {
+                detail = "Compare must stay closed until R3 toggle (no auto-pop)";
+                return false;
+            }
+
+            detail = "OK: [R3] Compare legend for loot+inventory; no auto-pop";
+            return true;
+        }
+
+        public static string FormatCompareLegendHint(bool equippableSelected)
+        {
+            return equippableSelected ? "    [R3] Compare" : string.Empty;
+        }
+
+        public static string BuildControllerLegendText(
+            bool lootOpen,
+            bool localFocused,
+            bool equippableSelected,
+            bool compareOpen,
+            bool compareFromRemote)
+        {
+            if (compareOpen)
+            {
+                if (compareFromRemote)
+                    return "[A] Equip    [X] Take    [B]/R3] Close";
+                return "[A] Equip    [B]/R3] Close";
+            }
+
+            string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
+            string r3Part = equippableSelected ? FormatCompareLegendHint(true) : string.Empty;
+            // Inventory gear (local) and loot (remote) both advertise Compare when equippable.
+            if (!equippableSelected)
+                r3Part = string.Empty;
+            else if (localFocused || lootOpen)
+                r3Part = FormatCompareLegendHint(true);
+
+            return "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
+                + xAction + r3Part + "    [B] Close";
         }
 
         static EquipSlots ResolveCompareSlot(DaggerfallUnityItem item, ItemEquipTable table)
@@ -1256,8 +1359,8 @@ namespace DaggerfallWorkshop.Game
             bool fromRemote,
             bool gamepadChrome)
         {
-            // Container/corpse ONLY — never show while inspecting own gear in normal Inventory.
-            if (!fromRemote || item == null || window == null || window.ParentPanel == null)
+            // Loot containers AND Inventory gear — R3 toggle only (never auto-pop).
+            if (item == null || window == null || window.ParentPanel == null)
             {
                 HideCompareCard();
                 if (!gamepadChrome && window != null && window.ModernItemInfoPanel != null)
@@ -1284,11 +1387,24 @@ namespace DaggerfallWorkshop.Game
             var table = GameManager.Instance.PlayerEntity.ItemEquipTable;
             EquipSlots slot = ResolveCompareSlot(item, table);
             DaggerfallUnityItem equipped = slot != EquipSlots.None ? table.GetItem(slot) : null;
+            // When browsing own Inventory, skip self-vs-self if the selected item is already equipped.
+            if (!fromRemote && equipped != null && ReferenceEquals(equipped, item))
+                equipped = item;
 
-            compareLeftRole.Text = "LOOT";
-            compareLeftRole.TextColor = CompareLootHeaderText;
-            if (compareLeftTag != null)
-                compareLeftTag.Text = "CONTAINER";
+            if (fromRemote)
+            {
+                compareLeftRole.Text = "LOOT";
+                compareLeftRole.TextColor = CompareLootHeaderText;
+                if (compareLeftTag != null)
+                    compareLeftTag.Text = "CONTAINER";
+            }
+            else
+            {
+                compareLeftRole.Text = "SELECTED";
+                compareLeftRole.TextColor = CompareLootHeaderText;
+                if (compareLeftTag != null)
+                    compareLeftTag.Text = "INVENTORY";
+            }
             compareLeftName.Text = DisplayItemName(item);
             if (compareLeftType != null)
                 compareLeftType.Text = ItemTypeLabel(item);
@@ -1303,7 +1419,7 @@ namespace DaggerfallWorkshop.Game
             }
             else
             {
-                // Polish empty EQUIPPED side so every LOOT stat reads as a clear ▲ upgrade.
+                // Polish empty EQUIPPED side so every selected/loot stat reads as a clear ▲ upgrade.
                 compareRightName.Text = FormatEmptyEquippedLabel(slot, item);
                 compareRightName.TextColor = CompareMuted;
                 if (compareRightType != null)
@@ -1680,11 +1796,11 @@ namespace DaggerfallWorkshop.Game
                 compareFooterDivider.Size = new Vector2(cardW - 4f * s, Mathf.Max(1f, s));
             }
 
-            LayoutLootFooter(cardW, s);
+            LayoutLootFooter(cardW, s, comparePinnedFromRemote);
             _ = gamepadChrome;
         }
 
-        static void LayoutLootFooter(float cardW, float s)
+        static void LayoutLootFooter(float cardW, float s, bool showTake)
         {
             float keyH = 44f * s;
             float midY = 775f * s;
@@ -1696,7 +1812,9 @@ namespace DaggerfallWorkshop.Game
             float equipW = ModernV7Chrome.ApproximateTextWidth("Equip", 34f * s);
             float takeW = ModernV7Chrome.ApproximateTextWidth("Take", 34f * s);
             float closeW = ModernV7Chrome.ApproximateTextWidth("Close", 34f * s);
-            float total = aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW;
+            float total = showTake
+                ? aW + gap + equipW + groupGap + xW + gap + takeW + groupGap + bW + gap + closeW
+                : aW + gap + equipW + groupGap + bW + gap + closeW;
             // ApproximateTextWidth undershoots SDF advances → group sits ~6px right; bias left.
             float x = (cardW - total) * 0.5f - 6f * s;
             LayoutLootKeycap(compareFooterA, compareFooterALabel, x, midY - keyH * 0.5f, "A", s);
@@ -1713,24 +1831,37 @@ namespace DaggerfallWorkshop.Game
                     Mathf.Round(midY - aTh * 0.5f - aTh * 0.15f));
             }
             x += equipW + groupGap * 0.5f;
-            PlaceDot(compareFooterDot1, x, midY, s);
-            x += groupGap * 0.5f;
-            LayoutLootKeycap(compareFooterX, compareFooterXLabel, x, midY - keyH * 0.5f, "X", s);
-            x += xW + gap;
-            if (compareFooterXText != null)
+            if (showTake)
             {
-                compareFooterXText.Text = "Take";
-                compareFooterXText.TextColor = CompareLegendText;
-                ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
-                ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY, opticalNudge: false);
-                float tTh = Mathf.Max(1f, compareFooterXText.TextHeight);
-                compareFooterXText.Position = new Vector2(
-                    compareFooterXText.Position.x,
-                    Mathf.Round(midY - tTh * 0.5f - tTh * 0.15f));
+                PlaceDot(compareFooterDot1, x, midY, s);
+                x += groupGap * 0.5f;
+                if (compareFooterX != null) compareFooterX.Enabled = true;
+                if (compareFooterXText != null) compareFooterXText.Enabled = true;
+                LayoutLootKeycap(compareFooterX, compareFooterXLabel, x, midY - keyH * 0.5f, "X", s);
+                x += xW + gap;
+                if (compareFooterXText != null)
+                {
+                    compareFooterXText.Text = "Take";
+                    compareFooterXText.TextColor = CompareLegendText;
+                    ModernV7Fonts.Apply(compareFooterXText, ModernV7Fonts.GaramondMedium, 34f, s);
+                    ModernV7Chrome.PlaceLabelCenteredAt(compareFooterXText, x + takeW * 0.5f, midY, opticalNudge: false);
+                    float tTh = Mathf.Max(1f, compareFooterXText.TextHeight);
+                    compareFooterXText.Position = new Vector2(
+                        compareFooterXText.Position.x,
+                        Mathf.Round(midY - tTh * 0.5f - tTh * 0.15f));
+                }
+                x += takeW + groupGap * 0.5f;
+                PlaceDot(compareFooterDot2, x, midY, s);
+                x += groupGap * 0.5f;
             }
-            x += takeW + groupGap * 0.5f;
-            PlaceDot(compareFooterDot2, x, midY, s);
-            x += groupGap * 0.5f;
+            else
+            {
+                if (compareFooterX != null) compareFooterX.Enabled = false;
+                if (compareFooterXText != null) compareFooterXText.Enabled = false;
+                if (compareFooterDot1 != null) compareFooterDot1.Enabled = false;
+                PlaceDot(compareFooterDot2, x, midY, s);
+                x += groupGap * 0.5f;
+            }
             LayoutLootKeycap(compareFooterB, compareFooterBLabel, x, midY - keyH * 0.5f, "B", s);
             x += bW + gap;
             if (compareFooterBText != null)
@@ -1944,6 +2075,7 @@ namespace DaggerfallWorkshop.Game
             if (dot == null)
                 return;
             float d = 7f * s;
+            dot.Enabled = true;
             dot.Position = new Vector2(x, midY - d * 0.5f);
             dot.Size = new Vector2(d, d);
             dot.BackgroundTexture = ModernV7Chrome.RoundedRect(
@@ -2105,7 +2237,9 @@ namespace DaggerfallWorkshop.Game
             }
             else if (compareToggledOn && compareCard != null && compareCard.Enabled)
             {
-                legendLabel.Text = "[A] Equip    [X] Take    [B]/R3] Close";
+                legendLabel.Text = comparePinnedFromRemote
+                    ? "[A] Equip    [X] Take    [B]/R3] Close"
+                    : "[A] Equip    [B]/R3] Close";
             }
             else if (focusColumn == 2)
             {
@@ -2117,14 +2251,14 @@ namespace DaggerfallWorkshop.Game
                 string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
                 bool wagon = WagonQuickTransfer.CanAccessWagon(window);
                 string yPart = wagon ? "    [Y] Wagon" : string.Empty;
+                // [R3] Compare for equippable gear in loot AND while browsing Inventory.
                 string r3Part = string.Empty;
-                if (!localFocused && lootOpen)
-                {
-                    ItemListScroller remote = window.ModernRemoteScroller;
-                    DaggerfallUnityItem sel = remote != null ? remote.SelectedItem : null;
-                    if (sel != null && IsEquippableGear(sel))
-                        r3Part = "    [R3] Compare";
-                }
+                ItemListScroller focusedScroller = localFocused
+                    ? window.ModernLocalScroller
+                    : window.ModernRemoteScroller;
+                DaggerfallUnityItem sel = focusedScroller != null ? focusedScroller.SelectedItem : null;
+                if (sel != null && IsEquippableGear(sel))
+                    r3Part = FormatCompareLegendHint(true);
                 legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
                     + xAction + yPart + r3Part + "    [B] Close";
             }

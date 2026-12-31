@@ -3477,12 +3477,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 SetPrimaryAction(travelLabel, () =>
                 {
                     CloseWindow();
+                    QuestPinStore.DismissModernQuestUiWindows();
                     string regionName = turnInTarget.OriginRegion;
                     if (string.IsNullOrEmpty(regionName)
                         && GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
                         regionName = GameManager.Instance.PlayerGPS.CurrentRegionName;
                     QuestPinStore.OpenTravelMapFocused(
-                        -1, regionName, turnInTarget.OriginMapId, turnInTarget.OriginTown);
+                        -1, regionName, turnInTarget.OriginMapId, turnInTarget.OriginTown,
+                        turnInTarget.Title);
                 });
             }
             else if (c.VenueKind == ContractVenueKind.TownHideout && atOrigin)
@@ -3505,6 +3507,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 SetPrimaryAction("Travel Map", () =>
                 {
                     CloseWindow();
+                    QuestPinStore.DismissModernQuestUiWindows();
                     QuestPinStore.ShowContractOnTravelMap(mapTarget);
                 });
             }

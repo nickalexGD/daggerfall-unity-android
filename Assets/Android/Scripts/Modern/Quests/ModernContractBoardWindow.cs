@@ -1397,6 +1397,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             ModernContractState c = contracts[selected];
             CloseWindow();
+            // Also pop Chronicle (or another Board) underneath so Travel Map → loading
+            // never flashes Contract Board (Nick playtest 1.0.153).
+            QuestPinStore.DismissModernQuestUiWindows();
             QuestPinStore.ShowContractOnTravelMap(c);
         }
 
