@@ -2077,16 +2077,26 @@ namespace DaggerfallWorkshop.Game
 
             result.campGeometrySpawned = root != null && root.transform.childCount > 0;
             result.structureCount = root != null ? root.transform.childCount : 0;
-            // VerifySpawnEnemyProxies renames proxies to ContractFoe_<contractId>_… (not VerifyEnemy_).
+            // VerifySpawnEnemyProxies creates OpenCampEnemyTactics and renames roots to ContractFoe_*.
+            // Prefer component count (stable); name prefix is a secondary signal.
             result.enemyCount = 0;
             if (root != null)
             {
-                Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
-                for (int i = 0; i < transforms.Length; i++)
+                OpenCampEnemyTactics[] tactics = root.GetComponentsInChildren<OpenCampEnemyTactics>(true);
+                if (tactics != null && tactics.Length > 0)
                 {
-                    if (transforms[i] != null && transforms[i].name != null
-                        && transforms[i].name.StartsWith("ContractFoe_", StringComparison.Ordinal))
-                        result.enemyCount++;
+                    result.enemyCount = tactics.Length;
+                }
+                else
+                {
+                    Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+                    for (int i = 0; i < transforms.Length; i++)
+                    {
+                        if (transforms[i] != null && transforms[i].name != null
+                            && (transforms[i].name.StartsWith("ContractFoe_", StringComparison.Ordinal)
+                                || transforms[i].name.StartsWith("VerifyEnemy_", StringComparison.Ordinal)))
+                            result.enemyCount++;
+                    }
                 }
             }
             int expectedEnemies = layout.Enemies != null ? layout.Enemies.Length : 0;
