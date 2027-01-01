@@ -182,10 +182,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         readonly List<UnifiedRow> unifiedRows = new List<UnifiedRow>();
         readonly List<TextFile.Token[]> finishedVanillaQuests = new List<TextFile.Token[]>();
         readonly List<TextLabel> statusStatLabels = new List<TextLabel>();
+        /// <summary>Parallel to statusStatLabels — right-column standing text for faction rows (null otherwise).</summary>
+        readonly List<TextLabel> statusStatValueLabels = new List<TextLabel>();
+        /// <summary>Subtle hairline under each two-column faction row.</summary>
+        readonly List<Panel> statusStatRowRules = new List<Panel>();
         readonly List<TextLabel> detailBodyParagraphLabels = new List<TextLabel>();
         // Cached Status-tab category payloads keyed by list entry Id.
         readonly Dictionary<string, string[]> statusCategoryLines = new Dictionary<string, string[]>();
         int contentListCount;
+        /// <summary>Encoded Status-tab faction row marker (name + standing columns).</summary>
+        const string FactionRowMarker = "\u001FFACTION\u001F";
 
         Panel detailPanel;
         float detailPanelW;
@@ -267,6 +273,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         int listOffset;
         int selectedUnifiedIndex = -1;
         string inlineStatus = string.Empty;
+        /// <summary>Deferred Status category id for CI selection before Setup completes.</summary>
+        string pendingStatusCategoryForVerification;
         bool showFinishedQuests;
         bool isSelectingEntry;
         float uiScale = 1f;
@@ -388,6 +396,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Debug.Log("[UnityVisualVerification] ModernChronicleWindow.Setup: RebuildTab done, entries=" + listEntries.Count);
         }
 
+        /// <summary>CI helper: current detail title text (empty-state / status checks).</summary>
+        public string DetailTitleTextForVerification
+        {
+            get { return detailTitleLabel != null ? (detailTitleLabel.Text ?? string.Empty) : string.Empty; }
+        }
+
+        /// <summary>CI helper: current detail body text (empty-state Local Board hint).</summary>
+        public string DetailBodyTextForVerification
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(currentDetailBodyText))
+                    return currentDetailBodyText;
+                return detailBodyLabel != null ? (detailBodyLabel.Text ?? string.Empty) : string.Empty;
+            }
+        }
+
         /// <summary>
         /// CI/visual-verification helper: select a tab before or after Setup without input.
         /// tabIndex: 0=Quests, 1=Town, 2=Contracts, 3=Status.
@@ -403,6 +428,161 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ResetDetailScroll();
             if (chromeBuilt)
                 RebuildTab();
+        }
+
+        /// <summary>
+        /// CI helper: open Status and select a category by id suffix
+        /// (e.g. "deeds_relics", "standing_law") or full "status_…" id.
+        /// Safe to call before Setup — selection applies on the next RebuildTab.
+        /// </summary>
+        public bool SelectStatusCategoryForVerification(string categoryKey)
+        {
+            if (string.IsNullOrEmpty(categoryKey))
+                return false;
+            string id = categoryKey.StartsWith("status_", System.StringComparison.Ordinal)
+                ? categoryKey
+                : "status_" + categoryKey;
+            pendingStatusCategoryForVerification = id;
+            SetTabForVerification(3);
+            if (chromeBuilt)
+                return ApplyPendingStatusCategoryForVerification();
+            return true;
+        }
+
+        bool ApplyPendingStatusCategoryForVerification()
+        {
+            if (string.IsNullOrEmpty(pendingStatusCategoryForVerification))
+                return false;
+            string id = pendingStatusCategoryForVerification;
+            pendingStatusCategoryForVerification = null;
+            for (int i = 0; i < listEntries.Count; i++)
+            {
+                if (!string.Equals(listEntries[i].Id, id, System.StringComparison.Ordinal))
+                    continue;
+                focusIndex = i;
+                if (focusIndex < listOffset)
+                    listOffset = focusIndex;
+                if (focusIndex >= listOffset + MaxVisibleRows)
+                    listOffset = Mathf.Max(0, focusIndex - MaxVisibleRows + 1);
+                RebuildListRows();
+                SelectFocusedEntry();
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// CI helper: Status title bottom must sit strictly above the first body row
+        /// (Nick playtest: DEEDS &amp; RELICS overlapping "Foes Defeated").
+        /// </summary>
+        public bool TryAssertStatusTitleAboveBody(out string detail)
+        {
+            detail = string.Empty;
+            if (detailTitleLabel == null || !detailTitleLabel.Enabled
+                || string.IsNullOrEmpty(detailTitleLabel.Text))
+            {
+                detail = "detail title missing";
+                return false;
+            }
+            if (statusStatLabels == null || statusStatLabels.Count == 0 || statusStatLabels[0] == null)
+            {
+                detail = "status body rows missing";
+                return false;
+            }
+
+            detailTitleLabel.RefreshLayout();
+            statusStatLabels[0].RefreshLayout();
+            float titleH = Mathf.Max(detailTitleLabel.Size.y, detailTitleLabel.TextHeight, Ui(44f));
+            float titleBottom = detailTitleLabel.Position.y + titleH;
+            float bodyTop = detailViewportTop + statusStatLabels[0].Position.y;
+            float gap = bodyTop - titleBottom;
+            if (gap < -0.5f)
+            {
+                detail = string.Format(
+                    "title/body overlap: titleBottom={0:0.##} bodyTop={1:0.##} gap={2:0.##} title='{3}' body='{4}'",
+                    titleBottom, bodyTop, gap,
+                    TruncateVerifyText(detailTitleLabel.Text, 32),
+                    TruncateVerifyText(statusStatLabels[0].Text, 32));
+                return false;
+            }
+            detail = string.Format(
+                "ok titleBottom={0:0.##} bodyTop={1:0.##} gap={2:0.##}",
+                titleBottom, bodyTop, gap);
+            return true;
+        }
+
+        /// <summary>
+        /// CI helper: Standing &amp; Law faction rows must be two-column (name left, status fixed-X).
+        /// </summary>
+        public bool TryAssertFactionStandingColumns(out string detail)
+        {
+            detail = string.Empty;
+            int factionRows = 0;
+            float statusColX = -1f;
+            for (int i = 0; i < statusStatLabels.Count; i++)
+            {
+                TextLabel nameLbl = statusStatLabels[i];
+                TextLabel valueLbl = i < statusStatValueLabels.Count ? statusStatValueLabels[i] : null;
+                if (nameLbl == null || valueLbl == null || !valueLbl.Enabled)
+                    continue;
+                factionRows++;
+                nameLbl.RefreshLayout();
+                valueLbl.RefreshLayout();
+                if (string.IsNullOrEmpty(nameLbl.Text) || string.IsNullOrEmpty(valueLbl.Text))
+                {
+                    detail = "faction row missing name/status text";
+                    return false;
+                }
+                // Name must not embed the standing blob (old single-line format).
+                if (nameLbl.Text.IndexOf(':') >= 0 || nameLbl.Text.IndexOf('(') >= 0)
+                {
+                    detail = "faction name column still combined: " + TruncateVerifyText(nameLbl.Text, 40);
+                    return false;
+                }
+                if (statusColX < 0f)
+                    statusColX = valueLbl.Position.x;
+                else if (Mathf.Abs(valueLbl.Position.x - statusColX) > 1.5f)
+                {
+                    detail = string.Format(
+                        "status column X drift: expected {0:0.##} got {1:0.##} for '{2}'",
+                        statusColX, valueLbl.Position.x, TruncateVerifyText(nameLbl.Text, 24));
+                    return false;
+                }
+                // Zero horizontal clipping / ellipsis.
+                if (valueLbl.Text.IndexOf('…') >= 0 || valueLbl.Text.IndexOf("...") >= 0)
+                {
+                    detail = "status column truncated: " + TruncateVerifyText(valueLbl.Text, 40);
+                    return false;
+                }
+                float nameRight = nameLbl.Position.x + Mathf.Max(nameLbl.TextWidth, nameLbl.Size.x * 0.25f);
+                // Only flag when TextWidth is known (glyphs bound); skip soft zero-width probes.
+                if (nameLbl.TextWidth > 8f && nameRight > valueLbl.Position.x - 2f)
+                {
+                    detail = string.Format(
+                        "name overlaps status column: '{0}' nameR={1:0.##} statusX={2:0.##}",
+                        TruncateVerifyText(nameLbl.Text, 24),
+                        nameRight,
+                        valueLbl.Position.x);
+                    return false;
+                }
+            }
+            if (factionRows < 5)
+            {
+                detail = "expected ≥5 two-column faction rows, got " + factionRows;
+                return false;
+            }
+            detail = string.Format("ok factionRows={0} statusColX={1:0.##}", factionRows, statusColX);
+            return true;
+        }
+
+        static string TruncateVerifyText(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+            string t = text.Replace('\n', ' ').Trim();
+            if (t.Length <= maxChars)
+                return t;
+            return t.Substring(0, maxChars - 1) + "…";
         }
 
         void BuildTabBar()
@@ -1411,7 +1591,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
-        enum ScrollItemKind { BodySingle, BodyParagraph, Objective, Status }
+        enum ScrollItemKind { BodySingle, BodyParagraph, Objective, Status, FactionRow }
 
         struct ScrollItem
         {
@@ -1954,6 +2134,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 focusIndex = Mathf.Max(0, listEntries.Count - 1);
 
             RebuildListRows();
+            if (!string.IsNullOrEmpty(pendingStatusCategoryForVerification) && tab == Tab.Status)
+            {
+                if (ApplyPendingStatusCategoryForVerification())
+                {
+                    RefreshFooter();
+                    return;
+                }
+            }
             if (listEntries.Count > 0)
             {
                 if (selectFocused)
@@ -2928,11 +3116,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 standingLines.Add("Regional Infamy: " + infamyTitle);
             standingLines.Add("Regional Law Standing: " + lawStanding);
             standingLines.Add("Faction Standings in " + region + ":");
-            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Commonfolk));
-            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Merchants));
-            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Nobility));
-            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Scholars));
-            standingLines.Add(FormatFactionStandingLine(ModernFactionGroup.Underworld));
+            standingLines.Add(EncodeFactionStandingRow(ModernFactionGroup.Commonfolk));
+            standingLines.Add(EncodeFactionStandingRow(ModernFactionGroup.Merchants));
+            standingLines.Add(EncodeFactionStandingRow(ModernFactionGroup.Nobility));
+            standingLines.Add(EncodeFactionStandingRow(ModernFactionGroup.Scholars));
+            standingLines.Add(EncodeFactionStandingRow(ModernFactionGroup.Underworld));
             standingLines.Add("Earned Titles: " + titles);
 
             AddStatusCategory(
@@ -3035,11 +3223,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         static string FormatFactionStandingLine(ModernFactionGroup group)
         {
+            string name;
+            string status;
+            EncodeFactionStandingParts(group, out name, out status);
+            return name + ": " + status;
+        }
+
+        static string EncodeFactionStandingRow(ModernFactionGroup group)
+        {
+            string name;
+            string status;
+            EncodeFactionStandingParts(group, out name, out status);
+            return FactionRowMarker + name + "\u001F" + status;
+        }
+
+        static void EncodeFactionStandingParts(ModernFactionGroup group, out string name, out string status)
+        {
             int score = ModernFactionStanding.GetEffectiveStanding(group);
             string tier = ModernFactionStanding.GetFactionTierTitle(group, score);
             string perk = ModernFactionStanding.GetActivePerkSummary(group, score);
-            return ModernFactionStanding.GroupDisplayName(group) + ": " + tier
-                + " (" + score + ") — " + perk;
+            name = ModernFactionStanding.GroupDisplayName(group);
+            // Two-column Standing & Law: "Unknown (0) · Baseline"
+            status = tier + " (" + score + ") · " + perk;
+        }
+
+        static bool TryParseFactionStandingRow(string line, out string name, out string status)
+        {
+            name = null;
+            status = null;
+            if (string.IsNullOrEmpty(line)
+                || !line.StartsWith(FactionRowMarker, System.StringComparison.Ordinal))
+                return false;
+            string rest = line.Substring(FactionRowMarker.Length);
+            int sep = rest.IndexOf('\u001F');
+            if (sep <= 0 || sep >= rest.Length - 1)
+                return false;
+            name = rest.Substring(0, sep);
+            status = rest.Substring(sep + 1);
+            return !string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(status);
         }
 
         void FinishChronicleContractTurnIn(ModernContractState captured, bool shady)
@@ -3133,10 +3354,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ? listEntries[focusIndex].Id
                 : null);
 
-            // Start below the header stack with even vertical rhythm for Fold 8 readability.
-            float statusCursorY = Ui(36f);
-            if (detailMetaLabel != null && detailMetaLabel.Enabled)
-                statusCursorY = Mathf.Max(statusCursorY, detailMetaLabel.Position.y + detailMetaLabel.Size.y + Ui(8f));
+            // Start below the pinned detail title — never collide with "DEEDS & RELICS" etc.
+            // RelayoutDetailContent already advanced detailViewportTop past the title; honor it,
+            // and always re-measure from the live title rect so Mid-aligned titles cannot overlap.
+            float statusCursorY = Mathf.Max(Ui(40f), detailViewportTop);
+            if (detailTitleLabel != null && detailTitleLabel.Enabled
+                && !string.IsNullOrEmpty(detailTitleLabel.Text))
+            {
+                float titleH = Mathf.Max(detailTitleLabel.Size.y, detailTitleLabel.TextHeight, Ui(44f));
+                float titleBottom = detailTitleLabel.Position.y + titleH;
+                statusCursorY = Mathf.Max(statusCursorY, titleBottom + Ui(20f));
+            }
 
             float lineH = Ui(16f);
             float panelW = detailPanelW > 0f ? detailPanelW : detailPanel.Size.x;
@@ -3165,37 +3393,109 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 bool standingLaw = resolvedId != null
                     && resolvedId.IndexOf("standing_law", System.StringComparison.Ordinal) >= 0;
+                // Fixed-X status column for Standing & Law faction rows (Fold 8 readable).
+                float factionNameColW = Mathf.Max(Ui(220f), contentW * 0.40f);
+                float factionStatusColX = factionNameColW + Ui(18f);
+                float factionStatusColW = Mathf.Max(Ui(180f), contentW - factionStatusColX);
+
                 for (int i = 0; i < lines.Length; i++)
                 {
                     string line = lines[i] ?? string.Empty;
-                    bool isExplanation = i > 0 && !line.Contains(":");
-                    // Standing & Law: larger readable font, full wrap, no ellipsis truncation.
+                    string factionName;
+                    string factionStatus;
+                    bool isFactionRow = TryParseFactionStandingRow(line, out factionName, out factionStatus);
+                    bool isExplanation = !isFactionRow && i > 0 && !line.Contains(":");
                     float scale = standingLaw
-                        ? (isExplanation ? 25f : 28f)
+                        ? (isFactionRow ? 27f : (isExplanation ? 25f : 28f))
                         : (isExplanation ? 23f : 26f);
-                    float h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
+
+                    float h;
+                    if (isFactionRow)
+                    {
+                        float nameH = MeasureLabelHeight(
+                            factionName, (int)factionNameColW, factionNameColW, scale, lineH);
+                        float statusH = MeasureLabelHeight(
+                            factionStatus, (int)factionStatusColW, factionStatusColW, scale, lineH);
+                        h = Mathf.Max(nameH, statusH) + Ui(14f);
+                    }
+                    else
+                    {
+                        h = MeasureLabelHeight(line, (int)contentW, contentW, scale, lineH);
+                    }
+
                     cachedDetailScrollItems.Add(new ScrollItem
                     {
-                        Kind = isExplanation ? ScrollItemKind.Status : ScrollItemKind.Objective,
-                        Text = line,
+                        Kind = isFactionRow
+                            ? ScrollItemKind.FactionRow
+                            : (isExplanation ? ScrollItemKind.Status : ScrollItemKind.Objective),
+                        Text = isFactionRow ? factionName : line,
                         Height = h
                     });
-                    statusContentH += h + Ui(4f);
+                    statusContentH += h + (isFactionRow ? Ui(2f) : Ui(4f));
 
-                    TextLabel rowLabel = MakeBodyLabel(
-                        host,
-                        new Vector2(0f, 0f),
-                        line,
-                        isExplanation ? TextMuted : TextPrimary,
-                        25f);
-                    ApplyV7Body(rowLabel, 25f);
-                    rowLabel.Size = new Vector2(contentW, h);
-                    rowLabel.MaxWidth = (int)contentW;
-                    rowLabel.WrapText = true;
-                    rowLabel.WrapWords = true;
-                    rowLabel.HorizontalAlignment = HorizontalAlignment.None;
-                    ApplyDetailLabelClip(rowLabel);
-                    statusStatLabels.Add(rowLabel);
+                    if (isFactionRow)
+                    {
+                        TextLabel nameLabel = MakeBodyLabel(
+                            host,
+                            new Vector2(0f, 0f),
+                            factionName,
+                            TextPrimary,
+                            scale);
+                        ApplyV7Body(nameLabel, scale);
+                        nameLabel.Size = new Vector2(factionNameColW, h);
+                        nameLabel.MaxWidth = (int)factionNameColW;
+                        nameLabel.WrapText = true;
+                        nameLabel.WrapWords = true;
+                        nameLabel.HorizontalAlignment = HorizontalAlignment.None;
+                        nameLabel.VerticalAlignment = VerticalAlignment.None;
+                        ApplyDetailLabelClip(nameLabel);
+                        statusStatLabels.Add(nameLabel);
+
+                        TextLabel valueLabel = MakeBodyLabel(
+                            host,
+                            new Vector2(factionStatusColX, 0f),
+                            factionStatus,
+                            TextMetaDetail,
+                            scale);
+                        ApplyV7Body(valueLabel, scale);
+                        valueLabel.Size = new Vector2(factionStatusColW, h);
+                        valueLabel.MaxWidth = (int)factionStatusColW;
+                        valueLabel.WrapText = true;
+                        valueLabel.WrapWords = true;
+                        valueLabel.HorizontalAlignment = HorizontalAlignment.None;
+                        valueLabel.VerticalAlignment = VerticalAlignment.None;
+                        ApplyDetailLabelClip(valueLabel);
+                        statusStatValueLabels.Add(valueLabel);
+
+                        Panel rule = new Panel
+                        {
+                            BackgroundColor = Hairline,
+                            Enabled = true,
+                        };
+                        rule.Outline.Enabled = false;
+                        host.Components.Add(rule);
+                        statusStatRowRules.Add(rule);
+                    }
+                    else
+                    {
+                        TextLabel rowLabel = MakeBodyLabel(
+                            host,
+                            new Vector2(0f, 0f),
+                            line,
+                            isExplanation ? TextMuted : TextPrimary,
+                            scale);
+                        ApplyV7Body(rowLabel, scale);
+                        rowLabel.Size = new Vector2(contentW, h);
+                        rowLabel.MaxWidth = (int)contentW;
+                        rowLabel.WrapText = true;
+                        rowLabel.WrapWords = true;
+                        rowLabel.HorizontalAlignment = HorizontalAlignment.None;
+                        rowLabel.VerticalAlignment = VerticalAlignment.None;
+                        ApplyDetailLabelClip(rowLabel);
+                        statusStatLabels.Add(rowLabel);
+                        statusStatValueLabels.Add(null);
+                        statusStatRowRules.Add(null);
+                    }
                 }
 
                 detailContentHeight = statusContentH;
@@ -3217,6 +3517,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float statusMaxScroll = Mathf.Max(0f, detailContentHeight - statusViewportH);
             detailScrollY = Mathf.Clamp(detailScrollY, 0f, statusMaxScroll);
 
+            float contentW = detailViewportPanel != null
+                ? detailViewportPanel.Size.x
+                : Mathf.Max(40f, (detailPanelW > 0f ? detailPanelW : detailPanel.Size.x)
+                    - DetailPadX * 2f - DetailScrollBarW - 2f);
+            float factionNameColW = Mathf.Max(Ui(220f), contentW * 0.40f);
+            float factionStatusColX = factionNameColW + Ui(18f);
+            float factionStatusColW = Mathf.Max(Ui(180f), contentW - factionStatusColX);
+
             float drawY = -detailScrollY;
             int count = Mathf.Min(statusStatLabels.Count, cachedDetailScrollItems.Count);
             for (int i = 0; i < count; i++)
@@ -3226,11 +3534,34 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (rowLabel == null)
                     continue;
                 rowLabel.Enabled = true;
+                bool isFaction = item.Kind == ScrollItemKind.FactionRow;
                 rowLabel.Position = new Vector2(0f, drawY);
-                rowLabel.Size = new Vector2(
-                    detailViewportPanel != null ? detailViewportPanel.Size.x : rowLabel.Size.x,
-                    item.Height);
-                drawY += item.Height + Ui(4f);
+                rowLabel.Size = new Vector2(isFaction ? factionNameColW : contentW, item.Height);
+
+                TextLabel valueLabel = i < statusStatValueLabels.Count ? statusStatValueLabels[i] : null;
+                if (valueLabel != null)
+                {
+                    valueLabel.Enabled = isFaction;
+                    if (isFaction)
+                    {
+                        valueLabel.Position = new Vector2(factionStatusColX, drawY);
+                        valueLabel.Size = new Vector2(factionStatusColW, item.Height);
+                    }
+                }
+
+                Panel rule = i < statusStatRowRules.Count ? statusStatRowRules[i] : null;
+                if (rule != null)
+                {
+                    rule.Enabled = isFaction;
+                    if (isFaction)
+                    {
+                        float ruleY = drawY + item.Height - Mathf.Max(1f, v7Scale);
+                        rule.Position = new Vector2(0f, ruleY);
+                        rule.Size = new Vector2(contentW, Mathf.Max(1f, v7Scale));
+                    }
+                }
+
+                drawY += item.Height + (isFaction ? Ui(2f) : Ui(4f));
             }
 
             UpdateDetailScrollChrome(statusViewportH, statusMaxScroll, detailPanelH - Ui(18f) - Ui(6f));
@@ -3245,6 +3576,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     host.Components.Remove(statusStatLabels[i]);
             }
             statusStatLabels.Clear();
+            for (int i = 0; i < statusStatValueLabels.Count; i++)
+            {
+                if (statusStatValueLabels[i] != null && host != null)
+                    host.Components.Remove(statusStatValueLabels[i]);
+            }
+            statusStatValueLabels.Clear();
+            for (int i = 0; i < statusStatRowRules.Count; i++)
+            {
+                if (statusStatRowRules[i] != null && host != null)
+                    host.Components.Remove(statusStatRowRules[i]);
+            }
+            statusStatRowRules.Clear();
             statusLabelsCategoryId = null;
         }
 
@@ -3297,7 +3640,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             string town;
             string region;
             int mapId;
-            if (!DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+            if (!TryResolveLocalBoardScope(out town, out region, out mapId))
             {
                 inlineStatus = "Local Board: Enter a town to view local contracts";
                 if (detailStatusLine != null)
@@ -3307,6 +3650,43 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
             OpenLocalBoard(town, region, mapId);
+        }
+
+        /// <summary>
+        /// Resolve Local Board town scope. Prefer the strict settlement check, then fall back
+        /// for Playtest Lab / post-teleport frames where GPS still reports a town location type
+        /// but the player is briefly outside LocationRect after Spawn: Town.
+        /// </summary>
+        static bool TryResolveLocalBoardScope(out string town, out string region, out int mapId)
+        {
+            if (DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+                return true;
+
+            town = string.Empty;
+            region = "the Bay";
+            mapId = 0;
+            try
+            {
+                if (GameManager.Instance == null || GameManager.Instance.PlayerGPS == null)
+                    return false;
+                if (GameManager.Instance.IsPlayerInsideDungeon)
+                    return false;
+                PlayerGPS gps = GameManager.Instance.PlayerGPS;
+                if (!gps.HasCurrentLocation || !gps.CurrentLocation.Loaded)
+                    return false;
+                if (!DynamicQuestDirector.IsSettlementLocationType(gps.CurrentLocationType))
+                    return false;
+                town = gps.CurrentLocation.Name;
+                string rn = gps.CurrentLocation.RegionName;
+                if (!string.IsNullOrEmpty(rn))
+                    region = rn;
+                mapId = gps.CurrentMapID;
+                return mapId > 0 && !string.IsNullOrEmpty(town);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         void OpenLocalBoard(string town, string region, int mapId)
@@ -3927,13 +4307,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     detailMetaLabel.Text = string.Empty;
                     detailStageLabel.Text = string.Empty;
                     detailBodyLabel.Text = NormalizeDetailBody(
-                        "No active contracts. Enter a town and press Y to open the Local Board.");
+                        "No active contracts yet — press [Y] to browse the Local Board.");
                     detailObjectiveLabel.Text = "Accepted contracts appear here and stay trackable anywhere.";
                     {
                         string town;
                         string region;
                         int mapId;
-                        if (DynamicQuestDirector.TryGetCurrentTownScope(out town, out region, out mapId))
+                        if (TryResolveLocalBoardScope(out town, out region, out mapId))
                         {
                             SetPrimaryAction("Local Board  [Y]", () => OpenLocalBoard(town, region, mapId));
                         }

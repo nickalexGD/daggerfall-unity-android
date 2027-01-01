@@ -125,6 +125,8 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             {
                 "ui_contract_board.png",
                 "ui_chronicle_journal.png",
+                "ui_chronicle_deeds_relics.png",
+                "ui_chronicle_standing_law.png",
                 "ui_loot_compare.png",
             };
             for (int i = 0; i < expectedUi.Length; i++)
@@ -141,6 +143,20 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsTrue(reportText.Contains("uiPanelsChecked"), "Report missing uiPanelsChecked");
             Assert.IsTrue(reportText.Contains("uiLayoutIssues"), "Report missing uiLayoutIssues");
             Assert.IsTrue(reportText.Contains("v7Fonts"), "Report missing v7Fonts");
+
+            // Nick Chronicle UI: Deeds & Relics title/body gap + Standing & Law two-column factions.
+            Assert.IsTrue(
+                reportText.Contains("Chronicle Deeds & Relics title/body:"),
+                "Report missing Deeds & Relics title/body assertion");
+            Assert.IsTrue(
+                reportText.Contains("Chronicle Standing & Law title/body:"),
+                "Report missing Standing & Law title/body assertion");
+            Assert.IsTrue(
+                reportText.Contains("Chronicle Standing & Law faction columns:"),
+                "Report missing Standing & Law faction column assertion");
+            Assert.IsTrue(
+                reportText.Contains("Chronicle empty Contracts Local Board hint: ok"),
+                "Report missing empty Contracts Local Board hint assertion");
 
             Assert.IsFalse(
                 reportText.Contains("\"criticalSetupFailed\": true")

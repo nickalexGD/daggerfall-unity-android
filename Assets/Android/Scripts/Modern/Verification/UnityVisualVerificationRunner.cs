@@ -693,6 +693,108 @@ namespace DaggerfallWorkshop.Game
                 },
                 CollectUiPanelMetrics);
 
+            // --- Chronicle Status → Deeds & Relics (title must not overlap body) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle deeds & relics");
+            yield return CaptureWindowPng(
+                "ui_chronicle_deeds_relics.png",
+                () =>
+                {
+                    var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
+                    win.SelectStatusCategoryForVerification("deeds_relics");
+                    return win;
+                },
+                (window, tag) =>
+                {
+                    CollectUiPanelMetrics(window, tag);
+                    var win = window as ModernChronicleWindow;
+                    if (win == null)
+                    {
+                        report.warnings.Add("chronicle deeds_relics: window cast failed");
+                        return;
+                    }
+                    string deedsDetail;
+                    if (!win.TryAssertStatusTitleAboveBody(out deedsDetail))
+                    {
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        {
+                            screenshot = tag,
+                            component = "StatusTitleBodyOverlap",
+                            name = TruncateUiText(deedsDetail, 80),
+                            rect = deedsDetail ?? string.Empty,
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = false,
+                            overlap = true,
+                        });
+                    }
+                    else
+                    {
+                        report.uiSection.Add("Chronicle Deeds & Relics title/body: " + deedsDetail);
+                    }
+                });
+
+            // --- Chronicle Status → Standing & Law (two-column faction rows) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle standing & law");
+            yield return CaptureWindowPng(
+                "ui_chronicle_standing_law.png",
+                () =>
+                {
+                    var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
+                    win.SelectStatusCategoryForVerification("standing_law");
+                    return win;
+                },
+                (window, tag) =>
+                {
+                    CollectUiPanelMetrics(window, tag);
+                    var win = window as ModernChronicleWindow;
+                    if (win == null)
+                    {
+                        report.warnings.Add("chronicle standing_law: window cast failed");
+                        return;
+                    }
+                    string standingGap;
+                    if (!win.TryAssertStatusTitleAboveBody(out standingGap))
+                    {
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        {
+                            screenshot = tag,
+                            component = "StatusTitleBodyOverlap",
+                            name = TruncateUiText(standingGap, 80),
+                            rect = standingGap ?? string.Empty,
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = false,
+                            overlap = true,
+                        });
+                    }
+                    else
+                    {
+                        report.uiSection.Add("Chronicle Standing & Law title/body: " + standingGap);
+                    }
+                    string factionCols;
+                    if (!win.TryAssertFactionStandingColumns(out factionCols))
+                    {
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
+                        {
+                            screenshot = tag,
+                            component = "FactionStandingColumns",
+                            name = TruncateUiText(factionCols, 80),
+                            rect = factionCols ?? string.Empty,
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = true,
+                            overlap = false,
+                        });
+                    }
+                    else
+                    {
+                        report.uiSection.Add("Chronicle Standing & Law faction columns: " + factionCols);
+                    }
+                });
+
+            // Empty Contracts hint (Local Board) — clear accepted contracts briefly for the copy check.
+            VerifyChronicleEmptyContractsHint();
+
             // --- Loot / Inventory Compare (R3 toggle + legend; no auto-pop) ---
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: loot/inventory compare");
             string compareDetail;
@@ -852,6 +954,81 @@ namespace DaggerfallWorkshop.Game
             catch (Exception ex)
             {
                 report.warnings.Add("SeedSampleContracts pin: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Nick playtest: Chronicle → Contracts empty state must hint Local Board [Y].
+        /// Temporarily clears accepted contracts, opens the empty Contracts tab, asserts copy.
+        /// </summary>
+        void VerifyChronicleEmptyContractsHint()
+        {
+            if (ModernQuestStateStore.Instance == null || ModernQuestStateStore.Instance.Data == null)
+            {
+                report.warnings.Add("empty contracts hint: quest store unavailable");
+                return;
+            }
+
+            var blob = ModernQuestStateStore.Instance.Data;
+            var acceptedBackup = new List<ModernContractState>();
+            if (blob.Contracts != null)
+            {
+                for (int i = 0; i < blob.Contracts.Count; i++)
+                {
+                    ModernContractState c = blob.Contracts[i];
+                    if (c == null || !c.Accepted || c.Completed)
+                        continue;
+                    acceptedBackup.Add(c);
+                    c.Accepted = false;
+                }
+            }
+
+            try
+            {
+                var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
+                // Force Setup so empty Contracts detail is built.
+                win.SetTabForVerification(2);
+                EnsureWindowFoldCanvas(win);
+                win.Update();
+
+                string body = win.DetailBodyTextForVerification;
+                string title = win.DetailTitleTextForVerification;
+                const string expectedHint = "press [Y] to browse the Local Board";
+                bool ok = !string.IsNullOrEmpty(body)
+                    && body.IndexOf(expectedHint, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!ok)
+                {
+                    report.uiLayoutIssues.Add(new UiLayoutIssue
+                    {
+                        screenshot = "ui_chronicle_contracts_empty",
+                        component = "EmptyContractsLocalBoardHint",
+                        name = TruncateUiText(
+                            "title='" + (title ?? "") + "' body='" + (body ?? "") + "'", 90),
+                        rect = body ?? string.Empty,
+                        nan = false,
+                        zeroSize = false,
+                        outOfBounds = false,
+                    });
+                }
+                else
+                {
+                    report.uiSection.Add("Chronicle empty Contracts Local Board hint: ok");
+                }
+
+                try { win.CloseWindow(); }
+                catch { /* verification teardown */ }
+            }
+            catch (Exception ex)
+            {
+                report.warnings.Add("empty contracts hint: " + ex.Message);
+            }
+            finally
+            {
+                for (int i = 0; i < acceptedBackup.Count; i++)
+                {
+                    if (acceptedBackup[i] != null)
+                        acceptedBackup[i].Accepted = true;
+                }
             }
         }
 

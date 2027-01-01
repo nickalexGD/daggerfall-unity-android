@@ -101,6 +101,8 @@ jobs:
 
               for f in "${CHANGED[@]}"; do
                 # Any camp / AI / navigation / zone catalog change forces full.
+                # UI windows under Quests (ModernChronicleWindow, ModernContractBoardWindow, …)
+                # stay ui-only eligible — they are layout/chrome, not camp/AI systems.
                 if [[ "$f" == *open_world_zones* ]] \
                   || [[ "$f" == *OpenCampLayoutCatalog* ]] \
                   || [[ "$f" == *OpenCampEnemyTactics* ]] \
@@ -109,8 +111,17 @@ jobs:
                   || [[ "$f" == *OpenZoneInteractables* ]] \
                   || [[ "$f" == *EnemyMotor* ]] \
                   || [[ "$f" == *AStar* ]] \
-                  || [[ "$f" == *Pathfinding* ]] \
-                  || [[ "$f" == Assets/Android/Scripts/Modern/Quests/* ]]; then
+                  || [[ "$f" == *Pathfinding* ]]; then
+                  FORCE_FULL=1
+                  ONLY_UI=0
+                  REASON="pull_request (camp/AI/zone path changed: $f)"
+                  break
+                fi
+
+                if [[ "$f" == Assets/Android/Scripts/Modern/Quests/* ]]; then
+                  if [[ "$f" == *Window*.cs ]] || [[ "$f" == *Window*.cs.meta ]]; then
+                    continue
+                  fi
                   FORCE_FULL=1
                   ONLY_UI=0
                   REASON="pull_request (camp/AI/zone path changed: $f)"
@@ -129,6 +140,7 @@ jobs:
                   || [[ "$f" == *Font* ]] \
                   || [[ "$f" == *Fonts/* ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/*Window*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Quests/*Window*.cs ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/*UI*.cs ]] \
                   || [[ "$f" == Assets/Android/Resources/Fonts/* ]] \
                   || [[ "$f" == ProjectSettings/TagManager.asset ]]; then
