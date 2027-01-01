@@ -1,0 +1,2 @@
+{"utc":"2027-01-01T22:10:14.3977630Z","type":"android_exit_info","timestampMs":1798767481972,"reason":"LOW_MEMORY","reasonCode":3,"status":0,"description":"","pssKb":0,"rssKb":62840}
+{"utc":"2027-01-01T22:10:14.3978790Z","type":"android_exit_info","timestampMs":1798762337128,"reason":"SIGNALED","reasonCode":2,"status":11,"description":"","pssKb":0,"rssKb":0}
