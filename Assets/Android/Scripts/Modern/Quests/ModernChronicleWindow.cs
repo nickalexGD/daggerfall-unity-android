@@ -3357,13 +3357,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Start below the pinned detail title — never collide with "DEEDS & RELICS" etc.
             // RelayoutDetailContent already advanced detailViewportTop past the title; honor it,
             // and always re-measure from the live title rect so Mid-aligned titles cannot overlap.
+            // Extra gap covers Cinzel optical overflow below measured TextHeight on Fold 8.
             float statusCursorY = Mathf.Max(Ui(40f), detailViewportTop);
             if (detailTitleLabel != null && detailTitleLabel.Enabled
                 && !string.IsNullOrEmpty(detailTitleLabel.Text))
             {
                 float titleH = Mathf.Max(detailTitleLabel.Size.y, detailTitleLabel.TextHeight, Ui(44f));
                 float titleBottom = detailTitleLabel.Position.y + titleH;
-                statusCursorY = Mathf.Max(statusCursorY, titleBottom + Ui(20f));
+                statusCursorY = Mathf.Max(statusCursorY, titleBottom + Ui(36f));
             }
 
             float lineH = Ui(16f);
@@ -3394,9 +3395,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 bool standingLaw = resolvedId != null
                     && resolvedId.IndexOf("standing_law", System.StringComparison.Ordinal) >= 0;
                 // Fixed-X status column for Standing & Law faction rows (Fold 8 readable).
-                float factionNameColW = Mathf.Max(Ui(220f), contentW * 0.40f);
-                float factionStatusColX = factionNameColW + Ui(18f);
-                float factionStatusColW = Mathf.Max(Ui(180f), contentW - factionStatusColX);
+                // Name column sized for the longest label ("Scholars & Temples") so the status
+                // column never visually drifts right on longer names.
+                float factionNameColW = Mathf.Max(Ui(320f), contentW * 0.38f);
+                float factionStatusColX = factionNameColW + Ui(24f);
+                float factionStatusColW = Mathf.Max(Ui(220f), contentW - factionStatusColX);
 
                 for (int i = 0; i < lines.Length; i++)
                 {
@@ -3521,9 +3524,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 ? detailViewportPanel.Size.x
                 : Mathf.Max(40f, (detailPanelW > 0f ? detailPanelW : detailPanel.Size.x)
                     - DetailPadX * 2f - DetailScrollBarW - 2f);
-            float factionNameColW = Mathf.Max(Ui(220f), contentW * 0.40f);
-            float factionStatusColX = factionNameColW + Ui(18f);
-            float factionStatusColW = Mathf.Max(Ui(180f), contentW - factionStatusColX);
+            float factionNameColW = Mathf.Max(Ui(320f), contentW * 0.38f);
+            float factionStatusColX = factionNameColW + Ui(24f);
+            float factionStatusColW = Mathf.Max(Ui(220f), contentW - factionStatusColX);
 
             float drawY = -detailScrollY;
             int count = Mathf.Min(statusStatLabels.Count, cachedDetailScrollItems.Count);
@@ -4041,9 +4044,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (tab == Tab.Contracts && meta.IndexOf(" gp", System.StringComparison.Ordinal) >= 0)
                     metaColor = ReadyGold;
                 TextLabel metaLbl = MakeBodyLabel(shell, new Vector2(titleX, Ui(68f)), meta, metaColor, 25f);
-                metaLbl.Size = new Vector2(rowW - titleX - Ui(16f), Ui(32f));
-                // Spec §5: metadata center y = cardTop+88 — never the same Y as the title.
-                PlaceLm(metaLbl, titleX, Ui(88f));
+                // Status categories (and other badge-less rows) have no meta line — keep the
+                // label disabled with a non-zero size so CI zero-size metrics stay clean.
+                float metaW = Mathf.Max(8f, rowW - titleX - Ui(16f));
+                metaLbl.Size = new Vector2(metaW, Ui(32f));
+                if (string.IsNullOrEmpty(meta))
+                {
+                    metaLbl.Enabled = false;
+                }
+                else
+                {
+                    // Spec §5: metadata center y = cardTop+88 — never the same Y as the title.
+                    PlaceLm(metaLbl, titleX, Ui(88f));
+                }
                 rowMetaLabels.Add(metaLbl);
 
                 Button b = DaggerfallUI.AddButton(
