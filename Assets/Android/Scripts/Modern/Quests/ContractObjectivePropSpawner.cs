@@ -1099,13 +1099,6 @@ namespace DaggerfallWorkshop.Game
             return origin + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
         }
 
-        static float HorizontalDistance(Vector3 a, Vector3 b)
-        {
-            Vector3 d = a - b;
-            d.y = 0f;
-            return d.magnitude;
-        }
-
         static Vector3 TransformCampLocal(float localX, float localZ, Vector3 campCenter, float yawDegrees)
         {
             Quaternion yaw = Quaternion.Euler(0f, yawDegrees, 0f);
