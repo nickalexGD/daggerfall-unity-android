@@ -158,6 +158,20 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                 reportText.Contains("Chronicle empty Contracts Local Board hint: ok"),
                 "Report missing empty Contracts Local Board hint assertion");
 
+            // Direct loot Equip, ladder landing, and 3-ward section spread (Nick gameplay bundle).
+            Assert.IsTrue(
+                reportText.Contains("Direct loot Equip:"),
+                "Report missing Direct loot Equip assertion");
+            Assert.IsTrue(
+                reportText.Contains("Open-camp ladder landing:"),
+                "Report missing open-camp ladder landing assertion");
+            Assert.IsTrue(
+                reportText.Contains("Open-camp 3-ward spread:"),
+                "Report missing open-camp 3-ward spread assertion");
+            Assert.IsTrue(
+                reportText.Contains("Dungeon objective spread:"),
+                "Report missing dungeon objective spread assertion");
+
             Assert.IsFalse(
                 reportText.Contains("\"criticalSetupFailed\": true")
                 || reportText.Contains("\"criticalSetupFailed\":true"),

@@ -1090,8 +1090,10 @@ namespace DaggerfallWorkshop.Game
             SpawnCampProps(contract, firePos);
             bool nightfallCamp = DynamicQuestDirector.GetContractArchetype(contract)
                 == ContractArchetypeKind.NightfallStakeout;
-            // Non-combat contracts (TargetEnemyCount/TargetFoeCount == 0) spawn 0 surface enemies.
-            if (!nightfallCamp && DynamicQuestDirector.GetContractKillTarget(contract) > 0)
+            // Always seed authored layout pocket guards across camp sections. Kill-target=0
+            // creative contracts still get ambient foes; objective completion stays on wards/
+            // clues/etc. (SpawnCampEnemies tags creative foes as IsGuard).
+            if (!nightfallCamp)
                 SpawnCampEnemies(contract, firePos, "initial");
             if (ContractObjectivePropSpawner.Instance != null)
             {
@@ -1247,7 +1249,11 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Spawn remaining camp foes on tactical layout slots (patrol / lookout / fire_guard).
+        /// Spawn camp foes on tactical layout slots (patrol / lookout / fire_guard).
+        /// Always fills every authored layout enemy across camp sections — a low contract
+        /// kill-target no longer suppresses distributed pocket guards. Kill-objective count
+        /// stays clean via <see cref="DynamicQuestDirector.GetContractKillTarget"/> (extras
+        /// beyond the target are atmosphere; creative archetypes tag IsGuard).
         /// Falls back to a guaranteed 5–12 m dry ring when layout placement fails so camps
         /// are never empty. Preserves empty-camp refill + camp_spawn telemetry.
         /// </summary>
@@ -1257,16 +1263,10 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             int target = DynamicQuestDirector.GetContractKillTarget(contract);
-            if (target <= 0)
-            {
-                // Non-combat open-camp contracts (TargetFoeCount=0) — skip hostiles cleanly.
-                PlaytestTelemetryLogger.LogCampSpawn(
-                    0, 0, reasonTag + ":non_combat_ok", activeCampLayoutId, activeCampLayoutTheme);
-                return;
-            }
-
-            int remaining = target - DynamicQuestDirector.GetContractKillProgress(contract);
-            if (remaining <= 0)
+            int remaining = target > 0
+                ? target - DynamicQuestDirector.GetContractKillProgress(contract)
+                : 0;
+            if (target > 0 && remaining <= 0)
             {
                 PlaytestTelemetryLogger.LogCampSpawn(
                     0, 0, reasonTag + ":no_kills_remaining", activeCampLayoutId, activeCampLayoutTheme);
@@ -1290,11 +1290,22 @@ namespace DaggerfallWorkshop.Game
                     PrefersNonCombatZone(contract));
             OpenCampLayoutCatalog.CampEnemySlot[] slots = layout != null ? layout.Enemies : null;
             int slotCount = slots != null ? slots.Length : 0;
+
+            // Fill every authored pocket-guard slot, then add extras only when the kill
+            // quota still needs more than the layout provides.
+            int toSpawn = Mathf.Max(remaining, slotCount);
+            if (toSpawn <= 0)
+            {
+                PlaytestTelemetryLogger.LogCampSpawn(
+                    0, 0, reasonTag + ":non_combat_empty_layout", activeCampLayoutId, activeCampLayoutTheme);
+                return;
+            }
+
             Vector3 fireWorld = campCenter;
             if (layout != null)
                 fireWorld = TransformCampLocal(layout.FireLocalXZ.x, layout.FireLocalXZ.y, campCenter);
 
-            for (int i = 0; i < remaining; i++)
+            for (int i = 0; i < toSpawn; i++)
             {
                 Vector3 foePos;
                 OpenCampLayoutCatalog.CampEnemySlot slot = default(OpenCampLayoutCatalog.CampEnemySlot);
@@ -1312,7 +1323,7 @@ namespace DaggerfallWorkshop.Game
                     Vector3 approx = TransformCampLocal(localX, localZ, campCenter);
                     if (!TryFindDryGroundNear(approx, 6f, 10, out foePos))
                     {
-                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        if (!TryFallbackCampFoeRing(campCenter, i, toSpawn, out foePos))
                         {
                             skipReason = "dry_spot_and_fallback_failed";
                             continue;
@@ -1334,7 +1345,7 @@ namespace DaggerfallWorkshop.Game
                     Vector3 approx = TransformCampLocal(localX, localZ, campCenter);
                     if (!TryFindDryGroundNear(approx, 6f, 10, out foePos))
                     {
-                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        if (!TryFallbackCampFoeRing(campCenter, i, toSpawn, out foePos))
                         {
                             skipReason = "dry_spot_and_fallback_failed";
                             continue;
@@ -1344,12 +1355,12 @@ namespace DaggerfallWorkshop.Game
                 }
                 else
                 {
-                    float angle = (i * (360f / remaining) + HashPick(contract.ContractId, 70) * 13f) * Mathf.Deg2Rad;
+                    float angle = (i * (360f / Mathf.Max(1, toSpawn)) + HashPick(contract.ContractId, 70) * 13f) * Mathf.Deg2Rad;
                     float radius = 4f + (HashPick(contract.ContractId, 80 + i) % 51) * 0.1f;
                     Vector3 foeApprox = campCenter + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
                     if (!TryFindDryGroundNear(foeApprox, 10f, 12, out foePos))
                     {
-                        if (!TryFallbackCampFoeRing(campCenter, i, remaining, out foePos))
+                        if (!TryFallbackCampFoeRing(campCenter, i, toSpawn, out foePos))
                         {
                             skipReason = "dry_spot_and_fallback_failed";
                             continue;
@@ -1400,11 +1411,13 @@ namespace DaggerfallWorkshop.Game
             }
 
             string reason = reasonTag ?? "spawn";
+            if (target <= 0)
+                reason += ":ambient_pocket_guards";
             if (usedFallback)
                 reason += ":fallback_ring";
-            if (spawned < remaining && !string.IsNullOrEmpty(skipReason))
+            if (spawned < toSpawn && !string.IsNullOrEmpty(skipReason))
                 reason += ":" + skipReason;
-            else if (spawned >= remaining)
+            else if (spawned >= toSpawn)
                 reason += ":ok";
 
             if (spawned > 0)
@@ -1414,7 +1427,7 @@ namespace DaggerfallWorkshop.Game
             }
 
             PlaytestTelemetryLogger.LogCampSpawn(
-                remaining, spawned, reason, activeCampLayoutId, activeCampLayoutTheme);
+                toSpawn, spawned, reason, activeCampLayoutId, activeCampLayoutTheme);
         }
 
         void ResolveSlotFacingAndWaypoints(
@@ -1665,9 +1678,11 @@ namespace DaggerfallWorkshop.Game
                     baseXz.z + front.z);
 
                 Vector3 topXz = TransformCampLocal(ladder.TopX, ladder.TopZ, campCenter);
+                // Seed deck-surface top; OpenZoneLadder resolves the final seated landing
+                // (inward step + CC height*0.52) at activate time.
                 Vector3 topPos = new Vector3(
                     topXz.x,
-                    baseTerrainY + ladder.TopY + 0.15f,
+                    baseTerrainY + ladder.TopY,
                     topXz.z);
 
                 BoxCollider box = go.GetComponent<BoxCollider>();

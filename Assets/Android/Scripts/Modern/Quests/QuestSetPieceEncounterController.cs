@@ -562,6 +562,8 @@ namespace DaggerfallWorkshop.Game
                     loot.ContainerType = LootContainerTypes.RandomTreasure;
                     loot.ContainerImage = InventoryContainerImages.Chest;
                     loot.customDrop = true;
+                    // Fill every authored layout chest — never leave open-zone loot empty.
+                    FillLoot(loot, null, i);
                 }
             }
         }
@@ -645,9 +647,10 @@ namespace DaggerfallWorkshop.Game
                         baseTerrainY + ladder.BaseY + 0.10f,
                         baseXz.z + front.z);
                     Vector3 topXz = TransformLocal(ladder.TopX, ladder.TopZ, center);
+                    // Deck-surface seed; OpenZoneLadder seats the player with inward step + CC height.
                     Vector3 topPos = new Vector3(
                         topXz.x,
-                        baseTerrainY + ladder.TopY + 0.15f,
+                        baseTerrainY + ladder.TopY,
                         topXz.z);
 
                     BoxCollider box = go.GetComponent<BoxCollider>();
@@ -718,12 +721,10 @@ namespace DaggerfallWorkshop.Game
                     ? stage.SetPieceBossType
                     : MobileTypes.Warrior;
 
-                int want = Mathf.Max(stage.RequiredFoes, openZone.Enemies.Length);
-                if (stage.RequiredFoes == 0 && layout.Kind != QuestSetPieceKind.StrongholdBoss)
-                    want = 0;
-
+                // Always spawn every authored open-zone enemy across sections. RequiredFoes only
+                // gates set-piece combat completion — never suppresses distributed pocket guards.
                 int spawnedFoes = 0;
-                for (int i = 0; i < openZone.Enemies.Length && spawnedFoes < Mathf.Max(want, openZone.Enemies.Length); i++)
+                for (int i = 0; i < openZone.Enemies.Length; i++)
                 {
                     OpenCampLayoutCatalog.CampEnemySlot slot = openZone.Enemies[i];
                     Vector3 xz = TransformLocal(slot.LocalX, slot.LocalZ, center);
