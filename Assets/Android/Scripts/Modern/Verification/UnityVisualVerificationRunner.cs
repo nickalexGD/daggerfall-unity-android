@@ -804,6 +804,39 @@ namespace DaggerfallWorkshop.Game
                 yield break;
             }
             report.uiSection.Add("Inventory Compare R3 semantics: " + compareDetail);
+
+            string lootEquipDetail;
+            if (!InventoryGamepadNav.RunDirectLootEquipSelfCheck(out lootEquipDetail))
+            {
+                FailCritical("Direct loot Equip: " + lootEquipDetail);
+                yield break;
+            }
+            report.uiSection.Add("Direct loot Equip: " + lootEquipDetail);
+
+            string ladderDetail;
+            if (!OpenZoneLadder.RunLandingSelfCheck(out ladderDetail))
+            {
+                FailCritical("Open-camp ladder landing: " + ladderDetail);
+                yield break;
+            }
+            report.uiSection.Add("Open-camp ladder landing: " + ladderDetail);
+
+            string wardDetail;
+            if (!ContractObjectivePropSpawner.RunWardSpreadSelfCheck(out wardDetail))
+            {
+                FailCritical("Open-camp 3-ward spread: " + wardDetail);
+                yield break;
+            }
+            report.uiSection.Add("Open-camp 3-ward spread: " + wardDetail);
+
+            string dungeonSpreadDetail;
+            if (!ContractObjectivePropSpawner.RunDungeonObjectiveSpreadSelfCheck(out dungeonSpreadDetail))
+            {
+                FailCritical("Dungeon objective spread: " + dungeonSpreadDetail);
+                yield break;
+            }
+            report.uiSection.Add("Dungeon objective spread: " + dungeonSpreadDetail);
+
             yield return CaptureLootComparePng();
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: all UI windows done");
         }

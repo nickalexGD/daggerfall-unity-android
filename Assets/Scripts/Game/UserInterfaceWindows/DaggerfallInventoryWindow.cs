@@ -440,6 +440,26 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             CloseWindow();
         }
 
+        /// <summary>
+        /// Transfer an equippable item from the open remote loot container (corpse / chest /
+        /// wagon / pile) into the player inventory and equip it in one step. Conflicting
+        /// slot items are unequipped into inventory by <see cref="EquipItem"/>.
+        /// </summary>
+        public bool ModernEquipFromRemote(DaggerfallUnityItem item)
+        {
+            if (item == null || remoteItems == null || localItems == null)
+                return false;
+            if (!remoteItems.Contains(item))
+                return false;
+
+            ActionModes previous = selectedActionMode;
+            SelectActionMode(ActionModes.Equip);
+            RemoteItemListScroller_OnItemClick(item, ActionModes.Equip);
+            SelectActionMode(previous);
+            Refresh(false);
+            return true;
+        }
+
         /// <summary>Gamepad X on loot/ground: take every remote item the player can carry.</summary>
         public void ModernLootAll()
         {

@@ -391,7 +391,10 @@ namespace DaggerfallWorkshop.Game
         public class OpenWorldNoteDto
         {
             public string title;
+            /// <summary>Primary readable body (v8 catalogs populate both text and body).</summary>
             public string text;
+            /// <summary>Alias for text — prefer coalescing so C# notes[].Text is never blank.</summary>
+            public string body;
             public float x;
             public float z;
             public float yOffset;
@@ -911,10 +914,14 @@ namespace DaggerfallWorkshop.Game
                 OpenWorldNoteDto n = src[i];
                 if (n == null)
                     continue;
+                // v8 catalogs populate BOTH text and body; either may be the only populated field
+                // on older catalogs — never leave CampNote.Text blank when body is present.
+                string body = !string.IsNullOrEmpty(n.text) ? n.text
+                    : (!string.IsNullOrEmpty(n.body) ? n.body : string.Empty);
                 dst[i] = new CampNote
                 {
                     Title = n.title ?? string.Empty,
-                    Text = n.text ?? string.Empty,
+                    Text = body,
                     LocalX = n.x,
                     LocalZ = n.z,
                     YOffset = n.yOffset,

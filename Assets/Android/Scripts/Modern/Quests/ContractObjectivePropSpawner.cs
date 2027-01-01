@@ -22,8 +22,14 @@ namespace DaggerfallWorkshop.Game
         public static ContractObjectivePropSpawner Instance { get; private set; }
 
         const float PropClearance = 1.2f;
+        /// <summary>Minimum inter-objective separation on large forts / compounds (>= ~70 m diameter).</summary>
+        public const float CampObjectiveSeparationLargeMeters = 15f;
+        /// <summary>Minimum inter-objective separation on compact / temporary camps.</summary>
+        public const float CampObjectiveSeparationCompactMeters = 10f;
+        /// <summary>Minimum inter-objective separation inside dungeons / hideouts.</summary>
+        public const float InteriorObjectiveSeparationMeters = 8f;
         const float NightSiteMeters = 60f;
-        const int DungeonPlaceRetries = 12;
+        const int DungeonPlaceRetries = 18;
         const float FallbackRadius = 3f;
 
         readonly List<GameObject> activeProps = new List<GameObject>(16);
@@ -288,7 +294,7 @@ namespace DaggerfallWorkshop.Game
             SpawnArchetypeProps(match, PropVenue.Dungeon, parent, origin, 0f, null);
         }
 
-        enum PropVenue
+        public enum PropVenue
         {
             Camp = 0,
             Hideout = 1,
@@ -346,14 +352,25 @@ namespace DaggerfallWorkshop.Game
             string progress = ded.ToastProgress;
             string complete = ContractArchetypeContent.SubstituteTown(ded.ToastComplete, town);
 
+            Vector3[] sectionAnchors = venue == PropVenue.Camp
+                ? BuildCampSectionAnchors(origin, yawDegrees, layout, ded.Clues.Length)
+                : null;
+
             for (int i = 0; i < ded.Clues.Length; i++)
             {
                 ContractArchetypeContent.PropDef clue = ded.Clues[i];
                 if (FlagDone(contract, clue.Index))
                     continue;
                 Vector3 pos;
-                if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout, clue.PlaceHint, i, out pos))
+                if (sectionAnchors != null && i < sectionAnchors.Length)
+                {
+                    if (!TryPlaceNearAnchor(venue, origin, layout, sectionAnchors[i], i, out pos))
+                        continue;
+                }
+                else if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout, clue.PlaceHint >= 0 ? clue.PlaceHint : (10 + i), i, out pos))
+                {
                     continue;
+                }
 
                 if (clue.Kind == ContractArchetypeContent.PropKind.Note)
                 {
@@ -389,17 +406,34 @@ namespace DaggerfallWorkshop.Game
             {
                 int tagged = TagExistingMonoliths(parent, contract, ward, complete, need);
                 if (tagged >= need)
+                {
+                    // Even when tagging existing monoliths, enforce spread by relocating clumps.
+                    EnforcePlacedSeparation(MinSeparationFor(venue, layout));
                     return;
+                }
             }
+
+            Vector3[] sectionAnchors = null;
+            if (venue == PropVenue.Camp)
+                sectionAnchors = BuildCampSectionAnchors(origin, yawDegrees, layout, need);
 
             for (int i = 0; i < need; i++)
             {
                 if (FlagDone(contract, i))
                     continue;
                 Vector3 pos;
-                int hint = i == 0 ? 1 : 5;
-                if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout, hint, i, out pos))
-                    continue;
+                if (sectionAnchors != null && i < sectionAnchors.Length)
+                {
+                    if (!TryPlaceNearAnchor(venue, origin, layout, sectionAnchors[i], i, out pos))
+                        continue;
+                }
+                else
+                {
+                    // Distinct placeHints so dungeon/hideout wards fan out instead of stacking.
+                    int hint = 10 + i;
+                    if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout, hint, i, out pos))
+                        continue;
+                }
                 int model = ward.ModelId > 0 ? ward.ModelId : ContractArchetypeContent.ModelStandingStone;
                 SpawnWard(parent, pos, model, contract.ContractId, i, ward.ColdBlueGlow,
                     ward.ToastProgress, complete);
@@ -456,14 +490,26 @@ namespace DaggerfallWorkshop.Game
             string town = TownOf(contract);
             string complete = ContractArchetypeContent.SubstituteTown(survey.ToastComplete, town);
 
+            Vector3[] sectionAnchors = venue == PropVenue.Camp
+                ? BuildCampSectionAnchors(origin, yawDegrees, layout, survey.Markers.Length)
+                : null;
+
             for (int i = 0; i < survey.Markers.Length; i++)
             {
                 ContractArchetypeContent.PropDef marker = survey.Markers[i];
                 if (FlagDone(contract, marker.Index))
                     continue;
                 Vector3 pos;
-                if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout, marker.PlaceHint, i, out pos))
+                if (sectionAnchors != null && i < sectionAnchors.Length)
+                {
+                    if (!TryPlaceNearAnchor(venue, origin, layout, sectionAnchors[i], i, out pos))
+                        continue;
+                }
+                else if (!TryPlaceProp(venue, parent, origin, yawDegrees, layout,
+                    marker.PlaceHint >= 0 ? marker.PlaceHint : (10 + i), i, out pos))
+                {
                     continue;
+                }
                 int model = marker.ModelId > 0 ? marker.ModelId : ContractArchetypeContent.ModelStandingStone;
                 float scale = marker.Scale > 0.01f ? marker.Scale : 1f;
                 SpawnSurveyMarker(parent, pos, model, scale, contract.ContractId, marker.Index,
@@ -587,6 +633,171 @@ namespace DaggerfallWorkshop.Game
 
         #region Placement
 
+        public static float MinSeparationFor(PropVenue venue, OpenCampLayoutCatalog.OpenCampLayout layout)
+        {
+            if (venue != PropVenue.Camp)
+                return InteriorObjectiveSeparationMeters;
+            float diameter = layout != null ? layout.Radius * 2f : 0f;
+            // Compact / temporary camps stay at 10 m; large forts / compounds get 15 m.
+            if (diameter >= 70f
+                || (layout != null && string.Equals(layout.ZoneClass,
+                    OpenCampLayoutCatalog.ZoneClassFortifiedCompound,
+                    System.StringComparison.OrdinalIgnoreCase)))
+                return CampObjectiveSeparationLargeMeters;
+            return CampObjectiveSeparationCompactMeters;
+        }
+
+        /// <summary>
+        /// Build widely separated local anchors from authored layout pockets (enemies / chests /
+        /// notes / entries) so multi-target objectives force navigation across camp sections.
+        /// </summary>
+        public static Vector3[] BuildCampSectionAnchors(
+            Vector3 origin,
+            float yawDegrees,
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            int need)
+        {
+            need = Mathf.Max(1, need);
+            var candidates = new List<Vector3>(32);
+            if (layout != null)
+            {
+                if (layout.Enemies != null)
+                {
+                    for (int i = 0; i < layout.Enemies.Length; i++)
+                    {
+                        OpenCampLayoutCatalog.CampEnemySlot e = layout.Enemies[i];
+                        candidates.Add(TransformCampLocal(e.LocalX, e.LocalZ, origin, yawDegrees));
+                    }
+                }
+                OpenCampLayoutCatalog.CampPlacement[] chests = layout.Chests ?? layout.Loot;
+                if (chests != null)
+                {
+                    for (int i = 0; i < chests.Length; i++)
+                        candidates.Add(TransformCampLocal(chests[i].LocalX, chests[i].LocalZ, origin, yawDegrees));
+                }
+                if (layout.Notes != null)
+                {
+                    for (int i = 0; i < layout.Notes.Length; i++)
+                        candidates.Add(TransformCampLocal(layout.Notes[i].LocalX, layout.Notes[i].LocalZ, origin, yawDegrees));
+                }
+                if (layout.Doors != null)
+                {
+                    for (int i = 0; i < layout.Doors.Length; i++)
+                        candidates.Add(TransformCampLocal(layout.Doors[i].LocalX, layout.Doors[i].LocalZ, origin, yawDegrees));
+                }
+            }
+
+            // Fallback ring when the layout has too few authored points.
+            float radius = layout != null ? Mathf.Max(8f, layout.Radius * 0.72f) : 10f;
+            for (int i = 0; i < need * 4; i++)
+            {
+                float ang = (i * (360f / Mathf.Max(1, need * 4))) * Mathf.Deg2Rad;
+                candidates.Add(origin + new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius));
+            }
+
+            float minSep = MinSeparationFor(PropVenue.Camp, layout);
+            var picked = new List<Vector3>(need);
+            for (int i = 0; i < candidates.Count && picked.Count < need; i++)
+            {
+                Vector3 c = candidates[i];
+                bool ok = true;
+                for (int p = 0; p < picked.Count; p++)
+                {
+                    Vector3 d = picked[p] - c;
+                    d.y = 0f;
+                    if (d.magnitude < minSep)
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok)
+                    picked.Add(c);
+            }
+
+            // If still short, force cardinal offsets at minSep.
+            for (int i = picked.Count; i < need; i++)
+            {
+                float ang = (i * (360f / need) + 25f) * Mathf.Deg2Rad;
+                picked.Add(origin + new Vector3(Mathf.Cos(ang) * minSep, 0f, Mathf.Sin(ang) * minSep));
+            }
+
+            return picked.ToArray();
+        }
+
+        bool TryPlaceNearAnchor(
+            PropVenue venue,
+            Vector3 origin,
+            OpenCampLayoutCatalog.OpenCampLayout layout,
+            Vector3 anchor,
+            int index,
+            out Vector3 result)
+        {
+            result = anchor;
+            float minSep = MinSeparationFor(venue, layout);
+            Vector3 hint = anchor;
+            if (venue == PropVenue.Camp)
+            {
+                float y = SampleTerrainHeight(hint.x, hint.z);
+                if (y > float.MinValue * 0.5f)
+                    hint.y = y;
+            }
+
+            if (HasClearance(hint, minSep))
+            {
+                result = hint;
+                placedPositions.Add(result);
+                return true;
+            }
+
+            for (int r = 0; r < 12; r++)
+            {
+                float ang = (r * 30f + index * 19f) * Mathf.Deg2Rad;
+                float rad = 1.6f + (r % 4) * 1.2f;
+                Vector3 retry = anchor + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
+                if (venue == PropVenue.Camp)
+                {
+                    float ry = SampleTerrainHeight(retry.x, retry.z);
+                    if (ry > float.MinValue * 0.5f)
+                        retry.y = ry;
+                }
+                if (!HasClearance(retry, minSep))
+                    continue;
+                result = retry;
+                placedPositions.Add(result);
+                return true;
+            }
+
+            result = hint;
+            placedPositions.Add(result);
+            return true;
+        }
+
+        void EnforcePlacedSeparation(float minSep)
+        {
+            // Soft post-pass: nudge later placements outward when TagExistingMonoliths clumped them.
+            for (int i = 1; i < placedPositions.Count; i++)
+            {
+                Vector3 p = placedPositions[i];
+                for (int j = 0; j < i; j++)
+                {
+                    Vector3 d = p - placedPositions[j];
+                    d.y = 0f;
+                    float mag = d.magnitude;
+                    if (mag >= minSep || mag < 0.01f)
+                        continue;
+                    Vector3 push = (mag > 0.01f ? d.normalized : Vector3.right) * (minSep - mag + 0.5f);
+                    p += push;
+                }
+                float y = SampleTerrainHeight(p.x, p.z);
+                if (y > float.MinValue * 0.5f)
+                    p.y = y;
+                placedPositions[i] = p;
+                if (i < activeProps.Count && activeProps[i] != null)
+                    activeProps[i].transform.position = p;
+            }
+        }
+
         bool TryPlaceProp(
             PropVenue venue,
             Transform parent,
@@ -598,6 +809,7 @@ namespace DaggerfallWorkshop.Game
             out Vector3 result)
         {
             result = origin;
+            float minSep = MinSeparationFor(venue, layout);
             Vector3 hint = ResolvePlaceHint(venue, parent, origin, yawDegrees, layout, placeHint, index);
 
             if (venue == PropVenue.Camp)
@@ -605,20 +817,21 @@ namespace DaggerfallWorkshop.Game
                 float y = SampleTerrainHeight(hint.x, hint.z);
                 if (y > float.MinValue * 0.5f)
                     hint.y = y;
-                if (HasClearance(hint))
+                if (HasClearance(hint, minSep))
                 {
                     result = hint;
                     placedPositions.Add(result);
                     return true;
                 }
-                for (int r = 0; r < 8; r++)
+                for (int r = 0; r < 12; r++)
                 {
-                    float ang = (r * 45f + index * 17f) * Mathf.Deg2Rad;
-                    Vector3 retry = hint + new Vector3(Mathf.Cos(ang) * 1.4f, 0f, Mathf.Sin(ang) * 1.4f);
+                    float ang = (r * 30f + index * 17f) * Mathf.Deg2Rad;
+                    float rad = 1.6f + (r % 5) * 1.5f;
+                    Vector3 retry = hint + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                     float ry = SampleTerrainHeight(retry.x, retry.z);
                     if (ry > float.MinValue * 0.5f)
                         retry.y = ry;
-                    if (!HasClearance(retry))
+                    if (!HasClearance(retry, minSep))
                         continue;
                     result = retry;
                     placedPositions.Add(result);
@@ -631,7 +844,7 @@ namespace DaggerfallWorkshop.Game
 
             Vector3 floor;
             if (venue == PropVenue.Hideout && TrySampleHideoutFloor(hint, origin, index, out floor)
-                && HasClearance(floor))
+                && HasClearance(floor, minSep))
             {
                 result = floor;
                 placedPositions.Add(result);
@@ -640,20 +853,25 @@ namespace DaggerfallWorkshop.Game
 
             for (int r = 0; r < DungeonPlaceRetries; r++)
             {
-                float ang = (r * 30f + index * 41f) * Mathf.Deg2Rad;
-                float rad = 2.2f + (r % 4) * 1.1f;
+                // Fan multi-target dungeon objectives across a wide ring so they are not
+                // stacked in a single room tile around the player spawn.
+                float ang = (placeHint * 40f + index * 95f + r * 28f) * Mathf.Deg2Rad;
+                float rad = 4.5f + index * 3.5f + (r % 5) * 1.6f;
                 Vector3 candidate = origin + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                 Vector3 grounded;
                 if (!TryDownwardFloor(candidate, origin, venue == PropVenue.Dungeon, out grounded))
                     continue;
-                if (!HasClearance(grounded))
+                if (!HasClearance(grounded, minSep))
                     continue;
                 result = grounded;
                 placedPositions.Add(result);
                 return true;
             }
 
-            Vector3 fallback = origin + new Vector3(FallbackRadius * 0.6f, 0f, FallbackRadius * 0.4f);
+            Vector3 fallback = origin + new Vector3(
+                (index + 1) * InteriorObjectiveSeparationMeters * 0.85f,
+                0f,
+                (index % 2 == 0 ? 1f : -1f) * InteriorObjectiveSeparationMeters * 0.55f);
             Vector3 fallbackFloor;
             if (TryDownwardFloor(fallback, origin, venue == PropVenue.Dungeon, out fallbackFloor))
                 result = fallbackFloor;
@@ -674,8 +892,9 @@ namespace DaggerfallWorkshop.Game
         {
             if (venue != PropVenue.Camp)
             {
-                float ang = (placeHint * 55f + index * 70f) * Mathf.Deg2Rad;
-                float rad = 2.4f + placeHint * 0.35f;
+                // Multi-target dungeon/hideout: start on a wide ring so TryPlaceProp can walk out.
+                float ang = (placeHint * 55f + index * 110f) * Mathf.Deg2Rad;
+                float rad = 5.5f + index * 3.8f + (placeHint % 5) * 0.6f;
                 return origin + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
             }
 
@@ -701,6 +920,14 @@ namespace DaggerfallWorkshop.Game
                 case 5: // cover offset
                     return origin + TransformCampLocalOffset(-3.6f + index * 1.1f, 2.8f, yawDegrees);
                 default:
+                    // Sectioned multi-target fallback (placeHint >= 10).
+                    if (placeHint >= 10)
+                    {
+                        float minSep = MinSeparationFor(PropVenue.Camp, layout);
+                        float ang = ((placeHint - 10) * (360f / 3f) + index * 15f) * Mathf.Deg2Rad;
+                        float rad = Mathf.Max(minSep, layout != null ? layout.Radius * 0.55f : minSep);
+                        return origin + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
+                    }
                     return origin + TransformCampLocalOffset(1.8f + index, 1.2f, yawDegrees);
             }
         }
@@ -752,15 +979,17 @@ namespace DaggerfallWorkshop.Game
         {
             result = candidate;
             RaycastHit hit;
-            Vector3 start = candidate + Vector3.up * 3.2f;
-            if (!Physics.Raycast(start, Vector3.down, out hit, 10f,
+            // Cast from higher so multi-level dungeon rooms / raised galleries are reachable.
+            Vector3 start = candidate + Vector3.up * 6.5f;
+            if (!Physics.Raycast(start, Vector3.down, out hit, 16f,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 return false;
             if (hit.normal.y < 0.55f)
                 return false;
             if (rejectWater && IsAtOrBelowWater(hit.point))
                 return false;
-            if (Mathf.Abs(hit.point.y - playerPos.y) > 6f)
+            // Allow multi-floor dungeon spreads (was 6 m — stacked objectives into one tile).
+            if (Mathf.Abs(hit.point.y - playerPos.y) > 14f)
                 return false;
             result = hit.point;
             return true;
@@ -768,14 +997,106 @@ namespace DaggerfallWorkshop.Game
 
         bool HasClearance(Vector3 pos)
         {
+            return HasClearance(pos, PropClearance);
+        }
+
+        bool HasClearance(Vector3 pos, float minSeparation)
+        {
+            float need = Mathf.Max(PropClearance, minSeparation);
             for (int i = 0; i < placedPositions.Count; i++)
             {
                 Vector3 d = placedPositions[i] - pos;
                 d.y = 0f;
-                if (d.magnitude < PropClearance)
+                if (d.magnitude < need)
                     return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// PlayMode / CI: 3-ward open-camp anchors must land far apart in distinct sections.
+        /// </summary>
+        public static bool RunWardSpreadSelfCheck(out string detail)
+        {
+            OpenCampLayoutCatalog.Warm();
+            OpenCampLayoutCatalog.OpenCampLayout layout =
+                OpenCampLayoutCatalog.GetById("fort_01_ironwatch_redoubt")
+                ?? OpenCampLayoutCatalog.GetById("land_12_starpoint_bastion")
+                ?? (OpenCampLayoutCatalog.IsCatalogFullyLoaded
+                    ? OpenCampLayoutCatalog.GetByIndex(0)
+                    : null);
+            if (layout == null)
+            {
+                detail = "No v8 camp layout available for ward-spread check";
+                return false;
+            }
+
+            Vector3 origin = Vector3.zero;
+            Vector3[] anchors = BuildCampSectionAnchors(origin, 0f, layout, 3);
+            if (anchors == null || anchors.Length < 3)
+            {
+                detail = "Ward spread produced fewer than 3 anchors";
+                return false;
+            }
+
+            float minSep = MinSeparationFor(PropVenue.Camp, layout);
+            float observed = float.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                for (int j = i + 1; j < 3; j++)
+                {
+                    Vector3 d = anchors[i] - anchors[j];
+                    d.y = 0f;
+                    observed = Mathf.Min(observed, d.magnitude);
+                }
+            }
+
+            if (observed + 0.05f < minSep)
+            {
+                detail = "3-ward anchors too close: min=" + observed.ToString("F1")
+                    + "m (need >= " + minSep.ToString("F0") + "m) layout=" + layout.Id;
+                return false;
+            }
+
+            detail = "OK: 3-ward spread min=" + observed.ToString("F1")
+                + "m (need >= " + minSep.ToString("F0") + "m) layout=" + layout.Id;
+            return true;
+        }
+
+        /// <summary>
+        /// PlayMode / CI: dungeon multi-target place hints must fan onto a wide ring
+        /// (never collapse into a single room tile around the player).
+        /// </summary>
+        public static bool RunDungeonObjectiveSpreadSelfCheck(out string detail)
+        {
+            Vector3 origin = Vector3.zero;
+            Vector3 a = ResolvePlaceHintPublic(PropVenue.Dungeon, origin, 10, 0);
+            Vector3 b = ResolvePlaceHintPublic(PropVenue.Dungeon, origin, 11, 1);
+            Vector3 c = ResolvePlaceHintPublic(PropVenue.Dungeon, origin, 12, 2);
+            float minSep = InteriorObjectiveSeparationMeters;
+            float ab = HorizontalDistance(a, b);
+            float ac = HorizontalDistance(a, c);
+            float bc = HorizontalDistance(b, c);
+            float observed = Mathf.Min(ab, Mathf.Min(ac, bc));
+            if (observed + 0.05f < minSep)
+            {
+                detail = "Dungeon objective hints too close: min=" + observed.ToString("F1")
+                    + "m (need >= " + minSep.ToString("F0") + "m)";
+                return false;
+            }
+            detail = "OK: dungeon 3-objective hints min=" + observed.ToString("F1")
+                + "m (need >= " + minSep.ToString("F0") + "m)";
+            return true;
+        }
+
+        static Vector3 ResolvePlaceHintPublic(PropVenue venue, Vector3 origin, int placeHint, int index)
+        {
+            // Mirror ResolvePlaceHint dungeon branch without needing a live spawner instance.
+            if (venue == PropVenue.Camp)
+                return origin;
+            float ang = (placeHint * 55f + index * 110f) * Mathf.Deg2Rad;
+            float rad = 5.5f + index * 3.8f + (placeHint % 5) * 0.6f;
+            return origin + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
         }
 
         static Vector3 TransformCampLocal(float localX, float localZ, Vector3 campCenter, float yawDegrees)

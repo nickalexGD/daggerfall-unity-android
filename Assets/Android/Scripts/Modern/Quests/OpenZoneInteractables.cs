@@ -121,9 +121,16 @@ namespace DaggerfallWorkshop.Game
 
     /// <summary>
     /// Phase 2 climbable ladder — activates to teleport between bottomPos and topPos.
+    /// Upper landings step inward onto the walkway and seat the CharacterController on the
+    /// deck surface (height*0.52) so the player never clips the wall or drops back down.
     /// </summary>
     public class OpenZoneLadder : MonoBehaviour, IPlayerActivable
     {
+        public const float DefaultInwardStepMeters = 1.35f;
+        public const float DeckClearancePad = 0.08f;
+        public const float DeckRaycastUp = 3.5f;
+        public const float DeckRaycastDown = 8.0f;
+
         public Vector3 BottomPos;
         public Vector3 TopPos;
         bool busy;
@@ -144,7 +151,10 @@ namespace DaggerfallWorkshop.Game
 
             float py = player.transform.position.y;
             bool goUp = Mathf.Abs(py - BottomPos.y) <= Mathf.Abs(py - TopPos.y);
-            Vector3 dest = goUp ? TopPos : BottomPos;
+            CharacterController cc = player.GetComponent<CharacterController>();
+            Vector3 dest = goUp
+                ? ResolveUpperLanding(BottomPos, TopPos, cc, raycastDeck: true)
+                : ResolveBottomLanding(BottomPos, cc);
             StartCoroutine(MovePlayer(player.transform, dest, goUp));
         }
 
@@ -178,12 +188,123 @@ namespace DaggerfallWorkshop.Game
                 }
 
                 if (cc != null)
+                {
                     cc.enabled = true;
+                    // Final seat on corporeal deck geometry (same convention as AlignControllerToGround).
+                    ReseatControllerOnDeck(cc, dest);
+                }
             }
             finally
             {
                 busy = false;
             }
+        }
+
+        /// <summary>
+        /// Pure landing math used by PlayMode CI. When <paramref name="raycastDeck"/> is true and
+        /// a corporeal hit is found near the authored deck height, Y snaps to that surface.
+        /// </summary>
+        public static Vector3 ResolveUpperLanding(
+            Vector3 bottomPos,
+            Vector3 topPos,
+            CharacterController cc,
+            bool raycastDeck,
+            float inwardStepMeters = DefaultInwardStepMeters)
+        {
+            Vector3 inward = ComputeInwardFlat(bottomPos, topPos);
+            Vector3 candidate = new Vector3(
+                topPos.x + inward.x * inwardStepMeters,
+                topPos.y,
+                topPos.z + inward.z * inwardStepMeters);
+
+            float deckY = topPos.y;
+            if (raycastDeck)
+            {
+                RaycastHit hit;
+                Vector3 origin = new Vector3(candidate.x, topPos.y + DeckRaycastUp, candidate.z);
+                if (Physics.Raycast(origin, Vector3.down, out hit, DeckRaycastDown,
+                    DFULayerMasks.CorporealMask, QueryTriggerInteraction.Ignore))
+                {
+                    // Accept deck hits near the authored top; reject ground far below.
+                    if (hit.point.y >= topPos.y - 1.25f)
+                        deckY = hit.point.y;
+                }
+            }
+
+            float standY = SeatYOnSurface(deckY, cc);
+            return new Vector3(candidate.x, standY, candidate.z);
+        }
+
+        public static Vector3 ResolveBottomLanding(Vector3 bottomPos, CharacterController cc)
+        {
+            float standY = SeatYOnSurface(bottomPos.y, cc);
+            return new Vector3(bottomPos.x, standY, bottomPos.z);
+        }
+
+        public static Vector3 ComputeInwardFlat(Vector3 bottomPos, Vector3 topPos)
+        {
+            Vector3 inward = topPos - bottomPos;
+            inward.y = 0f;
+            if (inward.sqrMagnitude < 0.01f)
+                inward = Vector3.forward;
+            return inward.normalized;
+        }
+
+        public static float SeatYOnSurface(float surfaceY, CharacterController cc)
+        {
+            float half = cc != null && cc.height > 0.1f ? cc.height * 0.52f : 0.9f;
+            return surfaceY + half + DeckClearancePad;
+        }
+
+        static void ReseatControllerOnDeck(CharacterController cc, Vector3 preferred)
+        {
+            if (cc == null)
+                return;
+            RaycastHit hit;
+            Vector3 origin = preferred + Vector3.up * 1.2f;
+            if (!Physics.Raycast(origin, Vector3.down, out hit, 4f,
+                DFULayerMasks.CorporealMask, QueryTriggerInteraction.Ignore))
+                return;
+            if (hit.point.y < preferred.y - 2.5f)
+                return;
+            cc.transform.position = new Vector3(
+                preferred.x,
+                hit.point.y + cc.height * 0.52f + DeckClearancePad,
+                preferred.z);
+        }
+
+        /// <summary>
+        /// PlayMode / CI assertion: climbing up must land above the deck with a clear inward step.
+        /// </summary>
+        public static bool RunLandingSelfCheck(out string detail)
+        {
+            Vector3 bottom = new Vector3(0f, 0.1f, 0f);
+            Vector3 top = new Vector3(0f, 3.4f, 1.75f);
+            Vector3 landed = ResolveUpperLanding(bottom, top, null, raycastDeck: false, inwardStepMeters: DefaultInwardStepMeters);
+            Vector3 inward = ComputeInwardFlat(bottom, top);
+            float inwardDot = Vector3.Dot(
+                new Vector3(landed.x - top.x, 0f, landed.z - top.z),
+                inward);
+            float expectedY = SeatYOnSurface(top.y, null);
+            if (inwardDot < DefaultInwardStepMeters - 0.05f)
+            {
+                detail = "Ladder landing inward step too small: " + inwardDot.ToString("F2") + " m";
+                return false;
+            }
+            if (landed.y < expectedY - 0.02f)
+            {
+                detail = "Ladder landing Y too low: " + landed.y.ToString("F2")
+                    + " (need >= " + expectedY.ToString("F2") + ")";
+                return false;
+            }
+            if (landed.y <= top.y + 0.2f)
+            {
+                detail = "Ladder landing must clear deck surface with CC seat height";
+                return false;
+            }
+            detail = "OK: ladder landing inward=" + inwardDot.ToString("F2")
+                + "m Y=" + landed.y.ToString("F2") + " (deck " + top.y.ToString("F2") + ")";
+            return true;
         }
 
         static void PlayWoodStep()

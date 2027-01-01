@@ -62,6 +62,7 @@ namespace DaggerfallWorkshop.Game
         static DaggerfallUnityItem comparePinnedItem;
         static bool comparePinnedFromRemote;
         static Button sendToWagonBtn;
+        static Button equipFromLootBtn;
         static Panel goldReadoutBar;
         static TextLabel goldReadoutLabel;
         static Panel actionColumnHighlight;
@@ -329,6 +330,8 @@ namespace DaggerfallWorkshop.Game
             seededForBoundWindow = false;
             if (sendToWagonBtn != null)
                 sendToWagonBtn.Enabled = false;
+            if (equipFromLootBtn != null)
+                equipFromLootBtn.Enabled = false;
             if (goldReadoutBar != null)
                 goldReadoutBar.Enabled = false;
             if (actionColumnHighlight != null)
@@ -683,6 +686,9 @@ namespace DaggerfallWorkshop.Game
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA) && item != null)
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                // Remote loot stays Take on A; Equip is on X when the item is equippable.
+                if (!isLocal)
+                    window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Remove);
                 window.ModernActivateItem(item, isLocal);
             }
             else if (trade == null && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
@@ -690,7 +696,14 @@ namespace DaggerfallWorkshop.Game
                 // Inventory only -- trade remaps X to confirm above.
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxX);
                 if (!isLocal)
-                    window.ModernLootAll();
+                {
+                    // Equippable loot gear: one-step Equip from corpse/chest/wagon.
+                    // Non-equippable (or empty highlight): Loot All.
+                    if (item != null && IsEquippableGear(item))
+                        window.ModernEquipFromRemote(item);
+                    else
+                        window.ModernLootAll();
+                }
                 else if (item != null)
                     window.ModernDropItem(item);
             }
@@ -735,15 +748,26 @@ namespace DaggerfallWorkshop.Game
         static void UpdateSendToWagonButton(DaggerfallInventoryWindow window, DaggerfallUnityItem item, bool isLocal)
         {
             EnsureSendToWagonButton(window);
-            if (sendToWagonBtn == null)
-                return;
+            EnsureEquipFromLootButton(window);
+            if (sendToWagonBtn != null)
+            {
+                bool showWagon = WagonQuickTransfer.CanAccessWagon(window)
+                    && isLocal
+                    && item != null
+                    && !item.IsEquipped
+                    && item.ItemGroup != ItemGroups.Transportation;
+                sendToWagonBtn.Enabled = showWagon;
+            }
 
-            bool show = WagonQuickTransfer.CanAccessWagon(window)
-                && isLocal
-                && item != null
-                && !item.IsEquipped
-                && item.ItemGroup != ItemGroups.Transportation;
-            sendToWagonBtn.Enabled = show;
+            if (equipFromLootBtn != null)
+            {
+                bool showEquip = !isLocal
+                    && window != null
+                    && window.ModernHasRemoteItems
+                    && item != null
+                    && IsEquippableGear(item);
+                equipFromLootBtn.Enabled = showEquip;
+            }
         }
 
         static void EnsureSendToWagonButton(DaggerfallInventoryWindow window)
@@ -767,6 +791,30 @@ namespace DaggerfallWorkshop.Game
                     WagonQuickTransfer.TrySendToWagon(window, selected);
             };
             sendToWagonBtn.Enabled = false;
+        }
+
+        /// <summary>Touch parity for one-step Equip from remote loot (corpse / chest / wagon).</summary>
+        static void EnsureEquipFromLootButton(DaggerfallInventoryWindow window)
+        {
+            if (equipFromLootBtn != null || window == null || window.ModernNativePanel == null)
+                return;
+
+            equipFromLootBtn = DaggerfallUI.AddButton(new Rect(216, 162, 100, 12), window.ModernNativePanel);
+            equipFromLootBtn.BackgroundColor = new Color(0.12f, 0.14f, 0.1f, 0.9f);
+            equipFromLootBtn.Outline.Enabled = true;
+            equipFromLootBtn.Outline.Color = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
+            equipFromLootBtn.Label.Text = "Equip";
+            equipFromLootBtn.Label.TextColor = new Color(0.98f, 0.9f, 0.55f, 1f);
+            equipFromLootBtn.Label.ShadowColor = Color.clear;
+            equipFromLootBtn.Label.TextScale = 0.6f;
+            equipFromLootBtn.OnMouseClick += (s, p) =>
+            {
+                ItemListScroller remote = window.ModernRemoteScroller;
+                DaggerfallUnityItem selected = remote != null ? remote.SelectedItem : null;
+                if (selected != null && IsEquippableGear(selected))
+                    window.ModernEquipFromRemote(selected);
+            };
+            equipFromLootBtn.Enabled = false;
         }
 
         static void UpdateTabAndPaneHighlights(DaggerfallInventoryWindow window, bool localFocused)
@@ -1212,6 +1260,13 @@ namespace DaggerfallWorkshop.Game
                     + "' inv='" + invLegend + "')";
                 return false;
             }
+            if (lootLegend.IndexOf("[X] Equip", System.StringComparison.Ordinal) < 0
+                || lootLegend.IndexOf("[A] Take", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Loot legend must advertise [A] Take and [X] Equip for equippable gear: "
+                    + lootLegend;
+                return false;
+            }
 
             // Toggle-off state: compare must not auto-pop.
             bool wasToggled = compareToggledOn;
@@ -1229,7 +1284,35 @@ namespace DaggerfallWorkshop.Game
                 return false;
             }
 
-            detail = "OK: [R3] Compare legend for loot+inventory; no auto-pop";
+            detail = "OK: [R3] Compare + direct loot [X] Equip; no auto-pop";
+            return true;
+        }
+
+        /// <summary>PlayMode / CI: direct loot-equip legend must not collide with Take / Compare.</summary>
+        public static bool RunDirectLootEquipSelfCheck(out string detail)
+        {
+            string equippable = BuildControllerLegendText(
+                lootOpen: true, localFocused: false, equippableSelected: true,
+                compareOpen: false, compareFromRemote: true);
+            string nonEquip = BuildControllerLegendText(
+                lootOpen: true, localFocused: false, equippableSelected: false,
+                compareOpen: false, compareFromRemote: true);
+            if (equippable.IndexOf("[X] Equip", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Equippable remote loot must show [X] Equip: " + equippable;
+                return false;
+            }
+            if (equippable.IndexOf("[A] Take", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Equippable remote loot must keep [A] Take: " + equippable;
+                return false;
+            }
+            if (nonEquip.IndexOf("[X] Loot All", System.StringComparison.Ordinal) < 0)
+            {
+                detail = "Non-equippable remote loot must keep [X] Loot All: " + nonEquip;
+                return false;
+            }
+            detail = "OK: remote loot [A] Take / [X] Equip (gear) or Loot All";
             return true;
         }
 
@@ -1252,7 +1335,6 @@ namespace DaggerfallWorkshop.Game
                 return "[A] Equip    [B]/R3] Close";
             }
 
-            string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
             string r3Part = equippableSelected ? FormatCompareLegendHint(true) : string.Empty;
             // Inventory gear (local) and loot (remote) both advertise Compare when equippable.
             if (!equippableSelected)
@@ -1260,8 +1342,17 @@ namespace DaggerfallWorkshop.Game
             else if (localFocused || lootOpen)
                 r3Part = FormatCompareLegendHint(true);
 
+            if (lootOpen && !localFocused)
+            {
+                // Nick: equip straight from corpse/chest without Take → exit → Inventory.
+                string xAction = equippableSelected ? "Equip" : "Loot All";
+                return "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Take    [X] "
+                    + xAction + r3Part + "    [B] Close";
+            }
+
+            string localX = "Drop";
             return "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
-                + xAction + r3Part + "    [B] Close";
+                + localX + r3Part + "    [B] Close";
         }
 
         static EquipSlots ResolveCompareSlot(DaggerfallUnityItem item, ItemEquipTable table)
@@ -2248,19 +2339,18 @@ namespace DaggerfallWorkshop.Game
             else
             {
                 bool lootOpen = window.ModernHasRemoteItems;
-                string xAction = (!lootOpen || localFocused) ? "Drop" : "Loot All";
                 bool wagon = WagonQuickTransfer.CanAccessWagon(window);
-                string yPart = wagon ? "    [Y] Wagon" : string.Empty;
                 // [R3] Compare for equippable gear in loot AND while browsing Inventory.
-                string r3Part = string.Empty;
                 ItemListScroller focusedScroller = localFocused
                     ? window.ModernLocalScroller
                     : window.ModernRemoteScroller;
                 DaggerfallUnityItem sel = focusedScroller != null ? focusedScroller.SelectedItem : null;
-                if (sel != null && IsEquippableGear(sel))
-                    r3Part = FormatCompareLegendHint(true);
-                legendLabel.Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
-                    + xAction + yPart + r3Part + "    [B] Close";
+                bool equippable = sel != null && IsEquippableGear(sel);
+                string baseLegend = BuildControllerLegendText(
+                    lootOpen, localFocused, equippable, compareOpen: false, compareFromRemote: !localFocused);
+                if (wagon && localFocused)
+                    baseLegend = baseLegend.Replace("    [B] Close", "    [Y] Wagon    [B] Close");
+                legendLabel.Text = baseLegend;
             }
 
             // Layout after text so width-fit uses the live legend string.
