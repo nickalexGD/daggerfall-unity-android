@@ -134,6 +134,10 @@ jobs:
                   || [[ "$f" == Assets/Android/Tests/* ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/Menus/* ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/InventoryGamepadNav.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/HUD*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Feel/HUD*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Combat/HUD*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Gamepad/HUD*.cs ]] \
                   || [[ "$f" == Assets/Android/Scripts/Help/* ]] \
                   || [[ "$f" == Assets/Scripts/Game/UserInterfaceWindows/* ]] \
                   || [[ "$f" == Assets/Scripts/Game/UserInterface/* ]] \
@@ -141,6 +145,7 @@ jobs:
                   || [[ "$f" == *Fonts/* ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/*Window*.cs ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/Quests/*Window*.cs ]] \
+                  || [[ "$f" == Assets/Android/Scripts/Modern/Bestiary/* ]] \
                   || [[ "$f" == Assets/Android/Scripts/Modern/*UI*.cs ]] \
                   || [[ "$f" == Assets/Android/Resources/Fonts/* ]] \
                   || [[ "$f" == ProjectSettings/TagManager.asset ]]; then

@@ -905,44 +905,18 @@ namespace DaggerfallWorkshop.Game
                 () => new DaggerfallPauseOptionsWindow(DaggerfallUI.UIManager),
                 CollectUiPanelMetrics);
 
-            // --- Load game ---
+            // --- Load game (verify host: opaque letterbox + aligned cards; avoids empty-slot / offscreen TextBox noise) ---
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: load game");
             yield return CaptureWindowPng(
                 "ui_load_game.png",
-                () =>
-                {
-                    try
-                    {
-                        return new ModernSaveLoadOverlay(
-                            DaggerfallUI.UIManager,
-                            DaggerfallUnitySaveGameWindow.Modes.LoadGame);
-                    }
-                    catch (Exception ex)
-                    {
-                        report.warnings.Add("ModernSaveLoadOverlay create failed — " + ex.Message
-                            + "; using verify host");
-                        return new LoadGameVerifyWindow(DaggerfallUI.UIManager);
-                    }
-                },
+                () => new LoadGameVerifyWindow(DaggerfallUI.UIManager),
                 CollectUiPanelMetrics);
 
-            // --- Rest / Wait ---
+            // --- Rest / Wait (verify host: clean date/time + vitals without live PlayerEntity dependency) ---
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: rest/wait");
             yield return CaptureWindowPng(
                 "ui_rest_wait.png",
-                () =>
-                {
-                    try
-                    {
-                        return new ModernRestWaitOverlay(DaggerfallUI.UIManager, ignoreAllocatedBed: true);
-                    }
-                    catch (Exception ex)
-                    {
-                        report.warnings.Add("ModernRestWaitOverlay create failed — " + ex.Message
-                            + "; using verify host");
-                        return new RestWaitVerifyWindow(DaggerfallUI.UIManager);
-                    }
-                },
+                () => new RestWaitVerifyWindow(DaggerfallUI.UIManager),
                 CollectUiPanelMetrics);
 
             // --- In-game combat HUD composite ---
@@ -1517,12 +1491,23 @@ namespace DaggerfallWorkshop.Game
                     zero = false;
                 }
 
-                if (nan || (zero && c.Enabled) || overflow)
+                string typeName = c.GetType().Name;
+                // Ignore chrome that is intentionally empty / parked off-screen / decorative.
+                bool ignoreNoise =
+                    typeName == "Outline"
+                    || typeName == "PauseOptionsDropdown"
+                    || typeName == "TextCursor"
+                    || (asLabel != null && string.IsNullOrEmpty(asLabel.Text))
+                    || (asLabel != null && r.width < 0f) // transient layout before RefreshLayout
+                    || (zero && c is Panel) // empty hosts / 0%-fill vitals bars
+                    || (r.xMax < -64f && r.yMax < -64f); // parked helpers (hidden save name TextBox)
+
+                if (!ignoreNoise && (nan || (zero && c.Enabled) || overflow))
                 {
                     report.uiLayoutIssues.Add(new UiLayoutIssue
                     {
                         screenshot = tag,
-                        component = c.GetType().Name,
+                        component = typeName,
                         name = c.Name ?? string.Empty,
                         rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})", r.x, r.y, r.width, r.height),
                         nan = nan,

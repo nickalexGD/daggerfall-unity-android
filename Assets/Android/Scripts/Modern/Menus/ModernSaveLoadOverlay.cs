@@ -61,16 +61,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
+            headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.88f);
             headerLabel.MaxWidth = (int)(width - 62);
-            ModernV7Fonts.Apply(headerLabel, ModernV7Fonts.CinzelMedium, 28f);
             promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 14), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             promptHint.WrapText = true;
             promptHint.WrapWords = true;
             promptHint.MaxWidth = (int)(width - 12);
             promptHint.Size = new Vector2(width - 12, 16);
             promptHint.HorizontalAlignment = HorizontalAlignment.Center;
-            ModernV7Fonts.Apply(promptHint, ModernV7Fonts.GaramondMedium, 18f);
 
             closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "X Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
             closeBtn.Label.TextScale = 0.55f;
@@ -120,10 +118,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 13), string.Empty, ModernMenuStyle.BodyText, 0.72f);
                 TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 26), string.Empty, ModernMenuStyle.MutedText, 0.68f);
                 TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 40, 2), string.Empty, Color.white, 0.68f);
-                ModernV7Fonts.Apply(line1, ModernV7Fonts.GaramondSemiBold, 20f);
-                ModernV7Fonts.Apply(line2, ModernV7Fonts.GaramondRegular, 17f);
-                ModernV7Fonts.Apply(line3, ModernV7Fonts.GaramondRegular, 16f);
-                ModernV7Fonts.Apply(pill, ModernV7Fonts.GaramondSemiBold, 16f);
                 btn.Tag = new TextLabel[] { line1, line2, line3, pill };
                 cards.Add(btn);
             }

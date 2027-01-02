@@ -166,17 +166,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 2), "Bestiary", ModernMenuStyle.GoldSoft, 0.95f);
             titleLabel.Size = new Vector2(72, 11);
-            ModernV7Fonts.Apply(titleLabel, ModernV7Fonts.CinzelMedium, 28f);
             progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             progressLabel.Size = new Vector2(width - 152, 11);
-            ModernV7Fonts.Apply(progressLabel, ModernV7Fonts.GaramondRegular, 18f);
+            // Right-align progress so it never crowds the title on Fold.
+            progressLabel.HorizontalAlignment = HorizontalAlignment.None;
             subtitleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 12),
                 "Field Guide - Book Knowledge from scholars; mastery earned in combat.",
                 ModernMenuStyle.MutedText, 0.52f);
             subtitleLabel.Size = new Vector2(width - 70, 9);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
-            ModernV7Fonts.Apply(subtitleLabel, ModernV7Fonts.GaramondRegular, 16f);
 
             closeBtn = ModernMenuStyle.MakeButton(
                 headerPanel,
@@ -263,8 +262,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.BodyText, 0.62f);
             promptLabel.Size = new Vector2(width - 16, PromptH);
-            promptLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            ModernV7Fonts.Apply(promptLabel, ModernV7Fonts.GaramondMedium, 18f);
+            promptLabel.HorizontalAlignment = HorizontalAlignment.None;
 
             built = true;
             Rebuild();

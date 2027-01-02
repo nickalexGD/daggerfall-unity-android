@@ -81,12 +81,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            TextLabel restTitle = ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, ModernMenuStyle.TitleScale);
-            ModernV7Fonts.Apply(restTitle, ModernV7Fonts.CinzelMedium, 30f);
+            // Keep classic TextScale sizing — V7 Apply(refPx) overshoots on NativePanel-scaled cards.
+            ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, ModernMenuStyle.TitleScale);
             headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.82f);
-            ModernV7Fonts.Apply(headerTime, ModernV7Fonts.GaramondSemiBold, 22f);
             headerDate = ModernMenuStyle.Label(card, new Vector2(8, 28), string.Empty, ModernMenuStyle.MutedText, 0.74f);
-            ModernV7Fonts.Apply(headerDate, ModernV7Fonts.GaramondRegular, 18f);
 
             // Vitals rows: Label | Colored Bar | Current/Max
             float rowW = width - 16f;
@@ -141,7 +139,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 10), string.Empty, ModernMenuStyle.MutedText, 0.68f);
             promptLabel.HorizontalAlignment = HorizontalAlignment.Center;
             promptLabel.Size = new Vector2(width - 12, 10);
-            ModernV7Fonts.Apply(promptLabel, ModernV7Fonts.GaramondMedium, 17f);
             modernBuilt = true;
             focusRow = 1;
             focusCol = 0;
