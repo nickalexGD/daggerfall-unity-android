@@ -2570,13 +2570,19 @@ namespace DaggerfallWorkshop.Game
             // ParentPanel is raw screen pixels. Size from the native scale so the pill fills the 9-unit gap
             // above the Gold button and the 39-unit column between the two item lists on any display.
             float scale = Mathf.Max(1f, GetNativeScreenScale(window).x);
-            float pillW = 38f * scale;
             float pillH = 8.5f * scale;
+            float textPx = pillH * 0.82f;
+            ModernV7Fonts.Apply(goldReadoutLabel, ModernV7Fonts.GaramondSemiBold, textPx);
+            goldReadoutLabel.TextColor = LegendText;
+            // Grow the pill to fit large "N0 GP" readouts instead of shrinking glyphs unreadably.
+            float pillW = Mathf.Max(38f * scale, goldReadoutLabel.TextWidth + 10f * scale);
             float pillX;
             float pillY;
             if (goldBtn != null && goldBtn.Enabled)
             {
                 Rect g = goldBtn.Rectangle;
+                // Cap width so the pill never spills past the Gold button column.
+                pillW = Mathf.Min(pillW, Mathf.Max(38f * scale, g.width + 8f * scale));
                 // Sit just above the Gold button in parent-panel space.
                 pillX = (g.xMin - parentR.xMin) + (g.width - pillW) * 0.5f;
                 pillY = (g.yMin - parentR.yMin) - pillH - 0.25f * scale;
@@ -2601,13 +2607,10 @@ namespace DaggerfallWorkshop.Game
                 1);
             goldReadoutBar.BackgroundColor = Color.clear;
 
-            float textPx = pillH * 0.82f;
             float maxTextW = pillW - 4f * scale;
-            ModernV7Fonts.Apply(goldReadoutLabel, ModernV7Fonts.GaramondSemiBold, textPx);
-            if (goldReadoutLabel.TextWidth > maxTextW)
+            if (goldReadoutLabel.TextWidth > maxTextW && goldReadoutLabel.TextWidth > 0.01f)
                 ModernV7Fonts.Apply(goldReadoutLabel, ModernV7Fonts.GaramondSemiBold,
                     textPx * maxTextW / goldReadoutLabel.TextWidth);
-            goldReadoutLabel.TextColor = LegendText;
             // Same optical nudge as LayoutV7: Garamond sits low in its line box.
             float textH = goldReadoutLabel.TextHeight;
             goldReadoutLabel.Position = new Vector2(
@@ -2985,10 +2988,13 @@ namespace DaggerfallWorkshop.Game
                 legendLabel.Text = text;
             }
 
-            // Center in the bar; nudge down by half the accent so text sits clear of the gold line.
+            // Center in the bar; optical nudge keeps long "[R3] Compare" strings optically centered.
             legendLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            legendLabel.VerticalAlignment = VerticalAlignment.Middle;
-            legendLabel.Position = new Vector2(0f, accentH * 0.5f);
+            legendLabel.VerticalAlignment = VerticalAlignment.None;
+            float legendTextH = Mathf.Max(1f, legendLabel.TextHeight);
+            legendLabel.Position = new Vector2(
+                0f,
+                accentH + (barH - accentH - legendTextH) * 0.5f - legendTextH * 0.08f);
             // Do not force Size — leave TextLabel auto size from RefreshLayout.
         }
 

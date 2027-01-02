@@ -114,9 +114,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public static void LayoutRightAligned(TextLabel label, float right, float y, float maxWidth, float baseScale)
         {
             label.TextScale = baseScale;
-            if (label.Size.x > maxWidth)
-                label.TextScale = baseScale * maxWidth / label.Size.x;
-            label.Position = new Vector2(right - label.Size.x, y);
+            label.RefreshLayout();
+            float textW = label.TextWidth > 0.01f ? label.TextWidth : label.Size.x;
+            if (textW > maxWidth && maxWidth > 0.01f)
+            {
+                label.TextScale = baseScale * maxWidth / textW;
+                label.RefreshLayout();
+                textW = label.TextWidth > 0.01f ? label.TextWidth : maxWidth;
+            }
+            label.Position = new Vector2(right - textW, y);
         }
 
         public void NotifyDamaged(DaggerfallEntityBehaviour enemy)

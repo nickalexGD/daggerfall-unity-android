@@ -9,11 +9,12 @@ using DaggerfallWorkshop.Utility;
 namespace DaggerfallWorkshop.Game.UserInterface
 {
     /// <summary>
-    /// Compact climactic boss health banner — same top-center safe slot as HUDTargetHealthBar
-    /// (116x12 at y=4). Replaces the target bar while showing (target bar hides via IsShowing).
+    /// Compact climactic boss health banner — same top-center geometry as HUDTargetHealthBar
+    /// (156×18 at y=4) with Name top-left and HP top-right. Replaces the target bar while showing.
     /// </summary>
     public class HUDBossHealthBanner : Panel
     {
+        readonly Panel contentPanel = new Panel();
         readonly Panel backPanel = new Panel();
         readonly Panel barTrack = new Panel();
         readonly Panel barFill = new Panel();
@@ -33,14 +34,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
         static readonly Color FillColor = new Color(0.72f, 0.12f, 0.1f, 0.96f);
         static readonly Color FillLowColor = new Color(0.9f, 0.35f, 0.1f, 0.96f);
 
-        public const float BannerWidth = 116f;
-        public const float BannerHeight = 12f;
-        const float BarX = 42f;
-        const float BarY = 4.5f;
-        const float BarWidth = 40f;
-        const float BarHeight = 3.5f;
+        // Match HUDTargetHealthBar so Name/HP stay symmetrically aligned across combat HUD states.
+        public const float BannerWidth = 156f;
+        public const float BannerHeight = 18f;
+        const float EdgePad = 4f;
+        const float BarX = 4f;
+        const float BarY = 11f;
+        const float BarWidth = 148f;
+        const float BarHeight = 4f;
         const float FillInset = 0.5f;
-        const int NameMaxChars = 9;
+        const float HpSlotWidth = 44f;
 
         public HUDBossHealthBanner()
         {
@@ -50,41 +53,46 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Size = new Vector2(BannerWidth, BannerHeight);
             BackgroundColor = Color.clear;
 
+            contentPanel.Position = Vector2.zero;
+            contentPanel.Size = new Vector2(BannerWidth, BannerHeight);
+            contentPanel.BackgroundColor = Color.clear;
+            Components.Add(contentPanel);
+
             backPanel.Position = Vector2.zero;
             backPanel.Size = new Vector2(BannerWidth, BannerHeight);
             backPanel.BackgroundColor = PanelBg;
             backPanel.Outline.Enabled = true;
             backPanel.Outline.Color = PanelBorder;
             backPanel.Outline.Thickness = 1;
-            Components.Add(backPanel);
+            contentPanel.Components.Add(backPanel);
 
-            nameLabel.Position = new Vector2(2f, 1.5f);
-            nameLabel.Size = new Vector2(38f, 9f);
+            nameLabel.Position = new Vector2(EdgePad, 2f);
+            nameLabel.Size = new Vector2(BannerWidth - HpSlotWidth - EdgePad * 2f, 8f);
             nameLabel.HorizontalAlignment = HorizontalAlignment.None;
             nameLabel.TextColor = new Color(1f, 0.88f, 0.55f, 0.98f);
             nameLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             nameLabel.ShadowPosition = new Vector2(0.5f, 0.5f);
-            nameLabel.TextScale = 0.72f;
-            nameLabel.MaxCharacters = NameMaxChars;
-            Components.Add(nameLabel);
-
-            barTrack.Position = new Vector2(BarX, BarY);
-            barTrack.Size = new Vector2(BarWidth, BarHeight);
-            barTrack.BackgroundColor = TrackColor;
-            barTrack.Outline.Enabled = false;
-            Components.Add(barTrack);
-
-            barFill.Position = new Vector2(BarX + FillInset, BarY + FillInset);
-            barFill.Size = new Vector2(BarWidth - FillInset * 2f, BarHeight - FillInset * 2f);
-            barFill.BackgroundColor = FillColor;
-            Components.Add(barFill);
+            nameLabel.TextScale = 0.70f;
+            nameLabel.MaxCharacters = -1;
+            contentPanel.Components.Add(nameLabel);
 
             hpLabel.HorizontalAlignment = HorizontalAlignment.None;
             hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
             hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             hpLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
-            hpLabel.TextScale = 0.68f;
-            Components.Add(hpLabel);
+            hpLabel.TextScale = 0.70f;
+            contentPanel.Components.Add(hpLabel);
+
+            barTrack.Position = new Vector2(BarX, BarY);
+            barTrack.Size = new Vector2(BarWidth, BarHeight);
+            barTrack.BackgroundColor = TrackColor;
+            barTrack.Outline.Enabled = false;
+            contentPanel.Components.Add(barTrack);
+
+            barFill.Position = new Vector2(BarX + FillInset, BarY + FillInset);
+            barFill.Size = new Vector2(BarWidth - FillInset * 2f, BarHeight - FillInset * 2f);
+            barFill.BackgroundColor = FillColor;
+            contentPanel.Components.Add(barFill);
 
             // Outer panel stays Enabled so Update() always runs; hide via children.
             Enabled = true;
@@ -94,11 +102,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void SetContentVisible(bool show)
         {
             contentVisible = show;
-            backPanel.Enabled = show;
-            barTrack.Enabled = show;
-            barFill.Enabled = show;
-            nameLabel.Enabled = show;
-            hpLabel.Enabled = show;
+            contentPanel.Enabled = show;
         }
 
         public void ShowBoss(DaggerfallEntityBehaviour boss)
@@ -148,6 +152,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Position = new Vector2(0, 4f);
             HorizontalAlignment = HorizontalAlignment.Center;
             Size = new Vector2(BannerWidth, BannerHeight);
+            contentPanel.Size = new Vector2(BannerWidth, BannerHeight);
+            backPanel.Size = new Vector2(BannerWidth, BannerHeight);
 
             SetContentVisible(true);
 
@@ -160,23 +166,23 @@ namespace DaggerfallWorkshop.Game.UserInterface
             int max = Mathf.Max(1, currentBoss.Entity.MaxHealth);
             float pct = Mathf.Clamp01(cur / (float)max);
 
-            nameLabel.Text = TruncateName(name);
+            nameLabel.Text = name ?? string.Empty;
+            nameLabel.TextScale = 0.70f;
+            nameLabel.Size = new Vector2(BannerWidth - HpSlotWidth - EdgePad * 2f, 8f);
+
+            hpLabel.Enabled = true;
             hpLabel.Text = string.Format("{0}/{1}", cur, max);
-            float hpRight = BannerWidth - 2f;
-            HUDTargetHealthBar.LayoutRightAligned(hpLabel, hpRight, 2f, hpRight - (BarX + BarWidth) - 2f, 0.68f);
+            HUDTargetHealthBar.LayoutRightAligned(hpLabel, BannerWidth - EdgePad, 2f, HpSlotWidth, 0.70f);
+
+            float nameBudget = nameLabel.Size.x;
+            if (nameBudget > 4f && !string.IsNullOrEmpty(nameLabel.Text) && nameLabel.TextWidth > nameBudget)
+            {
+                float fit = 0.70f * (nameBudget / Mathf.Max(1f, nameLabel.TextWidth));
+                nameLabel.TextScale = Mathf.Clamp(fit, 0.52f, 0.70f);
+            }
+
             barFill.Size = new Vector2(Mathf.Max(1f, (BarWidth - FillInset * 2f) * pct), BarHeight - FillInset * 2f);
             barFill.BackgroundColor = Color.Lerp(FillLowColor, FillColor, pct);
-        }
-
-        static string TruncateName(string name)
-        {
-            if (string.IsNullOrEmpty(name))
-                return string.Empty;
-            if (name.Length <= NameMaxChars)
-                return name;
-            if (NameMaxChars <= 3)
-                return name.Substring(0, NameMaxChars);
-            return name.Substring(0, NameMaxChars - 3) + "...";
         }
     }
 }

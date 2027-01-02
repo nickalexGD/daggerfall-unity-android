@@ -24,7 +24,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         const float TitleScale = 0.78f;
         const float BodyScale = 0.72f;
         const float TimerScale = 0.64f;
-        const float PadX = 4f;
+        // Extra right padding so wrapped objective lines stay inside the dark card.
+        const float PadX = 5f;
         const float PadY = 4f;
         const int MaxBodyLines = 12;
         const float ObjectiveItemGap = 2f;
@@ -56,7 +57,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             bg.Position = Vector2.zero;
             bg.Size = Size;
-            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.42f);
+            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.66f);
             Components.Add(bg);
 
             topAccent.Position = Vector2.zero;

@@ -1156,7 +1156,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailTitleLabel.WrapWords = true;
             detailTitleLabel.MaxWidth = Mathf.Max(40, (int)(wrapW - S(180f)));
             detailTitleLabel.RefreshLayout();
-            detailTitleLabel.Position = new Vector2(padX, S(190f - ContentTopRef) - detailTitleLabel.TextHeight * 0.5f - scroll);
+            // Top-align multi-line titles so they grow downward instead of into the status pill/meta row.
+            float titleTop = S(190f - ContentTopRef) - scroll;
+            detailTitleLabel.HorizontalAlignment = HorizontalAlignment.None;
+            detailTitleLabel.VerticalAlignment = VerticalAlignment.None;
+            detailTitleLabel.Position = new Vector2(padX, titleTop);
 
             bool showPill = statusPill != null && statusPill.Enabled;
             if (showPill)
@@ -1167,13 +1171,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float pillH = S(40f);
                 float pillW = statusPillLabel.TextWidth + S(36f);
                 statusPill.Size = new Vector2(pillW, pillH);
-                statusPill.Position = new Vector2(contentRight - pillW, S(190f - ContentTopRef) - pillH * 0.5f - scroll);
+                float titleH = Mathf.Max(pillH, detailTitleLabel.TextHeight);
+                statusPill.Position = new Vector2(
+                    contentRight - pillW,
+                    titleTop + (titleH - pillH) * 0.5f);
                 ModernV7Chrome.ApplyRounded(statusPill, Mathf.RoundToInt(pillH * 0.5f),
                     ModernV7Chrome.PillFill, ModernV7Chrome.PillBorder, 1);
                 ModernV7Chrome.CenterLabelInBox(statusPillLabel, pillW, pillH);
             }
 
-            float metaY = S(250f - ContentTopRef) - scroll;
+            float metaY = Mathf.Max(
+                S(250f - ContentTopRef) - scroll,
+                titleTop + detailTitleLabel.TextHeight + S(18f));
             ApplyFont(goldMetaLabel, ModernV7Fonts.GaramondRegular, 27f, ModernV7Chrome.GoldReward);
             PlaceLm(goldMetaLabel, padX, metaY);
             float mx = goldMetaLabel.Position.x + goldMetaLabel.TextWidth;
@@ -1205,7 +1214,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (detailHairline != null)
             {
-                detailHairline.Position = new Vector2(padX, S(294f - ContentTopRef) - scroll);
+                float hairY = S(294f - ContentTopRef) - scroll;
+                // Wrapped venue lines push the hairline down so meta never collides with threat chrome.
+                if (venueMetaLabel != null && venueMetaLabel.TextHeight > S(30f))
+                    hairY = Mathf.Max(hairY, metaY + venueMetaLabel.TextHeight * 0.5f + S(18f));
+                detailHairline.Position = new Vector2(padX, hairY);
                 detailHairline.Size = new Vector2(wrapW, hair);
             }
 
@@ -1228,9 +1241,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             hazardNoteLabel.WrapText = true;
             hazardNoteLabel.WrapWords = true;
             hazardNoteLabel.RefreshLayout();
-            PlaceLm(hazardNoteLabel, S(943f - DetailX0Ref), S(370f - ContentTopRef) - scroll);
+            // Top-align wrapped hazard notes so a second line never eats into the brief block.
+            float hazardTop = S(370f - ContentTopRef) - scroll;
+            hazardNoteLabel.HorizontalAlignment = HorizontalAlignment.None;
+            hazardNoteLabel.VerticalAlignment = VerticalAlignment.None;
+            hazardNoteLabel.Position = new Vector2(S(943f - DetailX0Ref), hazardTop);
 
-            float briefTop = S(440f - ContentTopRef) - scroll;
+            float briefTop = Mathf.Max(
+                S(440f - ContentTopRef) - scroll,
+                hazardTop + Mathf.Max(hazardNoteLabel.TextHeight, S(27f)) + S(18f));
             float lineAdvance = S(46f);
             for (int i = 0; i < briefLines.Count; i++)
             {
@@ -1853,10 +1872,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             float barH = S(LegendHRef);
             legendBar.Enabled = true;
-            legendBar.Position = new Vector2(0f, originY + S(LegendYRef));
+            // Prefer the true bottom edge so letterboxed Fold canvases do not leave a gap under the bar.
+            float legendY = parentH > barH + 1f
+                ? parentH - barH
+                : originY + S(LegendYRef);
+            legendBar.Position = new Vector2(0f, legendY);
             legendBar.Size = new Vector2(parentW, barH);
             legendBar.BackgroundColor = ModernV7Chrome.LegendBar;
-            _ = parentH;
         }
     }
 }

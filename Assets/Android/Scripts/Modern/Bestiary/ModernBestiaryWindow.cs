@@ -40,40 +40,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         const int TabCount = 3;
-        const float RowHeight = 16f;
-        const float RowGap = 3f;
-        const int MaxVisibleRows = 4;
+        const float RowHeight = 14f;
+        const float RowGap = 2f;
+        const int MaxVisibleRows = 6;
         const float PortraitFrameSize = 64f;
-        const float PortraitPad = 1f;
+        const float PortraitPad = 3f;
         const float CardBottomPad = 3f;
         const float PromptH = 11f;
         const float DetailPadX = 6f;
         const float DetailSectionGap = 5f;
 
-        // Arm's-length right-pane scales (match ModernChronicleWindow readability).
-        const float DetailTitleScale = 1.15f;
-        const float DetailStatusScale = 0.92f;
-        const float DetailFieldNotesScale = 0.88f;
-        const float DetailSectionScale = 1.04f;
-        const float DetailBodyScale = 0.98f;
-        const float DetailLineScale = 0.95f;
+        // Native-panel V7 refPx (small — NativePanel already scales 320→Fold).
+        const float DetailTitleRefPx = 13f;
+        const float DetailStatusRefPx = 10f;
+        const float DetailFieldNotesRefPx = 9.5f;
+        const float DetailSectionRefPx = 11f;
+        const float DetailBodyRefPx = 10f;
+        const float DetailLineRefPx = 9.5f;
 
-        static readonly Color CardBg = new Color(16f / 255f, 18f / 255f, 24f / 255f, 0.95f);
-        static readonly Color Gold = new Color(0xC9 / 255f, 0xA4 / 255f, 0x5C / 255f, 1f);
-        static readonly Color DetailBg = new Color(0.07f, 0.08f, 0.11f, 0.92f);
-        static readonly Color RowBg = new Color(0.1f, 0.11f, 0.15f, 0.95f);
-        static readonly Color RowFocus = new Color(0.85f, 0.65f, 0.15f, 0.28f);
-        static readonly Color ChipIdle = new Color(0.12f, 0.13f, 0.17f, 0.95f);
-        static readonly Color ChipActive = new Color(0.32f, 0.26f, 0.12f, 0.95f);
-        static readonly Color SearchBg = new Color(0.05f, 0.06f, 0.09f, 0.96f);
-        static readonly Color PortraitRecess = new Color(0.04f, 0.045f, 0.06f, 0.98f);
-        static readonly Color AmberText = new Color(0.95f, 0.82f, 0.45f, 1f);
-        static readonly Color SageText = new Color(0.7f, 0.9f, 0.72f, 1f);
-        static readonly Color ImmunePillColor = new Color(0.95f, 0.55f, 0.35f, 1f);
-        static readonly Color ResistPillColor = new Color(0.55f, 0.75f, 0.95f, 1f);
-        static readonly Color WeakPillColor = new Color(0.55f, 0.88f, 0.55f, 1f);
-        static readonly Color ScrollTrackColor = new Color(0.12f, 0.13f, 0.16f, 0.9f);
+        // Match Chronicle / Contract Board: deep obsidian + antique-gold hairlines.
+        static readonly Color CardBg = ModernV7Chrome.BgDeep;
+        static readonly Color Gold = ModernV7Chrome.GoldSoft;
+        static readonly Color GoldHairline = ModernV7Chrome.GoldDim;
+        static readonly Color DetailBg = ModernV7Chrome.BgPanel;
+        static readonly Color RowBg = ModernV7Chrome.BgCard;
+        static readonly Color RowFocus = ModernV7Chrome.BgCardHover;
+        static readonly Color ChipIdle = ModernV7Chrome.BgCard;
+        static readonly Color ChipActive = ModernV7Chrome.Hex("221E17");
+        static readonly Color SearchBg = ModernV7Chrome.BgInset;
+        static readonly Color PortraitRecess = ModernV7Chrome.BgInset;
+        static readonly Color AmberText = ModernV7Chrome.TitleGold;
+        static readonly Color SageText = ModernV7Chrome.Better;
+        static readonly Color ImmunePillColor = ModernV7Chrome.AccentDanger;
+        static readonly Color ResistPillColor = ModernV7Chrome.AccentTeal;
+        static readonly Color WeakPillColor = ModernV7Chrome.AccentOk;
+        static readonly Color ScrollTrackColor = ModernV7Chrome.Hairline;
         static readonly Color ScrollThumbColor = new Color(Gold.r, Gold.g, Gold.b, 0.85f);
+        static readonly Color TextIvory = ModernV7Chrome.TextIvory;
+        static readonly Color TextBody = ModernV7Chrome.TextBody;
+        static readonly Color TextMuted = ModernV7Chrome.TextMuted;
 
         Panel card;
         Panel headerPanel;
@@ -86,6 +91,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel leftColumn;
         readonly Button[] filterChips = new Button[TabCount];
         TextBox searchBox;
+        TextLabel searchPlaceholder;
         Button clearSearchBtn;
         Button closeBtn;
         Button scrollUpBtn;
@@ -137,7 +143,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected override void Setup()
         {
-            ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.55f);
+            ModernV7Fonts.Ensure();
+            ParentPanel.BackgroundColor = ModernV7Chrome.DimBackdrop;
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float width = unfolded ? 314f : 304f;
@@ -151,36 +158,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = CardBg,
             };
             card.Outline.Enabled = true;
-            card.Outline.Color = Gold;
+            card.Outline.Color = GoldHairline;
             NativePanel.Components.Add(card);
 
             headerPanel = new Panel
             {
                 Position = new Vector2(4, 3),
                 Size = new Vector2(width - 8, 22),
-                BackgroundColor = new Color(0.08f, 0.09f, 0.13f, 0.98f),
+                BackgroundColor = ModernV7Chrome.HeaderBar,
             };
             headerPanel.Outline.Enabled = true;
-            headerPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.55f);
+            headerPanel.Outline.Color = ModernV7Chrome.HeaderHairline;
             card.Components.Add(headerPanel);
 
-            titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 2), "Bestiary", ModernMenuStyle.GoldSoft, 0.95f);
+            titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 2), "Bestiary", ModernV7Chrome.TitleGold, 0.95f);
             titleLabel.Size = new Vector2(72, 11);
-            progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            ApplyTitleFont(titleLabel, 13f);
+            progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, TextMuted, 0.72f);
             progressLabel.Size = new Vector2(width - 152, 11);
+            // Right-align progress so it never crowds the title on Fold.
+            progressLabel.HorizontalAlignment = HorizontalAlignment.None;
+            ApplyBodyFont(progressLabel, 9f);
             subtitleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 12),
                 "Field Guide - Book Knowledge from scholars; mastery earned in combat.",
-                ModernMenuStyle.MutedText, 0.52f);
+                TextMuted, 0.52f);
             subtitleLabel.Size = new Vector2(width - 70, 9);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
+            ApplyBodyFont(subtitleLabel, 8f);
 
             closeBtn = ModernMenuStyle.MakeButton(
                 headerPanel,
                 new Rect(width - 62, 4, 46, 13),
                 "Close",
-                new Color(0.22f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.62f;
+                ModernV7Chrome.CloseFill);
+            closeBtn.Outline.Color = ModernV7Chrome.CloseBorder;
+            ApplyBodyFont(closeBtn.Label, 9f);
             closeBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -203,7 +216,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = DetailBg,
             };
             leftColumn.Outline.Enabled = true;
-            leftColumn.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
+            leftColumn.Outline.Color = GoldHairline;
             card.Components.Add(leftColumn);
 
             BuildFilterChips(leftW);
@@ -219,15 +232,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             };
             leftColumn.Components.Add(listHost);
 
-            rangeLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, contentH - 10), string.Empty, ModernMenuStyle.MutedText, 0.52f);
+            // Range count used to float a stray "4" in the bottom-left — keep hidden.
+            rangeLabel = ModernMenuStyle.Label(leftColumn, new Vector2(4, contentH - 10), string.Empty, TextMuted, 0.52f);
             rangeLabel.Size = new Vector2(leftW - 36, 10);
+            rangeLabel.Enabled = false;
 
             scrollUpBtn = ModernMenuStyle.MakeButton(
                 leftColumn,
                 new Rect(leftW - 30, contentH - 11, 13, 10),
                 "^",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollUpBtn.Label.TextScale = 0.55f;
+                ModernV7Chrome.BgCard);
+            ApplyBodyFont(scrollUpBtn.Label, 8f);
             scrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -238,8 +253,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 leftColumn,
                 new Rect(leftW - 15, contentH - 11, 13, 10),
                 "v",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            scrollDownBtn.Label.TextScale = 0.55f;
+                ModernV7Chrome.BgCard);
+            ApplyBodyFont(scrollDownBtn.Label, 8f);
             scrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -253,13 +268,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = DetailBg,
             };
             detailPanel.Outline.Enabled = true;
-            detailPanel.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.45f);
+            detailPanel.Outline.Color = GoldHairline;
             card.Components.Add(detailPanel);
 
             BuildDetailPane(rightW, contentH);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, TextBody, 0.62f);
             promptLabel.Size = new Vector2(width - 16, PromptH);
+            promptLabel.HorizontalAlignment = HorizontalAlignment.None;
+            ApplyBodyFont(promptLabel, 9f);
 
             built = true;
             Rebuild();
@@ -267,7 +284,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildFilterChips(float leftW)
         {
-            string[] labels = { "All", "Unstud.", "Studied" };
+            string[] labels = { "All", "Unstudied", "Studied" };
             float gap = 3f;
             float chipW = (leftW - 8f - gap * 2f) / 3f;
             for (int i = 0; i < TabCount; i++)
@@ -279,7 +296,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(x, 3, chipW, 12),
                     labels[i],
                     ChipIdle);
-                chip.Label.TextScale = 0.7f;
+                chip.Outline.Color = ModernV7Chrome.Hairline;
+                // "Unstudied" is the longest chip — shrink slightly so all three stay centered.
+                ApplyBodyFont(chip.Label, labels[i].Length > 7 ? 8f : 9f);
                 chip.OnMouseClick += (s, p) =>
                 {
                     filter = (FilterTab)captured;
@@ -301,33 +320,62 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = SearchBg,
             };
             searchHost.Outline.Enabled = true;
-            searchHost.Outline.Color = new Color(Gold.r, Gold.g, Gold.b, 0.35f);
+            searchHost.Outline.Color = GoldHairline;
             leftColumn.Components.Add(searchHost);
 
+            // TextBox.Draw uses font.DrawText at LocalScale (no TextScale / label scissor).
+            // Never put V7 SDF or DefaultText on TextBox — oversized glyphs bleed behind the list.
+            // Placeholder is a classic-scaled TextLabel (NativePanel already multiplies LocalScale;
+            // V7 Apply(refPx) overshoots here). TextBox stays empty until the player types.
             searchBox = new TextBox
             {
                 Position = new Vector2(3, 2),
                 Size = new Vector2(leftW - 30, 12),
                 BackgroundColor = Color.clear,
                 MaxCharacters = 24,
-                DefaultText = "Search...",
-                DefaultTextColor = new Color(0.55f, 0.58f, 0.62f, 0.85f),
+                DefaultText = string.Empty,
                 UseFocus = true,
             };
             searchBox.FixedSize = true;
+            searchBox.Font = DaggerfallUI.DefaultFont;
             searchHost.Components.Add(searchBox);
             // Tap opens Android keyboard via TouchscreenKeyboardManager registration in TextBox ctor.
             searchBox.OnMouseClick += (s, p) => EnterSearchFocus();
+
+            // Classic TextScale — do NOT ModernV7Fonts.Apply on NativePanel search chrome.
+            searchPlaceholder = ModernMenuStyle.Label(
+                searchHost,
+                new Vector2(4, 2),
+                "Search...",
+                TextMuted,
+                0.55f);
+            searchPlaceholder.Size = new Vector2(leftW - 34, 12);
+            searchPlaceholder.MaxWidth = Mathf.Max(8, (int)(leftW - 34));
+            searchPlaceholder.WrapText = false;
+            searchPlaceholder.RestrictedRenderAreaCoordinateType =
+                BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            searchPlaceholder.RestrictedRenderAreaCustomParent = searchHost;
 
             clearSearchBtn = ModernMenuStyle.MakeButton(
                 searchHost,
                 new Rect(leftW - 26, 1, 14, 14),
                 "X",
-                new Color(0.2f, 0.12f, 0.1f, 0.95f));
-            clearSearchBtn.Label.TextScale = 0.7f;
+                ModernV7Chrome.CloseFill);
+            clearSearchBtn.Outline.Color = ModernV7Chrome.CloseBorder;
+            ApplyBodyFont(clearSearchBtn.Label, 9f);
             clearSearchBtn.Label.TextColor = AmberText;
             clearSearchBtn.OnMouseClick += (s, p) => ClearSearch();
             clearSearchBtn.Enabled = false;
+            RefreshSearchPlaceholder();
+        }
+
+        void RefreshSearchPlaceholder()
+        {
+            if (searchPlaceholder == null)
+                return;
+            bool show = searchBox == null
+                || (string.IsNullOrEmpty(searchBox.Text) && !searchBox.HasFocus() && !searchFocused);
+            searchPlaceholder.Enabled = show;
         }
 
         void BuildDetailPane(float rightW, float contentH)
@@ -335,20 +383,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float nameWidth = rightW - PortraitFrameSize - 14f;
 
             // Pinned header: title / status / field notes + portrait (never scrolls).
-            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 3), string.Empty, ModernMenuStyle.GoldSoft, DetailTitleScale);
+            detailNameLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 3), string.Empty, ModernV7Chrome.TitleGold, 1f);
             detailNameLabel.Size = new Vector2(nameWidth, 14);
+            ApplyTitleFont(detailNameLabel, DetailTitleRefPx);
 
-            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 17), string.Empty, AmberText, DetailStatusScale);
+            immunityPillLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 17), string.Empty, AmberText, 1f);
             immunityPillLabel.Size = new Vector2(nameWidth, 10);
+            ApplyBodyFont(immunityPillLabel, DetailStatusRefPx);
 
-            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 28), string.Empty, AmberText, DetailStatusScale);
+            detailBadgeLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 28), string.Empty, AmberText, 1f);
             detailBadgeLabel.Size = new Vector2(nameWidth, 10);
+            ApplyBodyFont(detailBadgeLabel, DetailStatusRefPx);
 
-            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 39), string.Empty, ModernMenuStyle.MutedText, DetailFieldNotesScale);
+            detailTallyLabel = ModernMenuStyle.Label(detailPanel, new Vector2(DetailPadX, 39), string.Empty, TextMuted, 1f);
             detailTallyLabel.Size = new Vector2(nameWidth, 10);
             detailTallyLabel.WrapText = true;
             detailTallyLabel.WrapWords = true;
             detailTallyLabel.MaxWidth = (int)nameWidth;
+            ApplyBodyFont(detailTallyLabel, DetailFieldNotesRefPx);
 
             portraitFrame = new Panel
             {
@@ -357,7 +409,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 BackgroundColor = PortraitRecess,
             };
             portraitFrame.Outline.Enabled = true;
-            portraitFrame.Outline.Color = Gold;
+            portraitFrame.Outline.Color = GoldHairline;
             detailPanel.Components.Add(portraitFrame);
 
             portraitImage = new Panel
@@ -370,8 +422,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             portraitFrame.Components.Add(portraitImage);
 
             // Scroll viewport sits below the pinned header / portrait.
+            // Extra chrome keeps Combat Intel lines from slicing against "v More".
             float headerBottom = Mathf.Max(PortraitFrameSize + 6f, 52f);
-            float chromeH = 12f;
+            float chromeH = 16f;
             detailViewportTop = headerBottom;
             detailViewportBottom = contentH - chromeH - 2f;
             float viewportH = Mathf.Max(16f, detailViewportBottom - detailViewportTop);
@@ -405,8 +458,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailPanel,
                 new Rect(rightW - 22f, contentH - 11f, 10f, 9f),
                 "^",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            detailScrollUpBtn.Label.TextScale = 0.5f;
+                ModernV7Chrome.BgCard);
+            ApplyBodyFont(detailScrollUpBtn.Label, 7f);
             detailScrollUpBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -417,8 +470,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailPanel,
                 new Rect(rightW - 11f, contentH - 11f, 10f, 9f),
                 "v",
-                new Color(0.12f, 0.14f, 0.18f, 0.95f));
-            detailScrollDownBtn.Label.TextScale = 0.5f;
+                ModernV7Chrome.BgCard);
+            ApplyBodyFont(detailScrollDownBtn.Label, 7f);
             detailScrollDownBtn.OnMouseClick += (s, p) =>
             {
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
@@ -429,10 +482,46 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 detailPanel,
                 new Vector2(DetailPadX, contentH - 11f),
                 string.Empty,
-                ModernMenuStyle.MutedText,
+                TextMuted,
                 0.5f);
             detailScrollHintLabel.Size = new Vector2(rightW - 28f, 9f);
             detailScrollHintLabel.Enabled = false;
+            ApplyBodyFont(detailScrollHintLabel, 8f);
+        }
+
+        static void ApplyTitleFont(TextLabel label, float refPx)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, ModernV7Fonts.CinzelMedium, refPx);
+        }
+
+        static void ApplyBodyFont(TextLabel label, float refPx)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondMedium, refPx);
+        }
+
+        static void ApplySectionFont(TextLabel label, float refPx)
+        {
+            if (label == null)
+                return;
+            ModernV7Fonts.Apply(label, ModernV7Fonts.GaramondSemiBold, refPx);
+        }
+
+        float DetailRefPxFor(DetailScrollKind kind)
+        {
+            switch (kind)
+            {
+                case DetailScrollKind.Section:
+                    return DetailSectionRefPx;
+                case DetailScrollKind.Body:
+                case DetailScrollKind.Notes:
+                    return DetailBodyRefPx;
+                default:
+                    return DetailLineRefPx;
+            }
         }
 
         public override void OnPush()
@@ -473,6 +562,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Keep searchFocused in sync with TextBox focus (touch may set it).
             if (searchBox != null && searchBox.HasFocus())
                 searchFocused = true;
+            RefreshSearchPlaceholder();
 
             UpdateDetailScrolling();
             RefreshPrompt();
@@ -561,6 +651,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     TouchscreenKeyboardManager.Instance.ToggleKeyboardOn(searchBox);
 #endif
             }
+            RefreshSearchPlaceholder();
             RefreshPrompt();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
@@ -575,6 +666,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TouchscreenKeyboardManager.Instance.ToggleKeyboardOff();
 #endif
             SetFocus(null);
+            RefreshSearchPlaceholder();
             RefreshPrompt();
         }
 
@@ -595,6 +687,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             lastSearchText = string.Empty;
             if (clearSearchBtn != null)
                 clearSearchBtn.Enabled = false;
+            RefreshSearchPlaceholder();
         }
 
         void CycleFilter(int delta)
@@ -662,19 +755,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void RefreshPrompt()
         {
+            if (promptLabel == null)
+                return;
+
             if (searchFocused)
             {
                 promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "Typing...  Y Search  B Exit Search",
-                    "Type to filter  X Clear  Close");
+                    "[Y] Search    [B] Exit Search",
+                    "Type to filter    [X] Clear    Close");
             }
             else
             {
-                string scrollBit = detailCanScroll ? "  R-Stick Detail" : string.Empty;
-                promptLabel.Text = ModernMenuStyle.GamepadPrompt(
-                    "LB/RB Filter  D-Pad Browse  Up/Y Search" + scrollBit + "  B Close",
-                    "Tap chips / search / row   Scroll   Close");
+                // Clean centered controller legend (matches Contract Board / Chronicle chrome).
+                promptLabel.Text = "[LB/RB] Filter    [D-Pad] Select    [R-Stick] Scroll    [B] Close";
             }
+
+            ApplyBodyFont(promptLabel, 9f);
+            promptLabel.RefreshLayout();
+            float cardW = card != null ? card.Size.x : promptLabel.Size.x;
+            float y = promptLabel.Position.y;
+            promptLabel.Position = new Vector2(
+                Mathf.Max(4f, (cardW - promptLabel.TextWidth) * 0.5f),
+                y);
         }
 
         void RefreshFilterChips()
@@ -685,7 +787,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     continue;
                 bool active = (int)filter == i;
                 filterChips[i].BackgroundColor = active ? ChipActive : ChipIdle;
-                filterChips[i].Label.TextColor = active ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
+                filterChips[i].Label.TextColor = active ? ModernV7Chrome.TitleGold : TextMuted;
+                filterChips[i].Outline.Color = active ? GoldHairline : ModernV7Chrome.Hairline;
             }
         }
 
@@ -727,12 +830,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             name = name ?? string.Empty;
             badge = badge ?? string.Empty;
-            const float baseScale = 0.72f;
-            const float minScale = 0.55f;
+            const float baseRefPx = 9.5f;
+            const float minRefPx = 7.5f;
 
-            label.TextScale = baseScale;
+            ApplyBodyFont(label, baseRefPx);
             string withBadge = string.IsNullOrEmpty(badge) ? name : (name + " [" + badge + "]");
             label.Text = withBadge;
+            label.RefreshLayout();
             if (maxWidth < 4f)
                 return;
 
@@ -741,11 +845,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Drop badge if the full name alone fits.
             label.Text = name;
+            label.RefreshLayout();
             if (label.TextWidth <= maxWidth)
                 return;
 
-            float fit = baseScale * (maxWidth / Mathf.Max(1f, label.TextWidth));
-            label.TextScale = Mathf.Clamp(fit, minScale, baseScale);
+            float fit = baseRefPx * (maxWidth / Mathf.Max(1f, label.TextWidth));
+            ApplyBodyFont(label, Mathf.Clamp(fit, minRefPx, baseRefPx));
+            label.RefreshLayout();
         }
 
         void RebuildListRows()
@@ -773,13 +879,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(3, y, listW - 6, RowHeight),
                     label,
                     RowBg);
-                btn.Label.TextScale = 0.72f;
+                btn.Outline.Color = GoldHairline;
                 btn.Label.MaxCharacters = -1;
                 FitBestiaryRowLabel(btn.Label, name, badge, listW - 10f);
                 btn.Label.TextColor = (state == BestiaryStore.CreatureState.Studied
                     || rowTier >= BestiaryStore.CombatIntelTier.Tier3)
                     ? SageText
-                    : AmberText;
+                    : TextIvory;
                 btn.OnMouseClick += (s, p) =>
                 {
                     if (searchFocused)
@@ -804,16 +910,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SetScrollButtonState(scrollDownBtn, canDown, canScroll);
             if (rangeLabel != null)
             {
-                if (visible.Count == 0)
-                    rangeLabel.Text = "Empty";
-                else if (canScroll)
-                {
-                    int start = listOffset + 1;
-                    int end = Mathf.Min(visible.Count, listOffset + MaxVisibleRows);
-                    rangeLabel.Text = string.Format("{0}-{1} of {2}", start, end, visible.Count);
-                }
-                else
-                    rangeLabel.Text = string.Format("{0}", visible.Count);
+                rangeLabel.Enabled = false;
+                rangeLabel.Text = string.Empty;
             }
         }
 
@@ -825,10 +923,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!visibleBtn)
                 return;
             button.BackgroundColor = active
-                ? new Color(0.12f, 0.14f, 0.18f, 0.95f)
-                : new Color(0.08f, 0.09f, 0.12f, 0.55f);
-            button.Label.TextColor = active ? ModernMenuStyle.GoldSoft : ModernMenuStyle.MutedText;
-            button.Outline.Color = active ? Gold : new Color(0.35f, 0.38f, 0.42f, 0.45f);
+                ? ModernV7Chrome.BgCardHover
+                : ModernV7Chrome.BgCard;
+            button.Label.TextColor = active ? ModernV7Chrome.TitleGold : TextMuted;
+            button.Outline.Color = active ? GoldHairline : ModernV7Chrome.Hairline;
         }
 
         void RefreshListFocus()
@@ -846,7 +944,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 lastDetailType = MobileTypes.None;
                 detailNameLabel.Text = "No matching foes";
-                detailNameLabel.TextScale = DetailTitleScale;
+                ApplyTitleFont(detailNameLabel, DetailTitleRefPx);
                 if (immunityPillLabel != null)
                     immunityPillLabel.Text = string.Empty;
                 detailBadgeLabel.Text = string.Empty;
@@ -857,8 +955,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Body,
                     Text = "Creatures you encounter in the field appear here. Buy Book Knowledge from a scholar, then earn full weaknesses and combat profile through repeated fights.",
-                    Color = ModernMenuStyle.BodyText,
-                    Scale = DetailBodyScale,
+                    Color = TextBody,
+                    Scale = DetailBodyRefPx,
                 });
                 ResetDetailScroll();
                 RelayoutDetailScroll();
@@ -889,8 +987,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (mastered)
                 title = string.IsNullOrEmpty(title) ? "MASTERED" : (title + "  MASTERED");
             detailNameLabel.Text = title;
-            detailNameLabel.TextColor = ModernMenuStyle.GoldSoft;
-            detailNameLabel.TextScale = Mathf.Max(0.75f, DetailTitleScale);
+            detailNameLabel.TextColor = ModernV7Chrome.TitleGold;
+            ApplyTitleFont(detailNameLabel, DetailTitleRefPx);
             detailNameLabel.WrapText = true;
             detailNameLabel.WrapWords = true;
             detailNameLabel.MaxWidth = wrapW;
@@ -917,7 +1015,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     immunityPillLabel.Text = string.Empty;
                 }
-                immunityPillLabel.TextScale = Mathf.Max(0.75f, DetailStatusScale);
+                ApplyBodyFont(immunityPillLabel, DetailStatusRefPx);
                 immunityPillLabel.WrapText = true;
                 immunityPillLabel.WrapWords = true;
                 immunityPillLabel.MaxWidth = wrapW;
@@ -932,7 +1030,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (mastered)
             {
                 detailBadgeLabel.Text = "MASTERED";
-                detailBadgeLabel.TextColor = ModernMenuStyle.GoldSoft;
+                detailBadgeLabel.TextColor = ModernV7Chrome.TitleGold;
             }
             else if (fieldStudied)
             {
@@ -954,13 +1052,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (immunityPillLabel != null && !string.IsNullOrEmpty(immunityPillLabel.Text))
                 headerCursorY = immunityPillLabel.Position.y + immunityPillLabel.Size.y + 2f;
 
-            detailBadgeLabel.TextScale = Mathf.Max(0.75f, DetailStatusScale);
+            ApplyBodyFont(detailBadgeLabel, DetailStatusRefPx);
             detailBadgeLabel.Position = new Vector2(DetailPadX, headerCursorY);
             detailBadgeLabel.Size = new Vector2(nameWidth, 10f);
             headerCursorY += 11f;
 
             detailTallyLabel.Text = BestiaryStore.GetFieldNotesLabel(type);
-            detailTallyLabel.TextScale = Mathf.Max(0.75f, DetailFieldNotesScale);
+            ApplyBodyFont(detailTallyLabel, DetailFieldNotesRefPx);
             detailTallyLabel.WrapText = true;
             detailTallyLabel.WrapWords = true;
             detailTallyLabel.MaxWidth = Mathf.Max(40, (int)nameWidth);
@@ -975,7 +1073,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailViewportTop = headerBottom;
             if (detailViewport != null)
             {
-                float chromeH = 12f;
+                float chromeH = 16f;
                 detailViewportBottom = detailPanel.Size.y - chromeH - 2f;
                 float viewportH = Mathf.Max(16f, detailViewportBottom - detailViewportTop);
                 detailViewport.Position = new Vector2(DetailPadX, detailViewportTop);
@@ -1010,8 +1108,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         "{0}. Book Knowledge locked - ask a Mages Guild, Temple, or Bookshop scholar. {1}.",
                         BestiaryData.GetFamilyLabel(type),
                         BestiaryData.GetCombatMasteryLockedHint()),
-                    Color = ModernMenuStyle.BodyText,
-                    Scale = DetailBodyScale,
+                    Color = TextBody,
+                    Scale = DetailBodyRefPx,
                 });
             }
             else
@@ -1020,8 +1118,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Section,
                     Text = "Book Knowledge",
-                    Color = ModernMenuStyle.GoldSoft,
-                    Scale = DetailSectionScale,
+                    Color = ModernV7Chrome.TitleGold,
+                    Scale = DetailSectionRefPx,
                 });
 
                 string nature = BestiaryData.GetNatureAndHabitatBlurb(type);
@@ -1030,8 +1128,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Body,
                     Text = nature + " Hazard: " + hazard + ".",
-                    Color = ModernMenuStyle.BodyText,
-                    Scale = DetailBodyScale,
+                    Color = TextBody,
+                    Scale = DetailBodyRefPx,
                 });
 
                 string weapon = BestiaryData.GetWeaponMaterialWarning(type);
@@ -1041,8 +1139,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         Kind = DetailScrollKind.Line,
                         Text = weapon,
-                        Color = ModernMenuStyle.GoldSoft,
-                        Scale = DetailLineScale,
+                        Color = ModernV7Chrome.TitleGold,
+                        Scale = DetailLineRefPx,
                     });
                 }
             }
@@ -1054,8 +1152,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 Kind = DetailScrollKind.Section,
                 Text = "Combat Intel",
-                Color = ModernMenuStyle.GoldSoft,
-                Scale = DetailSectionScale,
+                Color = ModernV7Chrome.TitleGold,
+                Scale = DetailSectionRefPx,
             });
             if (!string.IsNullOrEmpty(c1))
             {
@@ -1063,8 +1161,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Line,
                     Text = c1,
-                    Color = ModernMenuStyle.BodyText,
-                    Scale = DetailLineScale,
+                    Color = TextBody,
+                    Scale = DetailLineRefPx,
                 });
             }
             if (!string.IsNullOrEmpty(c2))
@@ -1073,8 +1171,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Line,
                     Text = c2,
-                    Color = ModernMenuStyle.BodyText,
-                    Scale = DetailLineScale,
+                    Color = TextBody,
+                    Scale = DetailLineRefPx,
                 });
             }
             if (!string.IsNullOrEmpty(c3))
@@ -1083,8 +1181,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Line,
                     Text = c3,
-                    Color = ModernMenuStyle.MutedText,
-                    Scale = DetailLineScale,
+                    Color = TextMuted,
+                    Scale = DetailLineRefPx,
                 });
             }
 
@@ -1094,8 +1192,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Section,
                     Text = mastered ? "Field Mastery" : "Field Study",
-                    Color = ModernMenuStyle.GoldSoft,
-                    Scale = DetailSectionScale,
+                    Color = ModernV7Chrome.TitleGold,
+                    Scale = DetailSectionRefPx,
                 });
 
                 string immune = BestiaryData.FormatNamedList("Immune", BestiaryData.GetImmunityLabels(type));
@@ -1115,7 +1213,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         Kind = DetailScrollKind.PillImmune,
                         Text = immune,
                         Color = ImmunePillColor,
-                        Scale = DetailLineScale,
+                        Scale = DetailLineRefPx,
                     });
                 }
                 if (!string.IsNullOrEmpty(resist))
@@ -1125,7 +1223,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         Kind = DetailScrollKind.PillResist,
                         Text = resist,
                         Color = ResistPillColor,
-                        Scale = DetailLineScale,
+                        Scale = DetailLineRefPx,
                     });
                 }
                 if (!string.IsNullOrEmpty(weak))
@@ -1135,7 +1233,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         Kind = DetailScrollKind.PillWeak,
                         Text = weak,
                         Color = WeakPillColor,
-                        Scale = DetailLineScale,
+                        Scale = DetailLineRefPx,
                     });
                 }
 
@@ -1152,8 +1250,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         {
                             Kind = DetailScrollKind.Notes,
                             Text = masteredNotes,
-                            Color = ModernMenuStyle.BodyText,
-                            Scale = DetailBodyScale,
+                            Color = TextBody,
+                            Scale = DetailBodyRefPx,
                         });
                     }
                 }
@@ -1163,8 +1261,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         Kind = DetailScrollKind.Notes,
                         Text = "Combat profile unlocked. Master this foe in the field for tactics and loot.",
-                        Color = ModernMenuStyle.BodyText,
-                        Scale = DetailBodyScale,
+                        Color = TextBody,
+                        Scale = DetailBodyRefPx,
                     });
                 }
             }
@@ -1174,8 +1272,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     Kind = DetailScrollKind.Notes,
                     Text = BestiaryData.GetCombatMasteryLockedHint(),
-                    Color = ModernMenuStyle.MutedText,
-                    Scale = DetailLineScale,
+                    Color = TextMuted,
+                    Scale = DetailLineRefPx,
                 });
             }
         }
@@ -1190,14 +1288,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             detailScrollLabels.Clear();
         }
 
-        float MeasureDetailLabelHeight(string text, float contentW, int wrapW, float scale, float minH)
+        float MeasureDetailLabelHeight(string text, float contentW, int wrapW, DetailScrollKind kind, float minH)
         {
             TextLabel probe = ModernMenuStyle.Label(
                 detailPanel,
                 new Vector2(-1000f, -1000f),
                 text,
-                ModernMenuStyle.BodyText,
-                scale);
+                TextBody,
+                1f);
+            float refPx = DetailRefPxFor(kind);
+            if (kind == DetailScrollKind.Section)
+                ApplySectionFont(probe, refPx);
+            else
+                ApplyBodyFont(probe, refPx);
             probe.Size = new Vector2(contentW, 200f);
             probe.MaxWidth = wrapW;
             probe.WrapText = true;
@@ -1216,7 +1319,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             ClearDetailScrollLabels();
 
-            float rightW = detailPanel.Size.x;
             float contentW = detailViewport.Size.x;
             int wrapW = Mathf.Max(40, (int)contentW);
             float viewportH = Mathf.Max(12f, detailViewport.Size.y);
@@ -1227,7 +1329,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 DetailScrollItem item = detailScrollItems[i];
                 float minH = item.Kind == DetailScrollKind.Section ? 11f : 10f;
-                float h = MeasureDetailLabelHeight(item.Text ?? string.Empty, contentW, wrapW, item.Scale, minH);
+                float h = MeasureDetailLabelHeight(item.Text ?? string.Empty, contentW, wrapW, item.Kind, minH);
                 item.Height = h;
                 detailScrollItems[i] = item;
                 detailContentHeight += h + (i + 1 < detailScrollItems.Count ? DetailSectionGap : 0f);
@@ -1237,20 +1339,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             float maxScroll = Mathf.Max(0f, detailContentHeight - viewportH);
             detailScrollY = Mathf.Clamp(detailScrollY, 0f, maxScroll);
 
+            // Only fully-inside lines — never slice mid-glyph at the viewport edge.
+            const float clipPad = 1.5f;
             float cursorY = detailViewportTop - detailScrollY;
             for (int i = 0; i < detailScrollItems.Count; i++)
             {
                 DetailScrollItem item = detailScrollItems[i];
                 float itemTop = cursorY;
                 float itemBottom = cursorY + item.Height;
-                bool visibleItem = itemBottom > detailViewportTop + 0.5f && itemTop < detailViewportBottom - 0.5f;
+                bool visibleItem = itemTop >= detailViewportTop - 0.25f
+                    && itemBottom <= detailViewportBottom - clipPad;
 
                 TextLabel label = ModernMenuStyle.Label(
                     detailPanel,
                     new Vector2(DetailPadX, itemTop),
                     item.Text ?? string.Empty,
                     item.Color,
-                    item.Scale);
+                    1f);
+                float refPx = DetailRefPxFor(item.Kind);
+                if (item.Kind == DetailScrollKind.Section)
+                    ApplySectionFont(label, refPx);
+                else
+                    ApplyBodyFont(label, refPx);
                 label.Size = new Vector2(contentW, item.Height);
                 label.MaxWidth = wrapW;
                 label.WrapText = true;

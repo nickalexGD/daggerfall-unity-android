@@ -908,7 +908,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 titleLabel.RefreshLayout();
                 float titleH = Mathf.Max(titleLabel.TextHeight, Ui(32f));
                 titleLabel.Size = new Vector2(Ui(900f), titleH);
-                titleLabel.Position = new Vector2(Ui(48f), Ui(84f * 0.5f - 17f) - titleH * 0.5f);
+                titleLabel.Position = new Vector2(
+                    Ui(48f),
+                    Ui(84f * 0.5f - 17f) - titleH * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(titleH));
             }
             if (subtitleLabel != null)
             {
@@ -921,7 +923,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float subH = Mathf.Max(subtitleLabel.TextHeight, Ui(20f));
                 subtitleLabel.Size = new Vector2(Ui(1100f), subH);
                 subtitleLabel.MaxWidth = Mathf.Max(40, (int)Ui(1100f));
-                subtitleLabel.Position = new Vector2(Ui(49f), Ui(84f * 0.5f + 25f) - subH * 0.5f);
+                subtitleLabel.Position = new Vector2(
+                    Ui(49f),
+                    Ui(84f * 0.5f + 25f) - subH * 0.5f + ModernV7Chrome.OpticalCenterNudgeY(subH));
             }
             if (closeBtn != null)
             {
@@ -3413,7 +3417,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // column never visually drifts right on longer names.
                 float factionNameColW = Mathf.Max(Ui(320f), contentW * 0.38f);
                 float factionStatusColX = factionNameColW + Ui(24f);
-                float factionStatusColW = Mathf.Max(Ui(220f), contentW - factionStatusColX);
+                // Keep status column wide enough for "Unknown (0) · Baseline" without wrapping under the name.
+                float factionStatusColW = Mathf.Max(Ui(280f), contentW - factionStatusColX);
 
                 for (int i = 0; i < lines.Length; i++)
                 {
@@ -3540,7 +3545,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     - DetailPadX * 2f - DetailScrollBarW - 2f);
             float factionNameColW = Mathf.Max(Ui(320f), contentW * 0.38f);
             float factionStatusColX = factionNameColW + Ui(24f);
-            float factionStatusColW = Mathf.Max(Ui(220f), contentW - factionStatusColX);
+            float factionStatusColW = Mathf.Max(Ui(280f), contentW - factionStatusColX);
 
             float drawY = -detailScrollY;
             int count = Mathf.Min(statusStatLabels.Count, cachedDetailScrollItems.Count);

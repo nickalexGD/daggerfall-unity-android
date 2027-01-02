@@ -162,7 +162,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Lab mode (ephemeral Playtest Lab session): 3 rows / 6 buttons.
             // Normal New/Load Game: no Visual Showcase or Playtest Lab; row 3 exports / uploads logs.
             bool labMode = AndroidPauseMenuBootstrap.IsPlaytestLabModeActive();
-            float toolsH = 56f;
+            // 3 rows × 16px buttons with 2px gaps — avoids crowding / clipping on Fold letterbox.
+            float toolsH = 64f;
+            float btnW = 92f;
+            float btnH = 16f;
+            float col0 = 4f;
+            float col1 = 100f;
+            float row0 = 4f;
+            float row1 = 22f;
+            float row2 = 40f;
 
             customToolsPanel.HorizontalAlignment = HorizontalAlignment.Center;
             customToolsPanel.Position = new Vector2(0, 18f + optSize.y + 4f);
@@ -173,47 +181,47 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.Components.Add(customToolsPanel);
 
             customToolButtons.Clear();
-            customToolButtons.Add(AddModernPauseButton(new Vector2(4, 4), new Vector2(92, 14), "Adventurer's Guide", () =>
+            customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row0), new Vector2(btnW, btnH), "Adventurer's Guide", () =>
             {
                 uiManager.PushWindow(new AdventurersGuideWindow(uiManager));
             }));
-            customToolButtons.Add(AddModernPauseButton(new Vector2(100, 4), new Vector2(92, 14), "Graphics Setup", () =>
+            customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row0), new Vector2(btnW, btnH), "Graphics Setup", () =>
             {
                 uiManager.PushWindow(new AdvancedSettingsWindow(uiManager));
             }));
 
             if (labMode)
             {
-                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Visual Showcase", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row1), new Vector2(btnW, btnH), "Visual Showcase", () =>
                 {
                     uiManager.PushWindow(new VisualShowcaseWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Quest Journal", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row1), new Vector2(btnW, btnH), "Quest Journal", () =>
                 {
                     uiManager.PushWindow(new ModernChronicleWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 36), new Vector2(92, 14), "Bestiary", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row2), new Vector2(btnW, btnH), "Bestiary", () =>
                 {
                     uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(100, 36), new Vector2(92, 14), "Playtest Lab", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row2), new Vector2(btnW, btnH), "Playtest Lab", () =>
                 {
                     PlaytestLabLauncher.OpenLabFromPauseOrHud();
                 }));
             }
             else
             {
-                // Normal gameplay: Quest Journal + Bestiary on row 2, log actions on row 3.
-                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Quest Journal", () =>
+                // Normal gameplay: Quest Journal + Bestiary (Auxiliary) on row 2, telemetry Export/Upload on row 3.
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row1), new Vector2(btnW, btnH), "Quest Journal", () =>
                 {
                     uiManager.PushWindow(new ModernChronicleWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Bestiary", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row1), new Vector2(btnW, btnH), "Bestiary", () =>
                 {
                     uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 36), new Vector2(92, 14), "Export Logs", PlaytestLogActions.Export));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(100, 36), new Vector2(92, 14), "Upload Logs", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row2), new Vector2(btnW, btnH), "Export Logs", PlaytestLogActions.Export));
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row2), new Vector2(btnW, btnH), "Upload Logs", () =>
                 {
                     PlaytestLogActions.Upload(uiManager, this);
                 }));
@@ -224,9 +232,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             Button b = DaggerfallUI.AddButton(pos, size, customToolsPanel);
             b.Label.Text = label;
-            b.Label.TextScale = 0.72f;
             b.Label.TextColor = new Color(0.95f, 0.9f, 0.7f);
             b.Label.ShadowColor = Color.clear;
+            // Match modern UI typography (EB Garamond) — native-panel-sized refPx.
+            ModernV7Fonts.Ensure();
+            ModernV7Fonts.Apply(b, ModernV7Fonts.GaramondMedium, 10f);
             b.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.92f);
             b.Outline.Enabled = true;
             b.Outline.Color = new Color(0.75f, 0.65f, 0.3f, 0.8f);

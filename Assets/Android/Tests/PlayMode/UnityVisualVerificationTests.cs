@@ -128,10 +128,17 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             string[] expectedUi =
             {
                 "ui_contract_board.png",
-                "ui_chronicle_journal.png",
+                "ui_chronicle_active.png",
+                "ui_chronicle_contracts.png",
                 "ui_chronicle_deeds_relics.png",
                 "ui_chronicle_standing_law.png",
+                "ui_inventory_full.png",
                 "ui_loot_compare.png",
+                "ui_bestiary.png",
+                "ui_pause_menu.png",
+                "ui_load_game.png",
+                "ui_rest_wait.png",
+                "ui_hud_combat.png",
             };
             for (int i = 0; i < expectedUi.Length; i++)
             {
