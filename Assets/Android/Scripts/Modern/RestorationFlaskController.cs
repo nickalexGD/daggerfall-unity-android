@@ -4,7 +4,6 @@
 
 using UnityEngine;
 using DaggerfallConnect;
-using DaggerfallWorkshop.Game.Banking;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Game.UserInterface;
@@ -156,7 +155,7 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Inside a tavern, a town building or the player's own ship. DaggerfallRestWindow has
+        /// Inside a tavern or a building in town. DaggerfallRestWindow has
         /// already required a rented room, owned home or guild privileges by this point; sleeping
         /// rough on town streets is a crime and does not count.
         /// </summary>
@@ -167,8 +166,6 @@ namespace DaggerfallWorkshop.Game
                 return false;
             if (enterExit.BuildingType == DFLocation.BuildingTypes.Tavern)
                 return true;
-            if (enterExit.BuildingType == DFLocation.BuildingTypes.Ship)
-                return DaggerfallBankManager.OwnsShip;
             return GameManager.Instance.PlayerGPS != null && GameManager.Instance.PlayerGPS.IsPlayerInTown();
         }
 
