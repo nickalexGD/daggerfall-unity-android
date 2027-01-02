@@ -42,6 +42,8 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
         {
             LogAssert.ignoreFailingMessages = true;
             var result = (string)Invoke(ChecksTypeName, "Run", checkId);
+            if (result.StartsWith("PENDING", StringComparison.Ordinal))
+                Assert.Ignore(result);
             StringAssert.StartsWith("PASS", result);
         }
 

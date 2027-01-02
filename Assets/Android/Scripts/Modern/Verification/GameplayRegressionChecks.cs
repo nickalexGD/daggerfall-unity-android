@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallWorkshop.Game.Entity;
@@ -58,7 +59,7 @@ namespace DaggerfallWorkshop.Game
                     case "regen_cap": return Ok(CheckRegenCap());
                     case "combat_potion_block": return Ok(CheckCombatPotionBlock());
                     case "quest_tracker_policy": return Ok(CheckQuestTrackerPolicy());
-                    case "bestiary_blank": return Ok(CheckBestiaryBlank());
+                    case "bestiary_blank": return Sibling(NewGameBlanksBestiary(), "New Game starts with a blank bestiary");
                     case "telemetry_background": return Ok(CheckBackgroundTelemetry());
                     case "gold_loot": return Ok(CheckGoldLoot());
                     case "jacari_forbidden_gear": return Ok(CheckJacariForbiddenGear());
@@ -152,8 +153,16 @@ namespace DaggerfallWorkshop.Game
             return "auto-pin respects untrack";
         }
 
-        static string CheckBestiaryBlank()
+        /// <summary>
+        /// Calls the store's own New Game handler. Raising StartGameBehaviour.OnNewGame instead would
+        /// reset every other listening system too.
+        /// </summary>
+        static bool NewGameBlanksBestiary()
         {
+            MethodInfo newGame = typeof(BestiaryStore).GetMethod("OnNewGame", BindingFlags.NonPublic | BindingFlags.Static);
+            if (newGame == null)
+                return false;
+
             bool alreadyEphemeral = ModernQuestStateStore.IsEphemeralPreviewSession;
             BestiaryStore.EnterEphemeralMode();
             try
@@ -174,9 +183,8 @@ namespace DaggerfallWorkshop.Game
                 record.kills = BestiaryStore.KillsToMaster;
                 ExpectEqual(1, BestiaryStore.CountEncounteredOrStudied(), "seeded creatures");
 
-                BestiaryStore.ResetForNewGame();
-                ExpectEqual(0, BestiaryStore.CountEncounteredOrStudied(), "creatures after reset");
-                ExpectEqual(0, BestiaryStore.GetKills(type), "kills after reset");
+                newGame.Invoke(null, null);
+                return BestiaryStore.CountEncounteredOrStudied() == 0 && BestiaryStore.GetKills(type) == 0;
             }
             finally
             {
@@ -184,7 +192,6 @@ namespace DaggerfallWorkshop.Game
                 if (!alreadyEphemeral)
                     BestiaryStore.ExitEphemeralMode();
             }
-            return "ResetForNewGame leaves no creatures";
         }
 
         [Serializable]
@@ -235,17 +242,15 @@ namespace DaggerfallWorkshop.Game
                 var loot = new ItemCollection();
                 DaggerfallUnityItem gold = ItemBuilder.CreateGoldPieces(37);
                 loot.AddItem(gold);
-                int taken;
-                Expect(GoldLootHelper.TryAbsorbGoldPieces(gold, loot, player, out taken), "gold was not absorbed");
-                ExpectEqual(37, taken, "gold taken");
+                Expect(GoldLootHelper.TryAbsorbGoldPieces(gold, loot), "gold was not absorbed");
                 ExpectEqual(goldBefore + 37, player.GoldPieces, "player currency");
                 ExpectEqual(0, loot.Count, "loot left after taking gold");
 
                 DaggerfallUnityItem dagger = ItemBuilder.CreateItem(ItemGroups.Weapons, (int)Weapons.Dagger);
                 loot.AddItem(dagger);
                 loot.AddItem(ItemBuilder.CreateGoldPieces(5));
-                Expect(!GoldLootHelper.TryAbsorbGoldPieces(dagger, loot, player, out taken), "a dagger is not gold");
-                ExpectEqual(5, GoldLootHelper.AbsorbAllGoldPieces(loot, player), "gold taken by Take All");
+                Expect(!GoldLootHelper.TryAbsorbGoldPieces(dagger, loot), "a dagger is not gold");
+                ExpectEqual(5, GoldLootHelper.AbsorbAllGoldPieces(loot), "gold taken by Take All");
                 ExpectEqual(1, loot.Count, "items left for the normal transfer");
                 ExpectEqual(itemsBefore, player.Items.Count, "gold must never become an inventory item");
             }

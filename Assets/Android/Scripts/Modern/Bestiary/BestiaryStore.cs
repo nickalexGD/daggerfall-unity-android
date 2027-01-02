@@ -109,32 +109,6 @@ namespace DaggerfallWorkshop.Game
             viewedTypes.Clear();
         }
 
-        /// <summary>
-        /// Blank bestiary for a genuine New Game. The persistent store is shared by every character
-        /// on the device, so never call this from the title menu or a load.
-        /// </summary>
-        public static void ResetForNewGame()
-        {
-            records.Clear();
-            recentEncounterInstances.Clear();
-            viewedTypes.Clear();
-            loaded = true;
-
-            if (!ephemeralMode && !ModernQuestStateStore.IsEphemeralPreviewSession)
-            {
-                PlayerPrefs.DeleteKey(StoreKey);
-                PlayerPrefs.DeleteKey(StoreKeyLegacy);
-                PlayerPrefs.DeleteKey(LastImmuneEnemyKey);
-                PlayerPrefs.DeleteKey(LastImmuneTimeKey);
-                foreach (MobileTypes type in Enum.GetValues(typeof(MobileTypes)))
-                    PlayerPrefs.DeleteKey(StudiedPrefsKey(type));
-                PlayerPrefs.Save();
-            }
-
-            if (OnChanged != null)
-                OnChanged();
-        }
-
         public static void EnsureLoaded()
         {
             if (loaded)

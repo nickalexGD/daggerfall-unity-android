@@ -331,18 +331,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 return;
             var player = GameManager.Instance.PlayerEntity;
             DaggerfallUnityItem item = cachedItems[highlight];
-            int gold;
-            if (GoldLootHelper.TryAbsorbGoldPieces(item, activeLoot.Items, player, out gold))
-            {
-                DaggerfallUI.AddHUDText(string.Format("{0} gold pieces", gold));
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.GoldPieces);
-            }
-            else
-            {
-                player.Items.Transfer(item, activeLoot.Items);
-                DaggerfallUI.AddHUDText(item.LongName);
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            }
+            player.Items.Transfer(item, activeLoot.Items);
+            DaggerfallUI.AddHUDText(item.LongName);
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             RebuildCache();
             if (cachedItems.Count == 0)
             {
@@ -357,10 +348,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (activeLoot == null)
                 return;
             var player = GameManager.Instance.PlayerEntity;
-            int gold = GoldLootHelper.AbsorbAllGoldPieces(activeLoot.Items, player);
             player.Items.TransferAll(activeLoot.Items);
-            DaggerfallUI.AddHUDText(gold > 0 ? string.Format("Took all (+{0} gold)", gold) : "Took all");
-            DaggerfallUI.Instance.PlayOneShot(gold > 0 ? SoundClips.GoldPieces : SoundClips.ButtonClick);
+            DaggerfallUI.AddHUDText("Took all");
+            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             if (activeLoot.Items.Count == 0 && activeLoot.ContainerType == LootContainerTypes.CorpseMarker)
                 DisableEmptyCorpse(activeLoot);
             Clear();

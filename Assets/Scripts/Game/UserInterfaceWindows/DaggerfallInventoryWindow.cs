@@ -1772,9 +1772,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected void DoTransferItem(DaggerfallUnityItem item, ItemCollection from, ItemCollection to, bool equip)
         {
             // When transferring gold to player simply add to player's gold count
-            int goldTaken;
-            if (PlayerEntity.Items == to && GoldLootHelper.TryAbsorbGoldPieces(item, from, playerEntity, out goldTaken))
+            if (item.IsOfTemplate(ItemGroups.Currency, (int)Currency.Gold_pieces) && PlayerEntity.Items == to)
             {
+                playerEntity.GoldPieces += item.stackCount;
+                from.RemoveItem(item);
                 Refresh(false);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.GoldPieces);
                 return;
