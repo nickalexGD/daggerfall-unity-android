@@ -487,7 +487,11 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         public static void FilterConflictingActions(List<InputManager.Actions> currentActions)
         {
-            if (currentActions == null || currentActions.Count == 0)
+            if (currentActions == null)
+                return;
+
+            SuppressMovementTogglesWhileCasting(currentActions);
+            if (currentActions.Count == 0)
                 return;
 
             // Hold Select/Back opens radial — never fire NoteBook while held / wheel open
@@ -523,6 +527,24 @@ namespace DaggerfallWorkshop.Game
                 currentActions.RemoveAll(a => a == InputManager.Actions.ActivateCenterObject);
             if (HUDQuickLoot.SuppressInventoryAfterTake)
                 currentActions.RemoveAll(a => a == InputManager.Actions.Inventory);
+        }
+
+        // Stays set after LT is released until ToggleRun / Sneak are released too, otherwise a button that
+        // was masked during the cast would register as a fresh press on the frame LT comes up.
+        static bool castMovementToggleLatch;
+
+        /// <summary>LT only casts — it must never change the player's walk / run / sneak state.</summary>
+        static void SuppressMovementTogglesWhileCasting(List<InputManager.Actions> currentActions)
+        {
+            if (LeftTriggerHeld || LeftTriggerDown)
+                castMovementToggleLatch = true;
+            if (!castMovementToggleLatch)
+                return;
+
+            int removed = currentActions.RemoveAll(a =>
+                a == InputManager.Actions.ToggleRun || a == InputManager.Actions.Sneak);
+            if (removed == 0 && !LeftTriggerHeld)
+                castMovementToggleLatch = false;
         }
 
         static void AddUnique(List<InputManager.Actions> list, InputManager.Actions action)
