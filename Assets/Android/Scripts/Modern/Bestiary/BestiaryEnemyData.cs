@@ -208,7 +208,6 @@ namespace DaggerfallWorkshop.Game
             Texture2D framed = new Texture2D(cropW, cropH, TextureFormat.ARGB32, false);
             framed.SetPixels(source.GetPixels(xMin, yMin, cropW, cropH));
             framed.Apply(false, true);
-            UnityEngine.Object.Destroy(source);
             return framed;
         }
 
