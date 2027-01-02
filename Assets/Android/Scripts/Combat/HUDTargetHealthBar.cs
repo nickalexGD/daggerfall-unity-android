@@ -84,14 +84,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
             nameLabel.MaxCharacters = -1;
             contentPanel.Components.Add(nameLabel);
 
-            // Row 1 — numerical HP flush to the far right edge (4f right margin, opposite the name).
-            // DFU TextLabel Right-align uses MaxWidth (not Size.x) as totalWidth for alignmentOffset;
-            // without MaxWidth the offset stays 0 and "10/10" draws at the slot's left edge (~x=76).
-            hpLabel.Position = new Vector2(PanelWidth - EdgePad - HpSlotWidth, 2f);
-            hpLabel.Size = new Vector2(HpSlotWidth, 8f);
-            hpLabel.MaxWidth = (int)HpSlotWidth;
+            // Row 1 — numerical HP, placed against the right edge by LayoutRightAligned once its text is known.
             hpLabel.HorizontalAlignment = HorizontalAlignment.None;
-            hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
             hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
             hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
             hpLabel.ShadowPosition = new Vector2(0.4f, 0.4f);
@@ -111,6 +105,18 @@ namespace DaggerfallWorkshop.Game.UserInterface
             contentPanel.Components.Add(barFill);
 
             contentPanel.Enabled = false;
+        }
+
+        /// <summary>
+        /// Ends a single-line label at <paramref name="right"/>, shrinking it if it is wider than the slot.
+        /// TextLabel's own Right alignment is a no-op for unwrapped text, so the label has to be positioned.
+        /// </summary>
+        public static void LayoutRightAligned(TextLabel label, float right, float y, float maxWidth, float baseScale)
+        {
+            label.TextScale = baseScale;
+            if (label.Size.x > maxWidth)
+                label.TextScale = baseScale * maxWidth / label.Size.x;
+            label.Position = new Vector2(right - label.Size.x, y);
         }
 
         public void NotifyDamaged(DaggerfallEntityBehaviour enemy)
@@ -229,11 +235,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 hpLabel.Enabled = true;
                 hpLabel.Text = string.Format("{0}/{1}", cur, max);
-                // Keep the slot flush to the right edge (4f margin); MaxWidth drives DFU Right-align.
-                hpLabel.Position = new Vector2(PanelWidth - EdgePad - HpSlotWidth, 2f);
-                hpLabel.Size = new Vector2(HpSlotWidth, 8f);
-                hpLabel.MaxWidth = (int)HpSlotWidth;
-                hpLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
+                LayoutRightAligned(hpLabel, PanelWidth - EdgePad, 2f, HpSlotWidth, 0.70f);
                 nameLabel.Size = new Vector2(PanelWidth - HpSlotWidth - EdgePad * 2f, 8f);
             }
             else

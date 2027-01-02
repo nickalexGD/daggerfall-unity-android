@@ -2714,7 +2714,10 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(choice.RewardArmorId) && UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.GrantArmorToPlayer(choice.RewardArmorId);
                 if (!string.IsNullOrEmpty(choice.WorldTitle))
+                {
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
+                    RestorationFlaskUpgrades.TryGrantMajorQuestBonus();
+                }
                 ApplyFactionRep(choice);
 
                 ModernQuestStateStore.Instance.CompleteArc(
@@ -2722,7 +2725,7 @@ namespace DaggerfallWorkshop.Game
                     choice.EndingId,
                     summary.EndingText,
                     summary.BuildOutcomeSummary());
-                if (QuestPinStore.Instance != null)
+                if (QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId))
                     QuestPinStore.Instance.ClearModernPin();
                 return summary;
             }
@@ -2743,12 +2746,9 @@ namespace DaggerfallWorkshop.Game
                     EnsureAssignedSetPiece(arcState, nextStage, def);
                 }
 
-                if (QuestPinStore.Instance != null)
-                {
-                    QuestPinStore.Instance.PinModernObjective(
-                        def.Title,
-                        FormatLivePin(arcId, arcState, def));
-                }
+                // Kills and rests can advance a stage on their own — follow a tracked arc, never re-track it.
+                if (QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId))
+                    QuestPinStore.Instance.PinModernArc(arcId);
 
                 if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage)
                     && StageRequiresWorldAction(nextStage, def)
@@ -6973,6 +6973,7 @@ namespace DaggerfallWorkshop.Game
             payout.Confirmation = confirmation;
 
             ModernQuestToast.Show(confirmation, 3.2f);
+            RestorationFlaskUpgrades.TryGrantContractBonus(GetEffectiveThreatTier(contract));
             nextPoll = Time.unscaledTime + 0.4f;
         }
 

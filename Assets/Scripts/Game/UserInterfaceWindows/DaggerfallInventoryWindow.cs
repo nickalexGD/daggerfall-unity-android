@@ -349,7 +349,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (DaggerfallUI.Instance.HotkeySequenceProcessed == HotkeySequence.HotkeySequenceProcessStatus.NotFound)
             {
                 // Toggle window closed with same hotkey used to open it
-                if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp())
+                // Gamepad X is also the secondary Inventory binding. While grid nav owns X (Equip / Drop / Loot All)
+                // releasing it must not close the window.
+                if ((InputManager.Instance.GetKeyUp(toggleClosedBinding) && !InventoryGamepadNav.OwnsInventoryButtonRelease)
+                    || InputManager.Instance.GetBackButtonUp())
                     CloseWindow();
             }
 
@@ -397,6 +400,43 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ? GameManager.Instance.PlayerEntity.GetGoldAmount()
                     : 0;
             }
+        }
+
+        public ActionModes ModernSelectedActionMode { get { return selectedActionMode; } }
+
+        /// <summary>Equip a backpack item whatever action mode is selected. The window stays open.</summary>
+        public void ModernEquipLocal(DaggerfallUnityItem item)
+        {
+            if (item != null && localItems != null && localItems.Contains(item))
+                EquipItem(item);
+        }
+
+        /// <summary>Return a worn item to the backpack. The window stays open.</summary>
+        public void ModernUnequip(DaggerfallUnityItem item)
+        {
+            if (item != null && item.IsEquipped)
+                UnequipItem(item);
+        }
+
+        /// <summary>Lists everything the player is wearing, in equip slot order.</summary>
+        public void ModernGetEquippedItems(List<DaggerfallUnityItem> results)
+        {
+            results.Clear();
+            for (int i = (int)EquipSlots.Amulet0; i <= (int)EquipSlots.Feet; i++)
+            {
+                DaggerfallUnityItem item = PlayerEntity.ItemEquipTable.GetItem((EquipSlots)i);
+                if (item != null && !results.Contains(item))
+                    results.Add(item);
+            }
+        }
+
+        /// <summary>Native-panel rect of the control showing a worn item: its accessory button, or the paper doll.</summary>
+        public Rect ModernGetEquippedRect(DaggerfallUnityItem item)
+        {
+            int slot = item != null ? (int)item.EquipSlot : -1;
+            if (slot >= 0 && slot < accessoryCount && accessoryButtons[slot] != null)
+                return new Rect(accessoryButtons[slot].Position, accessoryButtons[slot].Size);
+            return new Rect(paperDoll.Position, paperDoll.Size);
         }
 
         public void ModernSelectActionMode(ActionModes mode)
@@ -1772,10 +1812,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected void DoTransferItem(DaggerfallUnityItem item, ItemCollection from, ItemCollection to, bool equip)
         {
             // When transferring gold to player simply add to player's gold count
-            if (item.IsOfTemplate(ItemGroups.Currency, (int)Currency.Gold_pieces) && PlayerEntity.Items == to)
+            if (PlayerEntity.Items == to && GoldLootHelper.TryAbsorbGoldPieces(item, from))
             {
-                playerEntity.GoldPieces += item.stackCount;
-                from.RemoveItem(item);
                 Refresh(false);
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.GoldPieces);
                 return;
@@ -1875,6 +1913,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (item.UseItem(collection))
                 return;
 
+            if (RestorationFlaskUpgrades.TryUseItem(item, collection))
+            {
+                Refresh(false);
+                return;
+            }
+
             const int noSpellsTextId = 12;
 
             // Handle quest items on use clicks
@@ -1937,6 +1981,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (item.IsPotion)
             {   // Handle drinking magic potions
+                if (CombatPotionPolicy.TryBlock(item, true))
+                    return;
                 GameManager.Instance.PlayerEffectManager.DrinkPotion(item);
                 collection.RemoveOne(item);
             }

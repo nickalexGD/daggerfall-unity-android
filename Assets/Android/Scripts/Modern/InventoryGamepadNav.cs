@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using DaggerfallWorkshop.Game.Items;
@@ -18,6 +19,16 @@ namespace DaggerfallWorkshop.Game
     public static class InventoryGamepadNav
     {
         public static bool SuppressVirtualCursor { get; private set; }
+
+        /// <summary>True on the frame X is released while grid nav is using X for an inventory action.</summary>
+        public static bool OwnsInventoryButtonRelease
+        {
+            get
+            {
+                return SuppressVirtualCursor
+                    && AndroidXboxGamepadAdapter.GetButtonUp(AndroidXboxGamepadAdapter.IdxX);
+            }
+        }
 
         const float StickRepeatDelay = 0.28f;
         const float StickRepeatRate = 0.09f;
@@ -55,9 +66,12 @@ namespace DaggerfallWorkshop.Game
         static bool prevLeftTrigger;
         static bool prevRightTrigger;
         static bool focusRemote;
-        /// <summary>0 = local list, 1 = remote loot list, 2 = right action column.</summary>
+        /// <summary>0 = local list, 1 = remote loot list, 2 = right action column, 3 = worn gear (paper doll side).</summary>
         static int focusColumn;
+        const int EquippedColumn = 3;
         static int actionFocusIndex;
+        static int equippedFocusIndex;
+        static readonly List<DaggerfallUnityItem> equippedItems = new List<DaggerfallUnityItem>(27);
         static bool compareToggledOn;
         static DaggerfallUnityItem comparePinnedItem;
         static bool comparePinnedFromRemote;
@@ -196,6 +210,7 @@ namespace DaggerfallWorkshop.Game
                 focusRemote = window.ModernHasRemoteItems && remote != null && remote.Items != null && remote.Items.Count > 0;
                 focusColumn = focusRemote ? 1 : 0;
                 actionFocusIndex = 0;
+                equippedFocusIndex = 0;
                 compareToggledOn = false;
                 comparePinnedItem = null;
                 comparePinnedFromRemote = false;
@@ -240,28 +255,35 @@ namespace DaggerfallWorkshop.Game
                 seededForBoundWindow = true;
             }
 
+            RefreshEquippedItems(window);
+
             // Ensure a valid selection exists on the focused pane
             ItemListScroller focused = GetFocused(window, local, remote);
             if (focused != null && focused.SelectedIndex < 0 && focused.Items != null && focused.Items.Count > 0)
                 focused.SelectedIndex = 0;
 
             // Highlight only the focused pane so the gold block reads clearly
-            bool onActionColumn = focusColumn == 2;
-            local.SelectionHighlightEnabled = !onActionColumn && focused == local;
+            bool onListColumn = focusColumn < 2;
+            local.SelectionHighlightEnabled = onListColumn && focused == local;
             if (remote != null)
-                remote.SelectionHighlightEnabled = !onActionColumn && focused == remote;
+                remote.SelectionHighlightEnabled = onListColumn && focused == remote;
 
             HandleColumnSwitch(window, local, remote);
             HandleTabCycle(window);
             if (focusColumn == 2)
                 HandleActionColumnNavigate(window);
+            else if (focusColumn == EquippedColumn)
+                HandleEquippedNavigate(local);
             else
                 HandleGridNavigate(window, local, remote, focused);
             HandleCompareToggle(window, local, remote, focused);
             HandleActions(window, local, remote, focused);
-            UpdateSendToWagonButton(window, focused != null ? focused.SelectedItem : null, focused == local);
+            RefreshEquippedItems(window);
+            DaggerfallUnityItem listItem = focused != null ? focused.SelectedItem : null;
+            bool onEquipped = focusColumn == EquippedColumn;
+            UpdateSendToWagonButton(window, onEquipped ? null : listItem, focused == local);
             UpdateTabAndPaneHighlights(window, focused == local);
-            UpdateTopHeader(window, focused != null ? focused.SelectedItem : null);
+            UpdateTopHeader(window, onEquipped ? SelectedEquippedItem : listItem);
             UpdateLegend(window, focused == local);
             UpdateTradeReadout(window);
             UpdateGoldReadout(window);
@@ -320,6 +342,8 @@ namespace DaggerfallWorkshop.Game
             focusRemote = false;
             focusColumn = 0;
             actionFocusIndex = 0;
+            equippedFocusIndex = 0;
+            equippedItems.Clear();
             compareToggledOn = false;
             comparePinnedItem = null;
             comparePinnedFromRemote = false;
@@ -352,17 +376,38 @@ namespace DaggerfallWorkshop.Game
             return (focusRemote && remoteOk) ? remote : local;
         }
 
+        static DaggerfallUnityItem SelectedEquippedItem
+        {
+            get { return equippedItems.Count > 0 ? equippedItems[equippedFocusIndex] : null; }
+        }
+
+        /// <summary>Re-read worn gear and keep the equipped cursor valid. Trade windows have no worn-gear column.</summary>
+        static void RefreshEquippedItems(DaggerfallInventoryWindow window)
+        {
+            if (window is DaggerfallTradeWindow)
+                equippedItems.Clear();
+            else
+                window.ModernGetEquippedItems(equippedItems);
+
+            equippedFocusIndex = Mathf.Clamp(equippedFocusIndex, 0, Mathf.Max(0, equippedItems.Count - 1));
+            if (equippedItems.Count == 0 && focusColumn == EquippedColumn)
+                focusColumn = 0;
+        }
+
         static void HandleColumnSwitch(DaggerfallInventoryWindow window, ItemListScroller local, ItemListScroller remote)
         {
             bool remoteOk = remote != null && remote.Enabled && window.ModernHasRemoteItems
                 && remote.Items != null && remote.Items.Count > 0;
-            // LB/RB: jump between local / remote / action column.
+            bool equippedOk = equippedItems.Count > 0;
+            // LB/RB: jump between worn gear / local / remote / action column.
             if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxLB))
             {
                 if (focusColumn == 2)
                     focusColumn = remoteOk ? 1 : 0;
                 else if (focusColumn == 1)
                     focusColumn = 0;
+                else if (focusColumn == 0 && equippedOk)
+                    focusColumn = EquippedColumn;
                 else
                     focusColumn = 2; // wrap to action column
                 SyncFocusFromColumn(local, remote, remoteOk);
@@ -374,6 +419,8 @@ namespace DaggerfallWorkshop.Game
                     focusColumn = 1;
                 else if (focusColumn == 0 || focusColumn == 1)
                     focusColumn = 2;
+                else if (focusColumn == 2 && equippedOk)
+                    focusColumn = EquippedColumn;
                 else
                     focusColumn = 0;
                 SyncFocusFromColumn(local, remote, remoteOk);
@@ -495,6 +542,11 @@ namespace DaggerfallWorkshop.Game
                         actionFocusIndex = 0;
                         DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                     }
+                    else if (dx < 0 && focused == local && equippedItems.Count > 0)
+                    {
+                        focusColumn = EquippedColumn;
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
                     else if (dx < 0 && focused == remote)
                     {
                         focusColumn = 0;
@@ -507,8 +559,58 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
+        /// <summary>Up / down steps through worn gear, right returns to the backpack list.</summary>
+        static void HandleEquippedNavigate(ItemListScroller local)
+        {
+            int dx, dy;
+            ReadColumnNavigation(out dx, out dy);
+            if (dx > 0)
+            {
+                focusColumn = 0;
+                SyncFocusFromColumn(local, null, false);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+            else if (dy != 0)
+            {
+                int next = Mathf.Clamp(equippedFocusIndex + dy, 0, Mathf.Max(0, equippedItems.Count - 1));
+                if (next != equippedFocusIndex)
+                {
+                    equippedFocusIndex = next;
+                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                }
+            }
+        }
+
         static void HandleActionColumnNavigate(DaggerfallInventoryWindow window)
         {
+            int dx, dy;
+            ReadColumnNavigation(out dx, out dy);
+
+            if (dx < 0)
+            {
+                // Leave action column back to remote (if open) or local inventory.
+                bool remoteOk = window.ModernHasRemoteItems
+                    && window.ModernRemoteScroller != null
+                    && window.ModernRemoteScroller.Items != null
+                    && window.ModernRemoteScroller.Items.Count > 0;
+                focusColumn = remoteOk ? 1 : 0;
+                focusRemote = focusColumn == 1;
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                return;
+            }
+
+            if (dy != 0)
+            {
+                actionFocusIndex = Mathf.Clamp(actionFocusIndex + dy, 0, 5);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
+        }
+
+        /// <summary>D-pad / left stick step with hold-to-repeat for the single-column panes.</summary>
+        static void ReadColumnNavigation(out int dx, out int dy)
+        {
+            dx = 0;
+            dy = 0;
             int rawDy = 0;
             int rawDx = 0;
             if (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp)) rawDy = -1;
@@ -529,8 +631,6 @@ namespace DaggerfallWorkshop.Game
             }
 
             float now = Time.unscaledTime;
-            int dy = 0;
-            int dx = 0;
             if (rawDx != 0 || rawDy != 0)
             {
                 if (rawDx != heldDx || rawDy != heldDy)
@@ -551,25 +651,6 @@ namespace DaggerfallWorkshop.Game
             else
             {
                 heldDx = heldDy = 0;
-            }
-
-            if (dx < 0)
-            {
-                // Leave action column back to remote (if open) or local inventory.
-                bool remoteOk = window.ModernHasRemoteItems
-                    && window.ModernRemoteScroller != null
-                    && window.ModernRemoteScroller.Items != null
-                    && window.ModernRemoteScroller.Items.Count > 0;
-                focusColumn = remoteOk ? 1 : 0;
-                focusRemote = focusColumn == 1;
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                return;
-            }
-
-            if (dy != 0)
-            {
-                actionFocusIndex = Mathf.Clamp(actionFocusIndex + dy, 0, 5);
-                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             }
         }
 
@@ -592,6 +673,9 @@ namespace DaggerfallWorkshop.Game
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
                 return;
             }
+
+            if (focusColumn == EquippedColumn)
+                return;
 
             DaggerfallUnityItem item;
             bool fromRemote;
@@ -656,6 +740,17 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
+            // Worn gear: A takes the highlighted piece off.
+            if (focusColumn == EquippedColumn)
+            {
+                if (AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxA))
+                {
+                    AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxA);
+                    window.ModernUnequip(SelectedEquippedItem);
+                }
+                return;
+            }
+
             // Action column: A activates Wagon / Info / Equip / Remove / Use / Gold.
             if (focusColumn == 2)
             {
@@ -689,7 +784,11 @@ namespace DaggerfallWorkshop.Game
                 // Remote loot stays Take on A; Equip is on X when the item is equippable.
                 if (!isLocal)
                     window.ModernSelectActionMode(DaggerfallInventoryWindow.ActionModes.Remove);
-                window.ModernActivateItem(item, isLocal);
+
+                if (trade == null && isLocal && LocalActionEquips(window, item))
+                    window.ModernEquipLocal(item);
+                else
+                    window.ModernActivateItem(item, isLocal);
             }
             else if (trade == null && AndroidXboxGamepadAdapter.GetButtonDown(AndroidXboxGamepadAdapter.IdxX))
             {
@@ -724,6 +823,30 @@ namespace DaggerfallWorkshop.Game
             {
                 AndroidXboxGamepadAdapter.ConsumeButtonDown(AndroidXboxGamepadAdapter.IdxY);
                 WagonQuickTransfer.TrySendToWagon(window, item);
+            }
+        }
+
+        /// <summary>
+        /// A on backpack gear equips it, even when looting has left the window in Remove mode (X drops).
+        /// An explicitly chosen Info or Use mode still wins.
+        /// </summary>
+        static bool LocalActionEquips(DaggerfallInventoryWindow window, DaggerfallUnityItem item)
+        {
+            return IsEquippableGear(item)
+                && window.ModernSelectedActionMode != DaggerfallInventoryWindow.ActionModes.Info
+                && window.ModernSelectedActionMode != DaggerfallInventoryWindow.ActionModes.Use;
+        }
+
+        static string LocalActionVerb(DaggerfallInventoryWindow window, DaggerfallUnityItem item)
+        {
+            if (LocalActionEquips(window, item))
+                return "Equip";
+            switch (window.ModernSelectedActionMode)
+            {
+                case DaggerfallInventoryWindow.ActionModes.Info: return "Info";
+                case DaggerfallInventoryWindow.ActionModes.Use: return "Use";
+                case DaggerfallInventoryWindow.ActionModes.Remove: return "Drop";
+                default: return "Select";
             }
         }
 
@@ -829,6 +952,8 @@ namespace DaggerfallWorkshop.Game
             tabHighlight.Size = new Vector2(tabRect.width, tabRect.height);
 
             Rect paneRect = localFocused ? LocalListRect : RemoteListRect;
+            if (focusColumn == EquippedColumn)
+                paneRect = window.ModernGetEquippedRect(SelectedEquippedItem);
             paneHighlight.Enabled = true;
             paneHighlight.Position = new Vector2(paneRect.x - 1f, paneRect.y - 1f);
             paneHighlight.Size = new Vector2(paneRect.width + 2f, paneRect.height + 2f);
@@ -1112,6 +1237,8 @@ namespace DaggerfallWorkshop.Game
                 return string.Empty;
 
             var sb = new StringBuilder(96);
+            if (item.IsEquipped)
+                sb.Append("Equipped (").Append(FormatEquipSlotName(item.EquipSlot)).Append("): ");
             string name = item.LongName ?? item.shortName ?? "Item";
             sb.Append(name);
 
@@ -1326,7 +1453,8 @@ namespace DaggerfallWorkshop.Game
             bool localFocused,
             bool equippableSelected,
             bool compareOpen,
-            bool compareFromRemote)
+            bool compareFromRemote,
+            string localAction = null)
         {
             if (compareOpen)
             {
@@ -1351,7 +1479,8 @@ namespace DaggerfallWorkshop.Game
             }
 
             string localX = "Drop";
-            return "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] "
+            string localA = localAction ?? (equippableSelected ? "Equip" : "Select");
+            return "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] " + localA + "    [X] "
                 + localX + r3Part + "    [B] Close";
         }
 
@@ -1397,10 +1526,13 @@ namespace DaggerfallWorkshop.Game
                 case EquipSlots.LeftHand: return "Left Hand";
                 case EquipSlots.Cloak1: return "Cloak";
                 case EquipSlots.Cloak2: return "Cloak";
+                case EquipSlots.ChestClothes: return "Torso";
+                case EquipSlots.LegsClothes: return "Lower Body";
                 default:
                     if (slot == EquipSlots.None)
                         return "Slot";
-                    return slot.ToString().Replace('_', ' ');
+                    // Paired accessory slots are named Ring0 / Ring1, Amulet0 / Amulet1 and so on.
+                    return slot.ToString().TrimEnd('0', '1');
             }
         }
 
@@ -2336,6 +2468,10 @@ namespace DaggerfallWorkshop.Game
             {
                 legendLabel.Text = "[D-Pad] Actions    [A] Select    [LB/RB] Column    [B] Close";
             }
+            else if (focusColumn == EquippedColumn)
+            {
+                legendLabel.Text = "[D-Pad] Worn Gear    [A] Unequip    [LB/RB] Column    [B] Close";
+            }
             else
             {
                 bool lootOpen = window.ModernHasRemoteItems;
@@ -2347,7 +2483,10 @@ namespace DaggerfallWorkshop.Game
                 DaggerfallUnityItem sel = focusedScroller != null ? focusedScroller.SelectedItem : null;
                 bool equippable = sel != null && IsEquippableGear(sel);
                 string baseLegend = BuildControllerLegendText(
-                    lootOpen, localFocused, equippable, compareOpen: false, compareFromRemote: !localFocused);
+                    lootOpen, localFocused, equippable, compareOpen: false, compareFromRemote: !localFocused,
+                    localAction: LocalActionVerb(window, sel));
+                if (localFocused && equippedItems.Count > 0)
+                    baseLegend = baseLegend.Replace("[LB/RB] Column", "[LB] Unequip    [RB] Column");
                 if (wagon && localFocused)
                     baseLegend = baseLegend.Replace("    [B] Close", "    [Y] Wagon    [B] Close");
                 legendLabel.Text = baseLegend;
@@ -2375,7 +2514,7 @@ namespace DaggerfallWorkshop.Game
                 return;
 
             int gold = window.ModernPlayerGoldAmount;
-            goldReadoutLabel.Text = string.Format("{0:N0} gp", gold);
+            goldReadoutLabel.Text = string.Format("{0:N0} GP", gold);
             goldReadoutBar.Enabled = true;
             ApplyGoldReadoutLayout(window);
         }
@@ -2404,10 +2543,10 @@ namespace DaggerfallWorkshop.Game
             {
                 TextColor = LegendGold,
                 ShadowColor = Color.clear,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Middle,
+                HorizontalAlignment = HorizontalAlignment.None,
+                VerticalAlignment = VerticalAlignment.None,
                 Position = Vector2.zero,
-                Text = "0 gp"
+                Text = "0 GP"
             };
             goldReadoutBar.Components.Add(goldReadoutLabel);
             window.ParentPanel.Components.Add(goldReadoutBar);
@@ -2426,13 +2565,13 @@ namespace DaggerfallWorkshop.Game
             float parentW = window.ParentPanel.Size.x;
             if (parentW < 8f)
                 parentW = parentR.width;
-            float parentH = window.ParentPanel.Size.y;
-            if (parentH < 8f)
-                parentH = parentR.height;
 
             Button goldBtn = window.ModernGoldButton;
-            float pillW = Mathf.Clamp(parentW * 0.14f, 72f, 140f);
-            float pillH = Mathf.Clamp(parentH * 0.045f, 16f, 28f);
+            // ParentPanel is raw screen pixels. Size from the native scale so the pill fills the 9-unit gap
+            // above the Gold button and the 39-unit column between the two item lists on any display.
+            float scale = Mathf.Max(1f, GetNativeScreenScale(window).x);
+            float pillW = 38f * scale;
+            float pillH = 8.5f * scale;
             float pillX;
             float pillY;
             if (goldBtn != null && goldBtn.Enabled)
@@ -2440,9 +2579,9 @@ namespace DaggerfallWorkshop.Game
                 Rect g = goldBtn.Rectangle;
                 // Sit just above the Gold button in parent-panel space.
                 pillX = (g.xMin - parentR.xMin) + (g.width - pillW) * 0.5f;
-                pillY = (g.yMin - parentR.yMin) - pillH - 4f;
+                pillY = (g.yMin - parentR.yMin) - pillH - 0.25f * scale;
                 if (pillY < 2f)
-                    pillY = (g.yMax - parentR.yMin) + 4f;
+                    pillY = (g.yMax - parentR.yMin) + 0.25f * scale;
             }
             else
             {
@@ -2462,15 +2601,18 @@ namespace DaggerfallWorkshop.Game
                 1);
             goldReadoutBar.BackgroundColor = Color.clear;
 
-            Vector2 nativeScale = GetNativeScreenScale(window);
-            float sx = Mathf.Max(1f, nativeScale.x);
-            float textScale = Mathf.Clamp(0.55f * sx, 0.55f, 2.4f);
-            goldReadoutLabel.TextScale = textScale;
+            float textPx = pillH * 0.82f;
+            float maxTextW = pillW - 4f * scale;
+            ModernV7Fonts.Apply(goldReadoutLabel, ModernV7Fonts.GaramondSemiBold, textPx);
+            if (goldReadoutLabel.TextWidth > maxTextW)
+                ModernV7Fonts.Apply(goldReadoutLabel, ModernV7Fonts.GaramondSemiBold,
+                    textPx * maxTextW / goldReadoutLabel.TextWidth);
             goldReadoutLabel.TextColor = LegendText;
-            goldReadoutLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            goldReadoutLabel.VerticalAlignment = VerticalAlignment.Middle;
-            goldReadoutLabel.Position = Vector2.zero;
-            goldReadoutLabel.Size = new Vector2(pillW, pillH);
+            // Same optical nudge as LayoutV7: Garamond sits low in its line box.
+            float textH = goldReadoutLabel.TextHeight;
+            goldReadoutLabel.Position = new Vector2(
+                (pillW - goldReadoutLabel.TextWidth) * 0.5f,
+                (pillH - textH) * 0.5f - textH * 0.15f);
         }
 
         static void UpdateActionColumnHighlight(DaggerfallInventoryWindow window)
@@ -2756,7 +2898,7 @@ namespace DaggerfallWorkshop.Game
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Middle,
                 Position = Vector2.zero,
-                Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip/Take    [X] Drop    [B] Close"
+                Text = "[D-Pad] Move    [LT/RT] Tabs    [LB/RB] Column    [A] Equip    [X] Drop    [B] Close"
             };
             legendBar.Components.Add(legendLabel);
             window.ParentPanel.Components.Add(legendBar);

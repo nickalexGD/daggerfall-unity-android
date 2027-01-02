@@ -232,6 +232,7 @@ namespace DaggerfallWorkshop.Game.Entity
                 && sourceEntityBehaviour.Entity is EnemyEntity)
             {
                 BestiaryCombatHooks.OnPlayerAttackedBy(sourceEntityBehaviour);
+                PlayerCombatState.NotifyEnemyHitPlayer();
             }
 
             // When source is player

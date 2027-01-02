@@ -135,7 +135,17 @@ namespace DaggerfallWorkshop.Game
                     return null;
                 }
 
-                tex = dfu.MaterialReader.TextureReader.GetTexture2D(archive, 0, 0, 0);
+                if (NeedsPortraitFraming(type))
+                {
+                    GetTextureSettings settings = new GetTextureSettings();
+                    settings.archive = archive;
+                    settings.stayReadable = true;
+                    tex = FramePortrait(dfu.MaterialReader.TextureReader.GetTexture2D(settings).albedoMap);
+                }
+                else
+                {
+                    tex = dfu.MaterialReader.TextureReader.GetTexture2D(archive, 0, 0, 0);
+                }
                 if (tex != null)
                     tex.filterMode = FilterMode.Point;
             }
@@ -146,6 +156,59 @@ namespace DaggerfallWorkshop.Game
 
             portraitCache[type] = tex;
             return tex;
+        }
+
+        // Widest framed portrait, as width / height. Wider sprites lose their wing tips instead of their size.
+        const float MaxFramedPortraitAspect = 1.25f;
+
+        /// <summary>
+        /// Imp and Giant Bat are small bodies inside wide, mostly empty wing frames, so scaling the whole
+        /// frame to fit leaves them tiny beside foes like Archer or Rat.
+        /// </summary>
+        static bool NeedsPortraitFraming(MobileTypes type)
+        {
+            return type == MobileTypes.Imp || type == MobileTypes.GiantBat;
+        }
+
+        /// <summary>Crop to the visible pixels, then to a portrait-friendly aspect centred on the body.</summary>
+        static Texture2D FramePortrait(Texture2D source)
+        {
+            // Replacement textures from mods may not be readable — show those unframed.
+            if (source == null || !source.isReadable)
+                return source;
+
+            Color32[] pixels = source.GetPixels32();
+            int w = source.width;
+            int h = source.height;
+            int xMin = w, xMax = -1, yMin = h, yMax = -1;
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    if (pixels[y * w + x].a < 128)
+                        continue;
+                    xMin = Mathf.Min(xMin, x);
+                    xMax = Mathf.Max(xMax, x);
+                    yMin = Mathf.Min(yMin, y);
+                    yMax = Mathf.Max(yMax, y);
+                }
+            }
+            if (xMax < 0)
+                return source;
+
+            int cropH = yMax - yMin + 1;
+            int cropW = xMax - xMin + 1;
+            int maxW = Mathf.Max(1, Mathf.RoundToInt(cropH * MaxFramedPortraitAspect));
+            if (cropW > maxW)
+            {
+                xMin += (cropW - maxW) / 2;
+                cropW = maxW;
+            }
+
+            Texture2D framed = new Texture2D(cropW, cropH, TextureFormat.ARGB32, false);
+            framed.SetPixels(source.GetPixels(xMin, yMin, cropW, cropH));
+            framed.Apply(false, true);
+            return framed;
         }
 
         /// <summary>

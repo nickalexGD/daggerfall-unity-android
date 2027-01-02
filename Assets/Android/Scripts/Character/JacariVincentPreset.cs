@@ -138,7 +138,8 @@ namespace DaggerfallWorkshop.Game
             c.LongBlades = DFCareer.Proficiency.Expert;
             c.ExpertProficiencies = DFCareer.ProficiencyFlags.LongBlades;
 
-            // Disadvantages — forbidden Axe / Blunt / Missile + Tower Shield
+            // Disadvantages — forbidden Axe / Blunt / Missile + every shield type.
+            // ProficiencyFlags has no handedness flag, so two-handed long blades cannot be forbidden here.
             c.Axes = DFCareer.Proficiency.Forbidden;
             c.BluntWeapons = DFCareer.Proficiency.Forbidden;
             c.MissileWeapons = DFCareer.Proficiency.Forbidden;
@@ -146,7 +147,11 @@ namespace DaggerfallWorkshop.Game
                 DFCareer.ProficiencyFlags.Axes |
                 DFCareer.ProficiencyFlags.BluntWeapons |
                 DFCareer.ProficiencyFlags.MissileWeapons;
-            c.ForbiddenShields = DFCareer.ShieldFlags.TowerShield;
+            c.ForbiddenShields =
+                DFCareer.ShieldFlags.Buckler |
+                DFCareer.ShieldFlags.RoundShield |
+                DFCareer.ShieldFlags.KiteShield |
+                DFCareer.ShieldFlags.TowerShield;
 
             return c;
         }

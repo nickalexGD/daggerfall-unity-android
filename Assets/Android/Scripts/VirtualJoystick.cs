@@ -276,6 +276,8 @@ namespace DaggerfallWorkshop.Game
 
         public void OnPointerClick(PointerEventData eventData)
         {
+            if (UserInterface.HUDRestorationFlask.ContainsScreenPoint(eventData.position))
+                return;
             Vector2 deltaPos = TouchStartPos - eventData.position;
             bool isWithinDeadzone = Mathf.Abs(deltaPos.x) < joystickRadius * 0.1f && Mathf.Abs(deltaPos.y) < joystickRadius * 0.1f;
             if (JoystickTapsShouldActivateCenterObject && isWithinDeadzone && Time.time-TouchStartTime < .5f)

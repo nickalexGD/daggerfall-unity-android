@@ -34,6 +34,30 @@ namespace DaggerfallWorkshop.Game.UserInterface
         }
         static float SuppressRestTimer;
 
+        // Taking the last item hides Quick Loot while A / X is still held. Without a latch the same press
+        // reaches the world as Activate / Inventory on release and flashes the full Inventory window.
+        const float TakeSuppressSeconds = 0.25f;
+        static bool takeALatch;
+        static bool takeXLatch;
+        static float takeSuppressUntil;
+
+        /// <summary>True while the A press that took loot must not also Activate the world.</summary>
+        public static bool SuppressActivateAfterTake
+        {
+            get { return takeALatch && IsTakePressActive(AndroidXboxGamepadAdapter.IdxA); }
+        }
+
+        /// <summary>True while the X press that took all loot must not also open Inventory.</summary>
+        public static bool SuppressInventoryAfterTake
+        {
+            get { return takeXLatch && IsTakePressActive(AndroidXboxGamepadAdapter.IdxX); }
+        }
+
+        static bool IsTakePressActive(int button)
+        {
+            return Time.unscaledTime < takeSuppressUntil || AndroidXboxGamepadAdapter.GetButton(button);
+        }
+
         bool contentVisible;
         bool dpadDownLatch;
         bool dpadUpLatch;
@@ -118,6 +142,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
             UpdateRestSuppressLatch();
+            UpdateTakeSuppressLatch();
 
             if (DaggerfallUnity.Settings == null || !DaggerfallUnity.Settings.EnableQuickLoot)
             {
@@ -325,15 +350,38 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 || (AndroidXboxGamepadAdapter.GetButton(AndroidXboxGamepadAdapter.IdxDpadUp) && IsVisible);
         }
 
+        static void LatchTakePress(ref bool latch)
+        {
+            latch = true;
+            takeSuppressUntil = Time.unscaledTime + TakeSuppressSeconds;
+        }
+
+        static void UpdateTakeSuppressLatch()
+        {
+            if (takeALatch && !IsTakePressActive(AndroidXboxGamepadAdapter.IdxA))
+                takeALatch = false;
+            if (takeXLatch && !IsTakePressActive(AndroidXboxGamepadAdapter.IdxX))
+                takeXLatch = false;
+        }
+
         void TakeHighlighted()
         {
             if (activeLoot == null || highlight < 0 || highlight >= cachedItems.Count)
                 return;
+            LatchTakePress(ref takeALatch);
             var player = GameManager.Instance.PlayerEntity;
             DaggerfallUnityItem item = cachedItems[highlight];
-            player.Items.Transfer(item, activeLoot.Items);
-            DaggerfallUI.AddHUDText(item.LongName);
-            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            if (GoldLootHelper.TryAbsorbGoldPieces(item, activeLoot.Items))
+            {
+                DaggerfallUI.AddHUDText(string.Format("{0} GP", item.stackCount));
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.GoldPieces);
+            }
+            else
+            {
+                player.Items.Transfer(item, activeLoot.Items);
+                DaggerfallUI.AddHUDText(item.LongName);
+                DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            }
             RebuildCache();
             if (cachedItems.Count == 0)
             {
@@ -347,10 +395,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             if (activeLoot == null)
                 return;
+            LatchTakePress(ref takeXLatch);
             var player = GameManager.Instance.PlayerEntity;
+            int gold = GoldLootHelper.AbsorbAllGoldPieces(activeLoot.Items);
             player.Items.TransferAll(activeLoot.Items);
-            DaggerfallUI.AddHUDText("Took all");
-            DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+            DaggerfallUI.AddHUDText(gold > 0 ? string.Format("Took all (+{0} GP)", gold) : "Took all");
+            DaggerfallUI.Instance.PlayOneShot(gold > 0 ? SoundClips.GoldPieces : SoundClips.ButtonClick);
             if (activeLoot.Items.Count == 0 && activeLoot.ContainerType == LootContainerTypes.CorpseMarker)
                 DisableEmptyCorpse(activeLoot);
             Clear();

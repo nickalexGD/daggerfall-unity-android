@@ -16,6 +16,7 @@ namespace DaggerfallWorkshop.Game
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
         {
+            BestiaryStore.HookLifecycleEvents();
             var go = new GameObject("BestiaryBootstrap");
             Object.DontDestroyOnLoad(go);
             go.AddComponent<Runner>();

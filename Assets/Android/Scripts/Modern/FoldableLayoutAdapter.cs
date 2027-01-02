@@ -137,11 +137,12 @@ namespace DaggerfallWorkshop.Game
             float sx = HudScale;
             Vector2 inset = SafeInsets;
 
-            // Compact top-center slot (y=4): target 112x11 / boss 116x12 share the same band.
+            // Compact top-center slot (y=4) shared by the target bar and boss banner. Use their own sizes:
+            // a smaller outer panel is centered as such and pushes the real content off to the right.
             // Do not scale wider than native width — keeps clearance from F1–F5 and right HUD icons.
             float targetY = inset.y + 4f;
-            Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(112f, 11f), HorizontalAlignment.Center);
-            Layout(hud.BossHealthBanner, new Vector2(0, targetY), new Vector2(116f, 12f), HorizontalAlignment.Center);
+            Layout(hud.TargetHealthBar, new Vector2(0, targetY), new Vector2(HUDTargetHealthBar.PanelWidth, HUDTargetHealthBar.BaseHeight), HorizontalAlignment.Center);
+            Layout(hud.BossHealthBanner, new Vector2(0, targetY), new Vector2(HUDBossHealthBanner.BannerWidth, HUDBossHealthBanner.BannerHeight), HorizontalAlignment.Center);
 
             Layout(hud.QuickLoot, new Vector2(175f - inset.x * 0.25f, 70f), new Vector2(130f * sx, 90f * sx), HorizontalAlignment.None);
             // Quest tracker owns its own 69-wide right-aligned layout under the compass.

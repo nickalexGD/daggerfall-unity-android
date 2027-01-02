@@ -303,6 +303,12 @@ namespace DaggerfallWorkshop.Game
         /// Older saves omit this field — treat as all zeros.
         /// </summary>
         public RegionFactionEntry BayWideStanding = new RegionFactionEntry { RegionIndex = -1 };
+        /// <summary>
+        /// Arc the player is tracking on the HUD. Empty means untracked, which must survive save / load.
+        /// </summary>
+        public string TrackedArcId = string.Empty;
+        /// <summary>Title of the tracked contract when no arc is tracked.</summary>
+        public string TrackedObjectiveTitle = string.Empty;
     }
 
     /// <summary>
@@ -330,6 +336,9 @@ namespace DaggerfallWorkshop.Game
         float nextAutosave;
         string boundCharacter = string.Empty;
         bool eventsHooked;
+        // OnNewGame fires before the new character is assigned (and also for the title menu). Until OnStartGame
+        // names the character, the slate must not be reloaded from, or saved over, a same-named character's file.
+        bool awaitingNewCharacter;
 
         public ModernQuestSaveBlob Data { get { return blob; } }
 
@@ -353,6 +362,8 @@ namespace DaggerfallWorkshop.Game
                 return;
             eventsHooked = true;
             DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnNewGame += OnNewGame;
+            DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnStartGame += OnStartGame;
+            DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnSave += OnSave;
             DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnLoad += OnSaveLoad;
         }
 
@@ -362,11 +373,16 @@ namespace DaggerfallWorkshop.Game
                 return;
             eventsHooked = false;
             DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnNewGame -= OnNewGame;
+            DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnStartGame -= OnStartGame;
+            DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnSave -= OnSave;
             DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnLoad -= OnSaveLoad;
         }
 
         void OnNewGame()
         {
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.ClearAllPins();
+
             // Showcase path: EnterEphemeral ran just before NewCharacter.
             if (pendingEphemeralNewGame)
             {
@@ -382,7 +398,35 @@ namespace DaggerfallWorkshop.Game
             // Title menu, death return, or genuine New Game — never stay in preview mode.
             ExitEphemeralPreviewSession();
             UseCleanInMemorySlate();
+            boundCharacter = string.Empty;
+            blob.CharacterName = string.Empty;
+            awaitingNewCharacter = true;
             ModernTravelDestStore.ClearRecentForNewGame();
+        }
+
+        /// <summary>The new character now exists — bind the blank slate to it instead of loading an old file.</summary>
+        void OnStartGame(object sender, EventArgs e)
+        {
+            if (!awaitingNewCharacter)
+                return;
+            awaitingNewCharacter = false;
+
+            string name = GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
+                ? GameManager.Instance.PlayerEntity.Name
+                : string.Empty;
+            boundCharacter = name ?? string.Empty;
+            blob.CharacterName = boundCharacter;
+            ArchivePreviousPlaythrough(boundCharacter);
+            Save();
+        }
+
+        /// <summary>Store quest state inside the save folder so same-named characters never share progress.</summary>
+        void OnSave(DaggerfallWorkshop.Game.Serialization.SaveData_v1 saveData)
+        {
+            if (blob != null)
+                ModernSaveSidecar.Write(
+                    DaggerfallWorkshop.Game.Serialization.SaveLoadManager.ModernQuestsFilename,
+                    JsonUtility.ToJson(blob, false));
         }
 
         void OnSaveLoad(DaggerfallWorkshop.Game.Serialization.SaveData_v1 saveData)
@@ -390,7 +434,29 @@ namespace DaggerfallWorkshop.Game
             // Loading a real save always ends preview mode and reloads from disk.
             pendingEphemeralNewGame = false;
             ExitEphemeralPreviewSession();
-            ReloadForCharacter();
+            awaitingNewCharacter = false;
+            LoadForSave();
+            if (QuestPinStore.Instance != null)
+                QuestPinStore.Instance.RestoreTrackedPin(blob.TrackedArcId, blob.TrackedObjectiveTitle);
+        }
+
+        void LoadForSave()
+        {
+            string name = GameManager.Instance.PlayerEntity.Name;
+            ModernQuestSaveBlob loaded = ParseBlob(ModernSaveSidecar.Read(
+                DaggerfallWorkshop.Game.Serialization.SaveLoadManager.ModernQuestsFilename));
+
+            // Older saves have no quest file of their own. If a same-named character was started since,
+            // the shared file now belongs to that playthrough and the archive holds the older one.
+            if (loaded == null)
+                loaded = LoadBlobFile(GetArchivePath(name)) ?? LoadBlob(name);
+
+            boundCharacter = name;
+            blob = loaded ?? new ModernQuestSaveBlob();
+            blob.CharacterName = name;
+            NormalizeBlob();
+            // Later ReloadForCharacter calls read the shared file, so keep it in step with this save.
+            Save();
         }
 
         /// <summary>
@@ -449,6 +515,9 @@ namespace DaggerfallWorkshop.Game
             if (GameManager.Instance == null || GameManager.Instance.PlayerEntity == null)
                 return;
 
+            if (awaitingNewCharacter)
+                return;
+
             string name = GameManager.Instance.PlayerEntity.Name;
             if (!string.IsNullOrEmpty(name) && name != boundCharacter)
                 ReloadForCharacter();
@@ -463,6 +532,9 @@ namespace DaggerfallWorkshop.Game
 
         public void ReloadForCharacter()
         {
+            if (awaitingNewCharacter)
+                return;
+
             string name = GameManager.Instance != null && GameManager.Instance.PlayerEntity != null
                 ? GameManager.Instance.PlayerEntity.Name
                 : "Unknown";
@@ -478,7 +550,12 @@ namespace DaggerfallWorkshop.Game
             blob = LoadBlob(name) ?? new ModernQuestSaveBlob { CharacterName = name };
             if (string.IsNullOrEmpty(blob.CharacterName))
                 blob.CharacterName = name;
-            // Older saves omit non-binary standing fields — normalize so callers never see null.
+            NormalizeBlob();
+        }
+
+        /// <summary>Older saves omit non-binary standing fields — normalize so callers never see null.</summary>
+        void NormalizeBlob()
+        {
             if (blob.RegionFactionStandings == null)
                 blob.RegionFactionStandings = new List<RegionFactionEntry>();
             if (blob.BayWideStanding == null)
@@ -542,25 +619,62 @@ namespace DaggerfallWorkshop.Game
 
         static ModernQuestSaveBlob LoadBlob(string characterName)
         {
+            string path = GetPath(characterName);
+            return LoadBlobFile(File.Exists(path) ? path : GetPath("_shared"));
+        }
+
+        static ModernQuestSaveBlob LoadBlobFile(string path)
+        {
             try
             {
-                string path = GetPath(characterName);
-                if (!File.Exists(path))
-                {
-                    // Fallback: try generic
-                    string fallback = GetPath("_shared");
-                    if (File.Exists(fallback))
-                        path = fallback;
-                    else
-                        return null;
-                }
-                return JsonUtility.FromJson<ModernQuestSaveBlob>(File.ReadAllText(path));
+                return File.Exists(path) ? ParseBlob(File.ReadAllText(path)) : null;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("ModernQuestStateStore load failed: " + ex.Message);
                 return null;
             }
+        }
+
+        static ModernQuestSaveBlob ParseBlob(string json)
+        {
+            if (string.IsNullOrEmpty(json))
+                return null;
+            try
+            {
+                return JsonUtility.FromJson<ModernQuestSaveBlob>(json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("ModernQuestStateStore parse failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Starting a second character with the same name would overwrite the first one's shared file, which
+        /// is the only quest state its older saves have. Keep the first such file for LoadForSave.
+        /// </summary>
+        static void ArchivePreviousPlaythrough(string characterName)
+        {
+            if (IsEphemeralPreviewSession || string.IsNullOrEmpty(characterName))
+                return;
+            try
+            {
+                string path = GetPath(characterName);
+                string archive = GetArchivePath(characterName);
+                if (File.Exists(path) && !File.Exists(archive))
+                    File.Copy(path, archive);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("ModernQuestStateStore archive failed: " + ex.Message);
+            }
+        }
+
+        static string GetArchivePath(string characterName)
+        {
+            return Path.ChangeExtension(GetPath(characterName), ".previous.json");
         }
 
         static string GetPath(string characterName)

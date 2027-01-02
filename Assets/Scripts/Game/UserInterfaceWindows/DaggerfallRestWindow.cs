@@ -80,6 +80,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected bool abortRestForEnemySpawn = false;
         bool isCloseWindowDeferred = false;
         protected bool endedRest = false;
+        bool restCompleted = false;
+        int completedRestHours = 0;
 
         protected PlayerEntity playerEntity;
         protected DaggerfallHUD hud;
@@ -256,6 +258,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             preventedRestMessage = null;
             abortRestForEnemySpawn = false;
             currentRestMode = RestModes.Selection;
+            restCompleted = false;
 
             // Get references
             playerEntity = GameManager.Instance.PlayerEntity;
@@ -456,6 +459,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             endedRest = true;
 
+            // Must be evaluated before the branches below reset currentRestMode.
+            restCompleted = IsRestCompleted();
+            completedRestHours = totalHours;
+
             if (enemyBrokeRest)
             {
                 DaggerfallMessageBox mb = DaggerfallUI.MessageBox(enemiesNearby);
@@ -504,6 +511,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     currentRestMode = RestModes.Selection;
                 }
             }
+        }
+
+        /// <summary>
+        /// True when sleep ran its course: not loitering, not interrupted, and not stopped early by
+        /// the player. Running out of rented hours counts, as the player slept until woken.
+        /// </summary>
+        bool IsRestCompleted()
+        {
+            if (enemyBrokeRest || preventedRestMessage != null)
+                return false;
+            if (currentRestMode == RestModes.TimedRest)
+                return hoursRemaining < 1 || remainingHoursRented == 0;
+            if (currentRestMode == RestModes.FullRest)
+                return IsPlayerFullyHealed() || remainingHoursRented == 0;
+            return false;
         }
 
         bool TickVitals()
@@ -764,10 +786,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             DaggerfallUI.Instance.PopToHUD();
             playerEntity.RaiseSkills();
+            // Before OnRestFinished, so the autosave it triggers includes completed-rest rewards.
+            if (restCompleted && OnRestCompleted != null)
+                OnRestCompleted(completedRestHours);
             RaiseOnRestFinished();
         }
 
-        /// <summary>Raised after a successful rest completes and the finish popup closes.</summary>
+        /// <summary>
+        /// Raised only when sleep ran its course, with the hours slept. Unlike OnRestFinished it
+        /// does not fire for loitering, interrupted rest or rest stopped early.
+        /// </summary>
+        public static event System.Action<int> OnRestCompleted;
+
+        /// <summary>Raised whenever the finish popup closes, including after interrupted rest.</summary>
         public static event System.Action OnRestFinished;
         static void RaiseOnRestFinished()
         {
