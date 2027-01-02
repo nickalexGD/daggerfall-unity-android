@@ -54,6 +54,14 @@ namespace DaggerfallWorkshop.Game.Serialization
         const string automapDataFilename = "AutomapData.txt";
         const string questExceptionsFilename = "QuestExceptions.txt";
         const string screenshotFilename = "Screenshot.jpg";
+
+        /// <summary>Per-save Android bestiary data. Written and read by BestiaryStore.</summary>
+        public const string ModernBestiaryFilename = "ModernBestiary.json";
+        /// <summary>Per-save Android quest state. Written and read by ModernQuestStateStore.</summary>
+        public const string ModernQuestsFilename = "ModernQuests.json";
+
+        /// <summary>Folder of the save most recently written or loaded. Set before OnSave, OnStartLoad and OnLoad are raised.</summary>
+        public static string ActiveSaveFolder { get; private set; }
         const string bioFileName = "bio.txt";
         const string notReadyExceptionText = "SaveLoad not ready.";
 
@@ -336,6 +344,8 @@ namespace DaggerfallWorkshop.Game.Serialization
             File.Delete(Path.Combine(path, bioFileName));
             File.Delete(Path.Combine(path, notebookDataFilename));
             File.Delete(Path.Combine(path, worldVariationDataFilename));
+            File.Delete(Path.Combine(path, ModernBestiaryFilename));
+            File.Delete(Path.Combine(path, ModernQuestsFilename));
             if (ModManager.Instance != null)
             {
                 foreach (Mod mod in ModManager.Instance.GetAllModsWithSaveData())
@@ -1262,6 +1272,7 @@ namespace DaggerfallWorkshop.Game.Serialization
             File.WriteAllBytes(Path.Combine(path, screenshotFilename), bytes);
 
             // Raise OnSaveEvent
+            ActiveSaveFolder = path;
             RaiseOnSaveEvent(saveData);
 
             // Update saves if needed
@@ -1410,6 +1421,7 @@ namespace DaggerfallWorkshop.Game.Serialization
                 yield break;
 
             // Call start load event
+            ActiveSaveFolder = path;
             RaiseOnStartLoadEvent(saveData);
 
             // Immediately set date so world is loaded with correct season

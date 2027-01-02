@@ -71,7 +71,6 @@ namespace DaggerfallWorkshop.Game
     public static class DungeonTrackerStore
     {
         const string PrefsKey = "dfu_android_dungeon_tracker_v1";
-        const string BestiaryStudiedPrefix = "ModernBestiary_Studied_";
         const string BestiaryLastImmuneKey = "ModernBestiary_LastImmuneEnemy";
 
         static List<DungeonTrackEntry> cache;
@@ -269,7 +268,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (mobileTypeId < 0)
                 return false;
-            return PlayerPrefs.GetInt(BestiaryStudiedPrefix + mobileTypeId, 0) == 1;
+            return BestiaryStore.IsStudied((MobileTypes)mobileTypeId);
         }
 
         public static int GetLastImmuneEnemyId()
