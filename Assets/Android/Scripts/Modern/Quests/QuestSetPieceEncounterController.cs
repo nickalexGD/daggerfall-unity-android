@@ -511,73 +511,96 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
-        /// Spawn full verified open-world zone structures/props/loot seated on compound baseTerrainY.
+        /// Spawn full verified open-world zone structures/props/loot using the same grounded
+        /// camp seating / terrain-pad path as wilderness contract camps.
         /// </summary>
         void SpawnOpenZoneGeometry(OpenCampLayoutCatalog.OpenCampLayout zone, Vector3 center)
         {
             if (zone == null || activeRoot == null)
                 return;
 
-            float baseTerrainY = center.y;
-
-            // Courtyard fire at authored fireLocalXZ.
-            Vector3 fireWorld = TransformLocal(zone.FireLocalXZ.x, zone.FireLocalXZ.y, center);
-            fireWorld.y = baseTerrainY;
-            TrySpawnGroundedBillboard(
-                TextureReader.LightsTextureArchive, LightBrazierRecords[1], fireWorld, activeRoot.transform);
+            CampTerrainPad.Apply(center, zone.Radius);
+            OpenCampMeshCache.BeginCampSpawn();
+            try
             {
-                GameObject lightGo = new GameObject("OpenZoneCampfireLight");
-                lightGo.transform.SetParent(activeRoot.transform, false);
-                lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
-                campfireLight = lightGo.AddComponent<Light>();
-                campfireLight.type = LightType.Point;
-                campfireLight.range = 48f;
-                campfireLight.intensity = 1.15f;
-                campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
-                campLightPhase = HashPick(activeLayoutId, 9) * 0.17f;
-            }
-
-            if (zone.Structures != null)
-            {
-                for (int i = 0; i < zone.Structures.Length; i++)
-                    SpawnOpenZoneMesh(zone.Structures[i], center, baseTerrainY, null);
-            }
-            if (zone.Props != null)
-            {
-                for (int i = 0; i < zone.Props.Length; i++)
-                    SpawnOpenZoneMesh(zone.Props[i], center, baseTerrainY, null);
-            }
-
-            OpenCampLayoutCatalog.CampPlacement[] chests = zone.Chests ?? zone.Loot;
-            if (chests != null)
-            {
-                for (int i = 0; i < chests.Length; i++)
+                // Courtyard fire at authored fireLocalXZ, seated on local terrain.
+                Vector3 fireWorld = TransformLocal(zone.FireLocalXZ.x, zone.FireLocalXZ.y, center);
+                float fireY = OpenCampGrounding.SampleTerrainOrFallback(fireWorld.x, fireWorld.z, center.y);
+                fireWorld.y = fireY;
+                TrySpawnGroundedBillboard(
+                    TextureReader.LightsTextureArchive, LightBrazierRecords[1], fireWorld, activeRoot.transform);
                 {
-                    GameObject go = SpawnOpenZoneMesh(chests[i], center, baseTerrainY, "OpenZoneLoot_" + i);
-                    if (go == null)
-                        continue;
-                    DaggerfallLoot loot = go.GetComponent<DaggerfallLoot>();
-                    if (loot == null)
-                        loot = go.AddComponent<DaggerfallLoot>();
-                    loot.ContainerType = LootContainerTypes.RandomTreasure;
-                    loot.ContainerImage = InventoryContainerImages.Chest;
-                    loot.customDrop = true;
-                    // Fill every authored layout chest — never leave open-zone loot empty.
-                    FillLoot(loot, null, i);
+                    GameObject lightGo = new GameObject("OpenZoneCampfireLight");
+                    lightGo.transform.SetParent(activeRoot.transform, false);
+                    lightGo.transform.position = fireWorld + Vector3.up * 1.15f;
+                    campfireLight = lightGo.AddComponent<Light>();
+                    campfireLight.type = LightType.Point;
+                    campfireLight.range = 48f;
+                    campfireLight.intensity = 1.15f;
+                    campfireLight.color = new Color(1f, 0.55f, 0.22f, 1f);
+                    campLightPhase = HashPick(activeLayoutId, 9) * 0.17f;
                 }
+
+                if (zone.Structures != null)
+                {
+                    for (int i = 0; i < zone.Structures.Length; i++)
+                        SpawnOpenZoneMesh(zone.Structures[i], center, null);
+                }
+                if (zone.Props != null)
+                {
+                    for (int i = 0; i < zone.Props.Length; i++)
+                        SpawnOpenZoneMesh(zone.Props[i], center, null);
+                }
+
+                OpenCampLayoutCatalog.CampPlacement[] chests = zone.Chests ?? zone.Loot;
+                if (chests != null)
+                {
+                    for (int i = 0; i < chests.Length; i++)
+                    {
+                        GameObject go = SpawnOpenZoneMesh(chests[i], center, "OpenZoneLoot_" + i);
+                        if (go == null)
+                            continue;
+                        DaggerfallLoot loot = go.GetComponent<DaggerfallLoot>();
+                        if (loot == null)
+                            loot = go.AddComponent<DaggerfallLoot>();
+                        loot.ContainerType = LootContainerTypes.RandomTreasure;
+                        loot.ContainerImage = InventoryContainerImages.Chest;
+                        loot.customDrop = true;
+                        FillLoot(loot, null, i);
+                    }
+                }
+            }
+            finally
+            {
+                OpenCampMeshCache.EndCampSpawn();
             }
         }
 
         GameObject SpawnOpenZoneMesh(
             OpenCampLayoutCatalog.CampPlacement placement,
             Vector3 center,
-            float baseTerrainY,
             string objectName)
         {
             try
             {
                 Vector3 xz = TransformLocal(placement.LocalX, placement.LocalZ, center);
-                float y = baseTerrainY + placement.GroundOffsetY;
+                bool elevated = OpenCampGrounding.IsElevatedPlacement(placement);
+
+                float y;
+                if (elevated)
+                {
+                    float baseTerrainY = OpenCampGrounding.SampleTerrainOrFallback(xz.x, xz.z, center.y);
+                    y = baseTerrainY + placement.GroundOffsetY;
+                }
+                else
+                {
+                    Vector3 scale = Vector3.one;
+                    if (OpenCampGrounding.IsWallCategory(placement.Category))
+                        scale = new Vector3(OpenCampGrounding.WallScaleX, 1f, OpenCampGrounding.WallScaleZ);
+                    y = OpenCampGrounding.ComputeGroundedCampMeshY(
+                        placement, xz, center, activeYawDegrees, 1.6f, 1.6f, Vector3.zero, scale);
+                }
+
                 GameObject go = GameObjectHelper.CreateDaggerfallMeshGameObject(
                     placement.ModelId,
                     activeRoot.transform,
@@ -587,11 +610,36 @@ namespace DaggerfallWorkshop.Game
                     convexCollider: false);
                 if (go == null)
                     return null;
+
                 go.transform.position = new Vector3(xz.x, y, xz.z);
-                // Yaw only — never tilt upper slabs/pillars by terrain normal.
                 go.transform.rotation = Quaternion.Euler(0f, activeYawDegrees + placement.RotYDegrees, 0f);
                 if (!string.IsNullOrEmpty(objectName))
                     go.name = objectName;
+
+                if (OpenCampGrounding.IsWallCategory(placement.Category))
+                {
+                    Vector3 ls = go.transform.localScale;
+                    go.transform.localScale = new Vector3(
+                        ls.x * OpenCampGrounding.WallScaleX,
+                        ls.y,
+                        ls.z * OpenCampGrounding.WallScaleZ);
+                }
+
+                MeshFilter mf = go.GetComponent<MeshFilter>();
+                if (mf == null)
+                    mf = go.GetComponentInChildren<MeshFilter>();
+                if (!elevated && mf != null && mf.sharedMesh != null)
+                {
+                    Vector3 extents = mf.sharedMesh.bounds.extents;
+                    float halfW = extents.x > 0.01f ? extents.x : 1.6f;
+                    float halfD = extents.z > 0.01f ? extents.z : 1.6f;
+                    float supportY = OpenCampGrounding.ComputeGroundedCampMeshY(
+                        placement, xz, center, activeYawDegrees, halfW, halfD,
+                        mf.sharedMesh.bounds.center, go.transform.lossyScale);
+                    y = OpenCampGrounding.ApplyMeshPivotGroundOffset(supportY, mf.sharedMesh, go.transform.lossyScale);
+                    go.transform.position = new Vector3(xz.x, y, xz.z);
+                }
+
                 return go;
             }
             catch (System.Exception ex)
@@ -600,6 +648,16 @@ namespace DaggerfallWorkshop.Game
                     + placement.ModelId + " failed - " + ex.Message);
                 return null;
             }
+        }
+
+        // Compatibility shim for older call sites that still pass baseTerrainY.
+        GameObject SpawnOpenZoneMesh(
+            OpenCampLayoutCatalog.CampPlacement placement,
+            Vector3 center,
+            float unusedBaseTerrainY,
+            string objectName)
+        {
+            return SpawnOpenZoneMesh(placement, center, objectName);
         }
 
         void SpawnOpenZoneInteractables(OpenCampLayoutCatalog.OpenCampLayout zone, Vector3 center)
@@ -1618,6 +1676,8 @@ namespace DaggerfallWorkshop.Game
 
         void Despawn()
         {
+            CampTerrainPad.Restore();
+
             liveBoss = null;
             if (bossRimGlow != null)
             {

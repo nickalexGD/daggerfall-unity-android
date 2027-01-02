@@ -913,19 +913,66 @@ namespace DaggerfallWorkshop.Game
             // Raise event
             RaiseOnPreTransitionEvent(TransitionType.ToDungeonInterior, door);
 
-            // Layout dungeon
+            // Keep the loading/transition screen up and build blocks across frames when fading.
+            if (doFade)
+            {
+                DaggerfallUI.Instance.FadeBehaviour.SmashHUDToBlack();
+                StartCoroutine(TransitionDungeonInteriorIncremental(door, location, fadeWhenDone: true));
+                return;
+            }
+
+            // Sync path (no fade): layout immediately.
             GameObject newDungeon;
             dungeon = GameObjectHelper.CreateDaggerfallDungeonGameObject(location, DungeonParent.transform, out newDungeon);
             dungeon.SetDungeon(location);
             newDungeon.hideFlags = defaultHideFlags;
 
+            if (!FinishDungeonInteriorTransition(door, newDungeon))
+                return;
+        }
+
+        IEnumerator TransitionDungeonInteriorIncremental(StaticDoor door, DFLocation location, bool fadeWhenDone)
+        {
+            isCreatingDungeonObjects = true;
+            GameObject newDungeon = null;
+            try
+            {
+                dungeon = GameObjectHelper.CreateDaggerfallDungeonGameObject(location, DungeonParent.transform, out newDungeon);
+                if (dungeon == null || newDungeon == null)
+                {
+                    RaiseOnFailedTransition(TransitionType.ToDungeonInterior);
+                    yield break;
+                }
+                newDungeon.hideFlags = defaultHideFlags;
+
+                if (!dungeon.BeginDungeonSetup(location))
+                {
+                    Destroy(newDungeon);
+                    RaiseOnFailedTransition(TransitionType.ToDungeonInterior);
+                    yield break;
+                }
+
+                yield return dungeon.LayoutDungeonIncremental(location, importEnemies: true, frameBudgetMs: 6f);
+
+                if (!FinishDungeonInteriorTransition(door, newDungeon))
+                    yield break;
+            }
+            finally
+            {
+                isCreatingDungeonObjects = false;
+                if (fadeWhenDone)
+                    DaggerfallUI.Instance.FadeBehaviour.FadeHUDFromBlack();
+            }
+        }
+
+        bool FinishDungeonInteriorTransition(StaticDoor door, GameObject newDungeon)
+        {
             // Find start marker to position player
             if (!dungeon.StartMarker)
             {
-                // Could not find a start marker
                 Destroy(newDungeon);
                 RaiseOnFailedTransition(TransitionType.ToDungeonInterior);
-                return;
+                return false;
             }
 
             EnableDungeonParent();
@@ -941,7 +988,6 @@ namespace DaggerfallWorkshop.Game
                 int doorIndex;
                 if (DaggerfallStaticDoors.FindClosestDoorToPlayer(transform.position, doors, out doorPos, out doorIndex))
                 {
-                    // Set player facing away from door
                     PlayerMouseLook playerMouseLook = GameManager.Instance.PlayerMouseLook;
                     if (playerMouseLook)
                     {
@@ -951,15 +997,9 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
-            // Add quest resources
             GameObjectHelper.AddQuestResourceObjects(SiteTypes.Dungeon, dungeon.transform);
-
-            // Raise event
             RaiseOnTransitionDungeonInteriorEvent(door, dungeon);
-
-            // Fade in from black
-            if (doFade)
-                DaggerfallUI.Instance.FadeBehaviour.FadeHUDFromBlack();
+            return true;
         }
 
         /// <summary>

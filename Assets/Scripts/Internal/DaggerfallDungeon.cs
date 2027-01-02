@@ -28,6 +28,7 @@ namespace DaggerfallWorkshop
     public class DaggerfallDungeon : MonoBehaviour
     {
         bool isSet = false;
+        bool layoutComplete = false;
         DaggerfallUnity dfUnity;
 
         [SerializeField]
@@ -58,6 +59,12 @@ namespace DaggerfallWorkshop
         public DungeonSummary Summary
         {
             get { return summary; }
+        }
+
+        /// <summary>True after dungeon RDB blocks have finished laying out (sync or incremental).</summary>
+        public bool IsLayoutComplete
+        {
+            get { return layoutComplete; }
         }
 
         public GameObject StartMarker
@@ -114,9 +121,95 @@ namespace DaggerfallWorkshop
 
             // Perform layout
             startMarker = null;
+            layoutComplete = false;
             LayoutDungeon(location, importEnemies);
+            layoutComplete = true;
 
             // Seal location
+            isSet = true;
+            RaiseOnSetDungeonEvent();
+        }
+
+        /// <summary>
+        /// Begin dungeon summary + texture setup without laying out blocks.
+        /// Used by frame-budgeted arrival so the loading screen can stay up across frames.
+        /// </summary>
+        public bool BeginDungeonSetup(DFLocation location)
+        {
+            if (!ReadyCheck())
+                return false;
+            if (this.isSet)
+                throw new Exception("This location has already been set.");
+            if (!location.Loaded)
+                throw new Exception("DFLocation not loaded.");
+            if (!location.HasDungeon)
+                throw new Exception("DFLocation does not contain a dungeon.");
+
+            summary = new DungeonSummary();
+            summary.ID = location.MapTableData.MapId;
+            summary.RegionName = location.RegionName;
+            summary.LocationName = location.Name;
+            summary.LocationData = location;
+            summary.LocationType = location.MapTableData.LocationType;
+            summary.DungeonType = location.MapTableData.DungeonType;
+
+            if (DungeonTextureUse == DaggerfallWorkshop.DungeonTextureUse.UseLocation_PartiallyImplemented)
+                UseLocationDungeonTextureTable();
+
+            startMarker = null;
+            layoutComplete = false;
+            return true;
+        }
+
+        /// <summary>
+        /// Layout dungeon RDB blocks across frames (~1 block / frame budget) then seal.
+        /// Keep the HUD black until this completes to hide arrival hitch.
+        /// </summary>
+        public IEnumerator LayoutDungeonIncremental(DFLocation location, bool importEnemies = true, float frameBudgetMs = 6f)
+        {
+            layoutComplete = false;
+            float playerLevel = 1;
+            if (Application.isPlaying)
+                playerLevel = GameManager.Instance.PlayerEntity.Level;
+            float monsterPower = Mathf.Clamp01(playerLevel / 20f);
+
+            float budgetStart = UnityEngine.Time.realtimeSinceStartup;
+            for (int i = 0; i < summary.LocationData.Dungeon.Blocks.Length; i++)
+            {
+                DFLocation.DungeonBlock block = summary.LocationData.Dungeon.Blocks[i];
+                GameObject go = GameObjectHelper.CreateRDBBlockGameObject(
+                    block.BlockName,
+                    DungeonTextureTable,
+                    block.IsStartingBlock,
+                    Summary.DungeonType,
+                    monsterPower,
+                    RandomMonsterVariance,
+                    (int)DateTime.Now.Ticks,
+                    dfUnity.Option_DungeonBlockPrefab,
+                    importEnemies);
+                go.transform.parent = this.transform;
+                go.transform.position = new Vector3(block.X * RDBLayout.RDBSide, 0, block.Z * RDBLayout.RDBSide);
+
+                DaggerfallRDBBlock daggerfallBlock = go.GetComponent<DaggerfallRDBBlock>();
+                if (block.IsStartingBlock)
+                    FindMarkers(daggerfallBlock, ref block, true);
+                else
+                    FindMarkers(daggerfallBlock, ref block, false);
+
+                summary.LocationData.Dungeon.Blocks[i].WaterLevel = block.WaterLevel;
+                summary.LocationData.Dungeon.Blocks[i].CastleBlock = block.CastleBlock;
+                RDBLayout.AddWater(go, go.transform.position, block.WaterLevel);
+
+                float elapsedMs = (UnityEngine.Time.realtimeSinceStartup - budgetStart) * 1000f;
+                if (elapsedMs >= frameBudgetMs)
+                {
+                    budgetStart = UnityEngine.Time.realtimeSinceStartup;
+                    yield return null;
+                }
+            }
+
+            RemoveOverlappingDoors();
+            layoutComplete = true;
             isSet = true;
             RaiseOnSetDungeonEvent();
         }

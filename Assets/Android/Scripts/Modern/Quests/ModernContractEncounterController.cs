@@ -2,6 +2,7 @@
 // Copyright:       Copyright (C) 2009-2026 Daggerfall Workshop
 // License:         MIT License (http://www.opensource.org/licenses/mit-license.php)
 
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
@@ -87,6 +88,11 @@ namespace DaggerfallWorkshop.Game
         int pendingCampPixelY = -1;
         /// <summary>True until StreamingWorld finishes deferred Offset/Origin reposition and we snap to the 35 m approach.</summary>
         bool pendingApproachPlacement;
+
+        /// <summary>Frame-budgeted wilderness camp spawn in progress (blocks enemy refill until done).</summary>
+        bool campSpawnInProgress;
+        Coroutine campSpawnCoroutine;
+        const float CampSpawnFrameBudgetMs = 5f;
 
         string activeHideoutContractId = string.Empty;
         int activeHideoutBuildingKey;
@@ -1087,30 +1093,62 @@ namespace DaggerfallWorkshop.Game
                 activeCampYawDegrees += jitter;
             }
 
-            SpawnCampProps(contract, firePos);
-            bool nightfallCamp = DynamicQuestDirector.GetContractArchetype(contract)
-                == ContractArchetypeKind.NightfallStakeout;
-            // Always seed authored layout pocket guards across camp sections. Kill-target=0
-            // creative contracts still get ambient foes; objective completion stays on wards/
-            // clues/etc. (SpawnCampEnemies tags creative foes as IsGuard).
-            if (!nightfallCamp)
-                SpawnCampEnemies(contract, firePos, "initial");
-            if (ContractObjectivePropSpawner.Instance != null)
+            // Flatten a soft terrain pad under the camp so sloped wilderness seats cleanly.
+            float padRadius = activeCampLayout != null ? activeCampLayout.Radius : 16f;
+            CampTerrainPad.Apply(firePos, padRadius);
+
+            // Player arrives ~35 m outside; spread mesh spawn across frames to kill hitch.
+            campSpawnInProgress = true;
+            if (campSpawnCoroutine != null)
+                StopCoroutine(campSpawnCoroutine);
+            campSpawnCoroutine = StartCoroutine(SpawnWildernessCampRoutine(contract, firePos, mapPixel, playerPos));
+        }
+
+        IEnumerator SpawnWildernessCampRoutine(
+            ModernContractState contract,
+            Vector3 firePos,
+            DFPosition mapPixel,
+            Vector3 playerPos)
+        {
+            OpenCampMeshCache.BeginCampSpawn();
+            try
             {
-                ContractObjectivePropSpawner.Instance.SpawnForCamp(
-                    contract, activeCampRoot, firePos, activeCampYawDegrees, activeCampLayout);
+                yield return SpawnCampPropsBudgeted(contract, firePos);
+
+                // Cancelled mid-spawn?
+                if (activeCampRoot == null || !campSpawnInProgress)
+                    yield break;
+
+                bool nightfallCamp = DynamicQuestDirector.GetContractArchetype(contract)
+                    == ContractArchetypeKind.NightfallStakeout;
+                // Always seed authored layout pocket guards across camp sections. Kill-target=0
+                // creative contracts still get ambient foes; objective completion stays on wards/
+                // clues/etc. (SpawnCampEnemies tags creative foes as IsGuard).
+                if (!nightfallCamp)
+                    SpawnCampEnemies(contract, firePos, "initial");
+                if (ContractObjectivePropSpawner.Instance != null)
+                {
+                    ContractObjectivePropSpawner.Instance.SpawnForCamp(
+                        contract, activeCampRoot, firePos, activeCampYawDegrees, activeCampLayout);
+                }
+
+                float clearR = activeCampLayout != null ? Mathf.Max(14f, activeCampLayout.Radius + 6f) : 18f;
+                SuppressWildernessFlatsNear(firePos, clearR);
+
+                int enemyCount = CountLivingTaggedFoes(contract.ContractId);
+                int structureCount = activeCampRoot != null ? activeCampRoot.transform.childCount : 0;
+                PlaytestTelemetryLogger.LogOpenCampSpawn(
+                    contract, mapPixel, firePos, playerPos, enemyCount,
+                    OpenCampLayoutCatalog.LoadedLayoutCount, true,
+                    "ok:structures=" + structureCount + ":layout=" + activeCampLayoutId,
+                    activeCampLayoutId);
             }
-
-            float clearR = activeCampLayout != null ? Mathf.Max(14f, activeCampLayout.Radius + 6f) : 18f;
-            SuppressWildernessFlatsNear(firePos, clearR);
-
-            int enemyCount = CountLivingTaggedFoes(contract.ContractId);
-            int structureCount = activeCampRoot != null ? activeCampRoot.transform.childCount : 0;
-            PlaytestTelemetryLogger.LogOpenCampSpawn(
-                contract, mapPixel, firePos, playerPos, enemyCount,
-                OpenCampLayoutCatalog.LoadedLayoutCount, true,
-                "ok:structures=" + structureCount + ":layout=" + activeCampLayoutId,
-                activeCampLayoutId);
+            finally
+            {
+                OpenCampMeshCache.EndCampSpawn();
+                campSpawnInProgress = false;
+                campSpawnCoroutine = null;
+            }
         }
 
         /// <summary>
@@ -1218,6 +1256,9 @@ namespace DaggerfallWorkshop.Game
         void EnsureCampEnemiesPresent(ModernContractState contract, Vector3 campOrigin)
         {
             if (contract == null || string.IsNullOrEmpty(contract.ContractId))
+                return;
+            // Frame-budgeted spawn still placing geometry — do not refill yet.
+            if (campSpawnInProgress)
                 return;
             // After a successful initial spawn, never refill mid-fight even if live count
             // transiently reads 0. Empty-camp recovery remains only when the first spawn
@@ -1525,12 +1566,43 @@ namespace DaggerfallWorkshop.Game
 
         /// <summary>
         /// Spawn verified 3D ARCH3D structures, grounded campfire (TEXTURE.210 0/1 only),
-        /// lootable stashes, interactables, and warm camp light.
+        /// lootable stashes, interactables, and warm camp light (synchronous — CI / verify).
         /// </summary>
         void SpawnCampProps(ModernContractState contract, Vector3 campCenter)
         {
+            OpenCampMeshCache.BeginCampSpawn();
+            try
+            {
+                SpawnCampPropsCore(contract, campCenter, null);
+            }
+            finally
+            {
+                OpenCampMeshCache.EndCampSpawn();
+            }
+        }
+
+        /// <summary>Frame-budgeted variant used by live wilderness arrival (≈4–6 ms/frame).</summary>
+        IEnumerator SpawnCampPropsBudgeted(ModernContractState contract, Vector3 campCenter)
+        {
+            float[] budgetAnchor = new float[1];
+            budgetAnchor[0] = Time.realtimeSinceStartup;
+            yield return SpawnCampPropsCoreEnumerator(contract, campCenter, budgetAnchor);
+        }
+
+        void SpawnCampPropsCore(ModernContractState contract, Vector3 campCenter, float[] budgetAnchor)
+        {
+            // Sync path: drain the enumerator fully.
+            IEnumerator e = SpawnCampPropsCoreEnumerator(contract, campCenter, budgetAnchor);
+            while (e.MoveNext()) { }
+        }
+
+        IEnumerator SpawnCampPropsCoreEnumerator(
+            ModernContractState contract,
+            Vector3 campCenter,
+            float[] budgetAnchor)
+        {
             if (contract == null || activeCampRoot == null)
-                return;
+                yield break;
 
             OpenCampLayoutCatalog.OpenCampLayout layout = activeCampLayout
                 ?? OpenCampLayoutCatalog.PickLayout(
@@ -1572,19 +1644,34 @@ namespace DaggerfallWorkshop.Game
             campLightPhase = HashPick(contract.ContractId, 9) * 0.17f;
 
             if (layout == null)
-                return;
+                yield break;
 
             bool phase2 = OpenCampLayoutCatalog.IsPhase2Layout(layout);
 
-            // Native 3D cover / overlooks (MeshCollider for LOS + climbable stairs 21027).
+            // Pass 1: terrain pad already applied — outer walls / foundations first.
             if (layout.Structures != null)
             {
                 for (int i = 0; i < layout.Structures.Length; i++)
-                    TrySpawnCampStructure(layout.Structures[i], campCenter);
+                {
+                    OpenCampLayoutCatalog.CampPlacement p = layout.Structures[i];
+                    if (!(IsWallCategory(p.Category) || IsStructuralFoundationCategory(p.Category)))
+                        continue;
+                    TrySpawnCampStructure(p, campCenter);
+                    if (YieldIfBudgetExceeded(budgetAnchor))
+                        yield return null;
+                }
+                for (int i = 0; i < layout.Structures.Length; i++)
+                {
+                    OpenCampLayoutCatalog.CampPlacement p = layout.Structures[i];
+                    if (IsWallCategory(p.Category) || IsStructuralFoundationCategory(p.Category))
+                        continue;
+                    TrySpawnCampStructure(p, campCenter);
+                    if (YieldIfBudgetExceeded(budgetAnchor))
+                        yield return null;
+                }
             }
 
-            // Phase 2 handcrafted props (skip random organic clutter for these layouts).
-            // Filter indoor hanging fixtures — never spawn chandeliers/cauldrons outdoors.
+            // Pass 2: interior props / chests / notes.
             if (layout.Props != null)
             {
                 for (int i = 0; i < layout.Props.Length; i++)
@@ -1592,35 +1679,57 @@ namespace DaggerfallWorkshop.Game
                     if (IsIndoorHangingProp(layout.Props[i]))
                         continue;
                     TrySpawnCampStructure(layout.Props[i], campCenter);
+                    if (YieldIfBudgetExceeded(budgetAnchor))
+                        yield return null;
                 }
             }
 
-            // Chests: prefer Phase 2 Chests[], else legacy Loot[].
             OpenCampLayoutCatalog.CampPlacement[] chestSource =
                 (layout.Chests != null && layout.Chests.Length > 0) ? layout.Chests : layout.Loot;
             if (chestSource != null)
             {
                 for (int i = 0; i < chestSource.Length; i++)
+                {
                     TrySpawnCampLoot(chestSource[i], campCenter, contract, i);
+                    if (YieldIfBudgetExceeded(budgetAnchor))
+                        yield return null;
+                }
             }
 
             if (phase2)
             {
                 SpawnPhase2Doors(layout, campCenter);
+                if (YieldIfBudgetExceeded(budgetAnchor))
+                    yield return null;
                 SpawnPhase2Ladders(layout, campCenter);
+                if (YieldIfBudgetExceeded(budgetAnchor))
+                    yield return null;
                 SpawnPhase2Notes(layout, campCenter);
                 SpawnPhase2QuestLead(layout, campCenter);
                 SpawnPhase2CellarHatch(layout, campCenter, contract);
             }
             else
             {
-                // Legacy Phase 1 layouts: organic secondary clutter only.
                 SpawnOrganicCampClutter(contract, layout, campCenter);
             }
 
-            // Collider-baked local A* covering camp + approach perimeter.
+            if (YieldIfBudgetExceeded(budgetAnchor))
+                yield return null;
+
+            // Pass 3: nav grid after colliders exist.
             if (layout != null && activeCampRoot != null)
                 CampLocalAStarNav.BuildForCamp(activeCampRoot, campCenter, layout.Radius + 18f);
+        }
+
+        static bool YieldIfBudgetExceeded(float[] budgetAnchor)
+        {
+            if (budgetAnchor == null)
+                return false;
+            float elapsedMs = (Time.realtimeSinceStartup - budgetAnchor[0]) * 1000f;
+            if (elapsedMs < CampSpawnFrameBudgetMs)
+                return false;
+            budgetAnchor[0] = Time.realtimeSinceStartup;
+            return true;
         }
 
         void SpawnPhase2Doors(OpenCampLayoutCatalog.OpenCampLayout layout, Vector3 campCenter)
@@ -2115,27 +2224,12 @@ namespace DaggerfallWorkshop.Game
 
         static bool IsElevatedPlacementTag(string tag)
         {
-            if (string.IsNullOrEmpty(tag))
-                return false;
-            if (tag == "watch_deck"
-                || tag == "watch_deck_2"
-                || tag == "elevated_prop"
-                || tag == "elevated_slab"
-                || tag == "tier2_deck"
-                || tag == "tier3_deck"
-                || string.Equals(tag, "bonus_elevated", System.StringComparison.OrdinalIgnoreCase))
-                return true;
+            return OpenCampGrounding.IsElevatedPlacementTag(tag);
+        }
 
-            // Jarvis v7 stealth crate-vault stairs: keep authored stack heights (no ground
-            // sink). Without this, levels below the 2.5 m elevated threshold sink 5 cm while
-            // taller stack mates do not — a discontinuity that floats mid-stack crates.
-            if (tag.IndexOf("elevated_step", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (tag.IndexOf("vault_", System.StringComparison.OrdinalIgnoreCase) >= 0
-                && tag.IndexOf("step", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-
-            return false;
+        static bool IsElevatedPlacement(OpenCampLayoutCatalog.CampPlacement placement)
+        {
+            return OpenCampGrounding.IsElevatedPlacement(placement);
         }
 
         /// <summary>
@@ -2241,7 +2335,21 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Ground-level mesh Y from a 5-point terrain sample (center + yaw-rotated footprint corners).
         /// Structural foundations sink into the downhill side; stairs/interactives sit flush.
+        /// Uses Unity-correct yaw rotation and optional mesh bounds for off-center pivots / wall scale.
         /// </summary>
+        float ComputeGroundedCampMeshY(
+            OpenCampLayoutCatalog.CampPlacement placement,
+            Vector3 xz,
+            Vector3 campCenter,
+            float halfW,
+            float halfD,
+            Vector3 localBoundsCenter,
+            Vector3 lossyScale)
+        {
+            return OpenCampGrounding.ComputeGroundedCampMeshY(
+                placement, xz, campCenter, activeCampYawDegrees, halfW, halfD, localBoundsCenter, lossyScale);
+        }
+
         float ComputeGroundedCampMeshY(
             OpenCampLayoutCatalog.CampPlacement placement,
             Vector3 xz,
@@ -2249,44 +2357,11 @@ namespace DaggerfallWorkshop.Game
             float halfW,
             float halfD)
         {
-            float fallbackY = campCenter.y;
-            float minCornerY = SampleTerrainOrFallback(xz.x, xz.z, fallbackY);
-            float maxCornerY = minCornerY;
-
-            float yawRad = (activeCampYawDegrees + placement.RotYDegrees) * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(yawRad);
-            float sin = Mathf.Sin(yawRad);
-            for (int ix = -1; ix <= 1; ix += 2)
-            {
-                for (int iz = -1; iz <= 1; iz += 2)
-                {
-                    float lx = ix * halfW;
-                    float lz = iz * halfD;
-                    float rx = lx * cos - lz * sin;
-                    float rz = lx * sin + lz * cos;
-                    float cornerY = SampleTerrainOrFallback(xz.x + rx, xz.z + rz, fallbackY);
-                    if (cornerY < minCornerY)
-                        minCornerY = cornerY;
-                    if (cornerY > maxCornerY)
-                        maxCornerY = cornerY;
-                }
-            }
-
-            float slopeDelta = maxCornerY - minCornerY;
-            if (IsStructuralFoundationCategory(placement.Category))
-            {
-                float sink = Mathf.Clamp(0.65f + slopeDelta * 0.35f, 0.65f, 1.15f);
-                return minCornerY + placement.GroundOffsetY - sink;
-            }
-
-            if (placement.ModelId == OpenCampLayoutCatalog.ClimbableStairsModelId)
-                return minCornerY + placement.GroundOffsetY;
-
-            // Climbable stairs/doors/ladders/crate-vault steps/interactive props/chests/notes
-            // and default ground props sit flush on the lowest sampled corner.
-            if (IsFlushInteractivePlacement(placement))
-                return minCornerY + placement.GroundOffsetY - 0.05f;
-            return minCornerY + placement.GroundOffsetY - 0.05f;
+            Vector3 scale = Vector3.one;
+            if (IsWallCategory(placement.Category))
+                scale = new Vector3(OpenCampGrounding.WallScaleX, 1f, OpenCampGrounding.WallScaleZ);
+            return ComputeGroundedCampMeshY(
+                placement, xz, campCenter, halfW, halfD, Vector3.zero, scale);
         }
 
         static void SetCollidersEnabled(GameObject go, bool enabled)
@@ -2322,8 +2397,8 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 Vector3 xz = TransformCampLocal(placement.LocalX, placement.LocalZ, campCenter);
-                bool elevated = IsElevatedPlacementTag(placement.Tag)
-                    || placement.GroundOffsetY >= 2.5f;
+                // Tall ground walls/crags never use the ≥2.5 single-point elevated path.
+                bool elevated = IsElevatedPlacement(placement);
 
                 float y;
                 if (elevated)
@@ -2357,32 +2432,36 @@ namespace DaggerfallWorkshop.Game
                 if (IsWallCategory(placement.Category))
                 {
                     Vector3 ls = go.transform.localScale;
-                    go.transform.localScale = new Vector3(ls.x * 1.18f, ls.y, ls.z * 1.08f);
+                    go.transform.localScale = new Vector3(
+                        ls.x * OpenCampGrounding.WallScaleX,
+                        ls.y,
+                        ls.z * OpenCampGrounding.WallScaleZ);
                 }
 
-                if (!elevated)
+                MeshFilter mf = go.GetComponent<MeshFilter>();
+                if (mf == null)
+                    mf = go.GetComponentInChildren<MeshFilter>();
+                Mesh mesh = mf != null ? mf.sharedMesh : null;
+
+                if (!elevated && mesh != null)
                 {
-                    MeshFilter mf = go.GetComponent<MeshFilter>();
-                    if (mf == null)
-                        mf = go.GetComponentInChildren<MeshFilter>();
-                    if (mf != null && mf.sharedMesh != null)
-                    {
-                        Vector3 extents = mf.sharedMesh.bounds.extents;
-                        float halfW = extents.x > 0.01f ? extents.x : 1.6f;
-                        float halfD = extents.z > 0.01f ? extents.z : 1.6f;
-                        // Disable this mesh's colliders so the resample hits terrain, not the prop.
-                        SetCollidersEnabled(go, false);
-                        y = ComputeGroundedCampMeshY(placement, xz, campCenter, halfW, halfD);
-                        SetCollidersEnabled(go, true);
-                        go.transform.position = new Vector3(xz.x, y, xz.z);
-                    }
+                    Vector3 extents = mesh.bounds.extents;
+                    float halfW = extents.x > 0.01f ? extents.x : 1.6f;
+                    float halfD = extents.z > 0.01f ? extents.z : 1.6f;
+                    Vector3 lossy = go.transform.lossyScale;
+                    // Disable this mesh's colliders so the resample hits terrain, not the prop.
+                    SetCollidersEnabled(go, false);
+                    float supportY = ComputeGroundedCampMeshY(
+                        placement, xz, campCenter, halfW, halfD, mesh.bounds.center, lossy);
+                    SetCollidersEnabled(go, true);
+                    y = OpenCampGrounding.ApplyMeshPivotGroundOffset(supportY, mesh, lossy);
+                    go.transform.position = new Vector3(xz.x, y, xz.z);
                 }
 
                 // Ensure solid MeshCollider so ClimbingMotor can climb outer walls / stairs.
                 if (go.GetComponent<MeshCollider>() == null
                     && go.GetComponentInChildren<MeshCollider>() == null)
                 {
-                    MeshFilter mf = go.GetComponentInChildren<MeshFilter>();
                     if (mf != null && mf.sharedMesh != null)
                     {
                         MeshCollider mc = mf.gameObject.AddComponent<MeshCollider>();
@@ -2787,6 +2866,14 @@ namespace DaggerfallWorkshop.Game
 
         void DespawnCamp()
         {
+            if (campSpawnCoroutine != null)
+            {
+                StopCoroutine(campSpawnCoroutine);
+                campSpawnCoroutine = null;
+            }
+            campSpawnInProgress = false;
+            OpenCampMeshCache.EndCampSpawn();
+
             if (!string.IsNullOrEmpty(activeCampContractId))
                 DestroyTaggedFoes(activeCampContractId);
 
@@ -2796,6 +2883,7 @@ namespace DaggerfallWorkshop.Game
                 activeCampRoot = null;
             }
             CampLocalAStarNav.Clear();
+            CampTerrainPad.Restore();
             campfireLight = null;
             activeCampContractId = string.Empty;
             activeCampWorldPos = Vector3.zero;
@@ -2844,6 +2932,9 @@ namespace DaggerfallWorkshop.Game
             activeCampLayoutId = layout.Id ?? layoutId;
             activeCampLayoutTheme = layout.Theme ?? string.Empty;
             activeCampYawDegrees = yawDegrees;
+
+            // Flatten pad under verify camps so sloped CI terrain seats props/chests/notes.
+            CampTerrainPad.Apply(campCenter, layout.Radius);
 
             var contract = new ModernContractState
             {
@@ -2944,8 +3035,7 @@ namespace DaggerfallWorkshop.Game
                 || cat.IndexOf("curtain", System.StringComparison.Ordinal) >= 0)
                 return GetOrCreateProxyMat(ref proxyMatWall, ProxyColorWall);
 
-            if (IsElevatedPlacementTag(p.Tag)
-                || p.GroundOffsetY >= 2.5f
+            if (IsElevatedPlacement(p)
                 || cat.IndexOf("roof", System.StringComparison.Ordinal) >= 0
                 || cat.IndexOf("tower", System.StringComparison.Ordinal) >= 0
                 || cat.IndexOf("keep", System.StringComparison.Ordinal) >= 0
@@ -3078,7 +3168,7 @@ namespace DaggerfallWorkshop.Game
 
                 Vector3 xz = TransformCampLocal(p.LocalX, p.LocalZ, campCenter);
                 float terrainY = SampleTerrainOrFallback(xz.x, xz.z, campCenter.y);
-                bool elevated = IsElevatedPlacementTag(p.Tag) || p.GroundOffsetY >= 2.5f;
+                bool elevated = IsElevatedPlacement(p);
                 bool structural = IsStructuralFoundationCategory(p.Category);
                 bool wall = IsWallCategory(p.Category);
 

@@ -543,6 +543,26 @@ namespace DaggerfallWorkshop.Game
             get { return Layouts != null ? Layouts.Length : 0; }
         }
 
+        /// <summary>Expected note count across the cleaned v8 64-camp catalog.</summary>
+        public const int ExpectedTotalNoteCount = 185;
+
+        /// <summary>Sum of authored notes across all loaded zones (0 if catalog empty).</summary>
+        public static int TotalNoteCount
+        {
+            get
+            {
+                if (Layouts == null)
+                    return 0;
+                int total = 0;
+                for (int i = 0; i < Layouts.Length; i++)
+                {
+                    if (Layouts[i] != null && Layouts[i].Notes != null)
+                        total += Layouts[i].Notes.Length;
+                }
+                return total;
+            }
+        }
+
         static void AddIndex(Dictionary<string, List<int>> cache, string key, int index)
         {
             List<int> list;
