@@ -37,7 +37,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
 @"- LT casts your currently equipped spell.
 - D-Pad Left / Right cycles spells (see bottom-left HUD).
-- D-Pad Down opens Rest / Wait to heal and restore magicka.
+- Tap D-Pad Down to drink your Restoration Flask, even in combat.
+- Hold then release D-Pad Down for Rest / Wait.
+- Healing potions cannot be drunk in combat. Town inns refill the flask.
 - Out of magicka shows a clear HUD warning, never silent.
 - Hold Select/Back for the Quick-Slot Radial Wheel.",
 
@@ -73,7 +75,7 @@ string.Empty,
             "LT            Cast",
             "LB            Soft-lock",
             "D-Pad L/R     Cycle Spells",
-            "D-Pad Down    Rest / Wait",
+            "D-Pad Down    Flask / Hold: Rest",
             "Hold Select   Radial",
         };
 

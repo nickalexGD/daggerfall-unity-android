@@ -9,7 +9,7 @@ namespace DaggerfallWorkshop.Game
     /// <summary>
     /// Self-boots Dungeon Tracker store hooks + entrance scroll banner.
     /// Kept separate from ModernUXBootstrap / Menus bootstrap to avoid parallel-PR conflicts
-    /// (Bestiary lives elsewhere; we only read ModernBestiary_* PlayerPrefs).
+    /// (Bestiary lives elsewhere; we only query BestiaryStore).
     /// </summary>
     public static class DungeonTrackerBootstrap
     {

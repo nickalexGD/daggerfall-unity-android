@@ -128,6 +128,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Use item
             if (itemToUse.IsPotion)
             {
+                if (CombatPotionPolicy.TryBlock(itemToUse, false))
+                    return;
                 GameManager.Instance.PlayerEffectManager.DrinkPotion(itemToUse);
                 GameManager.Instance.PlayerEntity.Items.RemoveOne(itemToUse);
             }

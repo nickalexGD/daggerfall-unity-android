@@ -1485,6 +1485,30 @@ namespace DaggerfallWorkshop.Game
             return (motor != null && motor.IsCrouching) || (speed != null && speed.isSneaking);
         }
 
+        /// <summary>True while any hostile enemy is aware of and targeting the player.</summary>
+        static bool IsPlayerInActiveCombat()
+        {
+            foreach (DaggerfallEntityBehaviour enemy in ActiveGameObjectDatabase.GetActiveEnemyBehaviours())
+            {
+                if (IsEnemyFightingPlayer(enemy))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsEnemyFightingPlayer(DaggerfallEntityBehaviour enemy)
+        {
+            if (enemy == null || enemy.Entity == null || enemy.Entity.CurrentHealth <= 0)
+                return false;
+
+            EnemyMotor motor = enemy.GetComponent<EnemyMotor>();
+            EnemySenses senses = enemy.GetComponent<EnemySenses>();
+            return motor != null && motor.IsHostile
+                && senses != null
+                && senses.Target == GameManager.Instance.PlayerEntityBehaviour
+                && (senses.TargetInSight || senses.DetectedTarget);
+        }
+
         PlayerActivateModes ResolveContextualMode(RaycastHit hit, out string prompt)
         {
             prompt = string.Empty;
@@ -1497,7 +1521,7 @@ namespace DaggerfallWorkshop.Game
             {
                 if (hit.distance > MobileNPCActivationDistance)
                     return PlayerActivateModes.Grab;
-                if (sneak)
+                if (sneak && !IsPlayerInActiveCombat())
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
                     return PlayerActivateModes.Steal;
@@ -1511,7 +1535,7 @@ namespace DaggerfallWorkshop.Game
             {
                 if (hit.distance > StaticNPCActivationDistance)
                     return PlayerActivateModes.Grab;
-                if (sneak)
+                if (sneak && !IsPlayerInActiveCombat())
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
                     return PlayerActivateModes.Steal;
@@ -1585,12 +1609,13 @@ namespace DaggerfallWorkshop.Game
                 return PlayerActivateModes.Grab;
             }
 
-            // Enemies: pickpocket classes when sneaking; otherwise no prompt
+            // Enemies: pickpocket unaware classes when sneaking, never mid-fight; otherwise no prompt
             DaggerfallEntityBehaviour mobileEnemyBehaviour;
             if (MobileEnemyCheck(hit, out mobileEnemyBehaviour))
             {
                 if (sneak && mobileEnemyBehaviour.EntityType == EntityTypes.EnemyClass
-                    && hit.distance <= PickpocketDistance)
+                    && hit.distance <= PickpocketDistance
+                    && !IsPlayerInActiveCombat())
                 {
                     prompt = XboxButtonNames.FormatPrompt(btn, "Pickpocket");
                     return PlayerActivateModes.Steal;
@@ -1643,7 +1668,7 @@ namespace DaggerfallWorkshop.Game
 
             // Switches / levers → Activate
             DaggerfallAction action;
-            if (ActionCheck(hit, out action))
+            if (ActionCheck(hit, out action) && action.RespondsToPlayerClick)
             {
                 if (hit.distance > DefaultActivationDistance)
                     return PlayerActivateModes.Grab;
@@ -1677,9 +1702,8 @@ namespace DaggerfallWorkshop.Game
                 }
             }
 
+            // Activation only looks at the object that was hit, so a parent match would promise an action that never fires
             DaggerfallLadder ladder = hit.transform.GetComponent<DaggerfallLadder>();
-            if (ladder == null)
-                ladder = hit.transform.GetComponentInParent<DaggerfallLadder>();
             if (ladder != null)
             {
                 if (hit.distance > DefaultActivationDistance)
@@ -1689,8 +1713,6 @@ namespace DaggerfallWorkshop.Game
             }
 
             IPlayerActivable playerActivable = hit.transform.GetComponent<IPlayerActivable>();
-            if (playerActivable == null)
-                playerActivable = hit.transform.GetComponentInParent<IPlayerActivable>();
             if (playerActivable != null)
             {
                 if (hit.distance > DefaultActivationDistance)

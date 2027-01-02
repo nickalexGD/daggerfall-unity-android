@@ -8,6 +8,7 @@ using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Utility;
 
 namespace DaggerfallWorkshop.Game
@@ -54,9 +55,9 @@ namespace DaggerfallWorkshop.Game
         /// <summary>Same enemy instance won't bump EncounterCount again within this window.</summary>
         const float EncounterInstanceCooldownSeconds = 180f;
 
-        const string StoreKey = "ModernBestiary_Store_v2";
-        const string StoreKeyLegacy = "ModernBestiary_Store_v1";
-        const string StudiedKeyPrefix = "ModernBestiary_Studied_";
+        // Device-wide stores from older builds. Read once to migrate saves that have no bestiary of their own; never written.
+        const string LegacyStoreKeyV2 = "ModernBestiary_Store_v2";
+        const string LegacyStoreKeyV1 = "ModernBestiary_Store_v1";
         public const string LastImmuneEnemyKey = "ModernBestiary_LastImmuneEnemy";
         public const string LastImmuneTimeKey = "ModernBestiary_LastImmuneTime";
 
@@ -82,52 +83,95 @@ namespace DaggerfallWorkshop.Game
         static readonly HashSet<int> viewedTypes = new HashSet<int>();
         static bool loaded;
         static bool ephemeralMode;
+        static bool lifecycleHooked;
 
         public static event Action OnChanged;
 
-        /// <summary>Visual Preview: clean in-memory slate, no PlayerPrefs I/O.</summary>
-        public static void EnterEphemeralMode()
+        /// <summary>
+        /// The bestiary belongs to an individual save: blank on New Game, stored in the save folder on save,
+        /// and replaced wholesale on load.
+        /// </summary>
+        public static void HookLifecycleEvents()
         {
-            ephemeralMode = true;
+            if (lifecycleHooked)
+                return;
+            lifecycleHooked = true;
+            DaggerfallWorkshop.Game.Utility.StartGameBehaviour.OnNewGame += OnNewGame;
+            SaveLoadManager.OnSave += OnSave;
+            SaveLoadManager.OnLoad += OnLoad;
+        }
+
+        static void OnNewGame()
+        {
+            ResetToBlank();
+            NotifyChanged();
+        }
+
+        static void OnSave(SaveData_v1 saveData)
+        {
+            EnsureLoaded();
+            ModernSaveSidecar.Write(SaveLoadManager.ModernBestiaryFilename, ToJson());
+        }
+
+        static void OnLoad(SaveData_v1 saveData)
+        {
+            ephemeralMode = false;
+            ResetToBlank();
+
+            string json = ModernSaveSidecar.Read(SaveLoadManager.ModernBestiaryFilename);
+            if (json == null)
+            {
+                json = PlayerPrefs.GetString(LegacyStoreKeyV2, string.Empty);
+                if (string.IsNullOrEmpty(json))
+                    json = PlayerPrefs.GetString(LegacyStoreKeyV1, string.Empty);
+            }
+            LoadFromJson(json);
+            NotifyChanged();
+        }
+
+        static void ResetToBlank()
+        {
             loaded = true;
             records.Clear();
             recentEncounterInstances.Clear();
             viewedTypes.Clear();
+            PlayerPrefs.DeleteKey(LastImmuneEnemyKey);
+            PlayerPrefs.DeleteKey(LastImmuneTimeKey);
+        }
+
+        static void NotifyChanged()
+        {
             if (OnChanged != null)
                 OnChanged();
         }
 
-        /// <summary>Leave Visual Preview; next EnsureLoaded reads persistent data again.</summary>
+        /// <summary>Visual Preview: clean in-memory slate.</summary>
+        public static void EnterEphemeralMode()
+        {
+            ephemeralMode = true;
+            ResetToBlank();
+            NotifyChanged();
+        }
+
+        /// <summary>Leave Visual Preview with a blank slate; loading a save fills it again.</summary>
         public static void ExitEphemeralMode()
         {
             if (!ephemeralMode)
                 return;
             ephemeralMode = false;
-            loaded = false;
-            records.Clear();
-            recentEncounterInstances.Clear();
-            viewedTypes.Clear();
+            ResetToBlank();
         }
 
+        /// <summary>Before any New Game or load there is no active save, so the bestiary is blank.</summary>
         public static void EnsureLoaded()
         {
-            if (loaded)
-                return;
-            loaded = true;
-            records.Clear();
-            viewedTypes.Clear();
+            HookLifecycleEvents();
+            if (!loaded)
+                ResetToBlank();
+        }
 
-            // Visual Preview never reads the player's persistent bestiary.
-            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
-            {
-                ephemeralMode = true;
-                return;
-            }
-
-            string json = PlayerPrefs.GetString(StoreKey, string.Empty);
-            if (string.IsNullOrEmpty(json))
-                json = PlayerPrefs.GetString(StoreKeyLegacy, string.Empty);
-
+        static void LoadFromJson(string json)
+        {
             if (!string.IsNullOrEmpty(json))
             {
                 try
@@ -135,7 +179,6 @@ namespace DaggerfallWorkshop.Game
                     StoreBlob blob = JsonUtility.FromJson<StoreBlob>(json);
                     if (blob != null && blob.entries != null)
                     {
-                        bool pruned = false;
                         for (int i = 0; i < blob.entries.Count; i++)
                         {
                             CreatureRecord r = blob.entries[i];
@@ -144,10 +187,7 @@ namespace DaggerfallWorkshop.Game
                             // Drop foes that no longer qualify (e.g. Resistant-only entries).
                             MobileTypes type = (MobileTypes)r.mobileType;
                             if (!IsBestiaryEligible(type))
-                            {
-                                pruned = true;
                                 continue;
-                            }
                             // Legacy v1 rows had no encounters field (defaults 0).
                             if (r.state >= (int)CreatureState.Encountered && r.encounters < 1)
                                 r.encounters = 1;
@@ -159,8 +199,6 @@ namespace DaggerfallWorkshop.Game
                             for (int i = 0; i < blob.viewed.Count; i++)
                                 viewedTypes.Add(blob.viewed[i]);
                         }
-                        if (pruned)
-                            Save();
                     }
                 }
                 catch (Exception)
@@ -171,14 +209,8 @@ namespace DaggerfallWorkshop.Game
             }
         }
 
-        static void Save()
+        static string ToJson()
         {
-            EnsureLoaded();
-            if (OnChanged != null)
-                OnChanged();
-            // Never write PlayerPrefs during Visual Preview.
-            if (ephemeralMode || ModernQuestStateStore.IsEphemeralPreviewSession)
-                return;
             StoreBlob blob = new StoreBlob();
             foreach (var kv in records)
             {
@@ -189,8 +221,7 @@ namespace DaggerfallWorkshop.Game
                 blob.entries.Add(kv.Value);
             }
             blob.viewed = new List<int>(viewedTypes);
-            PlayerPrefs.SetString(StoreKey, JsonUtility.ToJson(blob));
-            PlayerPrefs.Save();
+            return JsonUtility.ToJson(blob);
         }
 
         public static CreatureRecord GetOrCreate(MobileTypes type)
@@ -279,7 +310,7 @@ namespace DaggerfallWorkshop.Game
             if (viewedTypes.Contains(id))
                 return;
             viewedTypes.Add(id);
-            Save();
+            NotifyChanged();
         }
 
         /// <summary>
@@ -400,16 +431,6 @@ namespace DaggerfallWorkshop.Game
             return true;
         }
 
-        public static string StudiedPrefsKey(MobileTypes type)
-        {
-            return StudiedKeyPrefix + ((int)type).ToString();
-        }
-
-        static void SyncStudiedPrefs(MobileTypes type, bool studied)
-        {
-            PlayerPrefs.SetInt(StudiedPrefsKey(type), studied ? 1 : 0);
-        }
-
         public static bool IsBestiaryEligible(MobileTypes type)
         {
             return BestiaryEnemyData.IsBestiaryEligible(type);
@@ -481,7 +502,7 @@ namespace DaggerfallWorkshop.Game
                 changed = true;
 
             if (changed)
-                Save();
+                NotifyChanged();
         }
 
         static void PruneEncounterInstances()
@@ -517,14 +538,10 @@ namespace DaggerfallWorkshop.Game
             if (r.encounters < 1)
                 r.encounters = 1;
             if (r.state == (int)CreatureState.Studied)
-            {
-                SyncStudiedPrefs(type, true);
                 return;
-            }
 
             r.state = (int)CreatureState.Studied;
-            SyncStudiedPrefs(type, true);
-            Save();
+            NotifyChanged();
         }
 
         public static void RecordKill(MobileTypes type)
@@ -550,11 +567,11 @@ namespace DaggerfallWorkshop.Game
             r.kills = Mathf.Max(0, r.kills) + 1;
 
             TryAutoStudyFromProgress(r, type);
-            Save();
+            NotifyChanged();
         }
 
         /// <summary>
-        /// Tier 3 field progress also stamps Book Knowledge prefs for dungeon-tracker sync.
+        /// Tier 3 field progress also stamps Book Knowledge.
         /// Mastery (Tier 4) still requires KillsToMaster kills — never announced with kill counts.
         /// </summary>
         static bool TryAutoStudyFromProgress(CreatureRecord r, MobileTypes type)
@@ -566,7 +583,6 @@ namespace DaggerfallWorkshop.Game
                 return false;
 
             r.state = (int)CreatureState.Studied;
-            SyncStudiedPrefs(type, true);
             string name = BestiaryData.GetDisplayName(type);
             string weapon = BestiaryData.GetWeaponMaterialWarning(type);
             ShowToast(string.Format("Field Study: {0} - {1}", name, weapon));

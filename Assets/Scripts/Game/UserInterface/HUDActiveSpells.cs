@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallWorkshop.Game.MagicAndEffects;
+using DaggerfallWorkshop.Game.MagicAndEffects.MagicEffects;
 using DaggerfallWorkshop.Game.Serialization;
 
 namespace DaggerfallWorkshop.Game.UserInterface
@@ -26,6 +27,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         const float blinkInterval = 0.25f;
         const int maxIconPool = 24;
+        const float equippedSpellLabelTop = 182f;
+        const float equippedSpellLabelGap = 2f;
+        const float nativeScreenCenterX = 160f;
 
         class IconsPositioning
         {
@@ -117,8 +121,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
             // Otherwise always show icons when paused
             if (!GameManager.IsGamePaused)
             {
+                // Effects from others never blink off. Short debuffs are in their last round for most of
+                // their life, so blinking read as the icon vanishing while the effect was still active.
                 SetIconBlinkState(activeSelfList, blinkState);
-                SetIconBlinkState(activeOtherList, blinkState);
+                SetIconBlinkState(activeOtherList, true);
             }
             else
             {
@@ -174,8 +180,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
             return maxRoundsRemaining;
         }
 
+        static bool IsCastByOther(LiveEffectBundle bundle)
+        {
+            return bundle.caster == null || bundle.caster != GameManager.Instance.PlayerEntityBehaviour;
+        }
+
         bool ShowIcon(LiveEffectBundle bundle)
         {
+            // Drain and Transfer debuffs (e.g. lost Speed) opt out of icons but last until healed.
+            // Show them while they are draining the player.
+            if (bundle.fromEquippedItem == null && IsCastByOther(bundle))
+            {
+                foreach (IEntityEffect effect in bundle.liveEffects)
+                {
+                    DrainEffect drain = effect as DrainEffect;
+                    if (drain != null && drain.Magnitude > 0 && drain.RoundsRemaining > 0)
+                        return true;
+                }
+            }
+
             // At least one effect with remaining rounds must want to show an icon, or be from an equipped item
             // Never show passive items specials icon, this is an internal system effect only
             foreach (IEntityEffect effect in bundle.liveEffects)
@@ -307,7 +330,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 item.poolIndex = poolIndex++;
                 item.expiring = (GetMaxRoundsRemaining(bundle) < 2) ? true : false;
                 item.isItem = (effectBundles[i].fromEquippedItem != null);
-                if (bundle.caster == null || bundle.caster != GameManager.Instance.PlayerEntityBehaviour)
+                if (IsCastByOther(bundle))
                     activeOtherList.Add(item);
                 else
                     activeSelfList.Add(item);
@@ -315,12 +338,25 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             // Update icon panels in pooled collection
             AlignIcons(activeSelfList, selfIconsPositioning);
-            AlignIcons(activeOtherList, otherIconsPositioning);
+            AlignIcons(activeOtherList, otherIconsPositioning, GetEquippedSpellLabelOffset(otherIconsPositioning));
         }
 
-        void AlignIcons(List<ActiveSpellIcon> icons, IconsPositioning iconsPositioning)
+        /// <summary>
+        /// Vertical offset lifting a bottom-left icon row clear of the equipped spell label.
+        /// </summary>
+        float GetEquippedSpellLabelOffset(IconsPositioning iconsPositioning)
         {
-            Vector2 rowOrigin = iconsPositioning.origin;
+            // Label sits at the left edge only
+            if (iconsPositioning.origin.x > nativeScreenCenterX)
+                return 0;
+
+            float limit = equippedSpellLabelTop - equippedSpellLabelGap - iconsPositioning.iconSize.y;
+            return Mathf.Min(0, limit - iconsPositioning.origin.y);
+        }
+
+        void AlignIcons(List<ActiveSpellIcon> icons, IconsPositioning iconsPositioning, float offsetY = 0)
+        {
+            Vector2 rowOrigin = iconsPositioning.origin + new Vector2(0, offsetY);
             Vector2 position = rowOrigin;
             int column = 0;
             foreach (ActiveSpellIcon spell in icons)

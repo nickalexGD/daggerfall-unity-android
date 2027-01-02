@@ -314,6 +314,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 LoadGame();
         }
 
+        public override void Draw()
+        {
+            // Opened from the start menu there is no window or world behind this one, and the main camera only
+            // clears depth outdoors. A transparent parent leaves the letterbox bars showing uninitialised GPU memory.
+            if (PreviousWindow == null)
+                ParentPanel.BackgroundColor = Color.black;
+
+            base.Draw();
+        }
+
         #endregion
 
         #region Protected Methods

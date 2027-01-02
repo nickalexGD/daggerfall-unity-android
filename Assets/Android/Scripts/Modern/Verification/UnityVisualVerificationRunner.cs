@@ -157,6 +157,8 @@ namespace DaggerfallWorkshop.Game
             Debug.Log("[UnityVisualVerification] OpenCampLayoutCatalog OK: "
                 + OpenCampLayoutCatalog.LoadedLayoutCount + " zones");
 
+            RunGameplayRegressionChecks();
+
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots begin");
             yield return CaptureUiScreenshots();
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots done");
@@ -187,6 +189,21 @@ namespace DaggerfallWorkshop.Game
             Status = CriticalSetupFailed ? RunnerStatus.Failed : RunnerStatus.Succeeded;
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: finished status=" + Status
                 + " mode=" + ActiveVerifyMode);
+        }
+
+        // A gameplay failure is reported, not critical, so screenshots and camp audits still run.
+        void RunGameplayRegressionChecks()
+        {
+            var ids = new List<string>(GameplayRegressionChecks.PureCheckIds);
+            ids.AddRange(GameplayRegressionChecks.RuntimeCheckIds);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                string line = ids[i] + " " + GameplayRegressionChecks.Run(ids[i]);
+                report.gameplayChecks.Add(line);
+                if (line.StartsWith(ids[i] + " " + GameplayRegressionChecks.Fail, StringComparison.Ordinal))
+                    report.gameplayFailures.Add(line);
+                Debug.Log("[UnityVisualVerification] Gameplay check: " + line);
+            }
         }
 
         void FailCritical(string message)
@@ -2461,6 +2478,8 @@ namespace DaggerfallWorkshop.Game
             AppendStringArray(sb, "warnings", r.warnings);
             AppendStringArray(sb, "criticalErrors", r.criticalErrors);
             AppendStringArray(sb, "uiSection", r.uiSection);
+            AppendStringArray(sb, "gameplayChecks", r.gameplayChecks);
+            AppendStringArray(sb, "gameplayFailures", r.gameplayFailures);
 
             sb.Append("  \"uiLayoutIssues\": [\n");
             for (int i = 0; i < r.uiLayoutIssues.Count; i++)
@@ -2675,6 +2694,8 @@ namespace DaggerfallWorkshop.Game
             public List<string> warnings = new List<string>();
             public List<string> criticalErrors = new List<string>();
             public List<string> uiSection = new List<string>();
+            public List<string> gameplayChecks = new List<string>();
+            public List<string> gameplayFailures = new List<string>();
             public List<string> v7Fonts = new List<string>();
             public List<UiLayoutIssue> uiLayoutIssues = new List<UiLayoutIssue>();
             public List<CampAudit> camps = new List<CampAudit>();
@@ -2691,6 +2712,8 @@ namespace DaggerfallWorkshop.Game
                 warnings = new List<string>();
                 criticalErrors = new List<string>();
                 uiSection = new List<string>();
+                gameplayChecks = new List<string>();
+                gameplayFailures = new List<string>();
                 v7Fonts = new List<string>();
                 uiLayoutIssues = new List<UiLayoutIssue>();
                 camps = new List<CampAudit>();
