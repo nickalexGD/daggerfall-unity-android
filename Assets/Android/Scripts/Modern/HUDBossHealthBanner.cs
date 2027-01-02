@@ -79,8 +79,6 @@ namespace DaggerfallWorkshop.Game.UserInterface
             barFill.BackgroundColor = FillColor;
             Components.Add(barFill);
 
-            hpLabel.Position = new Vector2(84f, 2f);
-            hpLabel.Size = new Vector2(30f, 8f);
             hpLabel.HorizontalAlignment = HorizontalAlignment.None;
             hpLabel.TextColor = new Color(1f, 1f, 1f, 0.95f);
             hpLabel.ShadowColor = new Color(0, 0, 0, 0.85f);
@@ -164,6 +162,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             nameLabel.Text = TruncateName(name);
             hpLabel.Text = string.Format("{0}/{1}", cur, max);
+            float hpRight = BannerWidth - 2f;
+            HUDTargetHealthBar.LayoutRightAligned(hpLabel, hpRight, 2f, hpRight - (BarX + BarWidth) - 2f, 0.68f);
             barFill.Size = new Vector2(Mathf.Max(1f, (BarWidth - FillInset * 2f) * pct), BarHeight - FillInset * 2f);
             barFill.BackgroundColor = Color.Lerp(FillLowColor, FillColor, pct);
         }
