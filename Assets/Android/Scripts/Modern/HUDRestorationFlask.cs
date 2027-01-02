@@ -104,12 +104,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             chargeLabel.TextScale = ChargeTextScale * Scale.x;
             // Always read as Healing Flask — never a bare "3/5 Rest" that looks like Rest.
+            // Use ASCII [v] (↓ is missing from HUD/V7 font atlases and renders as [?]).
             chargeLabel.Text = "Flask " + charges + "/" + max;
             chargeLabel.TextColor = charges > 0 ? ChargeColor : EmptyColor;
 
             glyphLabel.TextScale = GlyphTextScale * Scale.x;
-            // Short down-glyph keeps the flask pill from widening into vitals / interaction icons.
-            glyphLabel.Text = AndroidXboxGamepadAdapter.IsGamepadMode ? "[↓]" : "↓";
+            glyphLabel.Text = "[v]";
 
             float height = PillHeight * Scale.y;
             float labelX = LabelX * Scale.x;

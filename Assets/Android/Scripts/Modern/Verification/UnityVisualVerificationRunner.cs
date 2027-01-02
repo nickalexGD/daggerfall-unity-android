@@ -3321,13 +3321,13 @@ namespace DaggerfallWorkshop.Game
                     });
                 }
 
-                // Restoration Flask widget + charge badge — unmistakably Healing Flask.
+                // Restoration Flask widget — unmistakably Healing Flask (ASCII [v]; ↓ missing from atlas).
                 float flaskX = vitalsX + 430f * s;
                 float flaskY = vitalsY;
                 var flask = new Panel
                 {
                     Position = new Vector2(flaskX, flaskY),
-                    Size = new Vector2(240f * s, 56f * s),
+                    Size = new Vector2(210f * s, 56f * s),
                     BackgroundColor = Color.clear,
                 };
                 flask.BackgroundTexture = ModernV7Chrome.RoundedCard(
@@ -3338,12 +3338,9 @@ namespace DaggerfallWorkshop.Game
                     ModernV7Chrome.Hex("5FA8B8"),
                     1);
                 ParentPanel.Components.Add(flask);
-                LootCompareVerifyWindow.AddV7(flask, "Flask 3/5", ModernV7Chrome.Hex("CDEDF3"),
-                    18f * s, 0f, 150f * s, 56f * s,
-                    ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
-                LootCompareVerifyWindow.AddV7(flask, "[↓]", ModernV7Chrome.Hex("A9DCE6"),
-                    168f * s, 0f, 56f * s, 56f * s,
-                    ModernV7Fonts.GaramondMedium, 24f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(flask, "Flask 3/5  [v]", ModernV7Chrome.Hex("CDEDF3"),
+                    16f * s, 0f, 190f * s, 56f * s,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Left);
 
                 // Top-right compass stub + Quest Tracker
                 float trackerW = 420f * s;
