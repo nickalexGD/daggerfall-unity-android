@@ -25,7 +25,7 @@ namespace DaggerfallWorkshop.Game
         /// Some checks cover fixes that land on sibling branches. Until those merge, a miss reports
         /// PENDING. Set this to true at integration so the same miss fails CI.
         /// </summary>
-        public static readonly bool RequireSiblingFixes = false;
+        public static readonly bool RequireSiblingFixes = true;
 
         public const string Pass = "PASS";
         public const string Fail = "FAIL";
