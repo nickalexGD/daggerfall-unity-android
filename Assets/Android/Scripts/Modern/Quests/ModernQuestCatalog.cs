@@ -157,6 +157,8 @@ namespace DaggerfallWorkshop.Game
             AppendWave2Arcs(list);
             // Dragon-Speaker Lineage (DragonLore/) — Jacari Vincent epic arc
             list.Add(DragonLineageQuestCatalog.BuildArc());
+            // Vincent Dragon-Pact (DragonLore/) — Covenant of the Ember-Word; organic discovery only
+            list.Add(VincentDragonPactQuestCatalog.BuildArc());
             return list.ToArray();
         }
 

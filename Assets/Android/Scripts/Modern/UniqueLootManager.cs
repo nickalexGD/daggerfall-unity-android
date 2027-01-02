@@ -366,6 +366,12 @@ namespace DaggerfallWorkshop.Game
                     if (IsDragonlingTarget(enemy))
                         enemy.DecreaseHealth(Mathf.Max(2, damage / 7)); // ~+15%
                     break;
+                case UniqueWeaponEffect.Oathblade:
+                    player.IncreaseMagicka(Random.Range(2, 5));
+                    ApplyDot(enemy, 2.4f, 2, new Color(0.95f, 0.4f, 0.12f));
+                    if (Random.value < 0.12f)
+                        enemy.DecreaseHealth(Mathf.Max(2, damage / 6)); // dueling bite
+                    break;
             }
 
             if (CustomWeaponVisualController.Instance != null)
@@ -472,6 +478,7 @@ namespace DaggerfallWorkshop.Game
                     case UniqueArmorBonus.MagickaPool:
                     case UniqueArmorBonus.ArcaneFocus:
                     case UniqueArmorBonus.MagicAbsorb:
+                    case UniqueArmorBonus.VincentOathMail:
                         magicka += Mathf.Max(1, def.BonusMagnitude / 5);
                         break;
                 }

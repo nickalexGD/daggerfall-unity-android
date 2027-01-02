@@ -1616,6 +1616,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Check for prohibited material
                 else if ((1 << item.NativeMaterialValue & (int)playerEntity.Career.ForbiddenMaterials) != 0)
                     prohibited = true;
+                // Jacari 1H-swords-only: Long Blade proficiency still covers claymore / dai-katana.
+                else if (JacariVincentEquipRules.IsExtraForbidden(playerEntity.Career, item))
+                    prohibited = true;
             }
 
             if (prohibited)

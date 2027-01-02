@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using DaggerfallConnect.FallExe;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.MagicAndEffects;
+// JacariVincentEquipRules lives in DaggerfallWorkshop.Game (same assembly).
 
 namespace DaggerfallWorkshop.Game.Items
 {
@@ -112,6 +113,13 @@ namespace DaggerfallWorkshop.Game.Items
             {
                 // Cannot equip arrows
                 if (item.TemplateIndex == (int)Weapons.Arrow)
+                    return null;
+
+                // Jacari 1H-swords-only package: block two-handed long blades at the equip table
+                // so radial / auto-equip paths honor the same restriction as inventory UI.
+                PlayerEntity playerParent = parentEntity as PlayerEntity;
+                if (playerParent != null
+                    && JacariVincentEquipRules.IsExtraForbidden(playerParent.Career, item))
                     return null;
 
                 // Equipping a 2H weapons will always unequip both hands
