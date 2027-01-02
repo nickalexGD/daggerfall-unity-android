@@ -1482,11 +1482,11 @@ namespace DaggerfallWorkshop.Game
                 bool overflow = r.xMax < -8f || r.yMax < -8f
                     || r.xMin > uiWidth + 8f || r.yMin > uiHeight + 8f;
 
-                // TextLabel.RefreshLayout may briefly report Size=(0,…) before SDF glyphs bind.
-                // Skip zero-size noise when the label has text + MaxWidth (real content pending layout).
+                // TextLabel.RefreshLayout may briefly report Size=(0,…) before glyphs bind.
+                // Skip zero-width labels that still have text (pending layout / auto-size).
                 var asLabel = c as TextLabel;
-                if (zero && asLabel != null && asLabel.Enabled
-                    && !string.IsNullOrEmpty(asLabel.Text) && asLabel.MaxWidth > 0)
+                if (zero && asLabel != null && asLabel.Enabled && !string.IsNullOrEmpty(asLabel.Text)
+                    && (asLabel.MaxWidth > 0 || r.width <= 0.01f))
                 {
                     zero = false;
                 }
