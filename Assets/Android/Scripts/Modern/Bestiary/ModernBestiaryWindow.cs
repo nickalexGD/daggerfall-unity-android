@@ -91,6 +91,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Panel leftColumn;
         readonly Button[] filterChips = new Button[TabCount];
         TextBox searchBox;
+        TextLabel searchPlaceholder;
         Button clearSearchBtn;
         Button closeBtn;
         Button scrollUpBtn;
@@ -322,26 +323,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             searchHost.Outline.Color = GoldHairline;
             leftColumn.Components.Add(searchHost);
 
-            // TextBox draws at LocalScale with no TextScale — keep DefaultFont so
-            // "Search..." stays native-sized. V7 SDF fonts bleed giant glyphs behind the list.
+            // TextBox.Draw uses font.DrawText at LocalScale (no TextScale, no label scissor).
+            // Never put V7 SDF / DefaultText on TextBox — oversized glyphs bleed behind the list.
+            // Placeholder is a clipped TextLabel; TextBox itself stays empty until the player types.
             searchBox = new TextBox
             {
                 Position = new Vector2(3, 2),
                 Size = new Vector2(leftW - 30, 12),
                 BackgroundColor = Color.clear,
                 MaxCharacters = 24,
-                DefaultText = "Search...",
-                DefaultTextColor = TextMuted,
+                DefaultText = string.Empty,
                 UseFocus = true,
             };
             searchBox.FixedSize = true;
             searchBox.Font = DaggerfallUI.DefaultFont;
-            searchBox.RestrictedRenderAreaCoordinateType =
-                BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
-            searchBox.RestrictedRenderAreaCustomParent = searchHost;
             searchHost.Components.Add(searchBox);
             // Tap opens Android keyboard via TouchscreenKeyboardManager registration in TextBox ctor.
             searchBox.OnMouseClick += (s, p) => EnterSearchFocus();
+
+            searchPlaceholder = ModernMenuStyle.Label(
+                searchHost,
+                new Vector2(4, 2),
+                "Search...",
+                TextMuted,
+                1f);
+            searchPlaceholder.Size = new Vector2(leftW - 34, 12);
+            ApplyBodyFont(searchPlaceholder, 9f);
+            searchPlaceholder.RestrictedRenderAreaCoordinateType =
+                BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            searchPlaceholder.RestrictedRenderAreaCustomParent = searchHost;
 
             clearSearchBtn = ModernMenuStyle.MakeButton(
                 searchHost,
@@ -353,6 +363,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             clearSearchBtn.Label.TextColor = AmberText;
             clearSearchBtn.OnMouseClick += (s, p) => ClearSearch();
             clearSearchBtn.Enabled = false;
+            RefreshSearchPlaceholder();
+        }
+
+        void RefreshSearchPlaceholder()
+        {
+            if (searchPlaceholder == null)
+                return;
+            bool show = searchBox == null
+                || (string.IsNullOrEmpty(searchBox.Text) && !searchBox.HasFocus() && !searchFocused);
+            searchPlaceholder.Enabled = show;
         }
 
         void BuildDetailPane(float rightW, float contentH)
@@ -539,6 +559,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Keep searchFocused in sync with TextBox focus (touch may set it).
             if (searchBox != null && searchBox.HasFocus())
                 searchFocused = true;
+            RefreshSearchPlaceholder();
 
             UpdateDetailScrolling();
             RefreshPrompt();
@@ -627,6 +648,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     TouchscreenKeyboardManager.Instance.ToggleKeyboardOn(searchBox);
 #endif
             }
+            RefreshSearchPlaceholder();
             RefreshPrompt();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
         }
@@ -641,6 +663,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TouchscreenKeyboardManager.Instance.ToggleKeyboardOff();
 #endif
             SetFocus(null);
+            RefreshSearchPlaceholder();
             RefreshPrompt();
         }
 
@@ -661,6 +684,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             lastSearchText = string.Empty;
             if (clearSearchBtn != null)
                 clearSearchBtn.Enabled = false;
+            RefreshSearchPlaceholder();
         }
 
         void CycleFilter(int delta)
