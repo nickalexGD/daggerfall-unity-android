@@ -35,6 +35,8 @@ namespace DaggerfallWorkshop.Game
         Moonclaw,
         // Dragon-Speaker Lineage climax blade
         Oathscale,
+        // Vincent Dragon-Pact — 1H Oathblade (legal for Jacari's 1H-swords-only package)
+        Oathblade,
     }
 
     public enum UniqueArmorBonus
@@ -64,6 +66,8 @@ namespace DaggerfallWorkshop.Game
         DesertStride,
         TideLuck,
         Oathbound,
+        // Vincent Dragon-Pact — Chain/Leather spellsword cuirass (legal for No-Plate)
+        VincentOathMail,
     }
 
     public struct UniqueWeaponDef
@@ -159,6 +163,11 @@ namespace DaggerfallWorkshop.Game
             W("oathscale_edge", "Oathscale Edge",
                 "Oathscale: hits restore 2-4 Magicka; +15% damage vs Dragonlings; brief cinder DoT.",
                 ItemWeapons.Longsword, WeaponMaterialTypes.Ebony, UniqueWeaponEffect.Oathscale, 0.95f, 0.55f, 0.2f),
+
+            // Vincent Dragon-Pact — 1H duelist longsword (Katana template stays one-handed)
+            W("oathblade_of_house_vincent", "Oathblade of House Vincent",
+                "Oathblade: refined dueling cadence; covenant fire on hit; Magicka return.",
+                ItemWeapons.Katana, WeaponMaterialTypes.Mithril, UniqueWeaponEffect.Oathblade, 0.95f, 0.45f, 0.18f),
         };
 
         /// <summary>Ids that must only come from quests or fixed dungeons — never the 4% random pool.</summary>
@@ -169,6 +178,7 @@ namespace DaggerfallWorkshop.Game
             "direnni_thorn", "sentinel_of_the_blades", "glass_court_fang",
             "requiem_of_lysandus", "khajiit_moonclaw",
             "oathscale_edge",
+            "oathblade_of_house_vincent",
         };
 
         public static bool IsExclusiveSourceWeapon(string id)
@@ -250,6 +260,10 @@ namespace DaggerfallWorkshop.Game
             A("helm_of_night_courier", "Helm of the Night Courier", "+Night Sight", ItemGroups.Armor, (int)Armor.Helm, ArmorMaterialTypes.Elven, UniqueArmorBonus.NightSight, 1),
             A("cuirass_of_carry_toll", "Cuirass of the Carry Toll", "+Carry Weight", ItemGroups.Armor, (int)Armor.Cuirass, ArmorMaterialTypes.Steel, UniqueArmorBonus.CarryWeight, 20),
             A("gauntlets_of_fair_coin", "Gauntlets of Fair Coin", "+Bargain", ItemGroups.Armor, (int)Armor.Gauntlets, ArmorMaterialTypes.Silver, UniqueArmorBonus.Bargain, 8),
+            // Vincent Dragon-Pact — Chain cuirass (no Plate; legal for Jacari)
+            A("vincent_oath_mail", "Vincent Oath-Mail",
+                "Arcane ward woven into Chain — Scale-Ward's twin for a shieldless spellsword.",
+                ItemGroups.Armor, (int)Armor.Cuirass, ArmorMaterialTypes.Chain, UniqueArmorBonus.VincentOathMail, 10),
         };
 
         static readonly Dictionary<string, UniqueWeaponDef> weaponById = BuildWeaponIndex();

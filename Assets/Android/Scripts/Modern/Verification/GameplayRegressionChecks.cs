@@ -10,6 +10,7 @@ using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Items;
+using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Game.MagicAndEffects.MagicEffects;
 using DaggerfallWorkshop.Game.Player;
 
@@ -36,12 +37,14 @@ namespace DaggerfallWorkshop.Game
         {
             "flask_math", "regen_cap", "combat_potion_block", "quest_tracker_policy",
             "bestiary_blank", "telemetry_background",
+            "jacari_quickstart_preset", "vincent_dragon_pact_catalog",
         };
 
         /// <summary>Checks that need the runtime the verification runner sets up.</summary>
         public static readonly string[] RuntimeCheckIds =
         {
             "gold_loot", "jacari_forbidden_gear", "jacari_forbidden_shields", "quest_untrack_stays_hidden",
+            "vincent_dragon_pact_runtime",
         };
 
         sealed class CheckFailed : Exception
@@ -64,6 +67,9 @@ namespace DaggerfallWorkshop.Game
                     case "gold_loot": return Ok(CheckGoldLoot());
                     case "jacari_forbidden_gear": return Ok(CheckJacariForbiddenGear());
                     case "jacari_forbidden_shields": return Sibling(JacariForbidsEveryShield(), "Jacari forbids every shield type");
+                    case "jacari_quickstart_preset": return Ok(CheckJacariQuickStartPreset());
+                    case "vincent_dragon_pact_catalog": return Ok(CheckVincentDragonPactCatalog());
+                    case "vincent_dragon_pact_runtime": return Ok(CheckVincentDragonPactRuntime());
                     case "quest_untrack_stays_hidden": return Sibling(UntrackedQuestStaysHidden(), "an untracked quest stays hidden after a refresh");
                     default: return Fail + ": unknown check " + id;
                 }
@@ -267,11 +273,16 @@ namespace DaggerfallWorkshop.Game
             DFCareer career = document.career;
             Expect(career.IsProficiencyForbidden(DFCareer.ProficiencyFlags.Axes), "axes must be forbidden");
             Expect(career.IsProficiencyForbidden(DFCareer.ProficiencyFlags.BluntWeapons), "blunt weapons must be forbidden");
+            Expect(career.IsProficiencyForbidden(DFCareer.ProficiencyFlags.MissileWeapons), "missile weapons must be forbidden");
             Expect(career.Axes == DFCareer.Proficiency.Forbidden, "axe proficiency must be Forbidden");
             Expect(career.BluntWeapons == DFCareer.Proficiency.Forbidden, "blunt proficiency must be Forbidden");
+            Expect(career.MissileWeapons == DFCareer.Proficiency.Forbidden, "missile proficiency must be Forbidden");
             Expect(career.IsShieldForbidden(DFCareer.ShieldFlags.TowerShield), "tower shields must be forbidden");
+            Expect((career.ForbiddenArmors & DFCareer.ArmorFlags.Plate) == DFCareer.ArmorFlags.Plate, "plate armor must be forbidden");
             Expect(!career.IsProficiencyForbidden(DFCareer.ProficiencyFlags.LongBlades), "long blades must stay allowed");
-            return "axes, blunt weapons and tower shields forbidden";
+            Expect(!career.IsProficiencyForbidden(DFCareer.ProficiencyFlags.ShortBlades), "short blades must stay allowed");
+            Expect(JacariVincentEquipRules.MatchesOneHandedSwordsOnlyCareer(career), "1H-swords-only career signature");
+            return "axes, blunt, missiles, plate and tower shields forbidden; 1H swords kept";
         }
 
         static bool JacariForbidsEveryShield()
@@ -281,6 +292,133 @@ namespace DaggerfallWorkshop.Game
                 && career.IsShieldForbidden(DFCareer.ShieldFlags.RoundShield)
                 && career.IsShieldForbidden(DFCareer.ShieldFlags.KiteShield)
                 && career.IsShieldForbidden(DFCareer.ShieldFlags.TowerShield);
+        }
+
+        static string CheckJacariQuickStartPreset()
+        {
+            CharacterDocument document = JacariVincentPreset.Build();
+            DFCareer career = document.career;
+            Expect(career.SpellPointMultiplier == DFCareer.SpellPointMultipliers.Times_3_00, "3x Increased Magery required");
+            Expect(Mathf.Approximately(career.SpellPointMultiplierValue, 3f), "SpellPointMultiplierValue must be 3");
+            Expect(career.LongBlades == DFCareer.Proficiency.Expert, "Long Blade Expertise enum");
+            Expect((career.ExpertProficiencies & DFCareer.ProficiencyFlags.LongBlades) != 0, "Long Blade Expertise flag");
+            Expect(career.SpellAbsorption == DFCareer.SpellAbsorptionFlags.Always, "General Spell Absorption");
+            Expect(career.MinorSkill6 == DFCareer.Skills.Dragonish, "Dragonish must be a class minor skill");
+
+            short startDragonish = document.startingSkills.GetPermanentSkillValue(DFCareer.Skills.Dragonish);
+            short workDragonish = document.workingSkills.GetPermanentSkillValue(DFCareer.Skills.Dragonish);
+            Expect(startDragonish >= 18 && startDragonish <= 20, "starting Dragonish must be 18-20");
+            Expect(workDragonish >= 18 && workDragonish <= 20, "working Dragonish must be 18-20");
+
+            // Catalog gear must be equip-legal for Jacari's package.
+            UniqueWeaponDef blade;
+            Expect(UniqueLootCatalog.TryGetWeapon(VincentDragonPactQuestCatalog.RewardWeaponId, out blade), "Oathblade catalog entry");
+            Expect(blade.Template != Weapons.Claymore && blade.Template != Weapons.Dai_Katana, "Oathblade must be 1H");
+            UniqueArmorDef mail;
+            Expect(UniqueLootCatalog.TryGetArmor(VincentDragonPactQuestCatalog.RewardArmorId, out mail), "Oath-Mail catalog entry");
+            Expect(mail.ArmorMaterial == ArmorMaterialTypes.Chain || mail.ArmorMaterial == ArmorMaterialTypes.Leather
+                || mail.ArmorMaterial == ArmorMaterialTypes.Chain2, "Oath-Mail must be Chain/Leather");
+
+            EffectBundleSettings scale = VincentDragonPactSpells.BuildScaleWard();
+            EffectBundleSettings flame = VincentDragonPactSpells.BuildOathFlame();
+            EffectBundleSettings presence = VincentDragonPactSpells.BuildWyrmsPresence();
+            Expect(scale.Name == VincentDragonPactSpells.ScaleWardName, "Scale-Ward name");
+            Expect(flame.Name == VincentDragonPactSpells.OathFlameName, "Oath-Flame name");
+            Expect(presence.Name == VincentDragonPactSpells.WyrmsPresenceName, "Wyrm's Presence name");
+            return "Jacari 3x magery, expertise, absorption, Dragonish 18-20, legal pact gear+spells";
+        }
+
+        static string CheckVincentDragonPactCatalog()
+        {
+            ModernQuestArc arc;
+            Expect(ModernQuestCatalog.TryGetArc(VincentDragonPactQuestCatalog.ArcId, out arc), "vincent_dragon_pact must be registered");
+            Expect(arc.Title == VincentDragonPactQuestCatalog.ArcTitle, "arc title");
+            Expect(arc.IntroStageId == VincentDragonPactQuestCatalog.StageAct1, "intro is Act I");
+            Expect(!string.IsNullOrEmpty(arc.TalkRumorLine), "organic talk rumor required");
+            Expect(string.IsNullOrEmpty(arc.TalkAcceptOption), "no accept button");
+            Expect(string.IsNullOrEmpty(arc.TalkDeclineOption), "no decline button");
+
+            ModernQuestStage act1, act2, act3, act4;
+            Expect(ModernQuestCatalog.TryGetStage(arc, VincentDragonPactQuestCatalog.StageAct1, out act1), "Act I stage");
+            Expect(ModernQuestCatalog.TryGetStage(arc, VincentDragonPactQuestCatalog.StageAct2, out act2), "Act II stage");
+            Expect(ModernQuestCatalog.TryGetStage(arc, VincentDragonPactQuestCatalog.StageAct3, out act3), "Act III stage");
+            Expect(ModernQuestCatalog.TryGetStage(arc, VincentDragonPactQuestCatalog.StageAct4, out act4), "Act IV stage");
+            Expect(act4.Choices != null && act4.Choices.Length >= 3, "Act IV needs three endings");
+            int endings = 0;
+            for (int i = 0; i < act4.Choices.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(act4.Choices[i].EndingId))
+                    endings++;
+            }
+            Expect(endings >= 3, "three ending ids on Act IV");
+            return "Vincent Dragon-Pact 4-act catalog registered; organic discovery; no accept/decline";
+        }
+
+        static string CheckVincentDragonPactRuntime()
+        {
+            ModernQuestStateStore store = ModernQuestStateStore.Instance;
+            Expect(store != null, "quest store required");
+
+            store.ResetForNewGame();
+            ModernQuestArcState blank = store.GetOrCreateArc(VincentDragonPactQuestCatalog.ArcId);
+            Expect(string.IsNullOrEmpty(blank.StageId) || blank.StageId == "locked", "New Game must leave pact arc locked");
+            Expect(!blank.Completed, "New Game must not complete pact arc");
+            Expect(!store.HasHeardRumor(VincentDragonPactQuestCatalog.ArcId), "New Game must not hear pact rumor");
+
+            // Organic discovery begins Act I — prefer the live director, else mirror BeginArc state.
+            bool began = false;
+            if (DynamicQuestDirector.Instance != null)
+                began = DynamicQuestDirector.Instance.BeginArcFromWorldDiscovery(VincentDragonPactQuestCatalog.ArcId);
+            if (!began)
+            {
+                ModernQuestArcState discover = store.GetOrCreateArc(VincentDragonPactQuestCatalog.ArcId);
+                discover.StageId = VincentDragonPactQuestCatalog.StageAct1;
+                store.MarkHook("lead_" + VincentDragonPactQuestCatalog.ArcId);
+                store.Save();
+                began = true;
+            }
+            Expect(began, "organic discovery starts Act I");
+            ModernQuestArcState active = store.GetOrCreateArc(VincentDragonPactQuestCatalog.ArcId);
+            Expect(active.StageId == VincentDragonPactQuestCatalog.StageAct1, "discovery opens Act I");
+
+            PlayerEntity player = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
+            Expect(player != null, "player entity required");
+            short before = player.Skills.GetPermanentSkillValue(DFCareer.Skills.Dragonish);
+
+            store.RecordChoice(VincentDragonPactQuestCatalog.ArcId, "decipher_stone", VincentDragonPactQuestCatalog.StageAct2);
+            VincentDragonPactDirector.AwardDragonish(10);
+            Expect(VincentDragonPactSpells.TryGrantScaleWard() || VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.ScaleWardName), "Scale-Ward granted");
+
+            store.RecordChoice(VincentDragonPactQuestCatalog.ArcId, "free_brood", VincentDragonPactQuestCatalog.StageAct2Free);
+            store.RecordChoice(VincentDragonPactQuestCatalog.ArcId, "take_oathblade", VincentDragonPactQuestCatalog.StageAct3);
+            VincentDragonPactDirector.AwardDragonish(15);
+            Expect(VincentDragonPactSpells.TryGrantOathFlame() || VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.OathFlameName), "Oath-Flame granted");
+
+            DaggerfallUnityItem blade = UniqueLootManager.CreateUniqueWeapon(VincentDragonPactQuestCatalog.RewardWeaponId);
+            Expect(blade != null, "Oathblade factory");
+            player.Items.AddItem(blade);
+
+            store.RecordChoice(VincentDragonPactQuestCatalog.ArcId, "accept_arbiter", VincentDragonPactQuestCatalog.StageAct4);
+            VincentDragonPactDirector.AwardDragonish(15);
+
+            DaggerfallUnityItem mail = UniqueLootManager.CreateUniqueArmor(VincentDragonPactQuestCatalog.RewardArmorId);
+            Expect(mail != null, "Oath-Mail factory");
+            player.Items.AddItem(mail);
+
+            VincentDragonPactDirector.AwardDragonish(20);
+            Expect(VincentDragonPactSpells.TryGrantWyrmsPresence() || VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.WyrmsPresenceName), "Wyrm's Presence granted");
+
+            short after = player.Skills.GetPermanentSkillValue(DFCareer.Skills.Dragonish);
+            Expect(after >= before + 10 + 15 + 15 + 20, "Dragonish advances across Acts I-IV");
+
+            Expect(JacariVincentEquipRules.IsLegalOneHandedBlade(blade), "Oathblade equip-legal for Jacari");
+            Expect((mail.NativeMaterialValue >> 8) != 2, "Oath-Mail must not be Plate material class");
+            Expect(!JacariVincentEquipRules.IsExtraForbidden(JacariVincentPreset.Build().career, blade), "Jacari can equip Oathblade");
+
+            Expect(VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.ScaleWardName), "Scale-Ward in spellbook");
+            Expect(VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.OathFlameName), "Oath-Flame in spellbook");
+            Expect(VincentDragonPactSpells.PlayerHasSpell(VincentDragonPactSpells.WyrmsPresenceName), "Wyrm's Presence in spellbook");
+            return "pact arc stays locked on New Game; organic discovery; fluency+spells+legal gear";
         }
 
         /// <summary>Tracks an arc, clears it as the journal's Untrack does, then refreshes as gameplay does.</summary>

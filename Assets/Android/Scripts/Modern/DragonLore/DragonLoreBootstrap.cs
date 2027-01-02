@@ -22,6 +22,7 @@ namespace DaggerfallWorkshop.Game
 
             Ensure<DragonParleyController>("DragonParleyController");
             Ensure<DragonLineageDirector>("DragonLineageDirector");
+            Ensure<VincentDragonPactDirector>("VincentDragonPactDirector");
         }
 
         static void Ensure<T>(string name) where T : Component

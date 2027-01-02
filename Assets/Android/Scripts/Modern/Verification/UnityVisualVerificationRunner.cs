@@ -357,6 +357,7 @@ namespace DaggerfallWorkshop.Game
 
             DisableAllOfType("DaggerfallWorkshop.Game.DragonParleyController");
             DisableAllOfType("DaggerfallWorkshop.Game.DragonLineageDirector");
+            DisableAllOfType("DaggerfallWorkshop.Game.VincentDragonPactDirector");
             DisableAllOfType("DaggerfallWorkshop.Game.DungeonWayfindingController");
             DisableAllOfType("DaggerfallWorkshop.Game.DungeonAutomapEnhancer");
             DisableAllOfType("DaggerfallWorkshop.Game.DungeonBossChamberController");

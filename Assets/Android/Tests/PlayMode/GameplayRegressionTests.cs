@@ -38,6 +38,8 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
         [TestCase("quest_tracker_policy")]
         [TestCase("bestiary_blank")]
         [TestCase("telemetry_background")]
+        [TestCase("jacari_quickstart_preset")]
+        [TestCase("vincent_dragon_pact_catalog")]
         public void GameplayRule(string checkId)
         {
             LogAssert.ignoreFailingMessages = true;

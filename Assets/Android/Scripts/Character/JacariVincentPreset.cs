@@ -71,11 +71,8 @@ namespace DaggerfallWorkshop.Game
             SetSkill(starting, working, DFCareer.Skills.Alteration, 14, 15);
             SetSkill(starting, working, DFCareer.Skills.Illusion, 14, 15);
             SetSkill(starting, working, DFCareer.Skills.Mercantile, 13, 14);
-            SetSkill(starting, working, DFCareer.Skills.Medical, 13, 14);
-
-            // Dragon-Speaker lineage — subtle starting Dragonish affinity (not a class skill).
-            // Keeps Spellsword primaries/majors/minors and forbidden gear intact.
-            SetSkill(starting, working, DFCareer.Skills.Dragonish, 12, 15);
+            // Innate Dragonish baseline — modest spark of House Vincent lineage (not fluent).
+            SetSkill(starting, working, DFCareer.Skills.Dragonish, 18, 19);
 
             doc.startingSkills.Copy(starting);
             doc.workingSkills.Copy(working);
@@ -130,16 +127,19 @@ namespace DaggerfallWorkshop.Game
             c.MinorSkill3 = DFCareer.Skills.Alteration;
             c.MinorSkill4 = DFCareer.Skills.Illusion;
             c.MinorSkill5 = DFCareer.Skills.Mercantile;
-            c.MinorSkill6 = DFCareer.Skills.Medical;
+            c.MinorSkill6 = DFCareer.Skills.Dragonish;
 
-            // Advantages
+            // Advantages — Increased Magery (3× INT), Long Blade Expertise, General Spell Absorption.
             c.SpellPointMultiplier = DFCareer.SpellPointMultipliers.Times_3_00;
             c.SpellPointMultiplierValue = 3f;
             c.LongBlades = DFCareer.Proficiency.Expert;
             c.ExpertProficiencies = DFCareer.ProficiencyFlags.LongBlades;
+            c.SpellAbsorption = DFCareer.SpellAbsorptionFlags.Always;
 
-            // Disadvantages — forbidden Axe / Blunt / Missile + every shield type.
-            // ProficiencyFlags has no handedness flag, so two-handed long blades cannot be forbidden here.
+            // Disadvantages — 1H swords only (ShortBlade + 1H LongBlade via equip rules),
+            // no shields, no plate (Leather & Chain only). Axes / Blunt / Missile forbidden.
+            // ProficiencyFlags has no handedness bit — claymore / dai-katana blocked in
+            // JacariVincentEquipRules at equip time.
             c.Axes = DFCareer.Proficiency.Forbidden;
             c.BluntWeapons = DFCareer.Proficiency.Forbidden;
             c.MissileWeapons = DFCareer.Proficiency.Forbidden;
@@ -152,6 +152,7 @@ namespace DaggerfallWorkshop.Game
                 DFCareer.ShieldFlags.RoundShield |
                 DFCareer.ShieldFlags.KiteShield |
                 DFCareer.ShieldFlags.TowerShield;
+            c.ForbiddenArmors = DFCareer.ArmorFlags.Plate;
 
             return c;
         }
