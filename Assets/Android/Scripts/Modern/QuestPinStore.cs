@@ -180,6 +180,7 @@ namespace DaggerfallWorkshop.Game
             modernRequiredBuilding = DFLocation.BuildingTypes.None;
             modernRequireAnyHouse = false;
             ClearLiveContractCache();
+            PersistTrackedPin();
             pinnedQuestUid = quest.UID;
             pinnedTitle = quest.DisplayName;
             if (string.IsNullOrEmpty(pinnedTitle))
@@ -242,6 +243,44 @@ namespace DaggerfallWorkshop.Game
             if (string.IsNullOrEmpty(modernArcId))
                 RefreshLiveContractText();
             ScanNearestRequiredBuilding();
+            PersistTrackedPin();
+        }
+
+        /// <summary>Save what is tracked (or that nothing is) so the choice survives save / load.</summary>
+        void PersistTrackedPin()
+        {
+            ModernQuestStateStore store = ModernQuestStateStore.Instance;
+            if (store == null || store.Data == null)
+                return;
+            string arcId = modernPinActive ? modernArcId ?? string.Empty : string.Empty;
+            string title = modernPinActive && string.IsNullOrEmpty(arcId) ? modernPinTitle ?? string.Empty : string.Empty;
+            if (arcId == (store.Data.TrackedArcId ?? string.Empty)
+                && title == (store.Data.TrackedObjectiveTitle ?? string.Empty))
+                return;
+            store.Data.TrackedArcId = arcId;
+            store.Data.TrackedObjectiveTitle = title;
+            store.Save();
+        }
+
+        /// <summary>Drop every pin without recording it as the player's choice (New Game).</summary>
+        public void ClearAllPins()
+        {
+            ResetModernPin();
+            Clear();
+        }
+
+        /// <summary>
+        /// Re-apply the pin stored with a loaded save. An untracked save stays untracked.
+        /// </summary>
+        public void RestoreTrackedPin(string arcId, string objectiveTitle)
+        {
+            ResetModernPin();
+            if (!string.IsNullOrEmpty(arcId))
+                PinModernArc(arcId);
+            else if (!string.IsNullOrEmpty(objectiveTitle)
+                && ModernQuestStateStore.Instance != null
+                && ModernQuestStateStore.Instance.FindActiveContractByTitle(objectiveTitle) != null)
+                PinModernObjective(objectiveTitle, string.Empty);
         }
 
         /// <summary>
@@ -274,6 +313,7 @@ namespace DaggerfallWorkshop.Game
                 DynamicQuestDirector.FormatLivePin(arcId, state, def));
             // PinModernObjective clears then resolves by title; force the known arc id.
             modernArcId = arcId;
+            PersistTrackedPin();
         }
 
         /// <summary>True when this Chronicle arc is the active modern compass pin.</summary>
@@ -929,6 +969,12 @@ namespace DaggerfallWorkshop.Game
         {
             if (!modernPinActive)
                 return;
+            ResetModernPin();
+            PersistTrackedPin();
+        }
+
+        void ResetModernPin()
+        {
             modernPinActive = false;
             modernPinTitle = string.Empty;
             modernPinBody = string.Empty;
@@ -941,37 +987,43 @@ namespace DaggerfallWorkshop.Game
                 Clear();
         }
 
+        /// <summary>
+        /// Refresh the live text of the current pin. Runs after every kill, rest and objective tick, so it must
+        /// never pin anything: with nothing tracked the player has chosen to track nothing.
+        /// </summary>
         public void RefreshModernPin()
+        {
+            if (ModernQuestStateStore.Instance == null || !modernPinActive)
+                return;
+
+            if (!string.IsNullOrEmpty(modernArcId))
+                RefreshLiveObjectiveText();
+            else
+                RefreshLiveContractText();
+        }
+
+        /// <summary>
+        /// Explicit "Pin Active Story" action: keep the current pin, or track the first active story arc.
+        /// </summary>
+        public void PinActiveStory()
         {
             if (ModernQuestStateStore.Instance == null)
                 return;
-
-            // Preserve an explicit pin and refresh its live text (never clobber a tracked contract
-            // just because an arc is also active, or wipe progress after a kill).
             if (modernPinActive)
             {
-                if (!string.IsNullOrEmpty(modernArcId))
-                    RefreshLiveObjectiveText();
-                else
-                    RefreshLiveContractText();
+                RefreshModernPin();
                 return;
             }
 
-            // Nothing pinned yet — auto-pin the first active Living Iliac Bay arc.
             for (int i = 0; i < ModernQuestCatalog.Arcs.Length; i++)
             {
                 var arc = ModernQuestCatalog.Arcs[i];
                 var state = ModernQuestStateStore.Instance.GetOrCreateArc(arc.Id);
                 if (state.Completed || state.StageId == "locked" || state.StageId == "done")
                     continue;
-                modernArcId = arc.Id;
-                PinModernObjective(
-                    arc.Title,
-                    DynamicQuestDirector.FormatLivePin(arc.Id, state, arc));
+                PinModernArc(arc.Id);
                 return;
             }
-
-            // Contracts pin on accept (board) or explicit Track (board / journal); never auto-pick an arbitrary posting.
         }
 
         public bool TryGetPinnedText(out string title, out string body)

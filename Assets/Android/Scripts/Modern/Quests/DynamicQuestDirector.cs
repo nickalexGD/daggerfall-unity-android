@@ -2722,7 +2722,7 @@ namespace DaggerfallWorkshop.Game
                     choice.EndingId,
                     summary.EndingText,
                     summary.BuildOutcomeSummary());
-                if (QuestPinStore.Instance != null)
+                if (QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId))
                     QuestPinStore.Instance.ClearModernPin();
                 return summary;
             }
@@ -2743,12 +2743,9 @@ namespace DaggerfallWorkshop.Game
                     EnsureAssignedSetPiece(arcState, nextStage, def);
                 }
 
-                if (QuestPinStore.Instance != null)
-                {
-                    QuestPinStore.Instance.PinModernObjective(
-                        def.Title,
-                        FormatLivePin(arcId, arcState, def));
-                }
+                // Kills and rests can advance a stage on their own — follow a tracked arc, never re-track it.
+                if (QuestPinStore.Instance != null && QuestPinStore.Instance.IsModernArcPinned(arcId))
+                    QuestPinStore.Instance.PinModernArc(arcId);
 
                 if (ModernQuestCatalog.TryGetStage(def, choice.NextStage, out nextStage)
                     && StageRequiresWorldAction(nextStage, def)

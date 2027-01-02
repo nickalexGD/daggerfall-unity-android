@@ -3178,7 +3178,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             () =>
                             {
                                 if (QuestPinStore.Instance != null)
-                                    QuestPinStore.Instance.RefreshModernPin();
+                                    QuestPinStore.Instance.PinActiveStory();
                                 inlineStatus = "Pinned to compass.";
                                 detailStatusLine.Text = inlineStatus;
                             },
