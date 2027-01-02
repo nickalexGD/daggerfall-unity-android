@@ -23,6 +23,8 @@ namespace DaggerfallWorkshop.Game
             Ensure<TownWaypointStore>("TownWaypointStore");
             // Pass 2
             Ensure<PassiveMagickaRegen>("PassiveMagickaRegen");
+            Ensure<PassiveHealthRegen50>("PassiveHealthRegen50");
+            Ensure<RestorationFlaskController>("RestorationFlaskController");
             Ensure<FoldableLayoutAdapter>("FoldableLayoutAdapter");
             // Phase 1 — console-grade menu nav
             Ensure<UniversalMenuGamepadNav>("UniversalMenuGamepadNav");

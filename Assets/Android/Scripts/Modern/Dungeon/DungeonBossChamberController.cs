@@ -192,7 +192,12 @@ namespace DaggerfallWorkshop.Game
             if (enemy.MaxHealth >= 90)
                 return true;
 
-            MobileEnemy mobile = enemy.MobileEnemy;
+            return IsHighTierBoss(enemy.MobileEnemy);
+        }
+
+        /// <summary>True for the named boss careers only, ignoring quest foes and raw health.</summary>
+        public static bool IsHighTierBoss(MobileEnemy mobile)
+        {
             for (int i = 0; i < HighTierBosses.Length; i++)
             {
                 if ((MonsterCareers)mobile.ID == HighTierBosses[i])

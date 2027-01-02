@@ -53,6 +53,7 @@ namespace DaggerfallWorkshop.Game.Serialization
         const string worldVariationDataFilename = "WorldVariationData.txt";
         const string automapDataFilename = "AutomapData.txt";
         const string questExceptionsFilename = "QuestExceptions.txt";
+        const string restorationFlaskDataFilename = "RestorationFlaskData.txt";
         const string screenshotFilename = "Screenshot.jpg";
 
         /// <summary>Per-save Android bestiary data. Written and read by BestiaryStore.</summary>
@@ -346,6 +347,7 @@ namespace DaggerfallWorkshop.Game.Serialization
             File.Delete(Path.Combine(path, worldVariationDataFilename));
             File.Delete(Path.Combine(path, ModernBestiaryFilename));
             File.Delete(Path.Combine(path, ModernQuestsFilename));
+            File.Delete(Path.Combine(path, restorationFlaskDataFilename));
             if (ModManager.Instance != null)
             {
                 foreach (Mod mod in ModManager.Instance.GetAllModsWithSaveData())
@@ -1168,6 +1170,7 @@ namespace DaggerfallWorkshop.Game.Serialization
             string conversationDataJson = Serialize(conversationData.GetType(), conversationData);
             string notebookDataJson = Serialize(notebookData.GetType(), notebookData);
             string worldVariationDataJson = Serialize(worldVariationData.GetType(), worldVariationData);
+            string restorationFlaskDataJson = RestorationFlaskStore.SerializeForSave();
 
             //// Attempt to hide UI for screenshot
             //bool rawImageEnabled = false;
@@ -1211,6 +1214,7 @@ namespace DaggerfallWorkshop.Game.Serialization
             WriteSaveFile(Path.Combine(path, conversationDataFilename), conversationDataJson);
             WriteSaveFile(Path.Combine(path, notebookDataFilename), notebookDataJson);
             WriteSaveFile(Path.Combine(path, worldVariationDataFilename), worldVariationDataJson);
+            WriteSaveFile(Path.Combine(path, restorationFlaskDataFilename), restorationFlaskDataJson);
 
             // Save quest exceptions
             QuestMachine.StoredException[] storedExceptions = QuestMachine.Instance.GetStoredExceptions();
@@ -1542,6 +1546,11 @@ namespace DaggerfallWorkshop.Game.Serialization
 
             // Restore save data to objects in newly spawned world
             RestoreSaveData(saveData);
+
+            // Restore Restoration Flask (absent from saves made before it existed)
+            string restorationFlaskDataPath = Path.Combine(path, restorationFlaskDataFilename);
+            RestorationFlaskStore.RestoreFromSave(
+                File.Exists(restorationFlaskDataPath) ? ReadSaveFile(restorationFlaskDataPath) : null);
 
             // Load automap state
             try
