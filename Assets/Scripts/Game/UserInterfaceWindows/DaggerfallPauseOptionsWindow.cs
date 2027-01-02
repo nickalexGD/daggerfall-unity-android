@@ -220,8 +220,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
                 }));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row2), new Vector2(btnW, btnH), "Export", PlaytestLogActions.Export));
-                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row2), new Vector2(btnW, btnH), "Upload", () =>
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col0, row2), new Vector2(btnW, btnH), "Export Logs", PlaytestLogActions.Export));
+                customToolButtons.Add(AddModernPauseButton(new Vector2(col1, row2), new Vector2(btnW, btnH), "Upload Logs", () =>
                 {
                     PlaytestLogActions.Upload(uiManager, this);
                 }));
@@ -232,9 +232,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             Button b = DaggerfallUI.AddButton(pos, size, customToolsPanel);
             b.Label.Text = label;
-            b.Label.TextScale = 0.78f;
             b.Label.TextColor = new Color(0.95f, 0.9f, 0.7f);
             b.Label.ShadowColor = Color.clear;
+            // Match modern UI typography (EB Garamond) — native-panel-sized refPx.
+            ModernV7Fonts.Ensure();
+            ModernV7Fonts.Apply(b, ModernV7Fonts.GaramondMedium, 10f);
             b.BackgroundColor = new Color(0.08f, 0.1f, 0.16f, 0.92f);
             b.Outline.Enabled = true;
             b.Outline.Color = new Color(0.75f, 0.65f, 0.3f, 0.8f);

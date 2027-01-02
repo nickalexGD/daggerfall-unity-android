@@ -3321,13 +3321,13 @@ namespace DaggerfallWorkshop.Game
                     });
                 }
 
-                // Restoration Flask widget + charge badge
+                // Restoration Flask widget + charge badge — unmistakably Healing Flask.
                 float flaskX = vitalsX + 430f * s;
                 float flaskY = vitalsY;
                 var flask = new Panel
                 {
                     Position = new Vector2(flaskX, flaskY),
-                    Size = new Vector2(180f * s, 56f * s),
+                    Size = new Vector2(240f * s, 56f * s),
                     BackgroundColor = Color.clear,
                 };
                 flask.BackgroundTexture = ModernV7Chrome.RoundedCard(
@@ -3338,15 +3338,16 @@ namespace DaggerfallWorkshop.Game
                     ModernV7Chrome.Hex("5FA8B8"),
                     1);
                 ParentPanel.Components.Add(flask);
-                LootCompareVerifyWindow.AddV7(flask, "3/5", ModernV7Chrome.Hex("CDEDF3"),
-                    18f * s, 0f, 70f * s, 56f * s,
+                LootCompareVerifyWindow.AddV7(flask, "Flask 3/5", ModernV7Chrome.Hex("CDEDF3"),
+                    18f * s, 0f, 150f * s, 56f * s,
                     ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
-                LootCompareVerifyWindow.AddV7(flask, "Rest", ModernV7Chrome.Hex("A9DCE6"),
-                    90f * s, 0f, 70f * s, 56f * s,
+                LootCompareVerifyWindow.AddV7(flask, "[↓]", ModernV7Chrome.Hex("A9DCE6"),
+                    168f * s, 0f, 56f * s, 56f * s,
                     ModernV7Fonts.GaramondMedium, 24f, s, HorizontalAlignment.Left);
 
                 // Top-right compass stub + Quest Tracker
                 float trackerW = 420f * s;
+                float trackerPad = 18f * s;
                 float trackerX = pw - trackerW - 36f * s;
                 var tracker = new Panel
                 {
@@ -3359,13 +3360,14 @@ namespace DaggerfallWorkshop.Game
                     trackerX + trackerW - 48f * s, 8f * s, 40f * s, 28f * s,
                     ModernV7Fonts.CinzelMedium, 24f, s, HorizontalAlignment.Center);
                 LootCompareVerifyWindow.AddV7(tracker, "Tracked Quest", ModernV7Chrome.Hex("F2E0AD"),
-                    18f * s, 16f * s, trackerW - 36f * s, 36f * s,
+                    trackerPad, 16f * s, trackerW - trackerPad * 2f, 36f * s,
                     ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
-                LootCompareVerifyWindow.AddV7(tracker,
+                // Wrap objective inside the card's right padding (AddV7 is single-line).
+                LootCompareVerifyWindow.AddV7Wrapped(tracker,
                     "Defeat the warband at Starpoint Bastion (0/8).",
                     ModernV7Chrome.Hex("E0E4E8"),
-                    18f * s, 56f * s, trackerW - 36f * s, 100f * s,
-                    ModernV7Fonts.GaramondRegular, 24f, s, HorizontalAlignment.Left);
+                    trackerPad, 56f * s, trackerW - trackerPad * 2f, 100f * s,
+                    ModernV7Fonts.GaramondRegular, 24f, s);
 
                 // Top-center Enemy / Boss HP bar — Name top-left, HP top-right
                 float bannerW = HUDTargetHealthBar.PanelWidth * s * 4.2f;
@@ -3897,6 +3899,30 @@ namespace DaggerfallWorkshop.Game
                 label.Position = new Vector2(drawX, drawY);
                 label.Size = new Vector2(Mathf.Max(label.TextWidth + 2f, 8f), Mathf.Max(textH, 8f));
                 label.MaxWidth = 0;
+            }
+
+            /// <summary>Multi-line body text that wraps inside width w (HUD quest tracker, etc.).</summary>
+            public static void AddV7Wrapped(Panel parent, string text, Color color, float x, float y, float w, float h,
+                DaggerfallFont font, float refPx, float s)
+            {
+                TextLabel label = DaggerfallUI.AddTextLabel(
+                    font ?? ModernV7Fonts.GaramondMedium,
+                    new Vector2(x, y),
+                    text ?? string.Empty,
+                    parent);
+                ModernV7Fonts.Apply(label, font, refPx, s);
+                label.TextColor = color;
+                label.ShadowColor = Color.clear;
+                label.WrapText = true;
+                label.WrapWords = true;
+                label.MaxWidth = Mathf.Max(8, (int)w);
+                label.HorizontalAlignment = HorizontalAlignment.None;
+                label.VerticalAlignment = VerticalAlignment.None;
+                label.Size = new Vector2(w, Mathf.Max(h, 8f));
+                label.RefreshLayout();
+                float textH = Mathf.Max(label.TextHeight, refPx * s * 0.5f);
+                label.Position = new Vector2(x, y);
+                label.Size = new Vector2(w, Mathf.Min(h, Mathf.Max(textH, 8f)));
             }
         }
     }

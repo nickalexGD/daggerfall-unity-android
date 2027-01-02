@@ -103,23 +103,20 @@ namespace DaggerfallWorkshop.Game.UserInterface
             int max = RestorationFlaskStore.MaxCharges;
 
             chargeLabel.TextScale = ChargeTextScale * Scale.x;
-            chargeLabel.Text = charges + "/" + max;
+            // Always read as Healing Flask — never a bare "3/5 Rest" that looks like Rest.
+            chargeLabel.Text = "Flask " + charges + "/" + max;
             chargeLabel.TextColor = charges > 0 ? ChargeColor : EmptyColor;
 
-            bool restReady = RestorationFlaskController.Instance != null
-                && RestorationFlaskController.Instance.IsRestHoldReady;
             glyphLabel.TextScale = GlyphTextScale * Scale.x;
-            // Short glyph keeps the flask pill from widening into vitals / interaction icons.
-            glyphLabel.Text = restReady
-                ? "Rest"
-                : (AndroidXboxGamepadAdapter.IsGamepadMode ? "[" + XboxButtonNames.DPadDown + "]" : "Tap");
+            // Short down-glyph keeps the flask pill from widening into vitals / interaction icons.
+            glyphLabel.Text = AndroidXboxGamepadAdapter.IsGamepadMode ? "[↓]" : "↓";
 
             float height = PillHeight * Scale.y;
             float labelX = LabelX * Scale.x;
             float glyphX = labelX + chargeLabel.TextWidth + GlyphGap * Scale.x;
             float width = glyphX + glyphLabel.TextWidth + PadX * Scale.x;
             // Cap extreme widths; stack the glyph under charges when the pill would otherwise spill.
-            float maxW = 90f * Scale.x;
+            float maxW = 110f * Scale.x;
             if (width > maxW && glyphLabel.TextWidth > 8f)
             {
                 glyphX = labelX;
