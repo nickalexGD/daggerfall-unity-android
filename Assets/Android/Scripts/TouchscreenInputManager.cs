@@ -105,6 +105,14 @@ namespace DaggerfallWorkshop.Game
                 depthStencilFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt,
                 isPowerOfTwo = false
             };
+            // A new render texture holds undefined memory until the camera first renders into it
+            RenderTexture previousActive = RenderTexture.active;
+            RenderTexture.active = renderTex;
+            GL.Clear(true, true, Color.clear);
+            RenderTexture.active = previousActive;
+
+            renderCamera.clearFlags = CameraClearFlags.SolidColor;
+            renderCamera.backgroundColor = Color.clear;
             renderCamera.targetTexture = renderTex;
 
         }
