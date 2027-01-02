@@ -323,9 +323,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             searchHost.Outline.Color = GoldHairline;
             leftColumn.Components.Add(searchHost);
 
-            // TextBox.Draw uses font.DrawText at LocalScale (no TextScale, no label scissor).
-            // Never put V7 SDF / DefaultText on TextBox — oversized glyphs bleed behind the list.
-            // Placeholder is a clipped TextLabel; TextBox itself stays empty until the player types.
+            // TextBox.Draw uses font.DrawText at LocalScale (no TextScale / label scissor).
+            // Never put V7 SDF or DefaultText on TextBox — oversized glyphs bleed behind the list.
+            // Placeholder is a classic-scaled TextLabel (NativePanel already multiplies LocalScale;
+            // V7 Apply(refPx) overshoots here). TextBox stays empty until the player types.
             searchBox = new TextBox
             {
                 Position = new Vector2(3, 2),
@@ -341,14 +342,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Tap opens Android keyboard via TouchscreenKeyboardManager registration in TextBox ctor.
             searchBox.OnMouseClick += (s, p) => EnterSearchFocus();
 
+            // Classic TextScale — do NOT ModernV7Fonts.Apply on NativePanel search chrome.
             searchPlaceholder = ModernMenuStyle.Label(
                 searchHost,
                 new Vector2(4, 2),
                 "Search...",
                 TextMuted,
-                1f);
+                0.55f);
             searchPlaceholder.Size = new Vector2(leftW - 34, 12);
-            ApplyBodyFont(searchPlaceholder, 9f);
+            searchPlaceholder.MaxWidth = Mathf.Max(8, (int)(leftW - 34));
+            searchPlaceholder.WrapText = false;
             searchPlaceholder.RestrictedRenderAreaCoordinateType =
                 BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
             searchPlaceholder.RestrictedRenderAreaCustomParent = searchHost;
