@@ -322,6 +322,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             searchHost.Outline.Color = GoldHairline;
             leftColumn.Components.Add(searchHost);
 
+            // TextBox draws at LocalScale with no TextScale — keep DefaultFont so
+            // "Search..." stays native-sized. V7 SDF fonts bleed giant glyphs behind the list.
             searchBox = new TextBox
             {
                 Position = new Vector2(3, 2),
@@ -333,7 +335,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 UseFocus = true,
             };
             searchBox.FixedSize = true;
-            searchBox.Font = ModernV7Fonts.GaramondMedium;
+            searchBox.Font = DaggerfallUI.DefaultFont;
+            searchBox.RestrictedRenderAreaCoordinateType =
+                BaseScreenComponent.RestrictedRenderArea_CoordinateType.CustomParent;
+            searchBox.RestrictedRenderAreaCustomParent = searchHost;
             searchHost.Components.Add(searchBox);
             // Tap opens Android keyboard via TouchscreenKeyboardManager registration in TextBox ctor.
             searchBox.OnMouseClick += (s, p) => EnterSearchFocus();
