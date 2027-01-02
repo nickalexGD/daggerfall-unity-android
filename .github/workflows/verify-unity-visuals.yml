@@ -430,6 +430,10 @@ jobs:
           print(f"- fonts: {', '.join(fonts) if fonts else '_(none)_'}")
           print(f"- UI screenshots: {', '.join(s for s in shots if s.startswith('ui_')) or '_(none)_'}")
           print("")
+          print("### Gameplay")
+          for line in r.get("gameplayChecks") or ["_(none)_"]:
+              print(f"- {line}")
+          print("")
           print("### Camps")
           print(f"- camps audited: **{len(camps)}**")
           print(f"- floatingObjects: **{floating}**")

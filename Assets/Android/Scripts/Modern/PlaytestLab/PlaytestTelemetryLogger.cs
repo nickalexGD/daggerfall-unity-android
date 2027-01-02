@@ -233,6 +233,8 @@ namespace DaggerfallWorkshop.Game
 
             if (writer == null)
                 TryResumePersistedSession();
+            if (currentFileBytes >= MaxLogFileBytes)
+                RotateLogFile();
 
             SampleFrameTiming();
             SnapshotButtonEdges();
@@ -246,8 +248,6 @@ namespace DaggerfallWorkshop.Game
             SampleCameraSnapLook();
             SampleGameplayState();
 
-            if (currentFileBytes >= MaxLogFileBytes)
-                RotateLogFile();
             if (Time.unscaledTime >= nextFlushAt)
                 Flush();
         }
