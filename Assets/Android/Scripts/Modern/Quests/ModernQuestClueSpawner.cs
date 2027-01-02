@@ -79,6 +79,23 @@ namespace DaggerfallWorkshop.Game
             ClearClues();
             spawnedInBuilding = false;
             spawnedInDungeon = false;
+            // Defer custom dungeon clue spawn until RDB layout completes across frames.
+            StartCoroutine(DeferredDungeonClueSpawn());
+        }
+
+        System.Collections.IEnumerator DeferredDungeonClueSpawn()
+        {
+            int guard = 0;
+            while (guard < 90)
+            {
+                guard++;
+                var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+                var dungeon = pee != null ? pee.Dungeon : null;
+                if (dungeon != null && dungeon.IsLayoutComplete)
+                    break;
+                yield return null;
+            }
+            yield return null;
             TrySpawnForCurrentInterior();
         }
 

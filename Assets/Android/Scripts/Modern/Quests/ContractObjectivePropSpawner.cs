@@ -113,6 +113,24 @@ namespace DaggerfallWorkshop.Game
         {
             ClearInteriorDungeonProps();
             waitPromptShown = false;
+            // Defer custom dungeon objectives until block layout / transition settle (no arrival hitch).
+            StartCoroutine(DeferredSpawnDungeonProps());
+        }
+
+        System.Collections.IEnumerator DeferredSpawnDungeonProps()
+        {
+            // Wait until dungeon incremental layout reports ready (or a few frames as fallback).
+            int guard = 0;
+            while (guard < 90)
+            {
+                guard++;
+                var pee = GameManager.Instance != null ? GameManager.Instance.PlayerEnterExit : null;
+                var dungeon = pee != null ? pee.Dungeon : null;
+                if (dungeon != null && dungeon.IsLayoutComplete)
+                    break;
+                yield return null;
+            }
+            yield return null;
             TrySpawnDungeonProps();
         }
 
@@ -977,22 +995,8 @@ namespace DaggerfallWorkshop.Game
 
         static bool TryDownwardFloor(Vector3 candidate, Vector3 playerPos, bool rejectWater, out Vector3 result)
         {
-            result = candidate;
-            RaycastHit hit;
-            // Cast from higher so multi-level dungeon rooms / raised galleries are reachable.
-            Vector3 start = candidate + Vector3.up * 6.5f;
-            if (!Physics.Raycast(start, Vector3.down, out hit, 16f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                return false;
-            if (hit.normal.y < 0.55f)
-                return false;
-            if (rejectWater && IsAtOrBelowWater(hit.point))
-                return false;
-            // Allow multi-floor dungeon spreads (was 6 m — stacked objectives into one tile).
-            if (Mathf.Abs(hit.point.y - playerPos.y) > 14f)
-                return false;
-            result = hit.point;
-            return true;
+            // Restrict to terrain + walkable decks — never seat objectives on wall tops / roofs.
+            return OpenCampGrounding.TryDownwardWalkableFloor(candidate, playerPos, rejectWater, out result);
         }
 
         bool HasClearance(Vector3 pos)
@@ -1113,16 +1117,7 @@ namespace DaggerfallWorkshop.Game
 
         static float SampleTerrainHeight(float worldX, float worldZ)
         {
-            RaycastHit hit;
-            Vector3 origin = new Vector3(worldX, 5000f, worldZ);
-            if (Physics.Raycast(origin, Vector3.down, out hit, 10000f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
-            origin.y = 200f;
-            if (Physics.Raycast(origin, Vector3.down, out hit, 400f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-                return hit.point.y;
-            return float.MinValue;
+            return OpenCampGrounding.SampleTerrainHeight(worldX, worldZ);
         }
 
         static bool IsAtOrBelowWater(Vector3 worldPos)
@@ -1194,9 +1189,17 @@ namespace DaggerfallWorkshop.Game
                     ignoreCollider: false, convexCollider: false);
                 if (go == null)
                     return null;
-                go.transform.position = pos;
                 if (scale > 0.01f && Mathf.Abs(scale - 1f) > 0.01f)
                     go.transform.localScale = Vector3.one * scale;
+
+                // Mesh-pivot grounding: seat bounds.min on the placement point, not the ARCH3D pivot.
+                MeshFilter mf = go.GetComponent<MeshFilter>();
+                if (mf == null)
+                    mf = go.GetComponentInChildren<MeshFilter>();
+                float y = pos.y;
+                if (mf != null && mf.sharedMesh != null)
+                    y = OpenCampGrounding.ApplyMeshPivotGroundOffset(pos.y, mf.sharedMesh, go.transform.lossyScale);
+                go.transform.position = new Vector3(pos.x, y, pos.z);
                 return go;
             }
             catch (System.Exception ex)

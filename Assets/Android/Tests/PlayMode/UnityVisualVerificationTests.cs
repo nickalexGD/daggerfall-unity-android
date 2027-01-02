@@ -120,6 +120,10 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                 reportText.Contains("OpenCampLayoutCatalog loaded " + ExpectedCampLayoutCount + " v8 zones"),
                 "Report must assert OpenCampLayoutCatalog loaded all " + ExpectedCampLayoutCount
                 + " v8 zones with zero fallback");
+            Assert.IsTrue(
+                reportText.Contains("OpenCampLayoutCatalog notes OK: 185/185")
+                || reportText.Contains("notes OK: 185/185"),
+                "Report must assert cleaned v8 catalog has 185 notes across 64 zones");
 
             string[] expectedUi =
             {
@@ -240,6 +244,30 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
             Assert.IsTrue(
                 reportText.Contains("WildernessArrival OK"),
                 "uiSection must record WildernessArrival OK");
+
+            // Sloped-terrain pad + fast CampLocalAStarNav on a large fortified camp.
+            Assert.IsTrue(
+                reportText.Contains("\"terrainPadNav\""),
+                "Report missing terrainPadNav audit");
+            Assert.IsFalse(
+                reportText.Contains("\"terrainPadNav\": null")
+                || reportText.Contains("\"terrainPadNav\":null"),
+                "terrainPadNav must not be null outside ui-only");
+            Assert.IsTrue(
+                reportText.Contains("TerrainPadNav OK"),
+                "uiSection must record TerrainPadNav OK");
+            Assert.IsTrue(
+                reportText.Contains("\"restoredHeightOk\":true")
+                || reportText.Contains("\"restoredHeightOk\": true"),
+                "terrainPadNav.restoredHeightOk must be true");
+            Assert.IsTrue(
+                reportText.Contains("\"navFastEnough\":true")
+                || reportText.Contains("\"navFastEnough\": true"),
+                "terrainPadNav.navFastEnough must be true");
+            Assert.IsTrue(
+                reportText.Contains("\"floatingCount\":0")
+                || reportText.Contains("\"floatingCount\": 0"),
+                "terrainPadNav.floatingCount must be 0");
 
             string[] campIds = ExtractAllCampLayoutIds(reportText);
             if (singleCamp)

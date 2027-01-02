@@ -157,6 +157,18 @@ namespace DaggerfallWorkshop.Game
             Debug.Log("[UnityVisualVerification] OpenCampLayoutCatalog OK: "
                 + OpenCampLayoutCatalog.LoadedLayoutCount + " zones");
 
+            int noteCount = OpenCampLayoutCatalog.TotalNoteCount;
+            if (noteCount != OpenCampLayoutCatalog.ExpectedTotalNoteCount)
+            {
+                FailCritical("OpenCampLayoutCatalog notes=" + noteCount
+                    + " (expected " + OpenCampLayoutCatalog.ExpectedTotalNoteCount
+                    + " across " + OpenCampLayoutCatalog.LayoutCount + " zones).");
+                yield break;
+            }
+            report.uiSection.Add("OpenCampLayoutCatalog notes OK: " + noteCount
+                + "/" + OpenCampLayoutCatalog.ExpectedTotalNoteCount);
+            Debug.Log("[UnityVisualVerification] OpenCampLayoutCatalog notes OK: " + noteCount);
+
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots begin");
             yield return CaptureUiScreenshots();
             Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureUiScreenshots done");
@@ -171,6 +183,10 @@ namespace DaggerfallWorkshop.Game
                 Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit begin");
                 yield return CaptureCampScreenshotsAndAudit();
                 Debug.Log("[UnityVisualVerification] RunAllCoroutine: CaptureCampScreenshotsAndAudit done");
+
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: AuditCampTerrainPadAndNav begin");
+                yield return AuditCampTerrainPadAndNav();
+                Debug.Log("[UnityVisualVerification] RunAllCoroutine: AuditCampTerrainPadAndNav done");
 
                 Debug.Log("[UnityVisualVerification] RunAllCoroutine: AuditWildernessCampArrival begin");
                 yield return AuditWildernessCampArrival();
@@ -1712,6 +1728,124 @@ namespace DaggerfallWorkshop.Game
                 + report.camps.Count);
         }
 
+        /// <summary>
+        /// PlayMode CI: sloped-terrain camp pad seats props (0 floaters) and restores heights;
+        /// CampLocalAStarNav builds cleanly/fast on a large fortified camp.
+        /// </summary>
+        IEnumerator AuditCampTerrainPadAndNav()
+        {
+            var result = new TerrainPadNavAudit();
+            report.terrainPadNav = result;
+
+            Terrain terrain = BuildSlopedTerrain(TerrainGradeDegrees);
+            yield return null;
+
+            ModernContractEncounterController controller = ModernContractEncounterController.Instance;
+            if (controller == null)
+            {
+                result.errors.Add("ModernContractEncounterController missing");
+                report.warnings.Add("TerrainPadNav: no encounter controller");
+                yield break;
+            }
+            controller.enabled = false;
+
+            string campId = "fort_01_ironwatch_redoubt";
+            OpenCampLayoutCatalog.OpenCampLayout layout = OpenCampLayoutCatalog.GetById(campId);
+            if (layout == null)
+            {
+                // Fallback to first loaded fortified-ish layout.
+                for (int i = 0; i < OpenCampLayoutCatalog.LoadedLayoutCount; i++)
+                {
+                    var l = OpenCampLayoutCatalog.GetByIndex(i);
+                    if (l != null && (l.Id ?? string.Empty).StartsWith("fort_", StringComparison.Ordinal))
+                    {
+                        layout = l;
+                        campId = l.Id;
+                        break;
+                    }
+                }
+            }
+            if (layout == null)
+            {
+                result.errors.Add("No fortified layout available");
+                yield break;
+            }
+
+            result.layoutId = campId;
+            Vector3 campCenter = new Vector3(180f, 0f, 180f);
+            campCenter.y = SampleTerrainY(campCenter.x, campCenter.z, terrain);
+
+            // Snapshot a probe height before pad.
+            float probeX = campCenter.x + 3f;
+            float probeZ = campCenter.z + 3f;
+            float beforeY = SampleTerrainY(probeX, probeZ, terrain);
+
+            GameObject root = controller.VerifySpawnCampLayout(
+                campId, campCenter, yawDegrees: 25f, spawnEnemyProxies: true,
+                out layout, proxyGeometryOnly: true);
+            yield return null;
+            yield return null;
+
+            result.spawned = root != null;
+            result.padApplied = CampTerrainPad.HasActivePad;
+            result.navBuildMs = CampLocalAStarNav.LastBuildMilliseconds;
+            result.navReady = CampLocalAStarNav.IsReady;
+
+            if (root == null)
+            {
+                result.errors.Add("VerifySpawnCampLayout failed");
+                yield break;
+            }
+
+            var floatAudit = new CampAudit { layoutId = campId };
+            AuditFloatingGeometry(root, floatAudit);
+            result.floatingCount = floatAudit.floatingObjects != null ? floatAudit.floatingObjects.Count : -1;
+            result.floatingObjects.AddRange(floatAudit.floatingObjects);
+
+            float afterPadY = SampleTerrainY(probeX, probeZ, terrain);
+            result.padChangedHeight = Mathf.Abs(afterPadY - beforeY) > 0.02f || CampTerrainPad.HasActivePad;
+
+            // Nav must finish quickly on a large fortified camp (pre-fix was multi-second).
+            const float MaxNavMs = 250f;
+            result.navFastEnough = result.navReady && result.navBuildMs >= 0f && result.navBuildMs <= MaxNavMs;
+            if (!result.navFastEnough)
+                result.errors.Add("CampLocalAStarNav.BuildForCamp too slow or not ready: "
+                    + result.navBuildMs.ToString("F2") + "ms (max " + MaxNavMs + ")");
+
+            if (result.floatingCount != 0)
+                result.errors.Add("floatingObjects=" + result.floatingCount + " on sloped pad camp");
+
+            // Restore heightmap patch and confirm the pre-pad probe returns.
+            CampTerrainPad.Restore();
+            float restoredY = SampleTerrainY(probeX, probeZ, terrain);
+            result.restoredHeightOk = Mathf.Abs(restoredY - beforeY) <= 0.05f;
+            if (!result.restoredHeightOk)
+                result.errors.Add("Terrain pad restore mismatch before="
+                    + beforeY.ToString("F3") + " restored=" + restoredY.ToString("F3"));
+
+            // Cleanup leftover verify camp (DespawnCamp also restores; pad already restored above).
+            if (root != null)
+                Destroy(root);
+            CampTerrainPad.Restore();
+            CampLocalAStarNav.Clear();
+
+            result.passed = result.errors.Count == 0
+                && result.floatingCount == 0
+                && result.navFastEnough
+                && result.restoredHeightOk;
+
+            if (result.passed)
+                report.uiSection.Add("TerrainPadNav OK layout=" + campId
+                    + " navMs=" + result.navBuildMs.ToString("F2")
+                    + " floating=0 restored=1");
+            else
+            {
+                report.warnings.Add("TerrainPadNav FAILED: " + string.Join("; ", result.errors.ToArray()));
+                FailCritical("TerrainPadNav failed: " + string.Join("; ", result.errors.ToArray()));
+            }
+            yield return null;
+        }
+
         Terrain BuildSlopedTerrain(float gradeDegrees)
         {
             TerrainData data = new TerrainData();
@@ -2491,7 +2625,7 @@ namespace DaggerfallWorkshop.Game
             sb.Append("  \"wildernessArrival\": ");
             if (r.wildernessArrival == null)
             {
-                sb.Append("null\n");
+                sb.Append("null,\n");
             }
             else
             {
@@ -2511,6 +2645,41 @@ namespace DaggerfallWorkshop.Game
                 sb.Append("    \"catalogCount\":").Append(w.catalogCount).Append(",\n");
                 sb.Append("    \"campGeometrySpawned\":").Append(w.campGeometrySpawned ? "true" : "false").Append(",\n");
                 sb.Append("    \"note\":").Append(JsonStr(w.note ?? string.Empty)).Append('\n');
+                sb.Append("  },\n");
+            }
+
+            sb.Append("  \"terrainPadNav\": ");
+            if (r.terrainPadNav == null)
+            {
+                sb.Append("null\n");
+            }
+            else
+            {
+                TerrainPadNavAudit t = r.terrainPadNav;
+                sb.Append("{\n");
+                sb.Append("    \"passed\":").Append(t.passed ? "true" : "false").Append(",\n");
+                sb.Append("    \"layoutId\":").Append(JsonStr(t.layoutId)).Append(",\n");
+                sb.Append("    \"spawned\":").Append(t.spawned ? "true" : "false").Append(",\n");
+                sb.Append("    \"padApplied\":").Append(t.padApplied ? "true" : "false").Append(",\n");
+                sb.Append("    \"padChangedHeight\":").Append(t.padChangedHeight ? "true" : "false").Append(",\n");
+                sb.Append("    \"restoredHeightOk\":").Append(t.restoredHeightOk ? "true" : "false").Append(",\n");
+                sb.Append("    \"navReady\":").Append(t.navReady ? "true" : "false").Append(",\n");
+                sb.Append("    \"navFastEnough\":").Append(t.navFastEnough ? "true" : "false").Append(",\n");
+                sb.Append("    \"navBuildMs\":").Append(t.navBuildMs.ToString("0.###")).Append(",\n");
+                sb.Append("    \"floatingCount\":").Append(t.floatingCount).Append(",\n");
+                AppendInlineStringArray(sb, "errors", t.errors, "    ");
+                sb.Append("    \"floatingObjects\": [\n");
+                for (int i = 0; i < t.floatingObjects.Count; i++)
+                {
+                    FloatingHit f = t.floatingObjects[i];
+                    sb.Append("      {\"name\":").Append(JsonStr(f.name))
+                        .Append(",\"gapMeters\":").Append(f.gapMeters.ToString("0.###"))
+                        .Append(",\"boundsMinY\":").Append(f.boundsMinY.ToString("0.###"))
+                        .Append(",\"center\":").Append(JsonStr(f.center)).Append('}');
+                    if (i + 1 < t.floatingObjects.Count) sb.Append(',');
+                    sb.Append('\n');
+                }
+                sb.Append("    ]\n");
                 sb.Append("  }\n");
             }
 
@@ -2679,6 +2848,7 @@ namespace DaggerfallWorkshop.Game
             public List<UiLayoutIssue> uiLayoutIssues = new List<UiLayoutIssue>();
             public List<CampAudit> camps = new List<CampAudit>();
             public WildernessArrivalAudit wildernessArrival;
+            public TerrainPadNavAudit terrainPadNav;
 
             public void Reset()
             {
@@ -2695,7 +2865,25 @@ namespace DaggerfallWorkshop.Game
                 uiLayoutIssues = new List<UiLayoutIssue>();
                 camps = new List<CampAudit>();
                 wildernessArrival = null;
+                terrainPadNav = null;
             }
+        }
+
+        [Serializable]
+        public class TerrainPadNavAudit
+        {
+            public bool passed;
+            public string layoutId = string.Empty;
+            public bool spawned;
+            public bool padApplied;
+            public bool padChangedHeight;
+            public bool restoredHeightOk;
+            public bool navReady;
+            public bool navFastEnough;
+            public float navBuildMs;
+            public int floatingCount;
+            public List<string> errors = new List<string>();
+            public List<FloatingHit> floatingObjects = new List<FloatingHit>();
         }
 
         [Serializable]

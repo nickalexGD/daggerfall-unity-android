@@ -38,6 +38,19 @@ namespace DaggerfallWorkshop
 
         Dictionary<int, ModelData> modelDict = new Dictionary<int, ModelData>();
 
+        /// <summary>
+        /// When true, <see cref="GetMesh"/> reuses Unity Mesh assets by model id (camp spawn only).
+        /// </summary>
+        public static bool PreferSharedMeshCache;
+
+        static readonly Dictionary<uint, Mesh> sharedMeshCache = new Dictionary<uint, Mesh>(256);
+
+        /// <summary>Drop camp-shared Unity meshes. Safe anytime; does not clear ModelData cache.</summary>
+        public static void ClearSharedMeshCache()
+        {
+            sharedMeshCache.Clear();
+        }
+
         #endregion
 
         #region Public Fields
@@ -177,6 +190,14 @@ namespace DaggerfallWorkshop
                     hasAnimationsOut = true;
             }
 
+            // Camp spawn path: reuse a shared Unity Mesh per model id (materials still resolve above).
+            if (PreferSharedMeshCache)
+            {
+                Mesh cached;
+                if (sharedMeshCache.TryGetValue(modelID, out cached) && cached != null)
+                    return cached;
+            }
+
             // Create mesh
             Mesh mesh = new Mesh();
             mesh.name = modelID.ToString();
@@ -201,6 +222,9 @@ namespace DaggerfallWorkshop
             if (solveTangents) TangentSolver(mesh);
             if (lightmapUVs) AddLightmapUVs(mesh);
             mesh.RecalculateBounds();
+
+            if (PreferSharedMeshCache)
+                sharedMeshCache[modelID] = mesh;
             
             return mesh;
         }

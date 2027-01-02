@@ -27,23 +27,36 @@ namespace DaggerfallWorkshop.Game
         static Vector3 campCenter;
         static bool ready;
 
+        struct ObstacleBounds
+        {
+            public float minX, maxX, minZ, maxZ;
+            public float minY, maxY;
+        }
+
         public static bool IsReady { get { return ready; } }
+
+        /// <summary>Last <see cref="BuildForCamp"/> wall-clock milliseconds (CI / telemetry).</summary>
+        public static float LastBuildMilliseconds { get; private set; }
 
         public static void Clear()
         {
             blocked = null;
             ready = false;
             width = height = 0;
+            LastBuildMilliseconds = 0f;
         }
 
         /// <summary>
         /// Bake a walkability grid covering camp + approach perimeter from live colliders.
+        /// Each collider caches world bounds once and stamps only the cells it overlaps.
         /// </summary>
         public static void BuildForCamp(GameObject campRoot, Vector3 center, float radius, float agentRadius = DefaultAgentRadius)
         {
             Clear();
             if (campRoot == null || radius < 4f)
                 return;
+
+            float t0 = Time.realtimeSinceStartup;
 
             campCenter = center;
             cellSize = DefaultCellSize;
@@ -58,45 +71,93 @@ namespace DaggerfallWorkshop.Game
             Collider[] cols = campRoot.GetComponentsInChildren<Collider>(true);
             float inflate = Mathf.Max(0.35f, agentRadius);
 
-            for (int x = 0; x < width; x++)
+            // Prefilter + cache world bounds ONCE (never GetComponentInParent / name inside cell loop).
+            var obstacles = new List<ObstacleBounds>(cols != null ? cols.Length : 0);
+            if (cols != null)
             {
-                for (int z = 0; z < height; z++)
+                for (int c = 0; c < cols.Length; c++)
                 {
-                    Vector3 world = CellToWorld(x, z);
-                    // Mark cell blocked if a solid camp collider overlaps the padded agent footprint.
-                    for (int c = 0; c < cols.Length; c++)
+                    Collider col = cols[c];
+                    if (col == null || !col.enabled || col.isTrigger)
+                        continue;
+                    if (col is TerrainCollider)
+                        continue;
+                    if (IsEnemyOrFoeCollider(col))
+                        continue;
+
+                    Bounds b = col.bounds;
+                    ObstacleBounds ob;
+                    ob.minX = b.min.x - inflate;
+                    ob.maxX = b.max.x + inflate;
+                    ob.minZ = b.min.z - inflate;
+                    ob.maxZ = b.max.z + inflate;
+                    ob.minY = b.min.y;
+                    ob.maxY = b.max.y;
+                    obstacles.Add(ob);
+                }
+            }
+
+            // Stamp only the cells each obstacle actually overlaps.
+            for (int o = 0; o < obstacles.Count; o++)
+            {
+                ObstacleBounds ob = obstacles[o];
+                int x0 = Mathf.Clamp(Mathf.FloorToInt((ob.minX - originX) / cellSize), 0, width - 1);
+                int x1 = Mathf.Clamp(Mathf.FloorToInt((ob.maxX - originX) / cellSize), 0, width - 1);
+                int z0 = Mathf.Clamp(Mathf.FloorToInt((ob.minZ - originZ) / cellSize), 0, height - 1);
+                int z1 = Mathf.Clamp(Mathf.FloorToInt((ob.maxZ - originZ) / cellSize), 0, height - 1);
+
+                for (int x = x0; x <= x1; x++)
+                {
+                    for (int z = z0; z <= z1; z++)
                     {
-                        Collider col = cols[c];
-                        if (col == null || !col.enabled || col.isTrigger)
-                            continue;
-                        // Skip enemy capsules / terrain.
-                        if (col is TerrainCollider)
-                            continue;
-                        if (col.GetComponentInParent<OpenCampEnemyTactics>() != null)
-                            continue;
-                        if (col.gameObject.name != null
-                            && col.gameObject.name.StartsWith("ContractFoe_", System.StringComparison.Ordinal))
+                        if (blocked[x, z])
                             continue;
 
-                        Bounds b = col.bounds;
+                        Vector3 world = CellToWorldFast(x, z);
                         // Only block with roughly ground-level / mid-height obstacles (not tall roofs alone).
-                        if (b.max.y < world.y - 0.5f || b.min.y > world.y + 2.8f)
+                        if (ob.maxY < world.y - 0.5f || ob.minY > world.y + 2.8f)
                             continue;
 
-                        // Closest point on inflated AABB in XZ.
-                        float cx = Mathf.Clamp(world.x, b.min.x - inflate, b.max.x + inflate);
-                        float cz = Mathf.Clamp(world.z, b.min.z - inflate, b.max.z + inflate);
+                        float cx = Mathf.Clamp(world.x, ob.minX, ob.maxX);
+                        float cz = Mathf.Clamp(world.z, ob.minZ, ob.maxZ);
                         float distSq = (world.x - cx) * (world.x - cx) + (world.z - cz) * (world.z - cz);
                         if (distSq <= 0.01f)
-                        {
                             blocked[x, z] = true;
-                            break;
-                        }
                     }
                 }
             }
 
             ready = true;
+            LastBuildMilliseconds = (Time.realtimeSinceStartup - t0) * 1000f;
+        }
+
+        static bool IsEnemyOrFoeCollider(Collider col)
+        {
+            Transform t = col.transform;
+            while (t != null)
+            {
+                if (t.GetComponent<OpenCampEnemyTactics>() != null)
+                    return true;
+                string n = t.name;
+                if (!string.IsNullOrEmpty(n)
+                    && n.StartsWith("ContractFoe_", System.StringComparison.Ordinal))
+                    return true;
+                // Proxy enemies used by CI verification.
+                if (!string.IsNullOrEmpty(n)
+                    && (n.StartsWith("ProxyEnemy", System.StringComparison.Ordinal)
+                        || n.StartsWith("VerifyEnemy_", System.StringComparison.Ordinal)))
+                    return true;
+                t = t.parent;
+            }
+            return false;
+        }
+
+        /// <summary>Cell center XZ with camp-center Y (avoids SampleHeight during stamp loops).</summary>
+        static Vector3 CellToWorldFast(int x, int z)
+        {
+            float wx = originX + (x + 0.5f) * cellSize;
+            float wz = originZ + (z + 0.5f) * cellSize;
+            return new Vector3(wx, campCenter.y, wz);
         }
 
         public static Vector3 CellToWorld(int x, int z)
