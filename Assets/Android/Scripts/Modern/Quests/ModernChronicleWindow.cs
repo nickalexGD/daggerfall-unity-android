@@ -3148,6 +3148,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     "Relics Discovered: " + relics,
                 });
 
+            AddStatusCategory(
+                "restoration_flask",
+                "Restoration Flask",
+                new[]
+                {
+                    "Charges: " + RestorationFlaskStore.Charges + " / " + RestorationFlaskStore.MaxCharges,
+                    "Potency: " + RestorationFlaskStore.PotencyPercent + "% HP per drink",
+                    "Flask Vessels: " + RestorationFlaskStore.CapacityUpgrades
+                        + " / " + RestorationFlaskMath.MaxChargeUpgrades,
+                    "Alchemical Essences: " + RestorationFlaskStore.PotencyUpgrades
+                        + " / " + RestorationFlaskMath.MaxPotencyUpgrades,
+                    "Refills when you rest at a town inn or home.",
+                });
+
             // Only offer pin when there is an active custom story arc to track.
             if (active > 0)
             {

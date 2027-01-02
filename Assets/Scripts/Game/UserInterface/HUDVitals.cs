@@ -306,6 +306,16 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             healthBarGain.Amount = playerEntity.CurrentHealth / (float)playerEntity.MaxHealth;
 
+            // Passive regen ticks every second or so: fill the bar directly, without gain overlay.
+            if (vitalsDetector.HealthLost < 0 && PassiveHealthRegen50.GainedRecently)
+            {
+                healthBar.Amount = healthBarGain.Amount;
+                healthBarLoss.Amount = healthBarGain.Amount;
+                healthBar.cycleTimer = false;
+                healthBarLoss.cycleTimer = false;
+                return;
+            }
+
             // if there's any change in health... Smooth update the Loss bar, and
             // decide if should smooth update or instant update the progress bar
             if (vitalsDetector.HealthLost != 0)

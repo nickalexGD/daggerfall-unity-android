@@ -1875,6 +1875,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (item.UseItem(collection))
                 return;
 
+            if (RestorationFlaskUpgrades.TryUseItem(item, collection))
+            {
+                Refresh(false);
+                return;
+            }
+
             const int noSpellsTextId = 12;
 
             // Handle quest items on use clicks
@@ -1937,6 +1943,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else if (item.IsPotion)
             {   // Handle drinking magic potions
+                if (CombatPotionPolicy.TryBlock(item, true))
+                    return;
                 GameManager.Instance.PlayerEffectManager.DrinkPotion(item);
                 collection.RemoveOne(item);
             }

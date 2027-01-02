@@ -34,6 +34,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         TextLabel arrowCountTextLabel = new TextLabel();
         HUDCrosshair crosshair = new HUDCrosshair();
         HUDVitals vitals = new HUDVitals();
+        HUDRestorationFlask restorationFlask = new HUDRestorationFlask();
         HUDBreathBar breathBar = new HUDBreathBar();
         HUDCompass compass = new HUDCompass();
         HUDFlickerController flickerController = new HUDFlickerController();
@@ -207,6 +208,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             ParentPanel.Components.Add(largeHUD);
             ParentPanel.Components.Add(crosshair);
             ParentPanel.Components.Add(vitals);
+            ParentPanel.Components.Add(restorationFlask);
             ParentPanel.Components.Add(breathBar);
             ParentPanel.Components.Add(compass);
             ParentPanel.Components.Add(interactionModeIcon);
@@ -277,6 +279,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             midScreenTextLabel.Enabled = ShowMidScreenText;
             crosshair.Enabled = ShowCrosshair;
             vitals.Enabled = ShowVitals;
+            restorationFlask.Enabled = ShowVitals;
             breathBar.Enabled = ShowBreathBar;
             compass.Enabled = ShowCompass;
 #if UNITY_ANDROID
@@ -326,6 +329,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Scale HUD elements
             compass.Scale = NativePanel.LocalScale;
             vitals.Scale = NativePanel.LocalScale;
+            restorationFlask.Scale = NativePanel.LocalScale;
+            restorationFlask.UpdateLayout(!largeHUDEnabled,
+                interactionModeIcon.Enabled ? interactionModeIcon.Size.x : 0f);
             breathBar.Scale = NativePanel.LocalScale;
             crosshair.CrosshairScale = CrosshairScale;
             interactionModeIcon.Scale = NativePanel.LocalScale;
@@ -414,6 +420,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 largeHUD.Enabled = false;
                 vitals.Enabled = false;
+                restorationFlask.Enabled = false;
                 crosshair.Enabled = false;
                 compass.Enabled = false;
             }

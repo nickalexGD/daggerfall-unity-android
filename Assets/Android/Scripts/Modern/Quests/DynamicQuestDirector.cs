@@ -2714,7 +2714,10 @@ namespace DaggerfallWorkshop.Game
                 if (!string.IsNullOrEmpty(choice.RewardArmorId) && UniqueLootManager.Instance != null)
                     UniqueLootManager.Instance.GrantArmorToPlayer(choice.RewardArmorId);
                 if (!string.IsNullOrEmpty(choice.WorldTitle))
+                {
                     ModernQuestStateStore.Instance.AddWorldTitle(choice.WorldTitle);
+                    RestorationFlaskUpgrades.TryGrantMajorQuestBonus();
+                }
                 ApplyFactionRep(choice);
 
                 ModernQuestStateStore.Instance.CompleteArc(
@@ -6973,6 +6976,7 @@ namespace DaggerfallWorkshop.Game
             payout.Confirmation = confirmation;
 
             ModernQuestToast.Show(confirmation, 3.2f);
+            RestorationFlaskUpgrades.TryGrantContractBonus(GetEffectiveThreatTier(contract));
             nextPoll = Time.unscaledTime + 0.4f;
         }
 

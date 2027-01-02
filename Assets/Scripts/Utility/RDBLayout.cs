@@ -1625,6 +1625,8 @@ namespace DaggerfallWorkshop.Utility
 
             if (!LootTables.GenerateLoot(loot, dungeonIndex))
                 DaggerfallUnity.LogMessage(string.Format("RDBLayout: Dungeon type {0} is out of range or unknown.", dungeonType), true);
+            else
+                RestorationFlaskUpgrades.OnDungeonTreasureGenerated(loot.Items);
 
             return loot;
         }

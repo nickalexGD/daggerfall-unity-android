@@ -74,7 +74,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// True while Select/Back is held for the radial/journal tap (or wheel is open) so NoteBook is suppressed.
         /// Owns Select whether or not the radial wheel setting is enabled — short tap opens Journal.
-        /// D-Pad Down stays Rest — Select/Back is the conflict-free radial binding.
+        /// D-Pad Down is flask / Rest — Select/Back is the conflict-free radial binding.
         /// </summary>
         public static bool SuppressNoteBookFromBack
         {
@@ -282,6 +282,8 @@ namespace DaggerfallWorkshop.Game
                         DaggerfallUnityItem potion = FindItemByUid(player.Items, slot.ItemUid);
                         if (potion != null && potion.IsPotion && effects != null)
                         {
+                            if (CombatPotionPolicy.TryBlock(potion, false))
+                                return;
                             effects.DrinkPotion(potion);
                             player.Items.RemoveOne(potion);
                             AutoPopulate();

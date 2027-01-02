@@ -478,8 +478,7 @@ namespace DaggerfallWorkshop.Game
             }
             if (GetButton(IdxDpadUp) && !quickLootBlocksDpad)
                 AddUnique(currentActions, InputManager.Actions.SmartMap);
-            if (GetButton(IdxDpadDown) && !quickLootBlocksDpad)
-                AddUnique(currentActions, InputManager.Actions.Rest);
+            // D-Pad Down belongs to RestorationFlaskController: tap drinks, hold-release opens Rest.
         }
 
         /// <summary>
@@ -501,6 +500,11 @@ namespace DaggerfallWorkshop.Game
             // Soft-lock toggle moved to LB (R3 is Sneak). Suppress Run if anything still maps LB→Run.
             if (SoftLockOnController.SuppressCenterView && GetButton(IdxLB))
                 currentActions.RemoveAll(a => a == InputManager.Actions.Run);
+
+            // The secondary Rest bind on D-Pad Down would otherwise open Rest on every flask tap.
+            // Keyboard / touch Rest still works because this only applies while the pad key is down.
+            if (GetButton(IdxDpadDown))
+                currentActions.RemoveAll(a => a == InputManager.Actions.Rest);
 
             if (HUDQuickLoot.SuppressMapRestActive)
             {
@@ -534,7 +538,7 @@ namespace DaggerfallWorkshop.Game
         /// Preferred Xbox layout (Fold 8 playtest):
         /// Y=Jump, B=Crouch (Cancel in menus), L3=Sprint, R3=Sneak, X=Inventory,
         /// RB=Draw/Sheathe, RT=Attack, LT=Cast. LB = Soft-Lock toggle (not Sprint).
-        /// Hold Select/Back = Quick-Slot Radial (D-Pad Down is Rest — conflict-free).
+        /// Hold Select/Back = Quick-Slot Radial (D-Pad Down: tap = Restoration Flask, hold = Rest).
         /// Short-tap Select/Back = Journal (NoteBook). On maps, R3 still Focus on Me via GamepadMapInput.
         /// </summary>
         public static readonly Dictionary<int, int> DefaultXboxSecondaryBindings = new Dictionary<int, int>()
