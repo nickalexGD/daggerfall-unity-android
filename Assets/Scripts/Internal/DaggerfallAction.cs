@@ -168,6 +168,31 @@ namespace DaggerfallWorkshop
             startingRotation = transform.rotation;
         }
 
+        /// <summary>
+        /// True when clicking this object does something. Many dungeon props carry an action record that is only
+        /// triggered by other objects, collision or attack, or that has no behaviour at all.
+        /// Mirrors the Direct trigger checks in Receive().
+        /// </summary>
+        public bool RespondsToPlayerClick
+        {
+            get
+            {
+                if (!gameObject.activeSelf || !enabled)
+                    return false;
+
+                switch (TriggerFlag)
+                {
+                    case DFBlock.RdbTriggerFlags.Direct:
+                    case DFBlock.RdbTriggerFlags.Direct6:
+                    case DFBlock.RdbTriggerFlags.MultiTrigger:
+                    case DFBlock.RdbTriggerFlags.Collision09:
+                        return NextObject != null || actionFunctions.ContainsKey(ActionFlag);
+                    default:
+                        return false;
+                }
+            }
+        }
+
         public void Receive(GameObject prev = null, TriggerTypes triggerType = TriggerTypes.ActionObject)
         {
             if (!gameObject.activeSelf || !this.enabled)
