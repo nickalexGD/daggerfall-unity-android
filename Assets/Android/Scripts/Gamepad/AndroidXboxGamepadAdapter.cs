@@ -518,6 +518,11 @@ namespace DaggerfallWorkshop.Game
                 if (GetButtonDown(IdxY) || GetButton(IdxY))
                     currentActions.RemoveAll(a => a == InputManager.Actions.Jump);
             }
+
+            if (HUDQuickLoot.SuppressActivateAfterTake)
+                currentActions.RemoveAll(a => a == InputManager.Actions.ActivateCenterObject);
+            if (HUDQuickLoot.SuppressInventoryAfterTake)
+                currentActions.RemoveAll(a => a == InputManager.Actions.Inventory);
         }
 
         static void AddUnique(List<InputManager.Actions> list, InputManager.Actions action)
