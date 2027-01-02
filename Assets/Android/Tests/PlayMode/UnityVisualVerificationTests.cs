@@ -177,6 +177,13 @@ namespace DaggerfallWorkshop.Game.Tests.PlayMode
                 || reportText.Contains("\"criticalSetupFailed\":true"),
                 "criticalSetupFailed must be false");
 
+            string[] runtimeChecks = { "gold_loot", "jacari_forbidden_gear" };
+            for (int i = 0; i < runtimeChecks.Length; i++)
+                StringAssert.Contains(runtimeChecks[i] + " PASS", reportText);
+            Match gameplayFailures = Regex.Match(reportText, "\"gameplayFailures\"\\s*:\\s*\\[(.*)\\]");
+            Assert.IsTrue(gameplayFailures.Success, "Report missing gameplayFailures");
+            Assert.AreEqual(string.Empty, gameplayFailures.Groups[1].Value.Trim(), "Gameplay regression checks failed");
+
             int uiLayoutIssues = CountJsonArrayItems(reportText, "uiLayoutIssues");
             Assert.AreEqual(0, uiLayoutIssues, "uiLayoutIssues must be 0");
 

@@ -59,8 +59,9 @@ namespace DaggerfallWorkshop.Game
                 return false;
             }
 
-            // Basic sanity: tokens are reasonably long; never echo the value.
-            if (clip.Length < 20)
+            // Basic sanity: tokens are one reasonably long word. Exporting puts a whole log on the
+            // clipboard, which must not be saved as a token. Never echo the value.
+            if (clip.Length < 20 || clip.Length > 255 || clip.IndexOfAny(new[] { ' ', '\t', '\r', '\n' }) >= 0)
             {
                 status = "Clipboard does not look like a GitHub token.";
                 return false;
@@ -441,7 +442,7 @@ namespace DaggerfallWorkshop.Game
         /// <summary>
         /// Read a log that may still be open by the telemetry writer (FileShare.ReadWrite).
         /// </summary>
-        static string ReadAllTextShared(string path)
+        public static string ReadAllTextShared(string path)
         {
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var sr = new StreamReader(fs, Encoding.UTF8))

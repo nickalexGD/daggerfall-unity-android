@@ -160,9 +160,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Dedicated tools column below the vanilla pause box (never covers SAVE/LOAD/EXIT/Continue)
             // Lab mode (ephemeral Playtest Lab session): 3 rows / 6 buttons.
-            // Normal New/Load Game: clean 2×2 grid — no Visual Showcase or Playtest Lab.
+            // Normal New/Load Game: no Visual Showcase or Playtest Lab; row 3 exports / uploads logs.
             bool labMode = AndroidPauseMenuBootstrap.IsPlaytestLabModeActive();
-            float toolsH = labMode ? 56f : 40f;
+            float toolsH = 56f;
 
             customToolsPanel.HorizontalAlignment = HorizontalAlignment.Center;
             customToolsPanel.Position = new Vector2(0, 18f + optSize.y + 4f);
@@ -203,7 +203,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
-                // Normal gameplay: Quest Journal + Bestiary on row 2 only.
+                // Normal gameplay: Quest Journal + Bestiary on row 2, log actions on row 3.
                 customToolButtons.Add(AddModernPauseButton(new Vector2(4, 20), new Vector2(92, 14), "Quest Journal", () =>
                 {
                     uiManager.PushWindow(new ModernChronicleWindow(uiManager));
@@ -211,6 +211,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 customToolButtons.Add(AddModernPauseButton(new Vector2(100, 20), new Vector2(92, 14), "Bestiary", () =>
                 {
                     uiManager.PushWindow(new ModernBestiaryWindow(uiManager));
+                }));
+                customToolButtons.Add(AddModernPauseButton(new Vector2(4, 36), new Vector2(92, 14), "Export Logs", PlaytestLogActions.Export));
+                customToolButtons.Add(AddModernPauseButton(new Vector2(100, 36), new Vector2(92, 14), "Upload Logs", () =>
+                {
+                    PlaytestLogActions.Upload(uiManager, this);
                 }));
             }
         }

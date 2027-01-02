@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -19,11 +20,12 @@ using DaggerfallWorkshop.Game.UserInterfaceWindows;
 namespace DaggerfallWorkshop.Game
 {
     /// <summary>
-    /// Compact newline-delimited JSON telemetry for Android playtesting sessions.
+    /// Compact newline-delimited JSON telemetry. Records quietly on real saves and, with the input
+    /// overlay, in Playtest Lab sessions.
     /// Idle when <see cref="IsRecording"/> is false — no file I/O, no heavy polling.
     /// </summary>
     [DefaultExecutionOrder(-200)]
-    public class PlaytestTelemetryLogger : MonoBehaviour
+    public partial class PlaytestTelemetryLogger : MonoBehaviour
     {
         public static PlaytestTelemetryLogger Instance { get; private set; }
 
@@ -62,6 +64,9 @@ namespace DaggerfallWorkshop.Game
 
         const int MaxRetainedSessions = 10;
         const int MaxSessionsSafetyCap = 25;
+        /// <summary>A longer session continues in a new file, which also keeps each upload small.</summary>
+        const long MaxLogFileBytes = 1536 * 1024;
+        const int WriteBufferChars = 16 * 1024;
         const float FlushIntervalSeconds = 1f;
         const float StickThrottleSeconds = 0.2f; // ~5/sec
         const float SnapshotIntervalSeconds = 5f;
@@ -69,6 +74,7 @@ namespace DaggerfallWorkshop.Game
         const float StickSignificantDelta = 0.18f;
         const int MaxUnityLogDupesTracked = 64;
         const int MaxUnityLogRepeatsBeforeSkip = 3;
+        const int CrashLogRepeatInterval = 100;
 
         static readonly string[] FaceButtonLabels =
         {
@@ -87,6 +93,10 @@ namespace DaggerfallWorkshop.Game
         static bool deathMarkerPending;
 
         StreamWriter writer;
+        long currentFileBytes;
+        int currentFilePart = 1;
+        bool writingEvent;
+        readonly Dictionary<string, int> crashLogCounts = new Dictionary<string, int>(MaxUnityLogDupesTracked);
         StringBuilder lineBuf = new StringBuilder(512);
         float nextFlushAt;
         float nextStickLogAt;
@@ -130,7 +140,7 @@ namespace DaggerfallWorkshop.Game
         int windowHitchCount;
         int windowGcGen0AtStart = -1;
 
-        // Single-frame camera pitch/yaw jump diagnostics (Playtest Lab only — no camera changes).
+        // Single-frame camera pitch/yaw jump diagnostics (no camera changes).
         const float CameraSnapPitchThreshold = 25f;
         const float CameraSnapYawThreshold = 45f;
         float prevCameraPitch;
@@ -182,6 +192,7 @@ namespace DaggerfallWorkshop.Game
             CombatFeedback.OnCombatResolved += OnCombatResolved;
             PlayerDeath.OnPlayerDeath += OnPlayerDeathMarker;
             SceneManager.sceneLoaded += OnSceneLoadedMarker;
+            SubscribeGameplayEvents();
         }
 
         void OnDisable()
@@ -193,6 +204,7 @@ namespace DaggerfallWorkshop.Game
             CombatFeedback.OnCombatResolved -= OnCombatResolved;
             PlayerDeath.OnPlayerDeath -= OnPlayerDeathMarker;
             SceneManager.sceneLoaded -= OnSceneLoadedMarker;
+            UnsubscribeGameplayEvents();
         }
 
         void OnApplicationPause(bool pauseStatus)
@@ -214,11 +226,15 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
+            ProcessPendingGameSession();
+
             if (!IsRecording)
                 return;
 
             if (writer == null)
                 TryResumePersistedSession();
+            if (currentFileBytes >= MaxLogFileBytes)
+                RotateLogFile();
 
             SampleFrameTiming();
             SnapshotButtonEdges();
@@ -230,19 +246,20 @@ namespace DaggerfallWorkshop.Game
             SampleCombatSpellState();
             SamplePeriodicSnapshot();
             SampleCameraSnapLook();
+            SampleGameplayState();
 
             if (Time.unscaledTime >= nextFlushAt)
                 Flush();
         }
 
         /// <summary>
-        /// Detect a single-frame pitch/yaw jump during Playtest Lab gameplay and log the exact
+        /// Detect a single-frame pitch/yaw jump during gameplay and log the exact
         /// input sources. Does NOT alter camera movement — diagnostics only.
         /// Skips spawn/door/load SetFacing snaps (large delta with near-zero look input).
         /// </summary>
         void SampleCameraSnapLook()
         {
-            if (!ModernQuestStateStore.IsEphemeralPreviewSession)
+            if (!gameplayActive)
                 return;
             if (GameManager.Instance == null || GameManager.Instance.PlayerMouseLook == null)
                 return;
@@ -530,10 +547,16 @@ namespace DaggerfallWorkshop.Game
                 PruneOldSessions(dir);
 
                 string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                CurrentLogFileName = "playtest_" + stamp + ".jsonl";
+                // A second session inside the same second must not overwrite the first.
+                string baseName = "playtest_" + stamp;
+                for (int i = 2; File.Exists(Path.Combine(dir, baseName + ".jsonl")); i++)
+                    baseName = "playtest_" + stamp + "_" + i;
+                CurrentLogFileName = baseName + ".jsonl";
                 CurrentLogPath = Path.Combine(dir, CurrentLogFileName);
 
-                writer = new StreamWriter(CurrentLogPath, false, Encoding.UTF8) { AutoFlush = true };
+                OpenWriter(append: false);
+                currentFilePart = 1;
+                sessionIsLab = ModernQuestStateStore.IsEphemeralPreviewSession;
                 sessionStartRealtime = Time.realtimeSinceStartup;
                 EventCount = 0;
                 IsRecording = true;
@@ -547,6 +570,8 @@ namespace DaggerfallWorkshop.Game
                 lastWindowCount = -1;
                 lastFocusKey = string.Empty;
                 unityLogCounts.Clear();
+                lock (writeLock)
+                    crashLogCounts.Clear();
                 pressTrail.Clear();
                 trackedWindowStack.Clear();
                 ResetButtonTimers();
@@ -560,6 +585,61 @@ namespace DaggerfallWorkshop.Game
                 Debug.LogWarning("[PlaytestTelemetry] Failed to start session: " + ex.Message);
                 IsRecording = false;
                 CloseWriter();
+            }
+        }
+
+        /// <summary>
+        /// Events collect in memory and reach disk on the one-second flush, so ordinary frames do
+        /// no file I/O. Errors flush immediately.
+        /// </summary>
+        void OpenWriter(bool append)
+        {
+            var stream = new FileStream(
+                CurrentLogPath,
+                append ? FileMode.Append : FileMode.Create,
+                FileAccess.Write,
+                FileShare.ReadWrite);
+            lock (writeLock)
+            {
+                currentFileBytes = append ? stream.Length : 0;
+                writer = new StreamWriter(stream, new UTF8Encoding(false), WriteBufferChars);
+            }
+        }
+
+        /// <summary>Continue the same session in a new file once the current one is full.</summary>
+        void RotateLogFile()
+        {
+            string previousName = CurrentLogFileName;
+            string previousPath = CurrentLogPath;
+            try
+            {
+                string dir = Path.GetDirectoryName(CurrentLogPath);
+                string baseName = Path.GetFileNameWithoutExtension(CurrentLogFileName);
+                string partSuffix = "_part" + currentFilePart;
+                if (currentFilePart > 1 && baseName.EndsWith(partSuffix, StringComparison.Ordinal))
+                    baseName = baseName.Substring(0, baseName.Length - partSuffix.Length);
+
+                CloseWriter();
+                PruneOldSessions(dir);
+                CurrentLogFileName = baseName + "_part" + (currentFilePart + 1) + ".jsonl";
+                CurrentLogPath = Path.Combine(dir, CurrentLogFileName);
+                OpenWriter(append: false);
+                currentFilePart++;
+                WriteEvent("session_part", sb =>
+                {
+                    AppendNumber(sb, "part", currentFilePart, 0);
+                    AppendField(sb, "previous", previousName);
+                });
+                // Each part stands alone when uploaded, so repeat the device and build header.
+                WriteSessionStart();
+                Flush();
+            }
+            catch (Exception ex)
+            {
+                CurrentLogFileName = previousName;
+                CurrentLogPath = previousPath;
+                Debug.LogWarning("[PlaytestTelemetry] Log rotation failed: " + ex.Message);
+                EndSession(flush: false);
             }
         }
 
@@ -592,7 +672,7 @@ namespace DaggerfallWorkshop.Game
                 CurrentLogFileName = persistedFileName;
                 sessionStartRealtime = persistedSessionStart;
                 EventCount = persistedEventCount;
-                writer = new StreamWriter(CurrentLogPath, true, Encoding.UTF8) { AutoFlush = true };
+                OpenWriter(append: true);
                 IsRecording = true;
                 persistAcrossReload = false;
                 nextFlushAt = Time.unscaledTime + FlushIntervalSeconds;
@@ -942,12 +1022,16 @@ namespace DaggerfallWorkshop.Game
             int count = DaggerfallUI.UIManager != null ? DaggerfallUI.UIManager.WindowCount : 0;
             if (top != lastWindowName || count != lastWindowCount)
             {
+                string action = "switch";
+                if (lastWindowCount >= 0 && count != lastWindowCount)
+                    action = count > lastWindowCount ? "open" : "close";
                 string from = string.IsNullOrEmpty(lastWindowName) ? "none" : lastWindowName;
                 lastWindowName = top;
                 lastWindowCount = count;
                 RebuildTrackedStack();
                 WriteEvent("window_change", sb =>
                 {
+                    AppendField(sb, "action", action);
                     AppendField(sb, "from", from);
                     AppendField(sb, "to", top);
                     AppendNumber(sb, "windowCount", count, 0);
@@ -1005,25 +1089,27 @@ namespace DaggerfallWorkshop.Game
             {
                 bool hasReady = eem.HasReadySpell;
                 string spellName = string.Empty;
-                int cost = 0;
                 if (hasReady && eem.ReadySpell != null)
-                {
                     spellName = eem.ReadySpell.Settings.Name ?? string.Empty;
-                    try
-                    {
-                        var settings = eem.ReadySpell.Settings;
-                        (int _, int spellPointCost) = FormulaHelper.CalculateTotalEffectCosts(
-                            settings.Effects, settings.TargetType, null, settings.MinimumCastingCost);
-                        cost = spellPointCost;
-                    }
-                    catch
-                    {
-                        cost = 0;
-                    }
-                }
 
                 if (hasReady != lastHasReadySpell || (hasReady && spellName != lastSpellName))
                 {
+                    int cost = 0;
+                    if (hasReady && eem.ReadySpell != null)
+                    {
+                        try
+                        {
+                            var settings = eem.ReadySpell.Settings;
+                            (int _, int spellPointCost) = FormulaHelper.CalculateTotalEffectCosts(
+                                settings.Effects, settings.TargetType, null, settings.MinimumCastingCost);
+                            cost = spellPointCost;
+                        }
+                        catch
+                        {
+                            cost = 0;
+                        }
+                    }
+
                     PlayerEntity pe = GameManager.Instance.PlayerEntity;
                     int curMp = pe != null ? pe.CurrentMagicka : 0;
                     int maxMp = pe != null ? pe.MaxMagicka : 0;
@@ -1274,6 +1360,21 @@ namespace DaggerfallWorkshop.Game
                 if (writer == null)
                     return;
 
+                // An exception thrown every frame must not fill the log or force a disk write per frame.
+                string key = condition ?? string.Empty;
+                if (key.Length > 160)
+                    key = key.Substring(0, 160);
+                int repeats;
+                lock (writeLock)
+                {
+                    if (!crashLogCounts.TryGetValue(key, out repeats) && crashLogCounts.Count >= MaxUnityLogDupesTracked)
+                        crashLogCounts.Clear();
+                    repeats++;
+                    crashLogCounts[key] = repeats;
+                }
+                if (repeats > MaxUnityLogRepeatsBeforeSkip && repeats % CrashLogRepeatInterval != 0)
+                    return;
+
                 var sb = new StringBuilder(512);
                 sb.Append('{');
                 AppendField(sb, "utc", DateTime.UtcNow.ToString("o"));
@@ -1284,6 +1385,7 @@ namespace DaggerfallWorkshop.Game
                 if (st.Length > 1200)
                     st = st.Substring(0, 1200);
                 AppendField(sb, "stack", st);
+                AppendNumber(sb, "repeats", repeats, 0);
                 AppendBool(sb, "crashPath", true);
                 if (sb.Length > 0 && sb[sb.Length - 1] == ',')
                     sb.Length--;
@@ -1296,6 +1398,7 @@ namespace DaggerfallWorkshop.Game
                     try
                     {
                         writer.WriteLine(sb.ToString());
+                        currentFileBytes += sb.Length + 1;
                         EventCount++;
                         writer.Flush();
                     }
@@ -1353,22 +1456,13 @@ namespace DaggerfallWorkshop.Game
 
         void WriteEvent(string type, Action<StringBuilder> extra)
         {
-            if (writer == null)
+            // Building a line can itself log a warning, which would re-enter and corrupt lineBuf.
+            if (writer == null || writingEvent)
                 return;
 
-            lineBuf.Length = 0;
-            lineBuf.Append('{');
-            AppendFieldRaw(lineBuf, "t", SessionElapsedSeconds.ToString("0.00"));
-            AppendField(lineBuf, "utc", DateTime.UtcNow.ToString("o"));
-            AppendField(lineBuf, "type", type);
-            AppendField(lineBuf, "mode", AndroidXboxGamepadAdapter.IsGamepadMode ? "controller" : "touch");
-            AppendField(lineBuf, "window", GetTopWindowName());
-            if (extra != null)
-                extra(lineBuf);
-            // Remove trailing comma
-            if (lineBuf.Length > 0 && lineBuf[lineBuf.Length - 1] == ',')
-                lineBuf.Length--;
-            lineBuf.Append('}');
+            writingEvent = true;
+            try { BuildEventLine(type, extra); }
+            finally { writingEvent = false; }
 
             lock (writeLock)
             {
@@ -1377,6 +1471,7 @@ namespace DaggerfallWorkshop.Game
                 try
                 {
                     writer.WriteLine(lineBuf.ToString());
+                    currentFileBytes += lineBuf.Length + 1;
                     EventCount++;
                 }
                 catch (Exception ex)
@@ -1384,6 +1479,35 @@ namespace DaggerfallWorkshop.Game
                     Debug.LogWarning("[PlaytestTelemetry] Write failed: " + ex.Message);
                 }
             }
+        }
+
+        void BuildEventLine(string type, Action<StringBuilder> extra)
+        {
+            lineBuf.Length = 0;
+            lineBuf.Append('{');
+            AppendFieldRaw(lineBuf, "t", SessionElapsedSeconds.ToString("0.00", CultureInfo.InvariantCulture));
+            AppendField(lineBuf, "utc", DateTime.UtcNow.ToString("o"));
+            AppendField(lineBuf, "type", type);
+            AppendField(lineBuf, "mode", AndroidXboxGamepadAdapter.IsGamepadMode ? "controller" : "touch");
+            AppendField(lineBuf, "window", GetTopWindowName());
+            if (extra != null)
+            {
+                int headerLength = lineBuf.Length;
+                try
+                {
+                    extra(lineBuf);
+                }
+                catch (Exception ex)
+                {
+                    // Callers sit inside quest, combat and spawn events; telemetry must never break them.
+                    lineBuf.Length = headerLength;
+                    AppendField(lineBuf, "telemetryError", ex.Message);
+                }
+            }
+            // Remove trailing comma
+            if (lineBuf.Length > 0 && lineBuf[lineBuf.Length - 1] == ',')
+                lineBuf.Length--;
+            lineBuf.Append('}');
         }
 
         void RebuildTrackedStack()
@@ -1636,11 +1760,14 @@ namespace DaggerfallWorkshop.Game
 
         static void AppendNumber(StringBuilder sb, string key, float value, int decimals)
         {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+                value = 0f;
             string fmt = "0";
             if (decimals == 1) fmt = "0.0";
             else if (decimals == 2) fmt = "0.00";
             else if (decimals == 3) fmt = "0.000";
-            sb.Append('"').Append(key).Append("\":").Append(value.ToString(fmt)).Append(',');
+            else if (decimals == 4) fmt = "0.0000";
+            sb.Append('"').Append(key).Append("\":").Append(value.ToString(fmt, CultureInfo.InvariantCulture)).Append(',');
         }
 
         static void AppendBool(StringBuilder sb, string key, bool value)
