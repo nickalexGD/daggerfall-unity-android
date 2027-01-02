@@ -109,16 +109,35 @@ namespace DaggerfallWorkshop.Game.UserInterface
             bool restReady = RestorationFlaskController.Instance != null
                 && RestorationFlaskController.Instance.IsRestHoldReady;
             glyphLabel.TextScale = GlyphTextScale * Scale.x;
+            // Short glyph keeps the flask pill from widening into vitals / interaction icons.
             glyphLabel.Text = restReady
-                ? "Release: Rest"
+                ? "Rest"
                 : (AndroidXboxGamepadAdapter.IsGamepadMode ? "[" + XboxButtonNames.DPadDown + "]" : "Tap");
 
             float height = PillHeight * Scale.y;
             float labelX = LabelX * Scale.x;
             float glyphX = labelX + chargeLabel.TextWidth + GlyphGap * Scale.x;
-            Size = new Vector2(glyphX + glyphLabel.TextWidth + PadX * Scale.x, height);
-            chargeLabel.Position = new Vector2(labelX, (height - chargeLabel.TextHeight) * 0.5f);
-            glyphLabel.Position = new Vector2(glyphX, (height - glyphLabel.TextHeight) * 0.5f);
+            float width = glyphX + glyphLabel.TextWidth + PadX * Scale.x;
+            // Cap extreme widths; stack the glyph under charges when the pill would otherwise spill.
+            float maxW = 90f * Scale.x;
+            if (width > maxW && glyphLabel.TextWidth > 8f)
+            {
+                glyphX = labelX;
+                float stackedH = height + glyphLabel.TextHeight + 2f * Scale.y;
+                Size = new Vector2(
+                    Mathf.Max(chargeLabel.TextWidth, glyphLabel.TextWidth) + labelX + PadX * Scale.x,
+                    stackedH);
+                chargeLabel.Position = new Vector2(labelX, 1f * Scale.y);
+                glyphLabel.Position = new Vector2(glyphX, chargeLabel.Position.y + chargeLabel.TextHeight + 1f * Scale.y);
+            }
+            else
+            {
+                Size = new Vector2(width, height);
+                float th = chargeLabel.TextHeight;
+                chargeLabel.Position = new Vector2(labelX, (height - th) * 0.5f - th * 0.12f);
+                float gh = glyphLabel.TextHeight;
+                glyphLabel.Position = new Vector2(glyphX, (height - gh) * 0.5f - gh * 0.12f);
+            }
 
             const float bodyX = PadX, bodyY = 4f, bodyW = 7f, bodyH = 6.5f;
             Place(neck, bodyX + 2.25f, 1.5f, 2.5f, 2.5f);

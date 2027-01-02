@@ -50,22 +50,30 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected override void Setup()
         {
             AllowCancel = false;
-            ParentPanel.BackgroundColor = ScreenDimColor;
+            // Opaque letterbox so Fold edges never show corrupted/transparent chrome behind the grid.
+            ParentPanel.BackgroundColor = new Color(0.02f, 0.02f, 0.03f, 1f);
             NativePanel.BackgroundColor = Color.clear;
 
             bool unfolded = FoldableLayoutAdapter.IsUnfolded;
             float width = unfolded ? 310f : 300f;
-            float height = unfolded ? 175f : 168f;
+            float height = unfolded ? 180f : 172f;
 
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
             headerLabel = ModernMenuStyle.Label(card, new Vector2(8, 3), string.Empty, ModernMenuStyle.GoldSoft, 0.8f);
             headerLabel.MaxWidth = (int)(width - 62);
-            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 12), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            ModernV7Fonts.Apply(headerLabel, ModernV7Fonts.CinzelMedium, 28f);
+            promptHint = ModernMenuStyle.Label(card, new Vector2(6, height - 14), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            promptHint.WrapText = true;
+            promptHint.WrapWords = true;
+            promptHint.MaxWidth = (int)(width - 12);
+            promptHint.Size = new Vector2(width - 12, 16);
+            promptHint.HorizontalAlignment = HorizontalAlignment.Center;
+            ModernV7Fonts.Apply(promptHint, ModernV7Fonts.GaramondMedium, 18f);
 
             closeBtn = ModernMenuStyle.MakeButton(card, new Rect(width - 50, 2, 46, 12), "X Close", new Color(0.18f, 0.1f, 0.1f, 0.95f));
-            closeBtn.Label.TextScale = 0.5f;
+            closeBtn.Label.TextScale = 0.55f;
             closeBtn.OnMouseClick += (s, p) =>
             {
                 if (confirmDelete)
@@ -78,9 +86,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 CloseWindow();
             };
 
-            // Shrink cards so the action row sits above the footer without overlapping.
+            // Slightly taller cards so date lines + AUTO/MANUAL pills never collide with titles.
             float cardW = (width - 24) / 2f;
-            float cardH = unfolded ? 34f : 32f;
+            float cardH = unfolded ? 38f : 36f;
             float cardGap = 3f;
             float cardsTop = 16f;
             for (int i = 0; i < CardsPerPage; i++)
@@ -109,17 +117,21 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     RefreshCards();
                 };
                 TextLabel line1 = ModernMenuStyle.Label(btn, new Vector2(3, 2), string.Empty, ModernMenuStyle.GoldSoft, 0.82f);
-                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 12), string.Empty, ModernMenuStyle.BodyText, 0.72f);
-                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 22), string.Empty, ModernMenuStyle.MutedText, 0.68f);
-                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 36, 2), string.Empty, Color.white, 0.68f);
+                TextLabel line2 = ModernMenuStyle.Label(btn, new Vector2(3, 13), string.Empty, ModernMenuStyle.BodyText, 0.72f);
+                TextLabel line3 = ModernMenuStyle.Label(btn, new Vector2(3, 26), string.Empty, ModernMenuStyle.MutedText, 0.68f);
+                TextLabel pill = ModernMenuStyle.Label(btn, new Vector2(cardW - 40, 2), string.Empty, Color.white, 0.68f);
+                ModernV7Fonts.Apply(line1, ModernV7Fonts.GaramondSemiBold, 20f);
+                ModernV7Fonts.Apply(line2, ModernV7Fonts.GaramondRegular, 17f);
+                ModernV7Fonts.Apply(line3, ModernV7Fonts.GaramondRegular, 16f);
+                ModernV7Fonts.Apply(pill, ModernV7Fonts.GaramondSemiBold, 16f);
                 btn.Tag = new TextLabel[] { line1, line2, line3, pill };
                 cards.Add(btn);
             }
 
             float actionY = cardsTop + 3f * (cardH + cardGap) + 1f;
             float btnH = 12f;
-            newSaveBtn = ModernMenuStyle.MakeButton(card, new Rect(6, actionY, 62, btnH), "+ New Save", new Color(0.12f, 0.16f, 0.12f, 0.95f));
-            newSaveBtn.Label.TextScale = 0.48f;
+            newSaveBtn = ModernMenuStyle.MakeButton(card, new Rect(6, actionY, 70, btnH), "+ New Save", new Color(0.12f, 0.16f, 0.12f, 0.95f));
+            newSaveBtn.Label.TextScale = 0.62f;
             newSaveBtn.OnMouseClick += (s, p) =>
             {
                 if (Mode == Modes.SaveGame && !confirmDelete)
@@ -458,12 +470,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 bool isAuto = IsAutoSaveName(info.saveName);
                 if (labels != null && labels.Length >= 4)
                 {
-                    labels[0].Text = string.IsNullOrEmpty(info.saveName) ? "(unnamed)" : info.saveName;
-                    labels[0].TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
-                    labels[1].Text = string.Format("{0}  -  {1}", info.characterName, gameDate);
-                    labels[2].Text = string.Format("Saved {0}", realDate);
                     labels[3].Text = isAuto ? "AUTO" : "MANUAL";
                     labels[3].TextColor = isAuto ? ModernMenuStyle.AutoPill : ModernMenuStyle.ManualPill;
+                    // Keep AUTO/MANUAL flush-right and reserve title width so long names never collide.
+                    float pillW = Mathf.Max(28f, labels[3].TextWidth + 4f);
+                    labels[3].Position = new Vector2(Mathf.Max(8f, btn.Size.x - pillW - 4f), 2f);
+                    labels[0].Text = string.IsNullOrEmpty(info.saveName) ? "(unnamed)" : info.saveName;
+                    labels[0].TextColor = focused ? ModernMenuStyle.FocusGold : ModernMenuStyle.GoldSoft;
+                    labels[0].MaxWidth = Mathf.Max(20, (int)(labels[3].Position.x - 8f));
+                    labels[1].Text = string.Format("{0}  -  {1}", info.characterName, gameDate);
+                    labels[2].Text = string.Format("Saved {0}", realDate);
                 }
             }
             RefreshActionButtons();

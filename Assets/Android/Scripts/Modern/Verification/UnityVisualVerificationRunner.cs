@@ -691,10 +691,11 @@ namespace DaggerfallWorkshop.Game
 
         IEnumerator CaptureUiScreenshots()
         {
-            report.uiSection.Add("Capturing contract board / chronicle / loot-compare UI");
+            report.uiSection.Add("Capturing full Fold-8 UI suite at " + uiWidth + "x" + uiHeight);
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: seed contracts");
 
             SeedSampleContracts();
+            SeedBestiaryForVerification();
             LogLoadedV7Fonts();
             yield return null;
 
@@ -713,14 +714,25 @@ namespace DaggerfallWorkshop.Game
                 },
                 CollectUiPanelMetrics);
 
-            // --- Chronicle journal on Contracts tab (seeded accepted contracts; avoids QuestMachine) ---
-            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle journal");
+            // --- Chronicle Active tab ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle active");
             yield return CaptureWindowPng(
-                "ui_chronicle_journal.png",
+                "ui_chronicle_active.png",
                 () =>
                 {
                     var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
-                    // 2 = Contracts — shows seeded accepted contracts without touching QuestMachine.
+                    win.SetTabForVerification(0);
+                    return win;
+                },
+                CollectUiPanelMetrics);
+
+            // --- Chronicle Contracts tab (seeded accepted contracts; avoids QuestMachine) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: chronicle contracts");
+            yield return CaptureWindowPng(
+                "ui_chronicle_contracts.png",
+                () =>
+                {
+                    var win = new ModernChronicleWindow(DaggerfallUI.UIManager);
                     win.SetTabForVerification(2);
                     return win;
                 },
@@ -828,6 +840,13 @@ namespace DaggerfallWorkshop.Game
             // Empty Contracts hint (Local Board) — clear accepted contracts briefly for the copy check.
             VerifyChronicleEmptyContractsHint();
 
+            // --- Full inventory chrome (backpack + worn gear + gold + controller legend) ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: inventory full");
+            yield return CaptureWindowPng(
+                "ui_inventory_full.png",
+                () => new InventoryFullVerifyWindow(DaggerfallUI.UIManager),
+                CollectUiPanelMetrics);
+
             // --- Loot / Inventory Compare (R3 toggle + legend; no auto-pop) ---
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: loot/inventory compare");
             string compareDetail;
@@ -871,7 +890,88 @@ namespace DaggerfallWorkshop.Game
             report.uiSection.Add("Dungeon objective spread: " + dungeonSpreadDetail);
 
             yield return CaptureLootComparePng();
+
+            // --- Bestiary ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: bestiary");
+            yield return CaptureWindowPng(
+                "ui_bestiary.png",
+                () => new ModernBestiaryWindow(DaggerfallUI.UIManager),
+                CollectUiPanelMetrics);
+
+            // --- Pause menu ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: pause menu");
+            yield return CaptureWindowPng(
+                "ui_pause_menu.png",
+                () => new DaggerfallPauseOptionsWindow(DaggerfallUI.UIManager),
+                CollectUiPanelMetrics);
+
+            // --- Load game ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: load game");
+            yield return CaptureWindowPng(
+                "ui_load_game.png",
+                () =>
+                {
+                    try
+                    {
+                        return new ModernSaveLoadOverlay(
+                            DaggerfallUI.UIManager,
+                            DaggerfallUnitySaveGameWindow.Modes.LoadGame);
+                    }
+                    catch (Exception ex)
+                    {
+                        report.warnings.Add("ModernSaveLoadOverlay create failed — " + ex.Message
+                            + "; using verify host");
+                        return new LoadGameVerifyWindow(DaggerfallUI.UIManager);
+                    }
+                },
+                CollectUiPanelMetrics);
+
+            // --- Rest / Wait ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: rest/wait");
+            yield return CaptureWindowPng(
+                "ui_rest_wait.png",
+                () =>
+                {
+                    try
+                    {
+                        return new ModernRestWaitOverlay(DaggerfallUI.UIManager, ignoreAllocatedBed: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        report.warnings.Add("ModernRestWaitOverlay create failed — " + ex.Message
+                            + "; using verify host");
+                        return new RestWaitVerifyWindow(DaggerfallUI.UIManager);
+                    }
+                },
+                CollectUiPanelMetrics);
+
+            // --- In-game combat HUD composite ---
+            Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: hud combat");
+            yield return CaptureWindowPng(
+                "ui_hud_combat.png",
+                () => new HudCombatVerifyWindow(DaggerfallUI.UIManager),
+                CollectUiPanelMetrics);
+
             Debug.Log("[UnityVisualVerification] CaptureUiScreenshots: all UI windows done");
+        }
+
+        void SeedBestiaryForVerification()
+        {
+            try
+            {
+                // Seed common portraits so the All tab shows Imp / Giant Bat / Archer / Rat framing.
+                BestiaryStore.MarkEncountered(MobileTypes.Imp);
+                BestiaryStore.MarkEncountered(MobileTypes.GiantBat);
+                BestiaryStore.MarkEncountered(MobileTypes.Archer);
+                BestiaryStore.MarkEncountered(MobileTypes.Rat);
+                BestiaryStore.MarkStudied(MobileTypes.Imp);
+                BestiaryStore.RecordKill(MobileTypes.Rat);
+                report.uiSection.Add("Bestiary verify seed: Imp/GiantBat/Archer/Rat");
+            }
+            catch (Exception ex)
+            {
+                report.warnings.Add("SeedBestiaryForVerification: " + ex.Message);
+            }
         }
 
         void SeedSampleContracts()
@@ -1484,47 +1584,48 @@ namespace DaggerfallWorkshop.Game
             }
 
             // Flag sibling TextLabels whose screen rects meaningfully overlap (catches
-            // VerticalAlignment.Middle stacking title/meta/detail mid-pane). Chronicle
-            // only — other windows reuse pill/button labels that sit inside their chrome.
-            bool checkChronicleOverlap = !string.IsNullOrEmpty(tag)
-                && tag.IndexOf("chronicle", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            if (checkChronicleOverlap)
+            // VerticalAlignment.Middle stacking title/meta/detail mid-pane) across ALL UI screens.
+            // Skip Button parents (single label chrome) and ultra-short keycap glyphs.
+            foreach (var kv in labelsByParent)
             {
-                foreach (var kv in labelsByParent)
+                if (kv.Key is Button)
+                    continue;
+                List<TextLabel> siblings = kv.Value;
+                for (int i = 0; i < siblings.Count; i++)
                 {
-                    List<TextLabel> siblings = kv.Value;
-                    for (int i = 0; i < siblings.Count; i++)
+                    if (IsKeycapLikeLabel(siblings[i]))
+                        continue;
+                    Rect a = siblings[i].Rectangle;
+                    float aArea = Mathf.Max(1f, a.width * a.height);
+                    for (int j = i + 1; j < siblings.Count; j++)
                     {
-                        Rect a = siblings[i].Rectangle;
-                        float aArea = Mathf.Max(1f, a.width * a.height);
-                        for (int j = i + 1; j < siblings.Count; j++)
+                        if (IsKeycapLikeLabel(siblings[j]))
+                            continue;
+                        Rect b = siblings[j].Rectangle;
+                        float xOverlap = Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin));
+                        float yOverlap = Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
+                        float overlapArea = xOverlap * yOverlap;
+                        if (overlapArea < 8f)
+                            continue;
+                        float bArea = Mathf.Max(1f, b.width * b.height);
+                        // Require ≥35% of the smaller label to be covered — ignores hairline grazes.
+                        float smaller = Mathf.Min(aArea, bArea);
+                        if (overlapArea < smaller * 0.35f)
+                            continue;
+                        string aText = TruncateUiText(siblings[i].Text, 28);
+                        string bText = TruncateUiText(siblings[j].Text, 28);
+                        report.uiLayoutIssues.Add(new UiLayoutIssue
                         {
-                            Rect b = siblings[j].Rectangle;
-                            float xOverlap = Mathf.Max(0f, Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin));
-                            float yOverlap = Mathf.Max(0f, Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin));
-                            float overlapArea = xOverlap * yOverlap;
-                            if (overlapArea < 8f)
-                                continue;
-                            float bArea = Mathf.Max(1f, b.width * b.height);
-                            // Require ≥35% of the smaller label to be covered — ignores hairline grazes.
-                            float smaller = Mathf.Min(aArea, bArea);
-                            if (overlapArea < smaller * 0.35f)
-                                continue;
-                            string aText = TruncateUiText(siblings[i].Text, 28);
-                            string bText = TruncateUiText(siblings[j].Text, 28);
-                            report.uiLayoutIssues.Add(new UiLayoutIssue
-                            {
-                                screenshot = tag,
-                                component = "TextLabelOverlap",
-                                name = aText + " ⊗ " + bText,
-                                rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})∩({4:0.##},{5:0.##},{6:0.##},{7:0.##})",
-                                    a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height),
-                                nan = false,
-                                zeroSize = false,
-                                outOfBounds = false,
-                                overlap = true,
-                            });
-                        }
+                            screenshot = tag,
+                            component = "TextLabelOverlap",
+                            name = aText + " ⊗ " + bText,
+                            rect = string.Format("({0:0.##},{1:0.##},{2:0.##},{3:0.##})∩({4:0.##},{5:0.##},{6:0.##},{7:0.##})",
+                                a.x, a.y, a.width, a.height, b.x, b.y, b.width, b.height),
+                            nan = false,
+                            zeroSize = false,
+                            outOfBounds = false,
+                            overlap = true,
+                        });
                     }
                 }
             }
@@ -1543,6 +1644,15 @@ namespace DaggerfallWorkshop.Game
             if (t.Length <= maxChars)
                 return t;
             return t.Substring(0, maxChars - 1) + "…";
+        }
+
+        static bool IsKeycapLikeLabel(TextLabel label)
+        {
+            if (label == null || string.IsNullOrEmpty(label.Text))
+                return true;
+            string t = label.Text.Trim();
+            // Single-letter keycaps / tiny glyphs used inside rounded chrome.
+            return t.Length <= 2;
         }
 
         IEnumerator CaptureLootComparePng()
@@ -3018,6 +3128,504 @@ namespace DaggerfallWorkshop.Game
         #endregion
 
         /// <summary>
+        /// Full inventory chrome for Fold-8 capture: worn-gear column, backpack grid,
+        /// Gold (GP) readout, and bottom controller legend — without requiring live PlayerEntity gear tables.
+        /// </summary>
+        sealed class InventoryFullVerifyWindow : DaggerfallPopupWindow
+        {
+            public InventoryFullVerifyWindow(IUserInterfaceManager uiManager) : base(uiManager)
+            {
+                AllowCancel = true;
+            }
+
+            protected override void Setup()
+            {
+                ParentPanel.BackgroundColor = ModernV7Chrome.Hex("0C0B0A");
+                if (NativePanel != null)
+                    NativePanel.Enabled = false;
+                ModernV7Fonts.Ensure();
+
+                float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
+                float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
+                if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.CustomScreenRect.HasValue)
+                {
+                    Rect cr = DaggerfallUI.Instance.CustomScreenRect.Value;
+                    pw = cr.width;
+                    ph = cr.height;
+                }
+                ParentPanel.Size = new Vector2(pw, ph);
+                float s = Mathf.Min(pw / 2009f, ph / 1517f);
+
+                float margin = 48f * s;
+                float barH = Mathf.Clamp(ph * 0.055f, 36f, 56f);
+                float contentTop = 56f * s;
+                float contentH = ph - contentTop - barH - 24f * s;
+
+                // Worn-gear column (left)
+                float gearW = 420f * s;
+                var gearCol = new Panel
+                {
+                    Position = new Vector2(margin, contentTop),
+                    Size = new Vector2(gearW, contentH),
+                    BackgroundColor = Color.clear,
+                };
+                gearCol.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(gearW)),
+                    Mathf.Max(8, Mathf.RoundToInt(contentH)),
+                    Mathf.Max(4, Mathf.RoundToInt(12f * s)),
+                    ModernV7Chrome.Hex("171512"),
+                    ModernV7Chrome.Hex("3A3329"),
+                    Mathf.Max(1, Mathf.RoundToInt(s)));
+                ParentPanel.Components.Add(gearCol);
+                LootCompareVerifyWindow.AddV7(gearCol, "WORN GEAR", ModernV7Chrome.Hex("E8CF8E"),
+                    28f * s, 24f * s, gearW - 56f * s, 48f * s,
+                    ModernV7Fonts.CinzelMedium, 36f, s, HorizontalAlignment.Left);
+
+                string[] slots =
+                {
+                    "Head", "Right Hand", "Left Hand", "Chest", "Gloves", "Legs", "Feet", "Cloak"
+                };
+                string[] items =
+                {
+                    "Iron Helm", "Steel Longsword +3", "Tower Shield", "Chain Cuirass",
+                    "Leather Gloves", "Steel Greaves", "Leather Boots", "Travel Cloak"
+                };
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    float y = 88f * s + i * 72f * s;
+                    LootCompareVerifyWindow.AddV7(gearCol, slots[i], ModernV7Chrome.Hex("A69B8A"),
+                        28f * s, y, gearW - 56f * s, 28f * s,
+                        ModernV7Fonts.GaramondRegular, 24f, s, HorizontalAlignment.Left);
+                    LootCompareVerifyWindow.AddV7(gearCol, items[i], ModernV7Chrome.Hex("EDE6D8"),
+                        28f * s, y + 26f * s, gearW - 56f * s, 36f * s,
+                        ModernV7Fonts.GaramondSemiBold, 30f, s, HorizontalAlignment.Left);
+                }
+
+                // Backpack panel (right)
+                float packX = margin + gearW + 36f * s;
+                float packW = pw - packX - margin;
+                var pack = new Panel
+                {
+                    Position = new Vector2(packX, contentTop),
+                    Size = new Vector2(packW, contentH),
+                    BackgroundColor = Color.clear,
+                };
+                pack.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(packW)),
+                    Mathf.Max(8, Mathf.RoundToInt(contentH)),
+                    Mathf.Max(4, Mathf.RoundToInt(12f * s)),
+                    ModernV7Chrome.Hex("171512"),
+                    ModernV7Chrome.Hex("3A3329"),
+                    Mathf.Max(1, Mathf.RoundToInt(s)));
+                ParentPanel.Components.Add(pack);
+                LootCompareVerifyWindow.AddV7(pack, "BACKPACK", ModernV7Chrome.Hex("E8CF8E"),
+                    28f * s, 24f * s, 280f * s, 48f * s,
+                    ModernV7Fonts.CinzelMedium, 36f, s, HorizontalAlignment.Left);
+
+                // Gold GP readout above backpack (crisp, optically centered).
+                string goldText = "1,250 GP";
+                float goldPillH = 42f * s;
+                float goldPillW = Mathf.Max(160f * s, ModernV7Chrome.ApproximateTextWidth(goldText, 28f * s) + 36f * s);
+                var goldPill = new Panel
+                {
+                    Position = new Vector2(packW - goldPillW - 28f * s, 28f * s),
+                    Size = new Vector2(goldPillW, goldPillH),
+                    BackgroundColor = Color.clear,
+                };
+                goldPill.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(goldPillW)),
+                    Mathf.Max(8, Mathf.RoundToInt(goldPillH)),
+                    Mathf.Max(2, Mathf.RoundToInt(goldPillH * 0.45f)),
+                    ModernV7Chrome.Hex("1A1712"),
+                    ModernV7Chrome.Hex("C9A455"),
+                    1);
+                pack.Components.Add(goldPill);
+                LootCompareVerifyWindow.AddV7(goldPill, goldText, ModernV7Chrome.Hex("E8CF8E"),
+                    0f, 0f, goldPillW, goldPillH,
+                    ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Center);
+
+                string[] packItems =
+                {
+                    "Potion of Healing", "Lockpicks", "Torch ×3", "Arrow ×40",
+                    "Silver Key", "Travel Rations", "Spellbook", "Pearl Ring"
+                };
+                for (int i = 0; i < packItems.Length; i++)
+                {
+                    int col = i % 2;
+                    int row = i / 2;
+                    float cellW = (packW - 72f * s) * 0.5f;
+                    float x = 28f * s + col * (cellW + 16f * s);
+                    float y = 100f * s + row * 88f * s;
+                    LootCompareVerifyWindow.AddV7(pack, packItems[i], ModernV7Chrome.Hex("CFC7B9"),
+                        x, y, cellW, 48f * s,
+                        ModernV7Fonts.GaramondMedium, 30f, s, HorizontalAlignment.Left);
+                }
+
+                // Bottom controller legend
+                string legend = InventoryGamepadNav.BuildControllerLegendText(
+                    lootOpen: false, localFocused: true, equippableSelected: true,
+                    compareOpen: false, compareFromRemote: false);
+                var legendBar = new Panel
+                {
+                    Position = new Vector2(0f, ph - barH),
+                    Size = new Vector2(pw, barH),
+                    BackgroundColor = ModernV7Chrome.Hex("12100E"),
+                };
+                ParentPanel.Components.Add(legendBar);
+                LootCompareVerifyWindow.AddV7(legendBar, legend, ModernV7Chrome.Hex("CFC5B3"),
+                    24f * s, 0f, pw - 48f * s, barH,
+                    ModernV7Fonts.GaramondMedium, 28f, s, HorizontalAlignment.Center);
+            }
+        }
+
+        /// <summary>
+        /// Combat HUD composite at Fold resolution: vitals + flask, enemy HP bar,
+        /// quest tracker, debuff icon above Spell, and quick-loot popup.
+        /// </summary>
+        sealed class HudCombatVerifyWindow : DaggerfallPopupWindow
+        {
+            public HudCombatVerifyWindow(IUserInterfaceManager uiManager) : base(uiManager)
+            {
+                AllowCancel = true;
+            }
+
+            protected override void Setup()
+            {
+                ParentPanel.BackgroundColor = ModernV7Chrome.Hex("1A2430");
+                if (NativePanel != null)
+                    NativePanel.Enabled = false;
+                ModernV7Fonts.Ensure();
+
+                float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
+                float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
+                if (DaggerfallUI.Instance != null && DaggerfallUI.Instance.CustomScreenRect.HasValue)
+                {
+                    Rect cr = DaggerfallUI.Instance.CustomScreenRect.Value;
+                    pw = cr.width;
+                    ph = cr.height;
+                }
+                ParentPanel.Size = new Vector2(pw, ph);
+                float s = Mathf.Min(pw / 2009f, ph / 1517f);
+
+                // Top-left vitals
+                float vitalsX = 36f * s;
+                float vitalsY = 36f * s;
+                string[] vitalNames = { "Health", "Fatigue", "Magicka" };
+                Color[] vitalColors =
+                {
+                    ModernMenuStyle.HpBar, ModernMenuStyle.FatigueBar, ModernMenuStyle.MpBar
+                };
+                for (int i = 0; i < 3; i++)
+                {
+                    float y = vitalsY + i * 48f * s;
+                    LootCompareVerifyWindow.AddV7(ParentPanel, vitalNames[i], ModernV7Chrome.Hex("EDE6D8"),
+                        vitalsX, y, 140f * s, 28f * s,
+                        ModernV7Fonts.GaramondSemiBold, 24f, s, HorizontalAlignment.Left);
+                    var track = new Panel
+                    {
+                        Position = new Vector2(vitalsX + 150f * s, y + 6f * s),
+                        Size = new Vector2(260f * s, 18f * s),
+                        BackgroundColor = ModernMenuStyle.BarTrack,
+                    };
+                    ParentPanel.Components.Add(track);
+                    ParentPanel.Components.Add(new Panel
+                    {
+                        Position = new Vector2(track.Position.x, track.Position.y),
+                        Size = new Vector2(track.Size.x * (0.72f - i * 0.12f), track.Size.y),
+                        BackgroundColor = vitalColors[i],
+                    });
+                }
+
+                // Restoration Flask widget + charge badge
+                float flaskX = vitalsX + 430f * s;
+                float flaskY = vitalsY;
+                var flask = new Panel
+                {
+                    Position = new Vector2(flaskX, flaskY),
+                    Size = new Vector2(180f * s, 56f * s),
+                    BackgroundColor = Color.clear,
+                };
+                flask.BackgroundTexture = ModernV7Chrome.RoundedCard(
+                    Mathf.Max(8, Mathf.RoundToInt(flask.Size.x)),
+                    Mathf.Max(8, Mathf.RoundToInt(flask.Size.y)),
+                    Mathf.Max(2, Mathf.RoundToInt(flask.Size.y * 0.4f)),
+                    ModernV7Chrome.Hex("14181E"),
+                    ModernV7Chrome.Hex("5FA8B8"),
+                    1);
+                ParentPanel.Components.Add(flask);
+                LootCompareVerifyWindow.AddV7(flask, "3/5", ModernV7Chrome.Hex("CDEDF3"),
+                    18f * s, 0f, 70f * s, 56f * s,
+                    ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(flask, "Rest", ModernV7Chrome.Hex("A9DCE6"),
+                    90f * s, 0f, 70f * s, 56f * s,
+                    ModernV7Fonts.GaramondMedium, 24f, s, HorizontalAlignment.Left);
+
+                // Top-right compass stub + Quest Tracker
+                float trackerW = 420f * s;
+                float trackerX = pw - trackerW - 36f * s;
+                var tracker = new Panel
+                {
+                    Position = new Vector2(trackerX, 36f * s),
+                    Size = new Vector2(trackerW, 180f * s),
+                    BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.66f),
+                };
+                ParentPanel.Components.Add(tracker);
+                LootCompareVerifyWindow.AddV7(ParentPanel, "N", ModernV7Chrome.Hex("E8CF8E"),
+                    trackerX + trackerW - 48f * s, 8f * s, 40f * s, 28f * s,
+                    ModernV7Fonts.CinzelMedium, 24f, s, HorizontalAlignment.Center);
+                LootCompareVerifyWindow.AddV7(tracker, "Tracked Quest", ModernV7Chrome.Hex("F2E0AD"),
+                    18f * s, 16f * s, trackerW - 36f * s, 36f * s,
+                    ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(tracker,
+                    "Defeat the warband at Starpoint Bastion (0/8).",
+                    ModernV7Chrome.Hex("E0E4E8"),
+                    18f * s, 56f * s, trackerW - 36f * s, 100f * s,
+                    ModernV7Fonts.GaramondRegular, 24f, s, HorizontalAlignment.Left);
+
+                // Top-center Enemy / Boss HP bar — Name top-left, HP top-right
+                float bannerW = HUDTargetHealthBar.PanelWidth * s * 4.2f;
+                float bannerH = HUDTargetHealthBar.BaseHeight * s * 4.2f;
+                float bannerX = (pw - bannerW) * 0.5f;
+                var banner = new Panel
+                {
+                    Position = new Vector2(bannerX, 28f * s),
+                    Size = new Vector2(bannerW, bannerH),
+                    BackgroundColor = new Color(0f, 0f, 0f, 0.55f),
+                };
+                ParentPanel.Components.Add(banner);
+                LootCompareVerifyWindow.AddV7(banner, "Skeletal Warrior", ModernV7Chrome.Hex("FFE6A8"),
+                    12f * s, 6f * s, bannerW * 0.62f, bannerH * 0.45f,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(banner, "84/120", ModernV7Chrome.Hex("FFFFFF"),
+                    bannerW * 0.62f, 6f * s, bannerW * 0.35f, bannerH * 0.45f,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Right);
+                ParentPanel.Components.Add(new Panel
+                {
+                    Position = new Vector2(bannerX + 12f * s, banner.Position.y + bannerH * 0.62f),
+                    Size = new Vector2(bannerW - 24f * s, 10f * s),
+                    BackgroundColor = new Color(0.14f, 0.06f, 0.06f, 0.9f),
+                });
+                ParentPanel.Components.Add(new Panel
+                {
+                    Position = new Vector2(bannerX + 12f * s, banner.Position.y + bannerH * 0.62f),
+                    Size = new Vector2((bannerW - 24f * s) * 0.7f, 10f * s),
+                    BackgroundColor = new Color(0.94f, 0.14f, 0.12f, 1f),
+                });
+
+                // Bottom-left debuff icon stacked above Spell label
+                float spellY = ph - 160f * s;
+                var debuff = new Panel
+                {
+                    Position = new Vector2(36f * s, spellY - 48f * s),
+                    Size = new Vector2(180f * s, 36f * s),
+                    BackgroundColor = new Color(0.55f, 0.12f, 0.12f, 0.92f),
+                };
+                ParentPanel.Components.Add(debuff);
+                LootCompareVerifyWindow.AddV7(debuff, "POISONED", ModernV7Chrome.Hex("FFF8F0"),
+                    0f, 0f, debuff.Size.x, debuff.Size.y,
+                    ModernV7Fonts.GaramondSemiBold, 22f, s, HorizontalAlignment.Center);
+                LootCompareVerifyWindow.AddV7(ParentPanel, "Spell  ·  Fireball  ·  28",
+                    ModernV7Chrome.Hex("DCE4F0"),
+                    36f * s, spellY, 520f * s, 36f * s,
+                    ModernV7Fonts.GaramondMedium, 26f, s, HorizontalAlignment.Left);
+
+                // Quick Loot popup
+                float qlW = 420f * s;
+                float qlH = 260f * s;
+                var ql = new Panel
+                {
+                    Position = new Vector2(pw - qlW - 48f * s, ph - qlH - 64f * s),
+                    Size = new Vector2(qlW, qlH),
+                    BackgroundColor = new Color(0.05f, 0.06f, 0.08f, 0.92f),
+                };
+                ParentPanel.Components.Add(ql);
+                LootCompareVerifyWindow.AddV7(ql, "Quick Loot", ModernV7Chrome.Hex("F2E0AD"),
+                    16f * s, 14f * s, qlW - 32f * s, 36f * s,
+                    ModernV7Fonts.CinzelMedium, 28f, s, HorizontalAlignment.Left);
+                string[] lootRows = { "Steel Longsword +3", "Gold 45 GP", "Potion of Healing", "Arrow ×12" };
+                for (int i = 0; i < lootRows.Length; i++)
+                {
+                    LootCompareVerifyWindow.AddV7(ql, lootRows[i], ModernV7Chrome.Hex("E0E4E8"),
+                        16f * s, 60f * s + i * 36f * s, qlW - 32f * s, 32f * s,
+                        ModernV7Fonts.GaramondRegular, 24f, s, HorizontalAlignment.Left);
+                }
+                LootCompareVerifyWindow.AddV7(ql, "[A] Take  [X] All  [Y] Full",
+                    ModernV7Chrome.Hex("A8B0B8"),
+                    16f * s, qlH - 40f * s, qlW - 32f * s, 28f * s,
+                    ModernV7Fonts.GaramondMedium, 20f, s, HorizontalAlignment.Center);
+            }
+        }
+
+        /// <summary>Opaque letterbox Load Game host used when live save manager is unavailable.</summary>
+        sealed class LoadGameVerifyWindow : DaggerfallPopupWindow
+        {
+            public LoadGameVerifyWindow(IUserInterfaceManager uiManager) : base(uiManager)
+            {
+                AllowCancel = true;
+            }
+
+            protected override void Setup()
+            {
+                ParentPanel.BackgroundColor = new Color(0.02f, 0.02f, 0.03f, 1f);
+                if (NativePanel != null)
+                    NativePanel.Enabled = false;
+                ModernV7Fonts.Ensure();
+
+                float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
+                float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
+                ParentPanel.Size = new Vector2(pw, ph);
+                float s = Mathf.Min(pw / 2009f, ph / 1517f);
+
+                float cardW = 1480f * s;
+                float cardH = 980f * s;
+                var card = new Panel
+                {
+                    Position = new Vector2((pw - cardW) * 0.5f, (ph - cardH) * 0.5f),
+                    Size = new Vector2(cardW, cardH),
+                    BackgroundColor = ModernMenuStyle.CardBg,
+                };
+                ParentPanel.Components.Add(card);
+                LootCompareVerifyWindow.AddV7(card, "Load Game - Verify Adventurer   p1/1",
+                    ModernMenuStyle.GoldSoft,
+                    36f * s, 28f * s, cardW - 72f * s, 48f * s,
+                    ModernV7Fonts.CinzelMedium, 34f, s, HorizontalAlignment.Left);
+
+                for (int i = 0; i < 6; i++)
+                {
+                    int col = i % 2;
+                    int row = i / 2;
+                    float cellW = (cardW - 96f * s) * 0.5f;
+                    float cellH = 140f * s;
+                    float x = 36f * s + col * (cellW + 24f * s);
+                    float y = 100f * s + row * (cellH + 18f * s);
+                    var slot = new Panel
+                    {
+                        Position = new Vector2(x, y),
+                        Size = new Vector2(cellW, cellH),
+                        BackgroundColor = new Color(0.06f, 0.07f, 0.1f, 0.95f),
+                    };
+                    card.Components.Add(slot);
+                    LootCompareVerifyWindow.AddV7(slot, "Verify Save " + (i + 1),
+                        ModernMenuStyle.GoldSoft,
+                        16f * s, 16f * s, cellW - 100f * s, 36f * s,
+                        ModernV7Fonts.GaramondSemiBold, 28f, s, HorizontalAlignment.Left);
+                    LootCompareVerifyWindow.AddV7(slot, i % 2 == 0 ? "MANUAL" : "AUTO",
+                        Color.white,
+                        cellW - 110f * s, 16f * s, 90f * s, 28f * s,
+                        ModernV7Fonts.GaramondSemiBold, 20f, s, HorizontalAlignment.Right);
+                    LootCompareVerifyWindow.AddV7(slot, "Daggerfall  ·  Level 7",
+                        ModernMenuStyle.BodyText,
+                        16f * s, 56f * s, cellW - 32f * s, 28f * s,
+                        ModernV7Fonts.GaramondRegular, 22f, s, HorizontalAlignment.Left);
+                    LootCompareVerifyWindow.AddV7(slot, "Morning Star 3rd 405  ·  10:42",
+                        ModernMenuStyle.MutedText,
+                        16f * s, 92f * s, cellW - 32f * s, 28f * s,
+                        ModernV7Fonts.GaramondRegular, 20f, s, HorizontalAlignment.Left);
+                }
+
+                LootCompareVerifyWindow.AddV7(card,
+                    "[A] Load  [X] Delete  [LB/RB] Page  [B] Close",
+                    ModernMenuStyle.MutedText,
+                    36f * s, cardH - 56f * s, cardW - 72f * s, 36f * s,
+                    ModernV7Fonts.GaramondMedium, 24f, s, HorizontalAlignment.Center);
+            }
+        }
+
+        /// <summary>Rest / Wait chrome host used when live rest window cannot bootstrap.</summary>
+        sealed class RestWaitVerifyWindow : DaggerfallPopupWindow
+        {
+            public RestWaitVerifyWindow(IUserInterfaceManager uiManager) : base(uiManager)
+            {
+                AllowCancel = true;
+            }
+
+            protected override void Setup()
+            {
+                ParentPanel.BackgroundColor = new Color(0f, 0f, 0f, 0.72f);
+                if (NativePanel != null)
+                    NativePanel.Enabled = false;
+                ModernV7Fonts.Ensure();
+
+                float pw = ParentPanel.Size.x > 1f ? ParentPanel.Size.x : DefaultUiWidth;
+                float ph = ParentPanel.Size.y > 1f ? ParentPanel.Size.y : DefaultUiHeight;
+                ParentPanel.Size = new Vector2(pw, ph);
+                float s = Mathf.Min(pw / 2009f, ph / 1517f);
+
+                float cardW = 980f * s;
+                float cardH = 860f * s;
+                var card = new Panel
+                {
+                    Position = new Vector2((pw - cardW) * 0.5f, (ph - cardH) * 0.5f),
+                    Size = new Vector2(cardW, cardH),
+                    BackgroundColor = ModernMenuStyle.CardBg,
+                };
+                ParentPanel.Components.Add(card);
+                LootCompareVerifyWindow.AddV7(card, "Rest / Wait", ModernMenuStyle.GoldSoft,
+                    36f * s, 28f * s, cardW - 72f * s, 48f * s,
+                    ModernV7Fonts.CinzelMedium, 34f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(card, "10:42 am", ModernMenuStyle.BodyText,
+                    36f * s, 84f * s, cardW - 72f * s, 36f * s,
+                    ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Left);
+                LootCompareVerifyWindow.AddV7(card, "Morning Star 3rd 405", ModernMenuStyle.MutedText,
+                    36f * s, 124f * s, cardW - 72f * s, 32f * s,
+                    ModernV7Fonts.GaramondRegular, 22f, s, HorizontalAlignment.Left);
+
+                string[] names = { "Health", "Stamina", "Magicka" };
+                Color[] colors = { ModernMenuStyle.HpBar, ModernMenuStyle.StaminaBar, ModernMenuStyle.MpBar };
+                string[] values = { "62/80", "40/70", "18/45" };
+                for (int i = 0; i < 3; i++)
+                {
+                    float y = 190f * s + i * 70f * s;
+                    LootCompareVerifyWindow.AddV7(card, names[i], ModernMenuStyle.BodyText,
+                        36f * s, y, 160f * s, 36f * s,
+                        ModernV7Fonts.GaramondSemiBold, 24f, s, HorizontalAlignment.Left);
+                    var track = new Panel
+                    {
+                        Position = new Vector2(210f * s, y + 8f * s),
+                        Size = new Vector2(480f * s, 24f * s),
+                        BackgroundColor = ModernMenuStyle.BarTrack,
+                    };
+                    card.Components.Add(track);
+                    card.Components.Add(new Panel
+                    {
+                        Position = track.Position,
+                        Size = new Vector2(track.Size.x * (0.75f - i * 0.15f), track.Size.y),
+                        BackgroundColor = colors[i],
+                    });
+                    LootCompareVerifyWindow.AddV7(card, values[i], ModernMenuStyle.BodyText,
+                        710f * s, y, 220f * s, 36f * s,
+                        ModernV7Fonts.GaramondRegular, 24f, s, HorizontalAlignment.Right);
+                }
+
+                string[] buttons = { "Rest / Wait", "Until Healed", "Until 9 AM", "Cancel" };
+                for (int i = 0; i < 4; i++)
+                {
+                    int col = i % 2;
+                    int row = i / 2;
+                    float btnW = (cardW - 96f * s) * 0.5f;
+                    float x = 36f * s + col * (btnW + 24f * s);
+                    float y = cardH - 220f * s + row * 70f * s;
+                    var btn = new Panel
+                    {
+                        Position = new Vector2(x, y),
+                        Size = new Vector2(btnW, 56f * s),
+                        BackgroundColor = new Color(0.14f, 0.16f, 0.2f, 0.95f),
+                    };
+                    card.Components.Add(btn);
+                    LootCompareVerifyWindow.AddV7(btn, buttons[i], ModernMenuStyle.GoldSoft,
+                        0f, 0f, btnW, 56f * s,
+                        ModernV7Fonts.GaramondSemiBold, 26f, s, HorizontalAlignment.Center);
+                }
+
+                LootCompareVerifyWindow.AddV7(card,
+                    "[A] Confirm  [D-Pad] Select  [B] Cancel",
+                    ModernMenuStyle.MutedText,
+                    36f * s, cardH - 48f * s, cardW - 72f * s, 32f * s,
+                    ModernV7Fonts.GaramondMedium, 22f, s, HorizontalAlignment.Center);
+            }
+        }
+
+        /// <summary>
         /// Paints the v7 comparison card + [R3] Compare legend for screenshot capture.
         /// Verifies the instruction renders alongside the toggled compare card (no auto-pop).
         /// </summary>
@@ -3274,7 +3882,7 @@ namespace DaggerfallWorkshop.Game
                 });
             }
 
-            static void AddV7(Panel parent, string text, Color color, float x, float y, float w, float h,
+            public static void AddV7(Panel parent, string text, Color color, float x, float y, float w, float h,
                 DaggerfallFont font, float refPx, float s, HorizontalAlignment align)
             {
                 // Single-line labels: no wrap (wrap + Middle align stacked glyphs into mush).

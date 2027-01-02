@@ -40,11 +40,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         const int TabCount = 3;
-        const float RowHeight = 16f;
-        const float RowGap = 3f;
-        const int MaxVisibleRows = 4;
+        const float RowHeight = 14f;
+        const float RowGap = 2f;
+        const int MaxVisibleRows = 6;
         const float PortraitFrameSize = 64f;
-        const float PortraitPad = 1f;
+        const float PortraitPad = 3f;
         const float CardBottomPad = 3f;
         const float PromptH = 11f;
         const float DetailPadX = 6f;
@@ -166,14 +166,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             titleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 2), "Bestiary", ModernMenuStyle.GoldSoft, 0.95f);
             titleLabel.Size = new Vector2(72, 11);
+            ModernV7Fonts.Apply(titleLabel, ModernV7Fonts.CinzelMedium, 28f);
             progressLabel = ModernMenuStyle.Label(headerPanel, new Vector2(80, 3), string.Empty, ModernMenuStyle.MutedText, 0.72f);
             progressLabel.Size = new Vector2(width - 152, 11);
+            ModernV7Fonts.Apply(progressLabel, ModernV7Fonts.GaramondRegular, 18f);
             subtitleLabel = ModernMenuStyle.Label(headerPanel, new Vector2(6, 12),
                 "Field Guide - Book Knowledge from scholars; mastery earned in combat.",
                 ModernMenuStyle.MutedText, 0.52f);
             subtitleLabel.Size = new Vector2(width - 70, 9);
             subtitleLabel.WrapText = true;
             subtitleLabel.WrapWords = true;
+            ModernV7Fonts.Apply(subtitleLabel, ModernV7Fonts.GaramondRegular, 16f);
 
             closeBtn = ModernMenuStyle.MakeButton(
                 headerPanel,
@@ -258,8 +261,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             BuildDetailPane(rightW, contentH);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.MutedText, 0.5f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(8, contentBottom + 1f), string.Empty, ModernMenuStyle.BodyText, 0.62f);
             promptLabel.Size = new Vector2(width - 16, PromptH);
+            promptLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            ModernV7Fonts.Apply(promptLabel, ModernV7Fonts.GaramondMedium, 18f);
 
             built = true;
             Rebuild();
@@ -267,7 +272,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void BuildFilterChips(float leftW)
         {
-            string[] labels = { "All", "Unstud.", "Studied" };
+            string[] labels = { "All", "Unstudied", "Studied" };
             float gap = 3f;
             float chipW = (leftW - 8f - gap * 2f) / 3f;
             for (int i = 0; i < TabCount; i++)
@@ -279,7 +284,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     new Rect(x, 3, chipW, 12),
                     labels[i],
                     ChipIdle);
-                chip.Label.TextScale = 0.7f;
+                // "Unstudied" is the longest chip — shrink slightly so all three stay centered.
+                chip.Label.TextScale = labels[i].Length > 7 ? 0.58f : 0.7f;
                 chip.OnMouseClick += (s, p) =>
                 {
                     filter = (FilterTab)captured;

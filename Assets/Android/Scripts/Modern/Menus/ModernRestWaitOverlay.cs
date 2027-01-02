@@ -81,9 +81,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             card = ModernMenuStyle.MakeCard(new Vector2(width, height));
             NativePanel.Components.Add(card);
 
-            ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, ModernMenuStyle.TitleScale);
+            TextLabel restTitle = ModernMenuStyle.Label(card, new Vector2(8, 4), "Rest / Wait", ModernMenuStyle.GoldSoft, ModernMenuStyle.TitleScale);
+            ModernV7Fonts.Apply(restTitle, ModernV7Fonts.CinzelMedium, 30f);
             headerTime = ModernMenuStyle.Label(card, new Vector2(8, 16), string.Empty, ModernMenuStyle.BodyText, 0.82f);
+            ModernV7Fonts.Apply(headerTime, ModernV7Fonts.GaramondSemiBold, 22f);
             headerDate = ModernMenuStyle.Label(card, new Vector2(8, 28), string.Empty, ModernMenuStyle.MutedText, 0.74f);
+            ModernV7Fonts.Apply(headerDate, ModernV7Fonts.GaramondRegular, 18f);
 
             // Vitals rows: Label | Colored Bar | Current/Max
             float rowW = width - 16f;
@@ -135,7 +138,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             actionButtons.Add(shopsBtn);
             actionButtons.Add(cancelBtn);
 
-            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 10), string.Empty, ModernMenuStyle.MutedText, 0.72f);
+            promptLabel = ModernMenuStyle.Label(card, new Vector2(6, height - 10), string.Empty, ModernMenuStyle.MutedText, 0.68f);
+            promptLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            promptLabel.Size = new Vector2(width - 12, 10);
+            ModernV7Fonts.Apply(promptLabel, ModernV7Fonts.GaramondMedium, 17f);
             modernBuilt = true;
             focusRow = 1;
             focusCol = 0;
@@ -187,7 +193,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             valueLabel = ModernMenuStyle.Label(parent, new Vector2(valueX, barY), string.Empty, VitalValueColor, 0.74f);
             valueLabel.Size = new Vector2(valueW, rowH);
             valueLabel.MaxWidth = (int)valueW;
-            valueLabel.WrapText = true;
+            // Keep "123/456 +12" on one line — wrap was splitting mid-token on Fold.
+            valueLabel.WrapText = false;
             valueLabel.WrapWords = false;
             valueLabel.HorizontalAlignment = HorizontalAlignment.None;
             valueLabel.HorizontalTextAlignment = TextLabel.HorizontalTextAlignmentSetting.Right;
@@ -400,6 +407,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 valueLabel.Text = string.Format("{0}/{1}", current, max);
 
             valueLabel.TextColor = cappedGain > 0 ? GainColor : VitalValueColor;
+            // Single-line fit: shrink rather than wrap mid-token.
+            if (valueLabel.MaxWidth > 0 && valueLabel.TextWidth > valueLabel.MaxWidth)
+            {
+                float fit = valueLabel.TextScale * (valueLabel.MaxWidth / Mathf.Max(1f, valueLabel.TextWidth));
+                valueLabel.TextScale = Mathf.Max(0.58f, fit);
+            }
         }
 
         void RefreshQuestWarning(int plannedSeconds, int restHours)

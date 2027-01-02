@@ -56,7 +56,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             bg.Position = Vector2.zero;
             bg.Size = Size;
-            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.42f);
+            bg.BackgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.66f);
             Components.Add(bg);
 
             topAccent.Position = Vector2.zero;

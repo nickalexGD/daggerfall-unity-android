@@ -242,7 +242,7 @@ namespace DaggerfallWorkshop.Game
             if (lowGear)
                 y = DrawPill(left, y, "LOW GEAR", ColorLowGear, pillH, gap, dpiScale, hudScale);
             if (overencumbered)
-                y = DrawPill(left, y, "OVERENCUMBERED", ColorOverencumbered, pillH, gap, dpiScale, hudScale);
+                y = DrawPill(left, y, "ENCUMBERED", ColorOverencumbered, pillH, gap, dpiScale, hudScale);
         }
 
         float DrawPill(float x, float y, string label, Color color, float height, float gap, float dpiScale, float hudScale)
