@@ -44,7 +44,7 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 PlaytestTelemetryLogger.FlushNow();
-                allText = File.ReadAllText(source, Encoding.UTF8);
+                allText = PlaytestGitHubUploader.ReadAllTextShared(source);
             }
             catch (Exception ex)
             {
@@ -66,7 +66,7 @@ namespace DaggerfallWorkshop.Game
             try
             {
                 Directory.CreateDirectory(persistentDir);
-                File.Copy(source, latestPath, true);
+                File.WriteAllText(latestPath, allText);
             }
             catch (Exception ex)
             {
@@ -81,7 +81,8 @@ namespace DaggerfallWorkshop.Game
                 string downloadDir = "/storage/emulated/0/Download/DaggerfallPlaytestLogs";
                 Directory.CreateDirectory(downloadDir);
                 downloadPath = Path.Combine(downloadDir, Path.GetFileName(source));
-                File.Copy(source, downloadPath, true);
+                File.WriteAllText(downloadPath, allText);
+                CopyOlderLogs(persistentDir, downloadDir, Path.GetFileName(source));
                 downloadOk = true;
             }
             catch (Exception ex)
@@ -120,6 +121,21 @@ namespace DaggerfallWorkshop.Game
             };
         }
 
+        // Long sessions span several files, so the Download folder gets every retained log.
+        static void CopyOlderLogs(string fromDir, string toDir, string skipName)
+        {
+            string[] files = Directory.GetFiles(fromDir, "playtest_*.jsonl");
+            for (int i = 0; i < files.Length; i++)
+            {
+                string name = Path.GetFileName(files[i]);
+                if (name == skipName)
+                    continue;
+                var target = new FileInfo(Path.Combine(toDir, name));
+                if (!target.Exists || target.Length != new FileInfo(files[i]).Length)
+                    File.Copy(files[i], target.FullName, true);
+            }
+        }
+
         static string ResolveLatestLogPath()
         {
             if (!string.IsNullOrEmpty(PlaytestTelemetryLogger.CurrentLogPath)
@@ -130,13 +146,12 @@ namespace DaggerfallWorkshop.Game
             if (!Directory.Exists(dir))
                 return null;
 
-            string latestMirror = Path.Combine(dir, "latest_playtest.jsonl");
-            if (File.Exists(latestMirror))
-                return latestMirror;
-
             string[] files = Directory.GetFiles(dir, "playtest_*.jsonl");
             if (files == null || files.Length == 0)
-                return null;
+            {
+                string latestMirror = Path.Combine(dir, "latest_playtest.jsonl");
+                return File.Exists(latestMirror) ? latestMirror : null;
+            }
             Array.Sort(files, (a, b) => File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
             return files[0];
         }
