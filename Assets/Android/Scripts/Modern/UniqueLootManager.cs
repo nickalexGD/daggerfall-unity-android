@@ -135,8 +135,22 @@ namespace DaggerfallWorkshop.Game
                 return null;
 
             PlayerEntity pe = GameManager.Instance != null ? GameManager.Instance.PlayerEntity : null;
-            Genders gender = pe != null ? pe.Gender : Genders.Male;
-            Races race = pe != null ? pe.Race : Races.Breton;
+            Genders gender = Genders.Male;
+            Races race = Races.Breton;
+            // Verify / stub players may exist without a race template — never NRE here.
+            try
+            {
+                if (pe != null)
+                {
+                    gender = pe.Gender;
+                    race = pe.Race;
+                }
+            }
+            catch
+            {
+                gender = Genders.Male;
+                race = Races.Breton;
+            }
 
             DaggerfallUnityItem item;
             if (def.Group == ItemGroups.Armor)
